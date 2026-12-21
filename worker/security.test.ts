@@ -3,7 +3,7 @@ import { createApp } from './app'
 import { allow, database, metadata } from './fixture'
 
 const origin='https://example.org'
-const headers = {origin, 'content-type':'application/json','x-split-viewer':'mia'}
+const headers = {origin, 'x-split-revision':'initial', 'content-type':'application/json','x-split-viewer':'mia'}
 const DB = await database()
 const prod = createApp(metadata)
 it('does not trust identity headers or a development variable on any production route',async()=>{
@@ -36,7 +36,12 @@ it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',
     expect((await send('settings',{...settings,athleteId:'eli'})).status).toBe(400)
     expect((await send('settings',settings)).status).toBe(200)
     expect(await dashboard('eli')).toContain('Mia Chen')
-    expect((await send('settings',{...settings,visibility:'private'})).status).toBe(200)
+    const before = await (await get('settings')).json() as {revision:string}
+    const tab = {'x-split-revision':before.revision}
+    expect((await send('settings',{...settings,visibility:'private'},'mia',tab)).status).toBe(200)
+    expect((await send('settings',{...settings,privacyZoneRadiusM:500},'mia',tab)).status).toBe(409)
+    const writes = await DB.prepare("SELECT count(*) AS n FROM audit_log WHERE action='settings'").first()
+    expect(writes?.n).toBe(2)
     expect(await dashboard('eli')).not.toContain('Mia Chen')
     expect((await get('settings','eli')).status).toBe(200)
     expect((await send('tokens',{label:'  '})).status).toBe(400)

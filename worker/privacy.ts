@@ -45,7 +45,8 @@ export function project(input: DashboardData, viewerId: string, policies: Policy
     return DashboardDataSchema.parse({
         viewerId, activities, summaries,
         groups: memberships.map(g => ({...g,athleteIds:g.athleteIds.filter(id => ids.has(id))})),
-        athletes: data.athletes.filter(a => ids.has(a.id)),
+        athletes: data.athletes.filter(a => ids.has(a.id)).map(a =>
+            a.id === viewerId || detailed.has(a.id) ? a : {id:a.id,name:a.name,colorIndex:a.colorIndex}),
         goals: data.goals.filter(g => ids.has(g.athleteId)),
         dailyMetrics: data.dailyMetrics?.filter(d => d.athleteId === viewerId || detailed.get(d.athleteId)?.shareHealthMetrics),
     })

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
-import { loadSettings, update, type Profile } from './client'
+import { loadSettings, SettingsConflict, update, type Profile } from './client'
 import { SettingsSchema } from './data'
 import { Modal } from './ui'
 
@@ -24,7 +24,7 @@ export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
         setBusy(true)
         setMessage('')
         try {
-            const response = await update(viewer,path,body)
+            const response = await update(viewer,path,body,path==='settings' ? profile?.revision : undefined)
             if(path==='delete') {
                 location.replace('/cdn-cgi/access/logout')
                 return
@@ -36,7 +36,12 @@ export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
             setConfirm(undefined)
             setProfile(await loadSettings(viewer))
             setMessage(path==='settings' ? 'Privacy saved.' : 'Token list updated.')
-        } catch {
+        } catch (error) {
+            if (error instanceof SettingsConflict) {
+                setProfile(undefined)
+                setMessage('Privacy changed in another tab. Reopen settings to review the latest choices.')
+                return
+            }
             setMessage('Could not confirm the change. Reopen settings to check before trying again.')
         } finally {
             setBusy(false)
@@ -54,7 +59,7 @@ export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
             </section>}
             {!profile && !message && <p>Loading settings…</p>}
             {profile && !secret && <fieldset disabled={busy}>
-                <form onSubmit={e=>{
+                <form key={profile.revision} onSubmit={e=>{
                     e.preventDefault()
                     const values = new FormData(e.currentTarget)
                     const input = SettingsSchema.parse({

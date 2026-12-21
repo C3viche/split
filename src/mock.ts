@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import {
-    DashboardDataSchema, type Athlete, type DashboardData, type Goal, type Lap,
+    DashboardDataSchema, type AthleteSchema, type DashboardData, type Goal, type Lap,
     type NormalizedActivity, type ProviderAdapter, type Sport,
 } from './data'
 import { isRun, monday, shift } from './metrics'
 
-const athletes: Athlete[] = [
+const athletes: z.infer<typeof AthleteSchema>[] = [
     { id: 'mia', name: 'Mia Chen', specialty: 'Marathon', colorIndex: 0, source: 'garmin' },
     { id: 'eli', name: 'Eli Brooks', specialty: 'Marathon', colorIndex: 1, source: 'coros' },
     { id: 'zoe', name: 'Zoe Grant', specialty: 'Spartan', colorIndex: 2, source: 'garmin' },

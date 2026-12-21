@@ -9,6 +9,7 @@ export const users = sqliteTable('users',{
 const owner = () => text('athlete_id').notNull().references(()=>users.athleteId,{onDelete:'cascade'})
 export const settings = sqliteTable('athlete_settings',{
     athleteId:owner().primaryKey(),
+    revision:text().notNull().default('initial'),
     visibility:text({enum:['private','summary_only','group']}).notNull().default('private'),
     shareRoutes:integer('share_routes',{mode:'boolean'}).notNull().default(false),
     shareHealthMetrics:integer('share_health_metrics',{mode:'boolean'}).notNull().default(false),

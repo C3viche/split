@@ -20,7 +20,8 @@ export const AthleteSchema = z.object({
     colorIndex: z.int().nonnegative(),
     source: SourceSchema,
 })
-export type Athlete = z.infer<typeof AthleteSchema>
+const DisplayAthleteSchema = AthleteSchema.pick({id:true,name:true,colorIndex:true}).strict()
+export type Athlete = z.infer<typeof DisplayAthleteSchema>
 
 export const GroupSchema = z.object({
     id,
@@ -102,7 +103,7 @@ export const NormalizedActivitySchema = z.object({
 export type NormalizedActivity = z.infer<typeof NormalizedActivitySchema>
 
 export const DashboardDataSchema = z.object({
-    athletes: z.array(AthleteSchema),
+    athletes: z.array(z.union([AthleteSchema, DisplayAthleteSchema])),
     groups: z.array(GroupSchema),
     goals: z.array(GoalSchema),
     activities: z.array(NormalizedActivitySchema),

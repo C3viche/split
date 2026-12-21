@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
@@ -32,7 +32,8 @@ api.get('/settings',async c=>{
     const {db,athleteId} = c.var
     const [profile] = await db.select().from(settings).where(eq(settings.athleteId,athleteId))
     const list = await db.select(fields).from(tokens).where(eq(tokens.athleteId,athleteId))
-    return c.json({athleteId,settings:{
+    if (!profile) return c.json({error:'Unavailable'},503)
+    return c.json({athleteId,revision:profile.revision,settings:{
         visibility:profile?.visibility ?? 'private',shareRoutes:profile?.shareRoutes ?? false,
         shareHealthMetrics:profile?.shareHealthMetrics ?? false,privacyZoneRadiusM:profile?.privacyZoneRadiusM ?? 300,
     },tokens:list})
@@ -59,11 +60,19 @@ api.post('/settings',async c=>{
     const {db,athleteId,input} = c.var
     const parsed = SettingsSchema.safeParse(input)
     if(!parsed.success) return c.json({error:'Invalid request'},400)
-    await db.batch([
-        db.insert(settings).values({athleteId,...parsed.data})
-            .onConflictDoUpdate({target:settings.athleteId,set:parsed.data}),
-        db.insert(audit).values(event(athleteId,'settings')),
+    const previous = c.req.header('X-Split-Revision')
+    if (!previous) return c.json({error:'Missing revision'},400)
+    const revision = crypto.randomUUID()
+    // Only a successful compare-and-swap can produce this revision and its audit row.
+    const [changed] = await db.batch([
+        db.update(settings).set({...parsed.data,revision})
+            .where(and(eq(settings.athleteId,athleteId),eq(settings.revision,previous)))
+            .returning({revision:settings.revision}),
+        db.insert(audit).select(db.select({
+            actor:settings.athleteId,action:sql<string>`'settings'`.as('action'),timestamp:sql<number>`${Date.now()}`.as('timestamp'),
+        }).from(settings).where(and(eq(settings.athleteId,athleteId),eq(settings.revision,revision)))),
     ])
+    if (!changed.length) return c.json({error:'Settings changed'},409)
     return c.json({ok:true})
 })
 

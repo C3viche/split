@@ -41,6 +41,7 @@ describe('server projection', () => {
         const result = project(sample,'mia',[{...group,visibility:'summary_only',shareRoutes:true,shareHealthMetrics:true}],today)
         expect(result.activities.every(a=>a.athleteId==='mia')).toBe(true)
         expect(result.goals.some(a=>a.athleteId==='eli')).toBe(true)
+        expect(result.athletes.find(a=>a.id==='eli')).toEqual({id:'eli',name:'Eli Brooks',colorIndex:1})
         expect(result.summaries?.[0].athleteId).toBe('eli')
         expect(result.dailyMetrics).toEqual([])
     })
