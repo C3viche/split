@@ -117,7 +117,7 @@ function SummaryTable({ rows, today, unit }: { rows: Week[], today: string, unit
     </section>
 }
 
-export function Dashboard({name,data,today}: {name: string, data: DashboardData, today: string}) {
+export function Dashboard({name,data,today,demo}: {demo: boolean, name: string, data: DashboardData, today: string}) {
     const groups = data.groups.filter(group => group.athleteIds.includes(data.viewerId))
     const [groupId, setGroupId] = useState(groups[0]?.id)
     const [personal, setPersonal] = useState(!groups.length)
@@ -155,7 +155,11 @@ export function Dashboard({name,data,today}: {name: string, data: DashboardData,
             </nav>
         </header>
         <main className="wrap">
-            <div className="between page-title"><h1>{personal ? 'My training' : 'Training overview'}</h1>
+            <div className="between page-title">
+                <div className="flex items-center gap-3">
+                    <h1>{personal ? 'My training' : 'Training overview'}</h1>
+                    {demo && <span className="demo-badge">Demo data</span>}
+                </div>
                 <span className="date">{formatDay(today,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</span>
             </div>
             {athletes.length ? <>
@@ -168,7 +172,7 @@ export function Dashboard({name,data,today}: {name: string, data: DashboardData,
                 <Activities key={'activities-' + scope} athletes={athletes}
                     items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
             </> : <div className="empty">No athletes in this view.</div>}
-            <footer>Sample data · Last 28 days</footer>
+            <footer>Last 28 days</footer>
         </main>
     </div>
 }

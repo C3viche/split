@@ -1,0 +1,18 @@
+{
+    "$schema": "./node_modules/wrangler/config-schema.json",
+    "name": "split-dashboard",
+    "main": "worker/index.ts",
+    "compatibility_date": "2026-12-01",
+    "assets": {
+        "directory": "./dist",
+        "binding": "ASSETS",
+        "run_worker_first": true
+    },
+    "env": {
+        "local": {
+            "vars": { "VERSION": "0.1.0", "COMMIT": "local" }
+        },
+        "preview": { "name": "split-dashboard-preview", "workers_dev": true },
+        "production": { "name": "split-dashboard", "workers_dev": true }
+    }
+}
