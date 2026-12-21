@@ -4,14 +4,16 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "dev": "npm run build && wrangler dev --env local --local --ip 127.0.0.1 --no-live-reload",
-        "dev:ui": "vite",
+        "db:local": "wrangler d1 migrations apply DB --env local --local && wrangler d1 execute DB --env local --local --file seeds/local.sql",
+        "dev": "npm run db:local && npm run build && wrangler dev --env local --local --ip 127.0.0.1 --no-live-reload",
         "build": "tsc --noEmit && tsc -p worker && vite build",
         "lint": "eslint src worker --max-warnings 0",
         "test": "vitest run"
     },
     "dependencies": {
+        "drizzle-orm": "^0.45.4",
         "hono": "^5.0.4",
+        "jose": "^6.3.1",
         "lucide-react": "^1.94.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
@@ -28,6 +30,7 @@
         "eslint": "^10.17.0",
         "eslint-plugin-react-hooks": "^7.1.1",
         "globals": "^17.15.0",
+        "miniflare": "^5.20261217.0",
         "tailwindcss": "^4.3.5",
         "typescript": "^6.0.3",
         "typescript-eslint": "^8.76.0",

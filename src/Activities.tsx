@@ -74,7 +74,8 @@ export function Activities({ athletes, items, unit }: {
     const [athlete, setAthlete] = useState('')
     const [sport, setSport] = useState('')
     const [limit, setLimit] = useState(pageSize)
-    const [selected, setSelected] = useState<NormalizedActivity | null>(null)
+    const [selectedId, setSelected] = useState<string | null>(null)
+    const selected = items.find(item => item.id === selectedId)
     const opener = useRef<HTMLButtonElement>(null)
     const body = useRef<HTMLTableSectionElement>(null)
     const roster = new Map(athletes.map(person => [person.id, person]))
@@ -133,7 +134,7 @@ export function Activities({ athletes, items, unit }: {
                             <button aria-haspopup="dialog" aria-label={`${sportInfo[item.sport][0]} · ${person.name} · ${day}`}
                                 className="after:absolute after:inset-0" onClick={event => {
                                     opener.current = event.currentTarget
-                                    setSelected(item)
+                                    setSelected(item.id)
                                 }}>
                                 <SportLabel sport={item.sport} />
                             </button>

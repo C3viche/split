@@ -1,0 +1,52 @@
+import { z } from 'zod'
+import { DashboardDataSchema, PointSchema, type DashboardData, type Settings } from '../src/data'
+import { localDay, monday, summarize } from '../src/metrics'
+
+type Point = z.infer<typeof PointSchema>
+type Zone = Point & { radiusM: number }
+type Policy = Settings & { athleteId: string }
+
+function inside(point: Point, center: Zone) {
+    const rad = Math.PI / 180
+    const a = Math.sin((point.lat-center.lat)*rad/2)**2 +
+        Math.cos(point.lat*rad)*Math.cos(center.lat*rad)*Math.sin((point.lng-center.lng)*rad/2)**2
+    return 12742000 * Math.asin(Math.sqrt(Math.min(1,a))) <= center.radiusM
+}
+
+export function trimRoute(points: Point[], zones: Zone[], radiusM = 300) {
+    const route = z.array(PointSchema).parse(points)
+    const excluded = z.array(PointSchema.extend({radiusM:z.number().positive()})).parse(zones)
+    z.number().positive().parse(radiusM)
+    if (!route.length) return []
+    excluded.push({...route[0],radiusM},{...route[route.length-1],radiusM})
+    return route.filter(p => !excluded.some(zone => inside(p,zone)))
+}
+
+export function project(input: DashboardData, viewerId: string, policies: Policy[], today: string) {
+    // Strip unknown fields before considering a record for sharing.
+    const data = DashboardDataSchema.parse(input)
+    const memberships = data.groups.filter(g => g.athleteIds.includes(viewerId))
+    const peers = new Set(memberships.flatMap(g => g.athleteIds))
+    const visible = policies.filter(p => peers.has(p.athleteId) && p.athleteId !== viewerId && p.visibility !== 'private')
+    const ids = new Set([viewerId,...visible.map(p => p.athleteId)])
+    const detailed = new Map(visible.filter(p => p.visibility === 'group').map(p => [p.athleteId,p]))
+    const summaries = visible.filter(p => p.visibility === 'summary_only').map(({athleteId}) => ({
+        athleteId, ...summarize(data.activities.filter(a => a.athleteId === athleteId &&
+            localDay(a) >= monday(today) && localDay(a) <= today)),
+    }))
+    const activities = data.activities.flatMap(a => {
+        if (a.athleteId === viewerId) return [a]
+        const policy = detailed.get(a.athleteId)
+        if (!policy) return []
+        const {route,...activity} = a
+        return route && policy.shareRoutes
+            ? [{...activity,route:trimRoute(route,[],policy.privacyZoneRadiusM)}] : [activity]
+    })
+    return DashboardDataSchema.parse({
+        viewerId, activities, summaries,
+        groups: memberships.map(g => ({...g,athleteIds:g.athleteIds.filter(id => ids.has(id))})),
+        athletes: data.athletes.filter(a => ids.has(a.id)),
+        goals: data.goals.filter(g => ids.has(g.athleteId)),
+        dailyMetrics: data.dailyMetrics?.filter(d => d.athleteId === viewerId || detailed.get(d.athleteId)?.shareHealthMetrics),
+    })
+}

@@ -1,0 +1,22 @@
+import { Miniflare } from 'miniflare'
+import { readFileSync } from 'node:fs'
+import { afterAll } from 'vitest'
+
+export async function database() {
+    const mf = new Miniflare({workers:[{config:{
+        name:'test', compatibilityDate:'2026-12-01', env:{DB:{type:'d1',id:'test'}},
+        manifest:{mainModule:'index.js',modulesRoot:'/',modules:{
+            'index.js':{type:'esm',contents:'export default {}'},
+        }},
+    }}]})
+    afterAll(() => mf.dispose())
+    const db = await mf.getD1Database('DB')
+    for (const file of ['migrations/0001_auth.sql','seeds/local.sql']) {
+        const statements = readFileSync(file,'utf8').split(';').map(s=>s.trim()).filter(Boolean)
+        await db.batch(statements.map(s => db.prepare(s)))
+    }
+    return db
+}
+
+export const allow = {limit:async()=>({success:true})}
+export const metadata = { VERSION: '0.1.0', COMMIT: 'a'.repeat(40) }

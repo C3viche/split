@@ -1,8 +1,11 @@
 {
     "extends": "../tsconfig.json",
     "compilerOptions": {
+        // Drizzle's declarations reference absent optional database drivers.
+        // All project sources and tests retain strict checking.
+        "skipLibCheck": true,
         "lib": ["ES2023"],
         "types": ["@cloudflare/workers-types"]
     },
-    "include": ["index.ts"]
+    "include": ["*.ts"]
 }

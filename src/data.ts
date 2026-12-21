@@ -65,6 +65,18 @@ export const DailyMetricsSchema = z.object({
 })
 export type DailyMetrics = z.infer<typeof DailyMetricsSchema>
 
+export const PointSchema = z.object({
+    lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
+})
+
+export const SettingsSchema = z.strictObject({
+    visibility: z.enum(['private','summary_only','group']),
+    shareRoutes: z.boolean(),
+    shareHealthMetrics: z.boolean(),
+    privacyZoneRadiusM: z.int().min(100).max(10000),
+})
+export type Settings = z.infer<typeof SettingsSchema>
+
 export const NormalizedActivitySchema = z.object({
     id,
     athleteId: id,
@@ -80,6 +92,7 @@ export const NormalizedActivitySchema = z.object({
     maxHr: positive.optional(),
     avgCadence: positive.optional(),
     avgPaceSecPerKm: positive.optional(),
+    route: z.array(PointSchema).optional(),
     laps: z.array(LapSchema).optional(),
     streams: z.array(StreamSampleSchema).optional(),
 }).refine(activity => activity.sport === 'strength' || activity.distanceM !== undefined, {
@@ -94,6 +107,12 @@ export const DashboardDataSchema = z.object({
     goals: z.array(GoalSchema),
     activities: z.array(NormalizedActivitySchema),
     viewerId: id,
+    dailyMetrics: z.array(DailyMetricsSchema).optional(),
+    summaries: z.array(z.object({
+        athleteId: id, distanceM: measurement.nullable(), durationSec: measurement,
+        count: z.int().nonnegative(), elevationM: measurement.nullable(), partialElevation: z.boolean(),
+        paceSecPerKm: positive.nullable(),
+    })).optional(),
 }).refine(data => {
     const roster = new Set(data.athletes.map(athlete => athlete.id))
     return roster.has(data.viewerId)

@@ -257,3 +257,22 @@ body:has(dialog[open]) { overflow: hidden }
 @media (prefers-reduced-motion: reduce) {
     button { transition: none }
 }
+.privacy-link { margin: -12px 0 16px }
+.privacy-link button, .privacy a { color: var(--accent); font-weight: 600; font-size: .875rem }
+.privacy { font-size: .94rem; overflow-wrap: anywhere }
+.privacy label, .privacy input:not([type=checkbox]), .privacy select { display: block; margin: 10px 0 }
+.privacy input:not([type=checkbox]), .privacy select {
+    width: 100%; border: 1px solid var(--line); padding: 10px; border-radius: 8px; font-size: 1rem;
+}
+.privacy input[type=checkbox] { accent-color: var(--mark); margin-right: 6px }
+.privacy button { border: 1px solid var(--line); padding: 8px 12px; border-radius: 8px; font-weight: 600 }
+.privacy button:disabled { opacity: .6 }
+.privacy button + button { margin-left: 8px }
+.privacy .primary { background: var(--accent); color: var(--surface) }
+.privacy .danger { color: #b02930 }
+[data-theme=dark] .privacy .danger { color: #ff9797 }
+.privacy section { margin: 18px 0; border-top: 1px solid var(--line); padding-top: 16px }
+.privacy h3 { font-weight: 650; font-size: 1.1rem }
+.privacy .token { padding: 12px 0; border-bottom: 1px solid var(--line); gap: 12px }
+.privacy code { display: block; background: var(--soft); padding: 12px; margin: 12px 0; user-select: all }
+.privacy p:not(:empty) { margin-bottom: 10px }

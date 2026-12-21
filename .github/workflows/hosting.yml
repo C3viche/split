@@ -29,6 +29,7 @@ jobs:
             npx wrangler deploy --dry-run --env "$target" \
               --var "VERSION:$(jq -r .version package.json)" --var "COMMIT:$GITHUB_SHA"
           done
+      - run: npm run db:local
       - name: Check the local Worker and bundled frontend
         run: |
           node_modules/.bin/wrangler dev --local --env local --port 8787 --no-live-reload &
@@ -38,16 +39,13 @@ jobs:
           curl --retry 15 --retry-connrefused --retry-delay 1 -fsS "$base/api/health" -o health.json
           jq -e '.status == "ok" and .commit == "local" and (.version | length > 0)' health.json
           curl -fsS "$base/" | grep 'name="robots" content="noindex'
+          curl -fsS "$base/api/dashboard" | jq -e '.data.viewerId=="mia" and (.data.athletes | length)==1'
           curl -fsS "$base/robots.txt" | grep 'Disallow: /'
 
   deploy:
     needs: verify
-    if: >-
-      github.event_name == 'push' ||
-      (vars.ENABLE_PR_PREVIEWS == 'true' &&
-       github.event.pull_request.head.repo.full_name == github.repository &&
-       github.actor != 'dependabot[bot]')
-    environment: ${{ github.event_name == 'push' && 'production' || 'preview' }}
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
     concurrency: deploy-${{ github.ref }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -61,21 +59,22 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build
-      - name: Publish mock dashboard
+      - name: Validate production bindings
+        env:
+          SPLIT_D1_ID: ${{ vars.SPLIT_D1_ID }}
+          ACCESS_ISSUER: ${{ vars.ACCESS_ISSUER }}
+          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+        run: node scripts/prepare.mjs
+      - name: Publish protected dashboard
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" --jq .object.sha)
           if [[ "$tip" != "$GITHUB_SHA" ]]; then
             echo "Skipping superseded commit $GITHUB_SHA"
             exit 0
           fi
-          target=(--env production)
-          if [[ -n "$PR_NUMBER" ]]; then
-            target=(--env preview --name "split-dashboard-pr-$PR_NUMBER")
-          fi
-          npx wrangler deploy "${target[@]}" \
+          npx wrangler deploy --config wrangler.release.json --env production \
             --var "VERSION:$(jq -r .version package.json)" --var "COMMIT:$GITHUB_SHA"

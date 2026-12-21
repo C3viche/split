@@ -1,4 +1,8 @@
+import { and, eq, isNull } from 'drizzle-orm'
 import { Hono } from 'hono'
+import { api, digest } from './api'
+import { verifyAccess } from './access'
+import { connect, tokens, users } from './db'
 import { z } from 'zod'
 
 const release = z.object({
@@ -7,6 +11,11 @@ const release = z.object({
 })
 
 export type Bindings = z.infer<typeof release> & {
+    DB: D1Database
+    ACCESS_ISSUER: string
+    ACCESS_AUD: string
+    AUTH_LIMIT: RateLimit
+    INGEST_LIMIT: RateLimit
     ASSETS: { fetch(request: Request): Promise<Response> }
 }
 
@@ -22,9 +31,23 @@ const policy = [
     "form-action 'none'",
 ].join('; ')
 
-export function createApp(env: unknown) {
+export type ContextEnv = {
+    Bindings: Bindings
+    Variables: {db: ReturnType<typeof connect>, athleteId:string, input:unknown}
+}
+type Identity = (req:Request, env:Bindings)=>Promise<string>
+
+const access: Identity = async (req,env) => {
+    const jwt = req.headers.get('Cf-Access-Jwt-Assertion')
+    if(!jwt || jwt.length > 16384) throw Error()
+    return verifyAccess(jwt,env.ACCESS_ISSUER,env.ACCESS_AUD)
+}
+
+export function createApp(env: unknown, identify:Identity = access) {
     release.parse(env)
-    const app = new Hono<{ Bindings: Bindings }>()
+    const app = new Hono<ContextEnv>()
+    app.onError((_error,c)=>c.json({error:'Unavailable'},503))
+    app.notFound(c=>c.json({error:'Not found'},404))
 
     app.use('*', async (c, next) => {
         await next()
@@ -32,20 +55,51 @@ export function createApp(env: unknown) {
         c.header('X-Content-Type-Options', 'nosniff')
         c.header('Referrer-Policy', 'no-referrer')
         c.header('X-Robots-Tag', 'noindex, nofollow')
-
+        c.header('Cross-Origin-Resource-Policy','same-origin')
         const hashed = /^\/assets\/[\w.-]+-[\w-]{8}\.\w+$/.test(c.req.path)
-        if (hashed && c.res.status === 200) {
-            c.header('Cache-Control', 'public, max-age=31536000, immutable')
-        } else {
-            c.header('Cache-Control', c.req.path.startsWith('/api/') ? 'no-store' : 'no-cache')
-        }
+        c.header('Cache-Control', hashed && c.res.status === 200
+            ? 'private, max-age=31536000, immutable' : 'no-store')
     })
 
+    app.use('*',async(c,next)=>{
+        const request = c.req.raw
+        const url = new URL(request.url)
+        const origin = request.headers.get('Origin')
+        const ip = request.headers.get('CF-Connecting-IP') || 'local'
+        const denied = async () => {
+            if (!(await c.env.AUTH_LIMIT.limit({key:ip})).success)
+                return c.json({error:'Too many requests'},429)
+            return c.json({error:'Forbidden'},403)
+        }
+        if(origin !== null && origin !== url.origin) return denied()
+        if(url.pathname.startsWith('/api/ingest/')) {
+            if(!(await c.env.INGEST_LIMIT.limit({key:ip})).success)
+                return c.json({error:'Too many requests'},429)
+            const secret = /^Bearer (split_[0-9a-f]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1]
+            if(!secret) return c.json({error:'Unauthorized'},401)
+            // Check revocation and record use in the same statement.
+            const [owner] = await connect(c.env.DB).update(tokens).set({lastUsedAt:Date.now()})
+                .where(and(eq(tokens.hash,await digest(secret)),isNull(tokens.revokedAt)))
+                .returning({athleteId:tokens.athleteId})
+            if(!owner) return c.json({error:'Unauthorized'},401)
+            // M4 handlers must take their owner exclusively from this result.
+            return c.json({error:'Not implemented'},501)
+        }
+        const email = await identify(request,c.env).catch(()=>null)
+        if(!email) return denied()
+        const db = connect(c.env.DB)
+        const [user] = await db.select({athleteId:users.athleteId}).from(users).where(eq(users.email,email))
+        if(!user) return denied()
+        c.set('db',db)
+        c.set('athleteId',user.athleteId)
+        await next()
+    })
     app.get('/api/health', c => {
-        // Binding-only updates can reuse the same isolate.
         const { VERSION: version, COMMIT: commit } = release.parse(c.env)
         return c.json({ status: 'ok', version, commit })
     })
+    app.all('/api/health', c => c.notFound())
+    app.route('/api',api)
     app.all('/api/*', c => c.notFound())
     app.get('*', c => c.env.ASSETS.fetch(c.req.raw))
     return app
