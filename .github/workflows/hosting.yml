@@ -1,0 +1,81 @@
+name: Hosting
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Package the Worker without publishing
+        run: |
+          for target in preview production; do
+            npx wrangler deploy --dry-run --env "$target" \
+              --var "VERSION:$(jq -r .version package.json)" --var "COMMIT:$GITHUB_SHA"
+          done
+      - name: Check the local Worker and bundled frontend
+        run: |
+          node_modules/.bin/wrangler dev --local --env local --port 8787 --no-live-reload &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          base=http://127.0.0.1:8787
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS "$base/api/health" -o health.json
+          jq -e '.status == "ok" and .commit == "local" and (.version | length > 0)' health.json
+          curl -fsS "$base/" | grep 'name="robots" content="noindex'
+          curl -fsS "$base/robots.txt" | grep 'Disallow: /'
+
+  deploy:
+    needs: verify
+    if: >-
+      github.event_name == 'push' ||
+      (vars.ENABLE_PR_PREVIEWS == 'true' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.actor != 'dependabot[bot]')
+    environment: ${{ github.event_name == 'push' && 'production' || 'preview' }}
+    concurrency: deploy-${{ github.ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - name: Publish mock dashboard
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" --jq .object.sha)
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "Skipping superseded commit $GITHUB_SHA"
+            exit 0
+          fi
+          target=(--env production)
+          if [[ -n "$PR_NUMBER" ]]; then
+            target=(--env preview --name "split-dashboard-pr-$PR_NUMBER")
+          fi
+          npx wrangler deploy "${target[@]}" \
+            --var "VERSION:$(jq -r .version package.json)" --var "COMMIT:$GITHUB_SHA"

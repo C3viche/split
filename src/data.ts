@@ -1,5 +1,8 @@
 import { z } from 'zod'
 
+// Avoid the runtime code generation probe under the Worker’s script policy.
+z.config({ jitless: true })
+
 export const SourceSchema = z.enum(['garmin', 'coros', 'fit_upload', 'mock'])
 export const SportSchema = z.enum([
     'road_run', 'track_run', 'trail_run', 'ocr', 'strength', 'cycling', 'swimming', 'hiking',

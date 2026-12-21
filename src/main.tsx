@@ -37,7 +37,7 @@ function App({ provider }: { provider: ProviderAdapter }) {
         <button className="text-btn" onClick={() => { setFailed(false); retry(attempt + 1) }}>Try again</button>
     </div>
     if (!data) return <div className="empty" role="status">Loading training data…</div>
-    return <Dashboard name={APP_NAME} data={data} today={today} />
+    return <Dashboard demo={provider instanceof MockAdapter} name={APP_NAME} data={data} today={today} />
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App provider={new MockAdapter()} /></StrictMode>)
