@@ -1,0 +1,174 @@
+import { useState } from 'react'
+import { Check, ChevronDown, Moon, Search, Sun, Users } from 'lucide-react'
+import type { Athlete, DashboardData, Goal, Group, NormalizedActivity } from './data'
+import { distance, duration, localDay, monday, pace, series, shift, summarize, type Unit } from './metrics'
+import { Avatar, color, formatDay, gain, lengthText, Modal, Segments, sportInfo } from './ui'
+import { Activities } from './Activities'
+import { Comparison, type ChartSettings } from './Chart'
+
+function GroupPicker({ groups, current, choose }: {
+    groups: Group[], current?: Group, choose: (id: string) => void
+}) {
+    const [open, setOpen] = useState(false)
+    const [query, setQuery] = useState('')
+    const results = groups.filter(group => group.name.toLowerCase().includes(query.trim().toLowerCase()))
+    function close() {
+        setOpen(false)
+        setQuery('')
+    }
+    return <>
+        <button className="picker" aria-label="Switch training group" aria-haspopup="dialog"
+            onClick={() => setOpen(true)}>
+            <Users size={18}/><span>{current?.name ?? 'Groups'}</span><ChevronDown size={16}/>
+        </button>
+        {open && <Modal title="Training groups" close={close}>
+            <label className="search"><Search size={17} /><input autoFocus value={query}
+                onChange={event => setQuery(event.target.value)} placeholder="Search groups" aria-label="Search groups" /></label>
+            {results.map(group => <button className="group-option" key={group.id}
+                onClick={() => { choose(group.id); close() }}>
+                {group.name}
+                {current?.id === group.id && <Check size={16}/>}
+                <small>{group.athleteIds.length} {group.athleteIds.length === 1 ? 'athlete' : 'athletes'}</small>
+            </button>)}
+            {!results.length && <p className="empty">No matching groups</p>}
+        </Modal>}
+    </>
+}
+
+function weekly(person: Athlete, sessions: NormalizedActivity[], today: string, goal?: Goal) {
+    const items = sessions.filter(item => item.athleteId === person.id)
+    const start = monday(today)
+    const now = summarize(items.filter(item => localDay(item) >= start))
+    const previous = summarize(items.filter(item =>
+        localDay(item) >= shift(start,-7) && localDay(item) <= shift(today,-7)))
+    const change = now.distanceM == null || previous.distanceM == null ? null : now.distanceM - previous.distanceM
+    return { person, goal, now, change, latest: items[0], trend: series(items,today,14,false) }
+}
+
+type Week = ReturnType<typeof weekly>
+
+function Race({ row, today, unit }: {row: Week, today: string, unit: Unit}) {
+    const { person, goal, now } = row
+    const progress = goal && now.distanceM != null ? Math.round(100 * now.distanceM / goal.weeklyDistanceM) : null
+    const days = goal ? (Date.parse(goal.date) - Date.parse(today)) / 86400000 : null
+    const countdown = days == null ? '' : days === 0 ? 'Today' : days < 0 ? 'Completed' : days + (days === 1 ? ' day' : ' days')
+    return <div className="race">
+        <div className="race-title"><Avatar person={person} />
+            <div><b>{person.name}</b>
+                <small>{goal ? <>{goal.event} · <span className="countdown">{countdown}</span></> : 'No upcoming race'}</small>
+            </div>
+        </div>
+        {goal && <div className="target">
+            <div className="goal-progress" style={{color:color(person)}} title={'Weekly running distance · ' + lengthText(now.distanceM,unit)}>
+                <svg viewBox="0 0 40 40" aria-hidden="true">
+                    <circle cx="20" cy="20" r="17" stroke="var(--line)" />
+                    <circle cx="20" cy="20" r="17" stroke="currentColor" pathLength="100"
+                        strokeDasharray={Math.min(100,progress ?? 0) + ' 100'} />
+                </svg>
+                <span aria-label="Weekly progress">{progress == null ? '—' : progress+'%'}</span>
+            </div>
+            <div><small>Target <b>{goal.target}</b></small>
+                <small>Weekly <b>{distance(goal.weeklyDistanceM,unit).toLocaleString('en-US',{maximumFractionDigits:1})} {unit}</b></small>
+            </div>
+        </div>}
+    </div>
+}
+
+function Trend({row}: {row: Week}) {
+    const values = row.trend.map(point => point.daily.distanceM)
+    const max = Math.max(1,...values.map(value => value ?? 0))
+    const path = values.map((value,i) => {
+        if (value == null) return ''
+        const command = i === 0 || values[i-1] == null ? 'M' : 'L'
+        return command + i * 6 + ' ' + (25 - 22 * value / max)
+    }).join(' ')
+    return <svg viewBox="0 0 78 28" className="trend" aria-label="Running distance, last 14 days" role="img">
+        <path d={path} fill="none" stroke={color(row.person)} strokeWidth="1.9" strokeLinejoin="round"/>
+    </svg>
+}
+
+function SummaryTable({ rows, today, unit }: { rows: Week[], today: string, unit: Unit }) {
+    return <section className="weekly">
+        <div className="between mb-4"><h2>This week</h2><span className="date">
+            {formatDay(monday(today))} – {formatDay(shift(monday(today),6))}</span></div>
+        <table>
+            <thead><tr><th>Athlete</th><th>Run distance</th><th>vs. last week</th><th>Training time</th>
+                <th>Run pace</th><th>Run gain</th><th>Workouts</th><th>Last activity</th><th>14 days</th></tr></thead>
+            <tbody>{rows.map(row => {
+                const {person,now,change,latest} = row
+                const delta = change == null ? null : distance(change,unit)
+                return <tr key={person.id}>
+                    <th scope="row"><span className="flex items-center gap-2.5"><Avatar person={person} />{person.name}</span></th>
+                    <td data-title="Run distance"><b>{lengthText(now.distanceM,unit)}</b></td>
+                    <td data-title="vs. last week">{delta == null ? '—' :
+                        (delta > 0 ? '+' : '') + delta.toFixed(2) + ' ' + unit}</td>
+                    <td data-title="Training time">{duration(now.durationSec)}</td>
+                    <td data-title="Run pace">{now.paceSecPerKm == null ? '—' : pace(now.paceSecPerKm,unit)+' /'+unit}</td>
+                    <td data-title="Run gain">{now.elevationM == null ? '—' : gain(now.elevationM,unit)}
+                        {now.partialElevation && <small> partial</small>}</td>
+                    <td data-title="Workouts">{now.count}</td>
+                    <td data-title="Last activity">{latest ? sportInfo[latest.sport][0] : '—'}
+                        {latest && <small>{formatDay(localDay(latest))}</small>}</td>
+                    <td><Trend row={row}/></td>
+                </tr>
+            })}</tbody>
+        </table>
+        <p className="subnote">Distance change compares the same days last week. Training time includes all sports.</p>
+    </section>
+}
+
+export function Dashboard({name,data,today}: {name: string, data: DashboardData, today: string}) {
+    const groups = data.groups.filter(group => group.athleteIds.includes(data.viewerId))
+    const [groupId, setGroupId] = useState(groups[0]?.id)
+    const [personal, setPersonal] = useState(!groups.length)
+    const [unit, setUnit] = useState<Unit>('km')
+    const [dark, setDark] = useState(false)
+    const [chart, setChart] = useState<ChartSettings>({days:14, metric:'distance', mode:'weekly'})
+    const group = groups.find(group => group.id === groupId)
+    const ids = personal ? [data.viewerId] : group?.athleteIds ?? []
+    const athletes = data.athletes.filter(person => ids.includes(person.id))
+    const items = data.activities.filter(item => ids.includes(item.athleteId) && localDay(item) <= today)
+        .sort((a,b) => Date.parse(b.startTimeUtc) - Date.parse(a.startTimeUtc))
+    const weeks = athletes.map(person => weekly(person,items,today,data.goals.find(goal => goal.athleteId === person.id)))
+    const viewer = data.athletes.find(person => person.id === data.viewerId)!
+    const scope = personal ? 'personal' : 'group-' + groupId
+    return <div className="dashboard" data-theme={dark ? 'dark' : 'light'}>
+        <header>
+            <nav className="between wrap" aria-label="Training views">
+                <div className="flex items-center min-w-0">
+                    <div className="brand">
+                        <svg viewBox="0 0 36 32" width="34" height="32" aria-hidden="true" fill="currentColor">
+                            <path d="M12 2h24l-5 8H16l-4 6H3zM6 22h15l4-6h9l-9 14H1z"/>
+                        </svg>{name}
+                    </div>
+                    <GroupPicker groups={groups} current={personal ? undefined : group}
+                        choose={id => { setGroupId(id); setPersonal(false) }}/>
+                </div>
+                <div className="flex items-center gap-3 preferences">
+                    <Segments label="Distance units" options={[[ 'km','km'],['mi','mi']] as const} selected={unit} select={setUnit}/>
+                    <button className="icon" aria-label={dark ? 'Light theme' : 'Dark theme'} onClick={() => setDark(!dark)}>
+                        {dark ? <Sun size={19}/> : <Moon size={19}/>}
+                    </button>
+                    <button className="personal" aria-label="My training" aria-pressed={personal}
+                        onClick={() => setPersonal(!personal || !group)}><Avatar person={viewer}/><span>My training</span></button>
+                </div>
+            </nav>
+        </header>
+        <main className="wrap">
+            <div className="between page-title"><h1>{personal ? 'My training' : 'Training overview'}</h1>
+                <span className="date">{formatDay(today,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</span>
+            </div>
+            {athletes.length ? <>
+                <section aria-label="Race and weekly goals" className="races">
+                    {weeks.map(row => <Race key={row.person.id} row={row} today={today} unit={unit}/>)}
+                </section>
+                <Comparison key={scope} athletes={athletes} items={items} today={today} unit={unit}
+                    settings={chart} update={setChart}/>
+                <SummaryTable rows={weeks} today={today} unit={unit}/>
+                <Activities key={'activities-' + scope} athletes={athletes}
+                    items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
+            </> : <div className="empty">No athletes in this view.</div>}
+            <footer>Sample data · Last 28 days</footer>
+        </main>
+    </div>
+}

@@ -1,0 +1,121 @@
+import { z } from 'zod'
+
+export const SourceSchema = z.enum(['garmin', 'coros', 'fit_upload', 'mock'])
+export const SportSchema = z.enum([
+    'road_run', 'track_run', 'trail_run', 'ocr', 'strength', 'cycling', 'swimming', 'hiking',
+])
+export type Sport = z.infer<typeof SportSchema>
+
+const id = z.string().min(1)
+const measurement = z.number().nonnegative()
+const positive = z.number().positive()
+
+export const AthleteSchema = z.object({
+    id,
+    name: z.string().min(1),
+    specialty: z.string().min(1),
+    colorIndex: z.int().nonnegative(),
+    source: SourceSchema,
+})
+export type Athlete = z.infer<typeof AthleteSchema>
+
+export const GroupSchema = z.object({
+    id,
+    name: z.string().min(1),
+    athleteIds: z.array(id),
+})
+export type Group = z.infer<typeof GroupSchema>
+
+export const GoalSchema = z.object({
+    athleteId: id,
+    event: z.string().min(1),
+    date: z.iso.date(),
+    target: z.string().min(1),
+    weeklyDistanceM: positive,
+})
+export type Goal = z.infer<typeof GoalSchema>
+
+export const LapSchema = z.object({
+    distanceM: measurement,
+    durationSec: positive,
+    avgHr: positive.optional(),
+})
+export type Lap = z.infer<typeof LapSchema>
+
+export const StreamSampleSchema = z.object({
+    elapsedSec: measurement,
+    hr: positive.optional(),
+    speedMps: measurement.optional(),
+    altitudeM: z.number().optional(),
+    cadence: measurement.optional(),
+    powerW: measurement.optional(),
+})
+export type StreamSample = z.infer<typeof StreamSampleSchema>
+
+export const DailyMetricsSchema = z.object({
+    athleteId: id,
+    date: z.iso.date(),
+    restingHr: positive.optional(),
+    hrvMs: measurement.optional(),
+    sleepSec: measurement.optional(),
+    vo2Max: positive.optional(),
+})
+export type DailyMetrics = z.infer<typeof DailyMetricsSchema>
+
+export const NormalizedActivitySchema = z.object({
+    id,
+    athleteId: id,
+    source: SourceSchema,
+    sport: SportSchema,
+    startTimeUtc: z.iso.datetime(),
+    tzOffsetMinutes: z.int().min(-720).max(840),
+    durationSec: positive,
+    distanceM: measurement.optional(),
+    elevationGainM: measurement.optional(),
+    elevationLossM: measurement.optional(),
+    avgHr: positive.optional(),
+    maxHr: positive.optional(),
+    avgCadence: positive.optional(),
+    avgPaceSecPerKm: positive.optional(),
+    laps: z.array(LapSchema).optional(),
+    streams: z.array(StreamSampleSchema).optional(),
+}).refine(activity => activity.sport === 'strength' || activity.distanceM !== undefined, {
+    path: ['distanceM'],
+    message: 'Distance is required except for strength sessions',
+})
+export type NormalizedActivity = z.infer<typeof NormalizedActivitySchema>
+
+export const DashboardDataSchema = z.object({
+    athletes: z.array(AthleteSchema),
+    groups: z.array(GroupSchema),
+    goals: z.array(GoalSchema),
+    activities: z.array(NormalizedActivitySchema),
+    viewerId: id,
+}).refine(data => {
+    const roster = new Set(data.athletes.map(athlete => athlete.id))
+    return roster.has(data.viewerId)
+        && data.groups.every(group => group.athleteIds.every(member => roster.has(member)))
+        && data.goals.every(goal => roster.has(goal.athleteId))
+        && data.activities.every(activity => roster.has(activity.athleteId))
+}, 'Unknown athlete reference')
+export type DashboardData = z.infer<typeof DashboardDataSchema>
+
+/** The dashboard requests a viewer-relative window from a single provider. */
+export interface ProviderAdapter {
+    load(today: string): Promise<DashboardData>
+}
+
+abstract class PendingAdapter implements ProviderAdapter {
+    load: ProviderAdapter['load'] = async () => {
+        throw new Error('not implemented')
+    }
+}
+
+/** Will normalize workouts and health summaries from the Garmin Personal API. */
+export class GarminPersonalAdapter extends PendingAdapter {}
+
+/** Will map COROS MCP tool results to the common activity format. */
+export class CorosMcpAdapter extends PendingAdapter {}
+
+/** Will decode uploaded FIT files into session summaries and optional laps and samples. */
+export class FitUploadAdapter extends PendingAdapter {}

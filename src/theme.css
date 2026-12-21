@@ -1,0 +1,250 @@
+@import "tailwindcss";
+
+:root {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+}
+.dashboard {
+    --ink: #162231;
+    --muted: #58697b;
+    --surface: #fff;
+    --soft: #f1f5f7;
+    --line: #dfe6ec;
+    --accent: #005e56;
+    --tint: #def6ee;
+    --mark: #00816f;
+    --athlete-0: #087e75;
+    --athlete-1: #7254ce;
+    --athlete-2: #ce5728;
+    --athlete-3: #2570d1;
+    --athlete-4: #bb387d;
+    --athlete-5: #88701b;
+    --swim: #007893;
+    --hike: #64802c;
+    --shadow: 0 8px 32px #12263925;
+    color: var(--ink);
+    background: var(--surface);
+    min-height: 100dvh;
+    line-height: 1.45;
+    color-scheme: light;
+}
+.dashboard[data-theme=dark] {
+    --ink: #f1f5f9;
+    --muted: #abbac8;
+    --surface: #111921;
+    --soft: #1e2b38;
+    --line: #2d3b49;
+    --accent: #83e2c3;
+    --tint: #193933;
+    --mark: #58d6b1;
+    --athlete-0: #4ad2b4;
+    --athlete-1: #b197fe;
+    --athlete-2: #ff985f;
+    --athlete-3: #78b6ff;
+    --athlete-4: #ff92c8;
+    --athlete-5: #e4c35d;
+    --swim: #69dbea;
+    --hike: #b4d77c;
+    --shadow: 0 10px 34px #0005;
+    color-scheme: dark;
+}
+.road_run { color: var(--athlete-0) }
+.track_run { color: var(--athlete-3) }
+.trail_run { color: var(--athlete-2) }
+.strength { color: var(--athlete-1) }
+.ocr { color: var(--athlete-4) }
+.cycling { color: var(--athlete-5) }
+.swimming { color: var(--swim) }
+.hiking { color: var(--hike) }
+::selection { background: var(--tint); color: var(--accent) }
+button, select { cursor: pointer }
+button:disabled { cursor: default }
+:focus-visible { outline: 3px solid var(--athlete-3); outline-offset: 3px }
+button, input, select { font-family: inherit }
+button { transition: background .15s, color .15s }
+select {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: .875rem;
+}
+.between { display: flex; justify-content: space-between; align-items: center }
+.wrap { width: min(1240px, 91%); margin-inline: auto }
+header { border-bottom: 1px solid var(--line) }
+nav { min-height: 72px }
+.brand, .picker, .personal, .group-option, .search, .icon, .options, .keys, .keys button, .tabs, .race-title, .target {
+    display: flex;
+    align-items: center;
+}
+.brand { font-weight: 830; font-size: 1.8rem; letter-spacing: -.04em; gap: 7px; font-style: italic }
+.brand svg { color: var(--mark) }
+.brand::after { content: ''; margin-inline: 18px 10px; height: 25px; width: 1px; background: var(--line) }
+.picker, .personal { font-size: .94rem; font-weight: 600; gap: 10px; padding: 7px 10px; border-radius: 8px }
+.picker { min-width: 0 }
+.picker span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.picker svg { color: var(--muted); flex: none }
+.icon { justify-content: center; width: 38px; height: 38px; border-radius: 50% }
+.personal { font-size: .875rem }
+.icon:hover, .picker:hover, .personal:hover, .group-option:hover, .text-btn:hover { background: var(--soft) }
+.personal[aria-pressed=true] { background: var(--tint); color: var(--accent) }
+.avatar {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background-image: url('./team.png');
+    background-size: 300% 200%;
+}
+.avatar.fallback { background: var(--soft) }
+h1, h2, h3 { font-weight: 650; line-height: 1.2; letter-spacing: -.03em }
+h1 { font-size: clamp(1.7rem, 2.3vw, 2.1rem) }
+h2 { font-size: 1.32rem }
+.page-title { margin: 33px 0 24px }
+.date, small, .subnote, footer, .inspection { color: var(--muted); font-size: .875rem }
+small { font-size: .8125rem }
+.races { display: flex; gap: 0; overflow: auto; padding-bottom: 6px; scroll-snap-type: x proximity; scrollbar-width: thin }
+.race { flex: 1 0 224px; padding: 0 26px; border-left: 1px solid var(--line); scroll-snap-align: start }
+.race:first-child { border-left: 0; padding-left: 0 }
+.race:last-child { padding-right: 0 }
+.race:only-child { display: flex; align-items: center; gap: 34px }
+.race:only-child .target { margin-top: 0 }
+.race-title, .target { gap: 12px }
+.race-title .avatar { width: 40px }
+.race-title b { font-weight: 640; letter-spacing: -.018em }
+.race small { display: block; font-size: .875rem }
+.countdown { white-space: nowrap }
+.target { margin-top: 13px }
+.target > div:last-child { display: flex; flex-direction: column }
+.target small { display: flex; gap: 6px; justify-content: space-between; font-size: .82rem }
+.target b { font-weight: 570; color: var(--ink) }
+.goal-progress { position: relative; width: 42px; aspect-ratio: 1; display: grid; place-items: center; flex: none }
+.goal-progress svg { position: absolute; inset: 0; transform: rotate(-90deg); stroke-width: 3; fill: none }
+.goal-progress span { font-size: .75rem; letter-spacing: -.03em; color: var(--ink); font-weight: 620 }
+.comparison { margin-top: 25px; position: relative; border: 1px solid var(--line); border-radius: 14px; padding: 0 24px 18px }
+.tools { border-bottom: 1px solid var(--line); gap: 10px }
+.tabs { gap: 25px }
+.tabs button { color: var(--muted); font-weight: 570; padding: 20px 0; border-bottom: 2px solid transparent; margin-bottom: -1px }
+.tabs button[aria-pressed=true] { color: var(--ink); border-color: var(--mark) }
+.options { gap: 13px }
+.segments { display: inline-flex; gap: 2px; border-radius: 8px; background: var(--soft); padding: 3px }
+.segments button, .keys button { padding: 5px 11px; min-height: 30px; font-weight: 570; font-size: .85rem; color: var(--muted); border-radius: 6px }
+.segments button:hover, .tabs button:hover { color: var(--accent) }
+.segments button[aria-pressed=true] { color: var(--ink); box-shadow: 0 1px 3px #0c203919; background: var(--surface) }
+.filters { padding: 17px 0 14px; flex-wrap: wrap; gap: 12px }
+.keys { flex-wrap: wrap; gap: 8px }
+.keys button { gap: 7px; border: 1px solid var(--line); border-radius: 20px; color: var(--ink) }
+.keys button:hover { background: var(--soft) }
+.keys button[aria-pressed=false] { color: var(--muted); text-decoration: line-through }
+.keys button[aria-pressed=false] span { opacity: .35 }
+.date span { padding-left: 10px; margin-left: 4px; border-left: 1px solid var(--line) }
+.plot { height: clamp(230px, 28vh, 330px); position: relative; margin-left: -6px }
+.plot text.recharts-cartesian-axis-tick-value { font-size: .79rem; fill: var(--muted) }
+.probe { position: absolute; inset: 12px 23px 32px 54px; cursor: crosshair; touch-action: pan-y }
+.probe span { position: absolute; inset-block: 0; border-left: 1px dashed var(--muted) }
+.inspection {
+    position: absolute;
+    top: 72px;
+    left: 12px;
+    background: var(--surface);
+    border-radius: 12px;
+    padding: 14px 18px;
+    box-shadow: var(--shadow);
+    pointer-events: none;
+    width: 320px;
+    z-index: 2;
+}
+.inspection[data-right=true] { left: auto; right: 12px }
+.inspection > div + div { margin-top: 10px }
+.inspection b, .inspection strong { color: var(--ink) }
+.inspection button { display: none }
+.weekly { margin: 33px 0 39px }
+.weekly table { width: 100%; text-align: right; font-size: .91rem }
+.weekly thead th { color: var(--muted); font-size: .835rem; padding-bottom: 10px; font-weight: 500 }
+.weekly th:first-child { text-align: left }
+.weekly tbody tr { border-block: 1px solid var(--line) }
+.weekly tbody th { font-weight: 600; padding: 14px 0 }
+.weekly td small { display: block; font-size: .78rem }
+.trend { width: 78px; margin-left: auto; overflow: visible }
+.subnote, footer { margin-top: 12px; font-size: .81rem }
+footer { padding: 30px 0; text-align: center }
+.empty { padding: 32px 12px; display: grid; place-items: center; gap: 10px }
+.text-btn { color: var(--accent); padding: 9px 15px; border-radius: 8px; font-size: .9rem; font-weight: 600 }
+dialog { margin: auto; width: min(92vw,520px); background: var(--surface); color: var(--ink); border-radius: 16px; box-shadow: var(--shadow); max-height: 88dvh }
+dialog::backdrop { background: #101d2c77 }
+.modal-body { padding: 22px }
+body:has(dialog[open]) { overflow: hidden }
+.search { margin: 15px 0; padding: 10px; border: 1px solid var(--line); gap: 10px; border-radius: 8px }
+.search input { flex: 1; min-width: 0 }
+.group-option { gap: 8px; width: 100%; text-align: left; padding: 12px; border-radius: 8px; font-weight: 550 }
+.group-option small { margin-left: auto }
+@media (max-width: 1020px) {
+    .wrap { width: 94% }
+    .weekly table { font-size: .84rem }
+    .weekly thead th { max-width: 78px }
+    .trend { width: 58px }
+    .race { padding-inline: 14px; flex-basis: 210px }
+    .options { gap: 6px }
+    .tabs { gap: 15px }
+}
+@media (max-width: 840px) {
+    .weekly table, .weekly tbody { display: block }
+    .weekly thead { display: none }
+    .weekly tbody { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px }
+    .weekly tbody tr { display: grid; grid-template-columns: repeat(3,1fr); gap: 13px 6px; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 12px }
+    .weekly tbody th { grid-column: span 2; padding: 0 }
+    .weekly td::before { content: attr(data-title); display: block; font-size: .78rem; color: var(--muted); margin-bottom: 2px }
+    .weekly td:nth-last-child(2) { grid-column: span 3; display: flex; align-items: center; gap: 8px }
+    .weekly td:last-child { grid-area: 1/3 }
+    .weekly td small { display: inline }
+    .trend { width: 78px }
+    .tools { flex-wrap: wrap; padding-bottom: 12px }
+    .options { width: 100%; justify-content: space-between }
+    .preferences .personal span:last-child { display: none }
+}
+@media (max-width: 840px), (any-pointer: coarse) {
+    .inspection { position: static; width: 100%; pointer-events: auto; box-shadow: none; background: var(--soft); margin-top: 14px }
+    .inspection button { display: block; padding: 5px }
+}
+@media (max-width: 640px) {
+    .wrap { width: calc(100% - 32px) }
+    nav { min-height: 62px }
+    .brand { font-size: 1.32rem; gap: 3px }
+    .brand svg { width: 24px }
+    .brand::after { margin: 0 6px }
+    .picker { gap: 3px; font-size: .84rem; padding: 8px 0 }
+    .picker > svg:first-child { display: none }
+    .preferences { gap: 1px }
+    .icon { width: 32px }
+    .personal { padding: 3px }
+    .personal .avatar { width: 26px }
+    .page-title { margin: 20px 0; display: block }
+    .page-title .date { display: block; margin-top: 6px }
+    .race { flex-basis: max(50%,170px); padding-inline: 7px }
+    .race-title { min-height: 50px; align-items: flex-start }
+    .target { margin-top: 4px }
+    .race-title, .target { gap: 6px }
+    .race-title .avatar, .goal-progress { width: 36px }
+    .race small { font-size: .77rem }
+    .race-title b { font-size: .92rem }
+    .race:only-child { gap: 12px; justify-content: space-between }
+    .comparison { padding: 0 12px 12px; margin-top: 16px }
+    .tabs { width: 100%; justify-content: space-around; gap: 6px }
+    .tabs button { padding: 15px 0 12px; font-size: .94rem }
+    .segments button { padding-inline: 7px; font-size: .79rem }
+    .keys { gap: 4px }
+    .keys button { font-size: .8rem; padding-inline: 7px; gap: 4px }
+    .filters { padding: 12px 0 8px }
+    .date { font-size: .8rem }
+    .plot { height: 202px; margin-inline: -12px -6px }
+    .weekly { margin: 28px 0 }
+    .weekly tbody { grid-template-columns: 1fr }
+    .weekly tbody tr { gap: 12px 4px }
+    .modal-body { padding: 16px }
+}
+@media (prefers-reduced-motion: reduce) {
+    button { transition: none }
+}
