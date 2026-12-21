@@ -3,7 +3,7 @@ import { createApp } from './app'
 
 const metadata = { VERSION: '0.1.0', COMMIT: 'a'.repeat(40) }
 const app = createApp(metadata)
-const assets = { ASSETS: { fetch: async (req: Request) =>
+const assets = { ...metadata, ASSETS: { fetch: async (req: Request) =>
     new URL(req.url).pathname === '/assets/missing-12345678.js'
         ? new Response(null, {status:404}) : new Response('static') } }
 
@@ -38,4 +38,10 @@ it('reserves immutable caching for successful fingerprinted assets', async () =>
     for (const path of ['/', '/assets/missing-12345678.js', '/assets/team.png', '/robots.txt', '/api/health'])
         expect(await cache(path)).not.toContain('immutable')
     expect(await cache('/api/health')).toBe('no-store')
+})
+
+it('reads current release bindings even when the runtime reuses an isolate', async () => {
+    const updated = {...assets, VERSION:'0.2.0', COMMIT:'b'.repeat(40)}
+    const result = await app.request('/api/health', {}, updated)
+    expect(await result.json()).toEqual({status:'ok', version:updated.VERSION, commit:updated.COMMIT})
 })

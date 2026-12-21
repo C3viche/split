@@ -23,8 +23,8 @@ const policy = [
 ].join('; ')
 
 export function createApp(env: unknown) {
-    const { VERSION: version, COMMIT: commit } = release.parse(env)
-    const app = new Hono<{ Bindings: Pick<Bindings, 'ASSETS'> }>()
+    release.parse(env)
+    const app = new Hono<{ Bindings: Bindings }>()
 
     app.use('*', async (c, next) => {
         await next()
@@ -41,7 +41,11 @@ export function createApp(env: unknown) {
         }
     })
 
-    app.get('/api/health', c => c.json({ status: 'ok', version, commit }))
+    app.get('/api/health', c => {
+        // Binding-only updates can reuse the same isolate.
+        const { VERSION: version, COMMIT: commit } = release.parse(c.env)
+        return c.json({ status: 'ok', version, commit })
+    })
     app.all('/api/*', c => c.notFound())
     app.get('*', c => c.env.ASSETS.fetch(c.req.raw))
     return app

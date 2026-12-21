@@ -36,7 +36,7 @@ Each eligible PR deploys to `split-dashboard-pr-N` using the preview config. The
 
 ## Runtime secrets
 
-M2 requires none. For a future Worker-only secret, update its binding type and validation, then use the interactive prompt, for example `npx wrangler secret put SECRET_NAME --env production`. For a preview use the preview account and add `--env preview --name split-dashboard-pr-N` instead of the production flag. Setting a secret can immediately publish a new version. Never use a VITE_ prefix for secrets. Provider keys stay with the individual importers.
+M2 requires none. For a future Worker-only secret, update its binding type and validation, then use the interactive prompt, for example `npx wrangler secret put SECRET_NAME --env production`. For a preview use the preview account and specify only `--name split-dashboard-pr-N` instead of the production flag. Setting a secret can immediately publish a new version. Never use a VITE_ prefix for secrets. Provider keys stay with the individual importers.
 
 ## Rollback
 
