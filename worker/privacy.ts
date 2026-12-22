@@ -51,3 +51,19 @@ export function project(input: DashboardData, viewerId: string, policies: Policy
         dailyMetrics: data.dailyMetrics?.filter(d => d.athleteId === viewerId || detailed.get(d.athleteId)?.shareHealthMetrics),
     })
 }
+
+// Keep breaks at each excluded point, including intermediate returns home.
+export function segments(points:Point[],radiusM:number) {
+    if(!points.length) return []
+    const ends=[points[0],points[points.length-1]].map(p=>({...p,radiusM}))
+    const result:Point[][]=[]
+    let part:Point[]=[]
+    for(const point of points) {
+        if(ends.some(end=>inside(point,end))) part=[]
+        else {
+            part.push(point)
+            if(part.length===2) result.push(part)
+        }
+    }
+    return result
+}

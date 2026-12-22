@@ -20,3 +20,12 @@ export async function database(live=true) {
 
 export const allow = {limit:async()=>({success:true})}
 export const metadata = { VERSION: '0.1.0', COMMIT: 'a'.repeat(40) }
+
+export async function bucket(){
+    const mf = new Miniflare({workers:[{config:{
+        name:'objects',compatibilityDate:'2026-12-01',env:{STREAMS:{type:'r2',name:'streams'}},
+        manifest:{mainModule:'index.js',modulesRoot:'/',modules:{'index.js':{type:'esm',contents:'export default {}'}}},
+    }}]})
+    afterAll(()=>mf.dispose())
+    return mf.getR2Bucket('STREAMS')
+}

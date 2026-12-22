@@ -5,7 +5,7 @@ import { distance, duration, isRun, localDay, pace, type Unit } from './metrics'
 import { Avatar, formatDay, gain, lengthText, Modal, sportInfo, SportLabel } from './ui'
 
 const pageSize = 10
-const sources = { garmin: 'Garmin', coros: 'COROS', fit_upload: 'FIT upload', mock: 'Sample data' }
+const sources = { garmin: 'Garmin', coros: 'COROS', gpx_upload: 'GPX upload', fit_upload: 'FIT upload', mock: 'Sample data' }
 
 function averagePace(item: NormalizedActivity, unit: Unit) {
     if (item.sport === 'strength') return null

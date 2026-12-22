@@ -38,7 +38,7 @@ function schedule(week: number): Record<string, Session[][]> {
             [road(week === 1 ? 9_000 : 12_000)], [], [road(8_000)], [road(long)],
         ],
         eli: [
-            [road(7_000)], [], [road(9_000 + week * 1_000)], week % 2 ? [['cycling', 24_000]] : [],
+            [road(7_000)], week === 0 ? [['unknown', 3000]] : [], [road(9_000 + week * 1_000)], week % 2 ? [['cycling', 24_000]] : [],
             [road(8_000)], [road(5_000)], [road(16_000 + week * 2_000)],
         ],
         zoe: [
@@ -61,7 +61,7 @@ function schedule(week: number): Record<string, Session[][]> {
 const roadPace: Record<string, number> = { mia: 289, eli: 327, zoe: 334, dev: 280, leah: 320, noah: 298 }
 const paceSecPerKm: Record<Exclude<Sport, 'strength' | 'road_run'>, number> = {
     track_run: 228, trail_run: 377, ocr: 521,
-    cycling: 142, swimming: 1_170, hiking: 806,
+    cycling: 142, swimming: 1_170, hiking: 806, unknown: 360,
 }
 
 function splits(distanceM: number, pace: number, track: boolean): Lap[] {
