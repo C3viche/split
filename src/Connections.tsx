@@ -1,0 +1,153 @@
+import {useEffect,useRef,useState} from 'react'
+import {FileUp,Watch} from 'lucide-react'
+import {z} from 'zod'
+import {loadConnections,update,upload,workout} from './client'
+import {Modal,sportInfo} from './ui'
+import {Workout} from './Activities'
+import {duration,localDay,type Unit} from './metrics'
+import type {Athlete,NormalizedActivity} from './data'
+
+type Outcome={file:string,label:string,id?:string}
+const labels:Record<string,string>={created:'Imported',updated:'Updated',duplicate:'Already imported',
+    review:'Needs review',rejected:'Check workout format and timing'}
+const states:Record<string,string>={checking:'Checking…',partial:'Some details pending',delayed:'Delayed',
+    reconnect:'Reconnect required',ready:'Waiting for first check',current:'Connected',empty:'No workouts found',confirm:'Confirm account'}
+function describe(a:NormalizedActivity){
+    return [sportInfo[a.sport][0],localDay(a),duration(a.durationSec),a.source].join(' · ')
+}
+
+export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:boolean}){
+    const [open,setOpen]=useState(()=>typeof location!=='undefined'&&location.search.includes('connection='))
+    const [accounts,setAccounts]=useState<Awaited<ReturnType<typeof loadConnections>>>()
+    const [busy,setBusy]=useState(false)
+    const [secret,setSecret]=useState('')
+    const [health,setHealth]=useState(false)
+    const [zone,setZone]=useState(Intl.DateTimeFormat().resolvedOptions().timeZone)
+    const [results,setResults]=useState<Outcome[]>([])
+    const [selected,setSelected]=useState<NormalizedActivity>()
+    const [message,setMessage]=useState('')
+    const files=useRef<HTMLInputElement>(null)
+    const [revision,setRevision]=useState(0)
+    useEffect(()=>{
+        if(!open)return
+        let active=true
+        const status=new URLSearchParams(location.search).get('connection')
+        if(status)history.replaceState({},'',location.pathname)
+        async function refresh(){
+            try{
+                const data=await loadConnections()
+                if(active){
+                    setAccounts(data)
+                    if(status==='failed'||status==='cancelled')setMessage('Connection did not finish. You can try again.')
+                }
+            }catch{if(active)setMessage('Unable to check accounts. Refresh to sign in again.')}
+        }
+        void refresh()
+        const timer=setInterval(refresh,15000)
+        return ()=>{active=false;clearInterval(timer)}
+    },[open,revision])
+    function changed(){
+        setRevision(r=>r+1)
+        window.dispatchEvent(new Event('split-refresh'))
+    }
+    async function action(path:string,body:object){
+        setBusy(true)
+        setMessage('')
+        try{
+            const result=await update(viewer.id,path,body)
+            if(path==='coros/start'){
+                const url=new URL(z.object({url:z.url()}).parse(result).url)
+                if(url.origin!=='https://mcpus.coros.com')throw Error()
+                location.assign(url)
+                return
+            }
+            if(path==='tokens')setSecret(z.object({token:z.string()}).parse(result).token)
+            if(z.object({revoked:z.literal(false)}).safeParse(result).success)setMessage('Disconnected here. Remove the authorization in COROS too.')
+            if(path==='coros/sync')setMessage('Check requested. Please allow a minute between checks.')
+            if(path.includes('/revoke'))setMessage('Disable the personal Worker and revoke your key at Garmin.')
+            changed()
+        }catch{setMessage('Could not confirm this change. Check the connection and try again.')}
+        finally{setBusy(false)}
+    }
+    async function submit(input:FileList){
+        const list=Array.from(input)
+        if(!list.length||busy)return
+        if(list.length>10){setMessage('Choose up to 10 files at a time.');return}
+        setBusy(true)
+        setResults([])
+        for(const [i,file] of list.entries()){
+            setMessage('Importing '+(i+1)+' of '+list.length+'…')
+            try{
+                if(file.size>10*1024*1024)throw Error()
+                const response=await upload(viewer.id,file,zone)
+                setResults(old=>[...old,...response.results.map(r=>({file:file.name,label:labels[r.status],id:r.status==='review'?undefined:r.id}))])
+            }catch{
+                setResults(old=>[...old,{file:file.name,label:file.size>10485760?'Over 10 MiB':'Check file format, timestamps and time zone. Retry after signing in.'}])
+            }
+        }
+        setMessage('Import finished')
+        setBusy(false)
+        changed()
+    }
+    const garmin=accounts?.connections.find(x=>x.source==='garmin')
+    const coros=accounts?.connections.find(x=>x.source==='coros')
+    return <>
+        <div className={first?'connect-start':'connect-link'}>
+            {first&&<div><h2>Bring in your workouts</h2><p>Sync a watch or add a recording from a previous session.</p></div>}
+            <button onClick={()=>setOpen(true)}><Watch size={16}/>{first?'Connect a watch':'Connected accounts'}</button>
+            <button onClick={()=>{setOpen(true);requestAnimationFrame(()=>files.current?.focus())}}><FileUp size={16}/>Upload files</button>
+        </div>
+        {selected?<Workout item={selected} unit={unit} person={viewer} close={()=>setSelected(undefined)}/>:
+        open&&<Modal title="Connected accounts" close={()=>{setSecret('');setOpen(false)}}>
+            <div className="privacy connections">
+                <p>Import up to 30 days of workouts, then check every 30 minutes. Imports follow your current privacy settings.</p>
+                <p role="status">{message}</p>
+                <fieldset disabled={busy}>
+                    {accounts&&<label><input type="checkbox" checked={health} onChange={e=>setHealth(e.target.checked)}/>Include available daily health data on new connections</label>}
+                    {accounts?.connections.map(link=><section key={link.id}>
+                        <h3>{link.source==='coros'?'COROS':'Garmin'}</h3>
+                        <p>{states[link.state]} · {link.health?'Workouts and daily health':'Workouts only'}</p>
+                        {link.checked&&<p>Last checked {new Date(link.checked).toLocaleString()}
+                            {Date.now()-link.checked>48*3600000?' · No recent sync':''}</p>}
+                        {link.source==='coros'&&link.state==='confirm'&&<p>Confirm that you signed in to your own COROS account to start importing.</p>}
+                        {link.source==='coros'&&link.state!=='reconnect'&&
+                            <button disabled={link.state==='checking'} onClick={()=>action(link.state==='confirm'?'coros/confirm':'coros/sync',{id:link.id})}>
+                                {link.state==='confirm'?'Confirm and import':'Sync now'}</button>}
+                        <button onClick={()=>{
+                            if(confirm('Stop imports? Existing workouts and sharing will stay in Split.'))
+                                void action(link.source==='coros'?'coros/disconnect':'tokens/'+link.id+'/revoke',{id:link.source==='coros'?link.id:undefined})
+                        }}>Disconnect</button>
+                    </section>)}
+                    {accounts&&!coros&&<section><h3>COROS</h3>
+                        <p>Authorize workouts and FIT downloads. COROS may also grant write access. Split only reads your data.</p>
+                        {accounts.coros?<button className="primary" onClick={()=>action('coros/start',{health})}>Connect COROS</button>:<small>Automatic sync is awaiting setup. You can upload files below.</small>}
+                    </section>}
+                    {accounts&&!garmin&&<section><h3>Garmin</h3>
+                        <p>Keep your Garmin key in your personal Worker. Only its separate Split token goes here.</p>
+                        {accounts.garmin?<button onClick={()=>action('tokens',{source:'garmin',label:'Personal Garmin importer',health})}>Create importer token</button>:
+                            <small>Personal importer is disabled. You can upload files below.</small>}
+                    </section>}
+                    {secret&&<div><p>Save this once in the personal Worker as SPLIT_TOKEN.</p><code>{secret}</code>
+                        <button onClick={()=>setSecret('')}>Saved</button></div>}
+                    <section onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void submit(e.dataTransfer.files)}}>
+                        <h3>Upload files</h3>
+                        <label>Time zone at recording<input value={zone} onChange={e=>setZone(e.target.value)}/></label>
+                        <label className="drop">Drop FIT or timed GPX files here · 10 files, 10 MiB each
+                            <input type="file" ref={files} multiple accept=".fit,.gpx" onChange={e=>{
+                                if(e.target.files)void submit(e.target.files)
+                                e.target.value=''
+                            }}/></label>
+                        {results.map((r,i)=><div className="token" key={i}>{r.file} · {r.label}
+                            {r.id&&<button onClick={()=>workout(r.id!).then(setSelected).catch(()=>setMessage('Workout unavailable'))}>View workout</button>}
+                        </div>)}
+                    </section>
+                    {accounts?.review.map(({activity,matches})=><section key={activity.id}>
+                        <h3>Possible duplicate</h3><p>{describe(activity)} is private and excluded from totals until you decide.</p>
+                        {matches.map(m=><p key={m.id}>{describe(m)} <button onClick={()=>action('review',{id:activity.id,target:m.id})}>Same workout</button></p>)}
+                        <button onClick={()=>action('review',{id:activity.id,target:null})}>Keep separate</button>
+                    </section>)}
+                </fieldset>
+            </div>
+        </Modal>}
+    </>
+}

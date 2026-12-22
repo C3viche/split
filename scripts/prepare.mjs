@@ -9,5 +9,10 @@ const { SPLIT_D1_ID, ACCESS_AUD, ACCESS_ISSUER } = z.object({
 }).parse(process.env)
 const target = config.env.production
 target.d1_databases[0].database_id = SPLIT_D1_ID
-target.vars = {ACCESS_AUD,ACCESS_ISSUER}
+const {GARMIN_ENABLED,COROS_CLIENT_ID,SPLIT_ORIGIN}=process.env
+target.vars = {ACCESS_AUD,ACCESS_ISSUER,GARMIN_ENABLED:GARMIN_ENABLED==='1'?'1':'0'}
+if(COROS_CLIENT_ID){
+    target.vars.COROS_CLIENT_ID=z.string().max(256).parse(COROS_CLIENT_ID)
+    target.vars.SPLIT_ORIGIN=z.string().regex(/^https:\/\/[a-z0-9.-]+$/).parse(SPLIT_ORIGIN)
+}
 writeFileSync('wrangler.release.json',JSON.stringify(config,null,2))

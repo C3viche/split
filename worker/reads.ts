@@ -36,7 +36,7 @@ reads.get('/dashboard',async c=>{
     if(results.length>2000)return c.json({error:'Window too large'},413)
     const daily=await db.prepare('SELECT data FROM daily WHERE '+clause).bind(...args).all<{data:string}>()
     const data=DashboardDataSchema.parse({
-        viewerId:viewer,groups,athletes:members.map(({id,name},colorIndex)=>({id,name,colorIndex})),
+        viewerId:viewer,groups,athletes:members.map(({id,name},colorIndex)=>({id,name,colorIndex:colorIndex+6})),
         goals:members.flatMap(m=>m.goal?[GoalSchema.parse({...JSON.parse(m.goal),athleteId:m.id})]:[]),
         activities:results.map(a=>JSON.parse(a.summary)),dailyMetrics:daily.results.map(d=>JSON.parse(d.data)),
     })

@@ -64,6 +64,9 @@ jobs:
           SPLIT_D1_ID: ${{ vars.SPLIT_D1_ID }}
           ACCESS_ISSUER: ${{ vars.ACCESS_ISSUER }}
           ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+          GARMIN_ENABLED: ${{ vars.GARMIN_ENABLED }}
+          COROS_CLIENT_ID: ${{ vars.COROS_CLIENT_ID }}
+          SPLIT_ORIGIN: ${{ vars.SPLIT_ORIGIN }}
         run: node scripts/prepare.mjs
       - name: Publish protected dashboard
         env:

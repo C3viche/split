@@ -10,11 +10,9 @@ Complete this before merging M3. The currently deployed M2 Worker serves public 
 4. Open that application → **Edit → Additional settings**. Copy **Application Audience (AUD) Tag**. Use the organization issuer in the form `https://TEAM.cloudflareaccess.com` without a trailing slash. The Worker validates RS256 against the team's rotating keys, issuer, audience, expiration and identity, then looks up the email in D1. [JWT verification](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
 5. Check all hostnames under **Workers & Pages → split-dashboard → Settings → Domains & Routes**. Remove unintended routes or cover them with the same Access application. Disable unused preview and version URLs. M3 disables CI preview publishing. Review any older previews separately. Hostname and path rules take precedence over broader Worker rules. [Worker Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
 
-## 2. Limit the importer exception to one path
+## 2. Protect every public path
 
-In **Zero Trust → Access controls → Applications**, create a second **Self-hosted and private** application called **Split ingest**. Add the same public hostname and set the path to `api/ingest/*` so the final pattern is exactly `split-dashboard.cembleto.workers.dev/api/ingest/*`. Add one **Bypass** policy with **Include → Everyone** on this application only. Check the path before saving. Never exempt the whole Worker, the parent API, health or assets. If the dashboard cannot express this specific path, leave the importer blocked until resolved.
-
-This bypass skips the Access login for importers. The Worker still requires a bearer token. Requests with a valid token update its last-use time and return 501 until M4. No uploads are stored. [Access policies](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/)
+For M4, keep Cloudflare Access active on the entire public hostname. Remove any legacy importer bypass before launch. The operator-owned Garmin Worker uses a private service binding with a separate bearer token. Follow [M4 operations](MILESTONES.md) for the new release gates.
 
 ## 3. Create the database and invite athletes
 
@@ -48,13 +46,13 @@ node scripts/seed.mjs < .private/invites.txt
 npx wrangler d1 execute DB --remote --env production --config wrangler.release.json --file .private/seed.sql
 ```
 
-Run each seed once. For later invitations, use a fresh private input file and explicitly select unused profiles in matching order, for example `node scripts/seed.mjs eli zoe < .private/invites.txt`. Add those addresses to the Access allowlist too. Only the four fictional profiles exist in M3. Never reassign a previously used profile without reviewing retained data. It refuses to overwrite a seed file and conflicts abort the membership insert. Protect and dispose of local invite files after verification. Never run `seeds/local.sql` on a remote database. Keep actual D1 IDs out of the checked-in placeholder config. The deployment workflow regenerates the ignored release config. Review the target account, UUID and AUD again before merge.
+Run each seed once. For later invitations, use a fresh private input file and explicitly select unused profiles in matching order, for example `node scripts/seed.mjs eli zoe < .private/invites.txt`. Add those addresses to the Access allowlist too. M4 also accepts new UUID profile IDs. Never reassign a previously used profile without reviewing retained data. It refuses to overwrite a seed file and conflicts abort the membership insert. Protect and dispose of local invite files after verification. Never run `seeds/local.sql` on a remote database. Keep actual D1 IDs out of the checked-in placeholder config. The deployment workflow regenerates the ignored release config. Review the target account, UUID and AUD again before merge.
 
 ## 4. Verify before inviting anyone
 
 1. In a fresh private window, confirm the root and `/api/health` require Access. An unlisted email must not receive a PIN. An Access identity without membership must receive 403 from the Worker. A valid member should see only their own fictional workouts initially. The public M2 dashboard instructions no longer apply.
 2. In two independent browser profiles, sign in with different invited emails. Check **Privacy settings**. Share weekly totals, then full workouts, then return to private. Refresh the other profile after each save. Check the dashboard JSON too. No private athlete, activity or group-member reference should remain. Previously downloaded information cannot be recalled. The open dashboard reloads on focus and every minute.
-3. An anonymous POST to `/api/ingest/activities` must reach the Worker and return 401. If it redirects to Access, check the exact path. A token created under **Privacy settings** should give 501 on that endpoint and 401 after revocation. Keep bearer values out of URLs, history, logs and screenshots. Confirm no other path bypasses Access.
+3. A public anonymous POST to the importer should require Access. Test an invalid bearer token over the private binding for 401. With a scoped token verify a synthetic import, then revoke and confirm 401.
 4. Use **Sign out** and verify a fresh login is required. Remove a departing athlete from the Access policy and revoke their Access sessions. Also remove the corresponding D1 membership to disable ingest tokens immediately. Removing the email from Access alone does not invalidate bearer tokens.
 
 ## Local development and recovery
