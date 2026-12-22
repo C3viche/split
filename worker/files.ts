@@ -1,0 +1,144 @@
+import { Decoder,Stream } from '@garmin/fitsdk'
+import {SaxesParser} from 'saxes'
+import { z } from 'zod'
+import { fingerprint,itemSchema,type Item } from './store'
+import type { Sport } from '../src/data'
+
+export const maxFile=10*1024*1024
+export async function bounded(message:Request|Response,max:number){
+    if(!message.body||Number(message.headers.get('content-length'))>max)throw RangeError()
+    const reader=message.body.getReader()
+    const chunks:Uint8Array[]=[]
+    let n=0
+    while(true){
+        const {value,done}=await reader.read()
+        if(done)break
+        n+=value.byteLength
+        if(n>max){await reader.cancel();throw RangeError()}
+        chunks.push(value)
+    }
+    const bytes=new Uint8Array(n)
+    let pos=0
+    for(const chunk of chunks){ bytes.set(chunk,pos);pos+=chunk.length }
+    return bytes
+}
+
+export function sportOf(input:string):Sport {
+    const label=input.toLowerCase().replace(/[^a-z]/g,'')
+    if(/spartan|obstacle|ocr/.test(label))return 'ocr'
+    if(/trail/.test(label)&&/run/.test(label))return 'trail_run'
+    if(/track/.test(label)&&/run/.test(label))return 'track_run'
+    if(/cycling|bike|biking|ride/.test(label))return 'cycling'
+    if(/running|^run$|treadmill/.test(label))return 'road_run'
+    if(/hiking|hike/.test(label))return 'hiking'
+    if(/swim/.test(label))return 'swimming'
+    if(/strength|weighttraining/.test(label))return 'strength'
+    console.count('unmapped sport')
+    return 'unknown'
+}
+
+function offset(time:number,zone:string|number){
+    if(typeof zone==='number')return zone
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
+        hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(time)
+    const t=Object.fromEntries(parts.map(p=>[p.type,Number(p.value)]))
+    return Math.round((Date.UTC(t.year,t.month-1,t.day,t.hour,t.minute,t.second)-time)/60000)
+}
+
+function fitTime(value:unknown){
+    if(typeof value!=='number')throw Error('Missing FIT time')
+    return (value+631065600)*1000
+}
+export function decodeFit(bytes:Uint8Array,upstream:string,zone:string|number):Item[]{
+    if(!bytes.length||bytes.length>maxFile)throw RangeError()
+    const decoder=new Decoder(Stream.fromByteArray(bytes))
+    if(!decoder.checkIntegrity())throw Error('Bad recording')
+    let count=0
+    const {messages,errors}=decoder.read({convertDateTimesToDates:false,mergeHeartRates:false,
+        mesgListener:()=>{if(++count>60000)throw RangeError()}})
+    const sessions=messages.sessionMesgs??[]
+    if(errors.length||!sessions.length||sessions.length>20||count>60000)throw Error('Invalid sessions')
+    return sessions.map((s,i)=>{
+        const start=fitTime(s.startTime)
+        const durationSec=s.totalTimerTime??s.totalElapsedTime
+        if(!durationSec)throw Error('Missing duration')
+        const end=start+(s.totalElapsedTime??durationSec)*1000
+        const inRange=(t:unknown)=>typeof t==='number'&&fitTime(t)>=start&&fitTime(t)<=end
+        const records=(messages.recordMesgs??[]).filter(r=>inRange(r.timestamp))
+        const sport=sportOf([s.sport,s.subSport].join(' '))
+        const speed=s.enhancedAvgSpeed??s.avgSpeed
+        return itemSchema.parse({upstream,session:sessions.length>1?i+1:0,sport,durationSec,
+            startTimeUtc:new Date(start).toISOString(),tzOffsetMinutes:offset(start,zone),
+            elapsedSec:s.totalElapsedTime,distanceM:s.totalDistance,elevationGainM:s.totalAscent,
+            elevationLossM:s.totalDescent,avgHr:s.avgHeartRate||undefined,maxHr:s.maxHeartRate||undefined,
+            avgPaceSecPerKm:speed?1000/speed:undefined,avgCadence:s.avgCadence,
+            laps:(messages.lapMesgs??[]).filter(l=>inRange(l.startTime)&&fitTime(l.startTime)<end&&l.totalTimerTime&&l.totalDistance!=null)
+                .map(l=>({offsetSec:(fitTime(l.startTime)-start)/1000,distanceM:l.totalDistance,durationSec:l.totalTimerTime,
+                    avgHr:l.avgHeartRate||undefined,avgCadence:l.avgCadence})),
+            route:records.flatMap(r=>r.positionLat!=null&&r.positionLong!=null?
+                [{lat:r.positionLat*180/2**31,lng:r.positionLong*180/2**31}]:[]),
+            streams:records.map(r=>({elapsedSec:(fitTime(r.timestamp)-start)/1000,hr:r.heartRate||undefined,
+                speedMps:r.enhancedSpeed??r.speed,altitudeM:r.enhancedAltitude??r.altitude,cadence:r.cadence,
+                powerW:r.power,verticalOscillationMm:r.verticalOscillation,contactMs:r.stanceTime})),
+        })
+    })
+}
+
+type Point={lat:number,lng:number,time:number,alt?:number}
+function length(a:Point,b:Point){
+    const r=Math.PI/180
+    return 12742000*Math.asin(Math.sqrt(Math.min(1,Math.sin((a.lat-b.lat)*r/2)**2+
+        Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((a.lng-b.lng)*r/2)**2)))
+}
+function gpx(bytes:Uint8Array,upstream:string,zone:string){
+    const xml=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
+    if(/<!\s*(DOCTYPE|ENTITY)/i.test(xml)) throw Error('Unsupported XML')
+    const parser=new SaxesParser({xmlns:true})
+    const stack:string[]=[],points:Point[]=[]
+    let text='',type='',distanceM=0,tracks=0,segments=0
+    let point:Point|undefined,previous:Point|undefined
+    parser.on('doctype',()=>{throw Error('Unsupported XML')})
+    parser.on('opentag',tag=>{
+        stack.push(tag.local)
+        text=''
+        if(stack[0]!=='gpx'||stack.length>32)throw Error('Invalid GPX')
+        if(tag.local==='trk'&&++tracks>1)throw Error('Export tracks separately')
+        if(tag.local==='trkseg'){ previous=undefined;segments++ }
+        if(tag.local==='trkpt'){
+            const lat=tag.attributes.lat?.value,lon=tag.attributes.lon?.value
+            if(!lat?.trim()||!lon?.trim()||stack.join('/')!=='gpx/trk/trkseg/trkpt')throw Error('Invalid point')
+            point={lat:z.number().min(-90).max(90).parse(Number(lat)),lng:z.number().min(-180).max(180).parse(Number(lon)),time:NaN}
+        }
+    })
+    parser.on('text',value=>{text+=value;if(text.length>8192)throw RangeError()})
+    parser.on('closetag',tag=>{
+        const path=stack.join('/')
+        if(path==='gpx/trk/type')type=text.trim()
+        if(point&&path.endsWith('trkpt/time'))point.time=Date.parse(z.iso.datetime({offset:true}).parse(text.trim()))
+        if(point&&path.endsWith('trkpt/ele'))point.alt=z.number().parse(Number(text))
+        if(point&&tag.local==='trkpt'){
+            if(!Number.isFinite(point.time)||point.time<=(points.at(-1)?.time??0)||points.length>=60000)throw Error('Invalid timing')
+            if(previous)distanceM+=length(point,previous)
+            points.push(point)
+            previous=point
+            point=undefined
+        }
+        stack.pop()
+        text=''
+    })
+    parser.write(xml).close()
+    if(points.length<2)throw Error('Missing track')
+    const start=points[0].time
+    return itemSchema.parse({upstream,sport:sportOf(type),startTimeUtc:new Date(start).toISOString(),
+        tzOffsetMinutes:offset(start,zone),distanceM,durationSec:(points.at(-1)!.time-start)/1000,
+        route:segments===1?points.map(({lat,lng})=>({lat,lng})):undefined,
+        streams:points.filter(p=>p.alt!=null).map(p=>({altitudeM:p.alt,elapsedSec:(p.time-start)/1000}))})
+}
+
+export async function parseFile(bytes:Uint8Array,name:string,zone:string){
+    if(bytes.length>maxFile||!zone)throw RangeError()
+    const id=await fingerprint(new Uint8Array(bytes))
+    if(/\.fit$/i.test(name))return decodeFit(bytes,id,zone)
+    if(/\.gpx$/i.test(name))return [gpx(bytes,id,zone)]
+    throw Error('Unsupported file')
+}

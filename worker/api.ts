@@ -4,7 +4,8 @@ import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { reads } from './reads'
 import { SettingsSchema } from '../src/data'
-import { resolveMatch } from './store'
+import { bounded, maxFile, parseFile } from './files'
+import { resolveMatch,save } from './store'
 import { connections, pendingAuth, audit, settings, tokens } from './db'
 import type { ContextEnv } from './app'
 
@@ -32,6 +33,23 @@ api.get('/settings',async c=>{
         visibility:profile?.visibility ?? 'private',shareRoutes:profile?.shareRoutes ?? false,
         shareHealthMetrics:profile?.shareHealthMetrics ?? false,privacyZoneRadiusM:profile?.privacyZoneRadiusM ?? 300,
     },tokens:list})
+})
+
+api.post('/activities/upload',async c=>{
+    const type=c.req.header('content-type')??''
+    if(c.req.header('Origin')!==new URL(c.req.url).origin||c.req.header('X-Split-Viewer')!==c.var.athleteId)
+        return c.json({error:'Forbidden'},403)
+    if(!type.startsWith('multipart/form-data;'))return c.json({error:'Expected a file'},400)
+    const bytes=await bounded(c.req.raw,maxFile+16384).catch(()=>null)
+    if(!bytes)return c.json({error:'File too large'},413)
+    const form=await new Response(bytes,{headers:{'content-type':type}}).formData().catch(()=>null)
+    const file=form?.get('file'),zone=form?.get('zone')
+    if(!file||typeof file==='string'||form?.getAll('file').length!==1||typeof zone!=='string')
+        return c.json({error:'Choose one file and a timezone'},400)
+    if(file.size>maxFile)return c.json({error:'File too large'},413)
+    const items=await parseFile(new Uint8Array(await file.arrayBuffer()),file.name,zone).catch(()=>null)
+    if(!items)return c.json({error:'Use a valid FIT activity or timed GPX track and timezone'},400)
+    return c.json({results:await save(c.env,c.var.athleteId,/\.fit$/i.test(file.name)?'fit_upload':'gpx_upload',items)})
 })
 
 api.use('*',bodyLimit({maxSize:4096,onError:c=>c.json({error:'Request too large'},413)}))
