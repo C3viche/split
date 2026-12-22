@@ -69,8 +69,8 @@ export function Workout({ item, person, unit, close }: {
     </Modal>
 }
 
-export function Activities({ athletes, items, unit, group, demo }: {
-    group?:string, demo?:boolean,
+export function Activities({ viewer, athletes, items, unit, group, demo }: {
+    viewer:string, group?:string, demo?:boolean,
     athletes: Athlete[], items: NormalizedActivity[], unit: Unit
 }) {
     const [athlete, setAthlete] = useState('')
@@ -82,9 +82,9 @@ export function Activities({ athletes, items, unit, group, demo }: {
     useEffect(()=>{
         if(!selectedId||demo)return
         let active=true
-        workout(selectedId,group).then(x=>{if(active)setDetail(x)}).catch(()=>{if(active)setSelected(null)})
+        workout(viewer,selectedId,group).then(x=>{if(active)setDetail(x)}).catch(()=>{if(active)setSelected(null)})
         return ()=>{active=false}
-    },[selectedId,group,demo,items])
+    },[viewer,selectedId,group,demo,items])
     const opener = useRef<HTMLButtonElement>(null)
     const body = useRef<HTMLTableSectionElement>(null)
     const roster = new Map(athletes.map(person => [person.id, person]))

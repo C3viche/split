@@ -35,17 +35,27 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
         if(status)history.replaceState({},'',location.pathname)
         async function refresh(){
             try{
-                const data=await loadConnections()
+                const data=await loadConnections(viewer.id)
                 if(active){
                     setAccounts(data)
+                    if(status==='remove')setMessage('Connection cancelled. Remove the authorization in COROS too.')
                     if(status==='failed'||status==='cancelled')setMessage('Connection did not finish. You can try again.')
                 }
-            }catch{if(active)setMessage('Unable to check accounts. Refresh to sign in again.')}
+            }catch{
+                if(active){
+                    setAccounts(undefined)
+                    setSecret('')
+                    setResults([])
+                    setSelected(undefined)
+                    setMessage('Unable to check accounts. Refresh to sign in again.')
+                    window.dispatchEvent(new Event('split-refresh'))
+                }
+            }
         }
         void refresh()
         const timer=setInterval(refresh,15000)
         return ()=>{active=false;clearInterval(timer)}
-    },[open,revision])
+    },[open,revision,viewer.id])
     function changed(){
         setRevision(r=>r+1)
         window.dispatchEvent(new Event('split-refresh'))
@@ -63,6 +73,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
             }
             if(path==='tokens')setSecret(z.object({token:z.string()}).parse(result).token)
             if(z.object({revoked:z.literal(false)}).safeParse(result).success)setMessage('Disconnected here. Remove the authorization in COROS too.')
+            if(path==='connections/recheck')setMessage('30-day check queued for the next scheduled run.')
             if(path==='coros/sync')setMessage('Check requested. Please allow a minute between checks.')
             if(path.includes('/revoke'))setMessage('Disable the personal Worker and revoke your key at Garmin.')
             changed()
@@ -98,7 +109,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
             <button onClick={()=>{setOpen(true);requestAnimationFrame(()=>files.current?.focus())}}><FileUp size={16}/>Upload files</button>
         </div>
         {selected?<Workout item={selected} unit={unit} person={viewer} close={()=>setSelected(undefined)}/>:
-        open&&<Modal title="Connected accounts" close={()=>{setSecret('');setOpen(false)}}>
+        open&&<Modal title="Connected accounts" close={()=>{setSecret('');setAccounts(undefined);setOpen(false)}}>
             <div className="privacy connections">
                 <p>Import up to 30 days of workouts, then check every 30 minutes. Imports follow your current privacy settings.</p>
                 <p role="status">{message}</p>
@@ -113,6 +124,10 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
                         {link.source==='coros'&&link.state!=='reconnect'&&
                             <button disabled={link.state==='checking'} onClick={()=>action(link.state==='confirm'?'coros/confirm':'coros/sync',{id:link.id})}>
                                 {link.state==='confirm'?'Confirm and import':'Sync now'}</button>}
+                        {link.state==='reconnect'&&link.source==='garmin'&&<p>Replace your personal Worker key at Garmin, then queue a check.</p>}
+                        {link.state!=='confirm'&&(link.source==='garmin'||link.state!=='reconnect')&&
+                            <button disabled={link.state==='checking'} onClick={()=>action('connections/recheck',{id:link.id})}>
+                                Recheck last 30 days</button>}
                         <button onClick={()=>{
                             if(confirm('Stop imports? Existing workouts and sharing will stay in Split.'))
                                 void action(link.source==='coros'?'coros/disconnect':'tokens/'+link.id+'/revoke',{id:link.source==='coros'?link.id:undefined})
@@ -138,7 +153,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
                                 e.target.value=''
                             }}/></label>
                         {results.map((r,i)=><div className="token" key={i}>{r.file} · {r.label}
-                            {r.id&&<button onClick={()=>workout(r.id!).then(setSelected).catch(()=>setMessage('Workout unavailable'))}>View workout</button>}
+                            {r.id&&<button onClick={()=>workout(viewer.id,r.id!).then(setSelected).catch(()=>setMessage('Workout unavailable'))}>View workout</button>}
                         </div>)}
                     </section>
                     {accounts?.review.map(({activity,matches})=><section key={activity.id}>

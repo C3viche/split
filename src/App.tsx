@@ -181,7 +181,7 @@ export function Dashboard({name,data,today,demo,chooseGroup}: {chooseGroup?:(id:
                 <Comparison key={scope} athletes={detailed} items={items} today={today} unit={unit}
                     settings={chart} update={setChart}/>
                 <SummaryTable rows={weeks} today={today} unit={unit}/>
-                <Activities group={group?.id} demo={demo} key={'activities-' + scope} athletes={detailed}
+                <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={detailed}
                     items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
             </> : <div className="empty">No athletes in this view.</div>}
             <footer>Last 28 days</footer>

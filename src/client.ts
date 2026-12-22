@@ -45,13 +45,14 @@ export async function upload(viewer:string,file:File,zone:string){
 const accounts=z.object({garmin:z.boolean(),coros:z.boolean(),connections:z.array(z.object({
     source:z.enum(['garmin','coros']),state:z.string(),checked:z.number().nullable(),id:z.string(),health:z.number(),
 }))})
-export async function loadConnections(){
-    const [status,review]=await Promise.all([request('connections'),request('review')])
+export async function loadConnections(viewer:string){
+    const init={headers:{'X-Split-Viewer':viewer}}
+    const [status,review]=await Promise.all([request('connections',init),request('review',init)])
     return {...accounts.parse(status),review:z.array(z.object({
         activity:NormalizedActivitySchema,matches:z.array(NormalizedActivitySchema),
     })).parse(review)}
 }
-export async function workout(id:string,group?:string){
+export async function workout(viewer:string,id:string,group?:string){
     return NormalizedActivitySchema.parse(await request('activities/'+encodeURIComponent(id)+
-        (group?'?group='+encodeURIComponent(group):'')))
+        (group?'?group='+encodeURIComponent(group):''),{headers:{'X-Split-Viewer':viewer}}))
 }

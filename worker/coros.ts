@@ -63,7 +63,10 @@ async function client(token:string){
     }
 }
 
+const day=86400000
+const midnight=(time:number)=>Math.floor(time/day)*day
 const date=(n:number)=>new Date(n).toISOString().slice(0,10).replaceAll('-','')
+const windowSchema=z.object({from:z.int(),until:z.int(),incomplete:z.boolean()})
 const list=(data:unknown)=>z.union([z.array(z.unknown()),z.object({records:z.array(z.unknown())}).transform(x=>x.records)]).parse(data)
 export async function syncCoros(env:Bindings,id:string){
     if(!enabled(env))return false
@@ -72,16 +75,27 @@ export async function syncCoros(env:Bindings,id:string){
     if(!run||run.source!=='coros')return false
     try{
         const call=await client(await accessToken(env,run))
-        const now=Date.now(),startDate=date(run.checked?run.checked-48*3600000:now-29*86400000)
-        const endDate=date(now)
-        const rows=list(await call('querySportRecords',{startDate,endDate,limit:100}))
-        let partial=rows.length>=100
+        const today=midnight(Date.now()),history=run.cursor==='history'
+        const {from,until,incomplete}=run.cursor&&!history?windowSchema.parse(JSON.parse(run.cursor)):{
+            from:run.checked&&!history?midnight(run.checked)-2*day:today-29*day,until:today,incomplete:false}
+        // COROS lists by calendar range. Never treat a full page as complete.
+        // Narrow to the oldest uncapped slice, then resume at the next UTC day.
+        const startDate=date(from)
+        let end=Math.min(until,from+29*day)
+        const query=async()=>list(await call('querySportRecords',{startDate,endDate:date(end),limit:100}))
+        let rows=await query()
+        while(rows.length>=100&&end>from){
+            end=midnight((from+end)/2)
+            rows=await query()
+        }
+        const endDate=date(end)
+        let partial=incomplete,blocked=rows.length>=100
         for(const row of rows.slice(0,100)){
             const raw=info.safeParse(row).data
-            if(!raw){partial=true;continue}
+            if(!raw){blocked=true;continue}
             const a=corosActivity(raw)
             const [summary]=await save(env,run.owner,'coros',[a],run)
-            if(summary.status==='rejected'){partial=true;continue}
+            if(summary.status==='rejected'){blocked=true;continue}
             const rich=await db.prepare(`SELECT 1 FROM aliases x JOIN activities a ON x.activity=a.id
                 WHERE x.owner=? AND x.source='coros' AND upstream=? AND (object_key IS NOT NULL OR session>0)`)
                 .bind(run.owner,a.upstream).first()
@@ -105,7 +119,10 @@ export async function syncCoros(env:Bindings,id:string){
             const mapped=readings.map(row=>z.object({date:z.iso.date(),restingHr:z.number().optional(),sleepSec:z.number().optional()}).parse(row))
             if((await daily(db,run,mapped)).some(r=>r.status==='rejected'))partial=true
         }
-        await finish(db,run,partial?'partial':rows.length?'current':'empty')
+        const more=end<until
+        const cursor=more?JSON.stringify({from:end+day,until,incomplete:partial}):''
+        await finish(db,run,blocked||partial||more?'partial':rows.length||run.cursor&&!history?'current':'empty',
+            blocked?undefined:cursor)
     }catch(e){
         await finish(db,run,e instanceof Reconnect?'reconnect':'delayed',undefined,e instanceof Throttled?e.wait:0)
     }

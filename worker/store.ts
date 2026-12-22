@@ -24,7 +24,7 @@ export async function fingerprint(bytes:Uint8Array<ArrayBuffer>){
     const hash=await crypto.subtle.digest('SHA-256',bytes)
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
 }
-type Match={id:string,quality:number,pending:number,object_key:string|null,summary:string,fingerprint?:string}
+type Match={id:string,radius:number,quality:number,pending:number,object_key:string|null,summary:string,fingerprint?:string}
 export function candidates(db:D1Database,owner:string,source:string,start:number,duration:number,sport:string){
     return db.prepare(`SELECT a.* FROM activities a WHERE owner=? AND pending=0
         AND start BETWEEN ? AND ? AND sport=? AND abs(duration-?)<=0.03*max(duration,?)
@@ -63,14 +63,21 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
     const upstream=items[0].upstream
     const linked=(session:number)=>sql(`SELECT a.*,x.fingerprint FROM aliases x JOIN activities a ON a.id=x.activity
         WHERE x.owner=? AND source=? AND upstream=? AND session=?`,owner,source,upstream,session).first<Match>()
+    // Move all matched provisional identities together. Summary replays from
+    // either provider will find session 1 instead of recreating the parent.
+    let parents:{source:string,upstream:string}[]=[]
     if(items[0].session>0){
         const parent=await linked(0)
         if(parent){
-            ops.push(sql('DELETE FROM aliases WHERE owner=? AND source=? AND upstream=? AND session=0',owner,source,upstream))
-            const others=await sql('SELECT count(*) n FROM aliases WHERE activity=?',parent.id).first<number>('n')
-            if(others===1){
+            const aliases=await sql('SELECT source,upstream,session FROM aliases WHERE owner=? AND activity=?',owner,parent.id)
+                .all<{source:string,upstream:string,session:number}>()
+            if(aliases.results.some(x=>x.session>0)){
+                // A timed session from another recording is not a provisional parent.
+                ops.push(sql('DELETE FROM aliases WHERE owner=? AND source=? AND upstream=? AND session=0',owner,source,upstream))
+            }else{
+                parents=aliases.results.filter(x=>x.source!==source||x.upstream!==upstream)
                 if(parent.object_key) ops.push(discard(db,parent.object_key))
-                ops.push(sql('DELETE FROM activities WHERE id=?',parent.id))
+                ops.push(sql('DELETE FROM activities WHERE owner=? AND id=?',owner,parent.id))
             }
         }
     } else if(await linked(1)) return [{status:'duplicate'}]
@@ -79,7 +86,8 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
         const start=Date.parse(item.startTimeUtc)
         const hash=await fingerprint(new TextEncoder().encode(JSON.stringify(item)))
         const existing=await linked(session)
-        if(existing?.fingerprint===hash){
+        const retrim=existing?.fingerprint===hash&&existing.radius<user.radius&&route.length>0
+        if(existing?.fingerprint===hash&&!retrim){
             results.push({id:existing.id,status:existing.pending?'review':'duplicate'})
             continue
         }
@@ -89,10 +97,13 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
         seen.add(id)
         const pending=old?.pending??Number(matches.length>1)
         const cleaned=segments(route,user.radius)
-        const quality=(streams.length?100:0)+(laps.length?50:0)+(cleaned.length?20:0)+Object.keys(fields).length
-        const replace=!old||quality>old.quality||(existing&&quality===old.quality)
+        const measured=Object.fromEntries(Object.entries(fields).filter(([,v])=>v!=null))
+        const quality=(streams.length?100:0)+(laps.length?50:0)+(cleaned.length?20:0)+Object.keys(measured).length
+        const previous=old?NormalizedActivitySchema.parse(JSON.parse(old.summary)):undefined
+        const replace=!old||quality>old.quality||(existing&&quality===old.quality)||
+            (retrim&&previous?.source===source)
         if(replace){
-            const activity=NormalizedActivitySchema.parse({...fields,id,athleteId:owner,source})
+            const activity=NormalizedActivitySchema.parse({...previous,...measured,id,athleteId:owner,source})
             let key=null
             if(streams.length||cleaned.length){
                 if(!STREAMS) throw Error('Storage unavailable')
@@ -107,11 +118,14 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
                 duration=excluded.duration,summary=excluded.summary,object_key=excluded.object_key,
                 radius=excluded.radius,quality=excluded.quality`,id,owner,localDay(activity),start,item.sport,item.durationSec,
                 JSON.stringify(activity),key,user.radius,quality,pending))
-            ops.push(sql('DELETE FROM laps WHERE activity=?',id),
+            if(laps.length)ops.push(sql('DELETE FROM laps WHERE activity=?',id),
                 sql('INSERT INTO laps SELECT ?,key,value FROM json_each(?)',id,JSON.stringify(laps)))
         }
         ops.push(sql(`INSERT INTO aliases VALUES(?,?,?,?,?,?) ON CONFLICT(owner,source,upstream,session)
             DO UPDATE SET fingerprint=excluded.fingerprint`,owner,source,upstream,session,id,hash))
+        for(const alias of parents){
+            ops.push(sql('INSERT INTO aliases VALUES(?,?,?,?,?,?)',owner,alias.source,alias.upstream,session,id,''))
+        }
         results.push({id,status:pending?'review':!old?'created':replace?'updated':'duplicate'})
     }
     ops.push(sql('UPDATE users SET version=version+1 WHERE athlete_id=?',owner),db.prepare('DELETE FROM guards'))
@@ -124,12 +138,19 @@ export async function save(env:StorageEnv,owner:string,source:string,items:unkno
     const parsed=items.map(item=>itemSchema.safeParse(item).data)
     const results:Result[]=items.map(()=>({status:'rejected',reason:'Invalid workout'}))
     if(!SourceSchema.safeParse(source).success||source==='mock') return results
+    const identity=z.object({upstream:z.string().trim(),session:z.unknown().optional()})
     parsed.forEach((x,i)=>{
-        if(x) groups.set(x.upstream,[...groups.get(x.upstream)??[],i])
+        // Include malformed numbered siblings in the atomic group. Unrelated
+        // invalid standalone items still receive independent rejection results.
+        const raw=identity.safeParse(items[i]).data
+        if(!x&&(!raw||raw.session==null||raw.session===0))return
+        const key=x?.upstream??raw!.upstream
+        groups.set(key,[...groups.get(key)??[],i])
     })
     for(const indexes of groups.values()){
+        if(indexes.length>20||indexes.some(i=>!parsed[i]))continue
         const values=indexes.map(i=>parsed[i]!)
-        if(values.length>20 || (values.length>1 && values[0].session===0) || values.some((x,i)=>x.session!==0 && x.session!==i+1)) continue
+        if(values.some((x,i)=>x.session!==(values.length===1?0:i+1)))continue
         for(let attempt=0;attempt<3;attempt++){
             try{
                 const outcome=await write(env,owner,source,values,fence)

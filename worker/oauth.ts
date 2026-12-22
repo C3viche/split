@@ -74,21 +74,31 @@ export async function callback(c:C){
     const fail=()=>c.json({error:'Restart connection'},403)
     if(!enabled(c.env)||new URL(c.req.url).origin!==c.env.SPLIT_ORIGIN||!state||!browser||(iss&&iss!==issuer))return fail()
     const db=c.env.DB
-    const pending=await db.prepare('DELETE FROM pending_auth WHERE state=? AND owner=? AND browser=? AND expires>? RETURNING secret')
-        .bind(state,owner,await fingerprint(encode(browser)),Date.now()).first<string>('secret')
+    // Consume the browser nonce once, but retain a cancellation point during the exchange.
+    const claim='claimed:'+random()
+    const pending=await db.prepare('UPDATE pending_auth SET browser=? WHERE state=? AND owner=? AND browser=? AND expires>? RETURNING secret')
+        .bind(claim,state,owner,await fingerprint(encode(browser)),Date.now()).first<string>('secret')
     if(!pending)return fail()
     deleteCookie(c,cookie,{path:'/',secure:true})
-    if(error||!code)return c.redirect('/?connection=cancelled')
     try{
+        if(error||!code)return c.redirect('/?connection=cancelled')
         const {verifier,nonce,health}=JSON.parse(await openSecret(c.env,owner,state,pending))
         const data=await exchange(c.env,{code,grant_type:'authorization_code',redirect_uri:redirect(c.env),code_verifier:verifier})
         if(!data.id_token)throw new Reconnect()
         const external=await subject(data.id_token,c.env,nonce)
         const id=crypto.randomUUID()
-        await db.prepare(`INSERT INTO connections(id,owner,source,external_id,credential,health,state,expires)
-            VALUES(?,?,'coros',?,?,?,'confirm',?)`).bind(id,owner,external,await seal(c.env,owner,id,JSON.stringify(data)),Number(health),Date.now()+600000).run()
-        return c.redirect('/?connection=confirm')
+        const credential=await seal(c.env,owner,id,JSON.stringify(data))
+        const inserted=await db.prepare(`INSERT INTO connections(id,owner,source,external_id,credential,health,state,expires)
+            SELECT ?,owner,'coros',?,?,?,'confirm',? FROM pending_auth
+            WHERE state=? AND owner=? AND browser=? AND expires>?`)
+            .bind(id,external,credential,Number(health),Date.now()+600000,state,owner,claim,Date.now()).run()
+        if(inserted.meta.changes===1)return c.redirect('/?connection=confirm')
+        const revoked=await revokeToken(c.env,data)
+        return c.redirect(revoked?'/?connection=cancelled':'/?connection=remove')
     }catch{return c.redirect('/?connection=failed')}
+    finally{
+        await db.prepare('DELETE FROM pending_auth WHERE state=? AND owner=? AND browser=?').bind(state,owner,claim).run()
+    }
 }
 
 export async function accessToken(env:Bindings,run:Connection){
@@ -107,6 +117,11 @@ export async function accessToken(env:Bindings,run:Connection){
 export async function revoke(env:Bindings,row:Connection){
     try{
         const current=grant.parse(JSON.parse(await openSecret(env,row.owner,row.id,row.credential!)))
+        return revokeToken(env,current)
+    }catch{return false}
+}
+async function revokeToken(env:Secrets,current:z.infer<typeof grant>){
+    try{
         const res=await fetch(issuer+'/oauth2/revoke',{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
             body:new URLSearchParams({client_id:env.COROS_CLIENT_ID!,token:current.refresh_token??current.access_token})})
         return res.ok

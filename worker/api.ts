@@ -78,6 +78,17 @@ function event(actor:string,action:typeof audit.$inferInsert.action) {
     return {actor,action,timestamp:Date.now()}
 }
 
+api.post('/connections/recheck',async c=>{
+    const body=z.strictObject({id:z.uuid()}).safeParse(c.var.input)
+    if(!body.success)return c.json({error:'Invalid request'},400)
+    // Schedule a bounded history check without overriding retry-after or an active lease.
+    const change=await c.env.DB.prepare(`UPDATE connections SET cursor='history',state='ready'
+        WHERE owner=? AND id=? AND (lease IS NULL OR expires<=?) AND state!='confirm'
+        AND (source='garmin' OR state!='reconnect')`).bind(c.var.athleteId,body.data.id,Date.now()).run()
+    if(!change.meta.changes)return c.json({error:'Unavailable'},409)
+    return c.json({ok:true},202)
+})
+
 api.post('/coros/start',authorize)
 api.post('/coros/:action',async c=>{
     const owner=c.var.athleteId,db=c.env.DB

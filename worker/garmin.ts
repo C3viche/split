@@ -56,7 +56,7 @@ export function recording(bytes:Uint8Array){
 }
 const encode=(data:unknown)=>new TextEncoder().encode(JSON.stringify(data))
 const date=(time:number)=>new Date(time).toISOString().slice(0,10)
-const page=z.object({startDate:z.iso.date(),endDate:z.iso.date(),offset:z.int().nonnegative()})
+const page=z.object({startDate:z.iso.date(),endDate:z.iso.date(),offset:z.int().nonnegative(),incomplete:z.boolean().default(false)})
 export async function syncGarmin(env:Personal,provider:Fetch=fetch){
     const send=async(path:string,body:unknown)=>{
         const res=await env.SPLIT.fetch(new Request('https://split.internal/api/ingest/'+path,{method:'POST',redirect:'error',
@@ -106,18 +106,31 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
         token=new TextDecoder().decode(await bounded(auth,16384)).trim()
         if(!auth.ok||!token)throw Error('Authorization failed')
         const now=Date.now()
-        const {startDate,endDate,offset}=run.cursor?page.parse(JSON.parse(run.cursor)):{
-            startDate:date(run.checked?run.checked-48*3600000:now-29*86400000),endDate:date(now),offset:0}
+        const history=run.cursor==='history'
+        const {startDate,endDate,offset,incomplete}=run.cursor&&!history?page.parse(JSON.parse(run.cursor)):{
+            startDate:date(run.checked&&!history?run.checked-48*3600000:now-29*86400000),endDate:date(now),offset:0,incomplete:false}
+        let missingDetails=incomplete
         const range=new URLSearchParams({startDate,endDate}).toString()
         const rows=z.array(z.unknown()).max(20).parse(await json('/activitylist-service/activities/search/activities?'+range+'&start='+offset+'&limit=20'))
         const items=rows.map(normalize)
         if(items.length)await publish(items)
         for(const item of items){
             const file=await get('/download-service/files/activity/'+item.upstream)
-            if(file.status===404)continue
-            const bytes=await bounded(file,maxFile)
-            const sessions=decodeFit(recording(bytes),item.upstream,item.tzOffsetMinutes)
-            await publish(sessions.map(s=>sessions.length===1?{...item,...s}:s))
+            if(file.status===404){missingDetails=true;continue}
+            let sessions:Item[]
+            try{
+                const bytes=await bounded(file,maxFile)
+                sessions=decodeFit(recording(bytes),item.upstream,item.tzOffsetMinutes)
+            }catch{
+                // The summary is committed. A damaged archive cannot block the next page.
+                missingDetails=true
+                continue
+            }
+            // Keep binding failures, lost leases and throttling outside the decode fallback.
+            if(sessions.length===1){
+                const measured=Object.fromEntries(Object.entries(sessions[0]).filter(([,value])=>value!=null))
+                await publish([itemSchema.parse({...item,...measured})])
+            }else await publish(sessions)
         }
         if(run.health&&!offset){
             const readings=new Map<string,Record<string,number>>()
@@ -141,8 +154,8 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
             for(let i=0;i<days.length;i+=25)await post('daily-metrics',{items:days.slice(i,i+25)})
         }
         const more=rows.length===20
-        await send('finish',{lease,state:more?'partial':items.length||offset?'current':'empty',
-            cursor:more?JSON.stringify({startDate,endDate,offset:offset+20}):''})
+        await send('finish',{lease,state:more||missingDetails?'partial':items.length||offset?'current':'empty',
+            cursor:more?JSON.stringify({startDate,endDate,offset:offset+20,incomplete:missingDetails}):''})
     }catch{
         await send('finish',{lease,state:failed,retryMs})
     }
