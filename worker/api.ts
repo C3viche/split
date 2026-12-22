@@ -2,10 +2,10 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import { MockAdapter } from '../src/mock'
+import { reads } from './reads'
 import { SettingsSchema } from '../src/data'
-import { project } from './privacy'
-import { audit, settings, tokens, users } from './db'
+import { resolveMatch } from './store'
+import { connections, pendingAuth, audit, settings, tokens } from './db'
 import type { ContextEnv } from './app'
 
 export const api = new Hono<ContextEnv>()
@@ -21,12 +21,7 @@ export async function digest(secret:string) {
     return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret))))
 }
 
-api.get('/dashboard',async c=>{
-    const today = new Date().toISOString().slice(0,10)
-    const data = await new MockAdapter().load(today)
-    const policies = await c.var.db.select().from(settings)
-    return c.json({today, demo:true, data:project(data,c.var.athleteId,policies,today)})
-})
+api.route('/',reads)
 
 api.get('/settings',async c=>{
     const {db,athleteId} = c.var
@@ -55,6 +50,13 @@ api.use('*',async(c,next)=>{
 function event(actor:string,action:typeof audit.$inferInsert.action) {
     return {actor,action,timestamp:Date.now()}
 }
+
+api.post('/review',async c=>{
+    const body=z.strictObject({id:z.uuid(),target:z.uuid().nullable()}).safeParse(c.var.input)
+    if(!body.success)return c.json({error:'Invalid request'},400)
+    return await resolveMatch(c.env.DB,c.var.athleteId,body.data.id,body.data.target)
+        ? c.json({ok:true}) : c.json({error:'Not found'},404)
+})
 
 api.post('/settings',async c=>{
     const {db,athleteId,input} = c.var
@@ -106,6 +108,8 @@ api.post('/disconnect',async c=>{
     const {db,athleteId,input} = c.var
     if(!empty.safeParse(input).success) return c.json({error:'Invalid request'},400)
     await db.batch([
+        db.delete(pendingAuth).where(eq(pendingAuth.owner,athleteId)),
+        db.delete(connections).where(eq(connections.owner,athleteId)),
         db.delete(tokens).where(eq(tokens.athleteId,athleteId)),
         db.insert(audit).values(event(athleteId,'disconnect')),
     ])
@@ -113,13 +117,13 @@ api.post('/disconnect',async c=>{
 })
 
 api.post('/delete',async c=>{
-    const {db,athleteId,input} = c.var
+    const {athleteId,input} = c.var
     if(!confirmation.safeParse(input).success) return c.json({error:'Invalid request'},400)
-    // M4: queue raw R2 deletion and remove normalized activity and daily data.
-    // Foreign keys cascade through current settings and token rows.
+    const db=c.env.DB
     await db.batch([
-        db.delete(users).where(eq(users.athleteId,athleteId)),
-        db.insert(audit).values(event(athleteId,'delete')),
+        db.prepare('INSERT OR REPLACE INTO cleanup SELECT object_key,0 FROM activities WHERE owner=? AND object_key IS NOT NULL').bind(athleteId),
+        db.prepare('DELETE FROM users WHERE athlete_id=?').bind(athleteId),
+        db.prepare("INSERT INTO audit_log VALUES(?,'delete',?)").bind(athleteId,Date.now()),
     ])
-    return c.json({ok:true})
+    return c.json({ok:true,cleanup:'pending'})
 })

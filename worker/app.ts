@@ -11,6 +11,7 @@ const release = z.object({
 })
 
 export type Bindings = z.infer<typeof release> & {
+    STREAMS?: R2Bucket
     DB: D1Database
     ACCESS_ISSUER: string
     ACCESS_AUD: string

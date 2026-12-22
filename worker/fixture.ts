@@ -11,10 +11,14 @@ export async function database(live=true) {
     }}]})
     afterAll(() => mf.dispose())
     const db = await mf.getD1Database('DB')
-    for (const file of ['migrations/0001_auth.sql','migrations/0002_settings_revision.sql',...(live?['migrations/0003_workouts.sql']:[]),'seeds/local.sql']) {
+    for (const file of ['migrations/0001_auth.sql','migrations/0002_settings_revision.sql',...(live?['migrations/0003_workouts.sql','seeds/local.sql']:[])]) {
         const statements = readFileSync(file,'utf8').split(';').map(s=>s.trim()).filter(Boolean)
         await db.batch(statements.map(s => db.prepare(s)))
     }
+    if(!live) await db.batch([
+        db.prepare("INSERT INTO users VALUES('mia','mia@example.org','admin')"),
+        db.prepare("INSERT INTO athlete_settings(athlete_id) VALUES('mia')"),
+    ])
     return db
 }
 
