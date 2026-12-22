@@ -19,7 +19,7 @@ it('does not trust identity headers or a development variable on any production 
 
 it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',async()=>{
 
-    const env = {...metadata,DB,AUTH_LIMIT:allow,INGEST_LIMIT:allow}
+    const env = {...metadata,DB,GARMIN_ENABLED:"1",AUTH_LIMIT:allow,INGEST_LIMIT:allow}
     const as = (who:string) => createApp(metadata,async()=>who+'@example.org')
     const get = (path:string,who='mia') => as(who).request(origin+'/api/'+path,{},env)
     const send = (path:string,body:unknown,who='mia',custom:Partial<typeof headers>={}) =>
@@ -45,7 +45,7 @@ it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',
     expect(await dashboard('eli')).not.toContain('Mia Chen')
     expect((await get('settings','eli')).status).toBe(200)
     expect((await send('tokens',{label:'  '})).status).toBe(400)
-    const create = async () => (await send('tokens',{label:'My watch'})).json() as Promise<{token:string,id:string}>
+    const create = async () => (await send('tokens',{label:'My watch',source:'garmin'})).json() as Promise<{token:string,id:string}>
     const {token,id} = await create()
     expect(token).toMatch(/^split_[0-9a-f]{64}$/)
     const row = await DB.prepare('SELECT * FROM ingest_tokens').first()
@@ -56,7 +56,7 @@ it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',
     },env)
     expect((await ingest('wrong')).status).toBe(401)
     expect((await send('tokens/'+id+'/revoke',{},'eli')).status).toBe(404)
-    expect((await ingest(token)).status).toBe(501)
+    expect((await ingest(token)).status).toBe(400)
     const list = await (await get('settings')).text()
     expect(list).not.toContain(token)
     expect(list).not.toContain(String(row?.hash))

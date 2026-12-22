@@ -1,4 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm'
+import { ingest } from './ingest'
 import { Hono } from 'hono'
 import { api, digest } from './api'
 import { verifyAccess } from './access'
@@ -11,6 +12,7 @@ const release = z.object({
 })
 
 export type Bindings = z.infer<typeof release> & {
+    GARMIN_ENABLED?:string
     STREAMS?: R2Bucket
     DB: D1Database
     ACCESS_ISSUER: string
@@ -81,10 +83,13 @@ export function createApp(env: unknown, identify:Identity = access) {
             // Check revocation and record use in the same statement.
             const [owner] = await connect(c.env.DB).update(tokens).set({lastUsedAt:Date.now()})
                 .where(and(eq(tokens.hash,await digest(secret)),isNull(tokens.revokedAt)))
-                .returning({athleteId:tokens.athleteId})
+                .returning({athleteId:tokens.athleteId,id:tokens.id})
             if(!owner) return c.json({error:'Unauthorized'},401)
-            // M4 handlers must take their owner exclusively from this result.
-            return c.json({error:'Not implemented'},501)
+            if(c.env.GARMIN_ENABLED!=='1')return c.json({error:'Importer disabled'},503)
+            const active=await c.env.DB.prepare("SELECT id FROM connections WHERE id=? AND owner=? AND source='garmin'")
+                .bind(owner.id,owner.athleteId).first()
+            if(!active)return c.json({error:'Unauthorized'},401)
+            return ingest(c.env,request,owner.id)
         }
         const email = await identify(request,c.env).catch(()=>null)
         if(!email) return denied()

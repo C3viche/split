@@ -11,7 +11,7 @@ import type { ContextEnv } from './app'
 
 export const api = new Hono<ContextEnv>()
 const label = z.string().trim().min(1).max(64).regex(/^[\p{L}\p{N} ._()-]+$/u)
-const tokenInput = z.strictObject({label})
+const tokenInput = z.strictObject({label,source:z.literal('garmin').optional(),health:z.boolean().default(false)})
 const empty = z.strictObject({})
 const confirmation = z.strictObject({confirm:z.literal('DELETE')})
 const fields = {id:tokens.id,label:tokens.label,createdAt:tokens.createdAt,
@@ -23,6 +23,11 @@ export async function digest(secret:string) {
 }
 
 api.route('/',reads)
+
+api.get('/connections',async c=>{
+    const {results}=await c.env.DB.prepare('SELECT id,source,state,checked,health FROM connections WHERE owner=?').bind(c.var.athleteId).all()
+    return c.json({garmin:c.env.GARMIN_ENABLED==='1',connections:results})
+})
 
 api.get('/settings',async c=>{
     const {db,athleteId} = c.var
@@ -97,14 +102,21 @@ api.post('/settings',async c=>{
 })
 
 api.post('/tokens',async c=>{
-    const {db,athleteId,input} = c.var
+    const {athleteId,input} = c.var
     const parsed = tokenInput.safeParse(input)
     if(!parsed.success) return c.json({error:'Invalid request'},400)
     const id = crypto.randomUUID()
     const token = 'split_'+hex(crypto.getRandomValues(new Uint8Array(32)))
-    await db.batch([
-        db.insert(tokens).values({id,athleteId,label:parsed.data.label,hash:await digest(token),createdAt:Date.now()}),
-        db.insert(audit).values(event(athleteId,'create')),
+    if(!parsed.data.source||c.env.GARMIN_ENABLED!=='1')return c.json({error:'Importer disabled'},403)
+    const store=c.env.DB
+    if(await store.prepare("SELECT id FROM connections WHERE owner=? AND source='garmin'").bind(athleteId).first())
+        return c.json({error:'Already connected'},409)
+    await store.batch([
+        store.prepare("INSERT INTO connections(id,owner,source,health) VALUES(?,?,'garmin',?)")
+            .bind(id,athleteId,Number(parsed.data.health)),
+        store.prepare("INSERT INTO ingest_tokens(id,athlete_id,hash,label,created_at) VALUES(?,?,?,?,?)")
+            .bind(id,athleteId,await digest(token),parsed.data.label,Date.now()),
+        store.prepare("INSERT INTO audit_log VALUES(?,'create',?)").bind(athleteId,Date.now()),
     ])
     return c.json({id,token},201)
 })
@@ -116,6 +128,7 @@ api.post('/tokens/:id/revoke',async c=>{
     const [record] = await db.select({id:tokens.id}).from(tokens).where(owned)
     if(!record) return c.json({error:'Not found'},404)
     await db.batch([
+        db.delete(connections).where(and(eq(connections.owner,athleteId),eq(connections.id,record.id))),
         db.update(tokens).set({revokedAt:Date.now()}).where(and(owned,isNull(tokens.revokedAt))),
         db.insert(audit).values(event(athleteId,'revoke')),
     ])

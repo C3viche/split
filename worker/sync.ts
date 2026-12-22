@@ -1,0 +1,36 @@
+import { z } from 'zod'
+import {DailyMetricsSchema} from '../src/data'
+import {leaseGuard,type Fence} from './store'
+
+export type Connection={id:string,owner:string,source:'garmin'|'coros',health:number,credential:string|null,
+    external_id:string|null,cursor:string|null,checked:number|null,state:string,lease:string|null,expires:number|null,failures:number}
+export async function start(db:D1Database,id:string){
+    const now=Date.now()
+    return db.prepare(`UPDATE connections SET lease=?,expires=?,state='checking'
+        WHERE id=? AND (lease IS NULL OR expires<=?) AND retry<=? AND state NOT IN ('reconnect','confirm')
+        RETURNING *`).bind(crypto.randomUUID(),now+300000,id,now,now).first<Connection & {lease:string}>()
+}
+export async function finish(db:D1Database,run:Connection,state:string,cursor?:string,retryMs=0){
+    const good=state==='current'||state==='empty'
+    const delay=good?30000:Math.max(retryMs,Math.min(86400000,60000*2**Math.min(run.failures,10))*(1+Math.random()))
+    return db.prepare(`UPDATE connections SET lease=NULL,expires=NULL,state=?,checked=?,cursor=?,retry=?,failures=?
+        WHERE id=? AND lease=? AND expires>?`).bind(state,good?Date.now():run.checked,cursor??run.cursor,
+        Date.now()+delay,good?0:run.failures+1,run.id,run.lease,Date.now()).run()
+}
+const day=z.strictObject({...DailyMetricsSchema.omit({athleteId:true}).shape})
+export async function daily(db:D1Database,run:Connection&Fence,items:unknown[]){
+    if(!run.health)throw Error('No consent')
+    const results=[]
+    for(const item of items){
+        const d=day.safeParse(item).data
+        if(!d||Object.keys(d).length<2){results.push({status:'rejected'});continue}
+        const data=JSON.stringify({...d,athleteId:run.owner,source:run.source})
+        const old=await db.prepare('SELECT data FROM daily WHERE owner=? AND source=? AND day=?')
+            .bind(run.owner,run.source,d.date).first('data')
+        await db.batch([leaseGuard(db,run.owner,run),db.prepare(`INSERT INTO daily VALUES(?,?,?,?)
+            ON CONFLICT(owner,source,day) DO UPDATE SET data=json_patch(data,excluded.data)`).bind(run.owner,run.source,d.date,data),
+            db.prepare('DELETE FROM guards')])
+        results.push({status:!old?'created':old===data?'duplicate':'updated'})
+    }
+    return results
+}
