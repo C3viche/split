@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
@@ -159,6 +159,13 @@ api.post('/tokens',async c=>{
         store.prepare("INSERT INTO audit_log VALUES(?,'create',?)").bind(athleteId,Date.now()),
     ])
     return c.json({id,token},201)
+})
+
+api.post('/tokens/clear-revoked',async c=>{
+    const {db,athleteId,input} = c.var
+    if(!empty.safeParse(input).success) return c.json({error:'Invalid request'},400)
+    await db.delete(tokens).where(and(eq(tokens.athleteId,athleteId),isNotNull(tokens.revokedAt)))
+    return c.json({ok:true})
 })
 
 api.post('/tokens/:id/revoke',async c=>{

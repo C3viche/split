@@ -16,11 +16,70 @@ function describe(a:NormalizedActivity){
     return [sportInfo[a.sport][0],localDay(a),duration(a.durationSec),a.source].join(' · ')
 }
 
+type Accounts=Awaited<ReturnType<typeof loadConnections>>
+type ImporterToken={id:string,token:string}
+
+export function ProviderSections({accounts,health,action,secret,dismiss}:{
+    accounts:Accounts,health:boolean,action:(path:string,body:object)=>void,
+    secret?:ImporterToken,dismiss:()=>void
+}){
+    const coros=accounts.connections.find(link=>link.source==='coros')
+    const garmin=accounts.connections.find(link=>link.source==='garmin')
+    function controls(link:Accounts['connections'][number]){
+        return <>
+            <p>{states[link.state]} · {link.health?'Workouts and daily health':'Workouts only'}</p>
+            {link.checked&&<p>Last checked {new Date(link.checked).toLocaleString()}
+                {Date.now()-link.checked>48*3600000?' · No recent sync':''}</p>}
+            {link.source==='coros'&&link.state==='confirm'&&<p>Confirm that you signed in to your own COROS account to start importing.</p>}
+            {link.source==='coros'&&link.state!=='reconnect'&&
+                <button disabled={link.state==='checking'} onClick={()=>action(link.state==='confirm'?'coros/confirm':'coros/sync',{id:link.id})}>
+                    {link.state==='confirm'?'Confirm and import':'Sync now'}</button>}
+            {link.state==='reconnect'&&link.source==='garmin'&&<p>Replace your personal Worker key at Garmin, then queue a check.</p>}
+            {link.state!=='confirm'&&(link.source==='garmin'||link.state!=='reconnect')&&
+                <button disabled={link.state==='checking'} onClick={()=>action('connections/recheck',{id:link.id})}>
+                    Recheck last 30 days</button>}
+            <button onClick={()=>{
+                if(confirm('Stop imports? Existing workouts and sharing will stay in Split.'))
+                    void action(link.source==='coros'?'coros/disconnect':'tokens/'+link.id+'/revoke',{id:link.source==='coros'?link.id:undefined})
+            }}>Disconnect</button>
+        </>
+    }
+    return <>
+        <section>
+            <h3>COROS</h3>
+            {coros?controls(coros):<>
+                {accounts.coros?
+                    <p>Sign in with COROS to import workouts and FIT files. COROS may also grant write access. Split only reads your data.</p>:
+                    <p id="coros-setup">Your Split administrator needs to enable COROS sign-in. For now, export a FIT file from COROS and use Upload files below.</p>}
+                <button className="primary" disabled={!accounts.coros} aria-describedby={accounts.coros?undefined:'coros-setup'}
+                    onClick={()=>action('coros/start',{health})}>Connect COROS</button>
+            </>}
+        </section>
+        <section>
+            <h3>Garmin</h3>
+            {garmin?<>
+                {controls(garmin)}
+                {secret?.id===garmin.id&&<div className="importer-token">
+                    <h4>Garmin importer token</h4>
+                    <p>Save this once as SPLIT_TOKEN in your personal Garmin Worker.</p>
+                    <code>{secret.token}</code>
+                    <button onClick={dismiss}>Saved</button>
+                </div>}
+            </>:<>
+                <p>Store your Garmin API key and Split importer token in your personal Garmin Worker.</p>
+                {accounts.garmin?<button onClick={()=>action('tokens',{source:'garmin',label:'Personal Garmin importer',health})}>Create importer token</button>:
+                    <small>Personal importer is disabled. You can upload files below.</small>}
+            </>}
+        </section>
+    </>
+}
+
 export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:boolean}){
     const [open,setOpen]=useState(()=>typeof location!=='undefined'&&location.search.includes('connection='))
-    const [accounts,setAccounts]=useState<Awaited<ReturnType<typeof loadConnections>>>()
+    const [accounts,setAccounts]=useState<Accounts>()
     const [busy,setBusy]=useState(false)
-    const [secret,setSecret]=useState('')
+    const [secret,setSecret]=useState<ImporterToken>()
+    const panelSession=useRef(0)
     const [health,setHealth]=useState(false)
     const [zone,setZone]=useState(Intl.DateTimeFormat().resolvedOptions().timeZone)
     const [results,setResults]=useState<Outcome[]>([])
@@ -44,7 +103,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
             }catch{
                 if(active){
                     setAccounts(undefined)
-                    setSecret('')
+                    setSecret(undefined)
                     setResults([])
                     setSelected(undefined)
                     setMessage('Unable to check accounts. Refresh to sign in again.')
@@ -61,6 +120,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
         window.dispatchEvent(new Event('split-refresh'))
     }
     async function action(path:string,body:object){
+        const session=panelSession.current
         setBusy(true)
         setMessage('')
         try{
@@ -71,11 +131,15 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
                 location.assign(url)
                 return
             }
-            if(path==='tokens')setSecret(z.object({token:z.string()}).parse(result).token)
+            if(path==='tokens'&&session===panelSession.current)
+                setSecret(z.object({id:z.uuid(),token:z.string()}).parse(result))
             if(z.object({revoked:z.literal(false)}).safeParse(result).success)setMessage('Disconnected here. Remove the authorization in COROS too.')
             if(path==='connections/recheck')setMessage('30-day check queued for the next scheduled run.')
             if(path==='coros/sync')setMessage('Check requested. Please allow a minute between checks.')
-            if(path.includes('/revoke'))setMessage('Disable the personal Worker and revoke your key at Garmin.')
+            if(path.includes('/revoke')){
+                setSecret(undefined)
+                setMessage('Disable the personal Worker and revoke your key at Garmin.')
+            }
             changed()
         }catch{setMessage('Could not confirm this change. Check the connection and try again.')}
         finally{setBusy(false)}
@@ -100,8 +164,6 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
         setBusy(false)
         changed()
     }
-    const garmin=accounts?.connections.find(x=>x.source==='garmin')
-    const coros=accounts?.connections.find(x=>x.source==='coros')
     return <>
         <div className={first?'connect-start':'connect-link'}>
             {first&&<div><h2>Bring in your workouts</h2><p>Sync a watch or add a recording from a previous session.</p></div>}
@@ -109,41 +171,14 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
             <button onClick={()=>{setOpen(true);requestAnimationFrame(()=>files.current?.focus())}}><FileUp size={16}/>Upload files</button>
         </div>
         {selected?<Workout item={selected} unit={unit} person={viewer} close={()=>setSelected(undefined)}/>:
-        open&&<Modal title="Connected accounts" close={()=>{setSecret('');setAccounts(undefined);setOpen(false)}}>
+        open&&<Modal title="Connected accounts" close={()=>{panelSession.current++;setSecret(undefined);setAccounts(undefined);setOpen(false)}}>
             <div className="privacy connections">
                 <p>Import up to 30 days of workouts, then check every 30 minutes. Imports follow your current privacy settings.</p>
                 <p role="status">{message}</p>
                 <fieldset disabled={busy}>
                     {accounts&&<label><input type="checkbox" checked={health} onChange={e=>setHealth(e.target.checked)}/>Include available daily health data on new connections</label>}
-                    {accounts?.connections.map(link=><section key={link.id}>
-                        <h3>{link.source==='coros'?'COROS':'Garmin'}</h3>
-                        <p>{states[link.state]} · {link.health?'Workouts and daily health':'Workouts only'}</p>
-                        {link.checked&&<p>Last checked {new Date(link.checked).toLocaleString()}
-                            {Date.now()-link.checked>48*3600000?' · No recent sync':''}</p>}
-                        {link.source==='coros'&&link.state==='confirm'&&<p>Confirm that you signed in to your own COROS account to start importing.</p>}
-                        {link.source==='coros'&&link.state!=='reconnect'&&
-                            <button disabled={link.state==='checking'} onClick={()=>action(link.state==='confirm'?'coros/confirm':'coros/sync',{id:link.id})}>
-                                {link.state==='confirm'?'Confirm and import':'Sync now'}</button>}
-                        {link.state==='reconnect'&&link.source==='garmin'&&<p>Replace your personal Worker key at Garmin, then queue a check.</p>}
-                        {link.state!=='confirm'&&(link.source==='garmin'||link.state!=='reconnect')&&
-                            <button disabled={link.state==='checking'} onClick={()=>action('connections/recheck',{id:link.id})}>
-                                Recheck last 30 days</button>}
-                        <button onClick={()=>{
-                            if(confirm('Stop imports? Existing workouts and sharing will stay in Split.'))
-                                void action(link.source==='coros'?'coros/disconnect':'tokens/'+link.id+'/revoke',{id:link.source==='coros'?link.id:undefined})
-                        }}>Disconnect</button>
-                    </section>)}
-                    {accounts&&!coros&&<section><h3>COROS</h3>
-                        <p>Authorize workouts and FIT downloads. COROS may also grant write access. Split only reads your data.</p>
-                        {accounts.coros?<button className="primary" onClick={()=>action('coros/start',{health})}>Connect COROS</button>:<small>Automatic sync is awaiting setup. You can upload files below.</small>}
-                    </section>}
-                    {accounts&&!garmin&&<section><h3>Garmin</h3>
-                        <p>Keep your Garmin key in your personal Worker. Only its separate Split token goes here.</p>
-                        {accounts.garmin?<button onClick={()=>action('tokens',{source:'garmin',label:'Personal Garmin importer',health})}>Create importer token</button>:
-                            <small>Personal importer is disabled. You can upload files below.</small>}
-                    </section>}
-                    {secret&&<div><p>Save this once in the personal Worker as SPLIT_TOKEN.</p><code>{secret}</code>
-                        <button onClick={()=>setSecret('')}>Saved</button></div>}
+                    {accounts&&<ProviderSections accounts={accounts} health={health} action={action}
+                        secret={secret} dismiss={()=>setSecret(undefined)}/>}
                     <section onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void submit(e.dataTransfer.files)}}>
                         <h3>Upload files</h3>
                         <label>Time zone at recording<input value={zone} onChange={e=>setZone(e.target.value)}/></label>

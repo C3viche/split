@@ -28,7 +28,8 @@ export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
             }
             setConfirm(undefined)
             setProfile(await loadSettings(viewer))
-            setMessage(path==='settings' ? 'Privacy saved.' : 'Token list updated.')
+            setMessage(path==='settings' ? 'Privacy saved.' :
+                path==='tokens/clear-revoked' ? 'Revoked tokens cleared.' : 'Token list updated.')
         } catch (error) {
             if (error instanceof SettingsConflict) {
                 setProfile(undefined)
@@ -75,11 +76,17 @@ export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
                 <section>
                     <h3>Importer tokens</h3>
                     <small>Manage personal Garmin tokens in Connected accounts.</small>
+                    {profile.tokens.length===0 && <p className="token-empty">No importer tokens.</p>}
                     {profile.tokens.map(t=><div className="between token" key={t.id}>
-                        <div>{t.label}<small>Last used {t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : 'never'}</small></div>
-                        {t.revokedAt ? <small>Revoked</small> :
+                        <div className="token-details">
+                            <span>{t.label}</span>
+                            <small>Last used {t.lastUsedAt === null ? 'never' : new Date(t.lastUsedAt).toLocaleString()}</small>
+                        </div>
+                        {t.revokedAt !== null ? <small>Revoked</small> :
                             <button onClick={()=>save('tokens/'+t.id+'/revoke',{})}>Revoke</button>}
                     </div>)}
+                    {profile.tokens.some(token=>token.revokedAt!==null) &&
+                        <button className="clear-revoked" onClick={()=>save('tokens/clear-revoked',{})}>Clear revoked tokens</button>}
                 </section>
                 <section>
                     {confirm ? <>
