@@ -6,7 +6,7 @@ Read [Access and D1 setup](ACCESS_SETUP.md) before merging M3. Until that config
 
 Use Node 24 and npm. Run `npm ci`, `npm run lint`, `npm test`, `npm run build`, then `npm run dev`. The [local dashboard](http://127.0.0.1:8787/) runs with a local identity and D1. Restart after frontend edits. Never expose the development server to the Internet.
 
-The Hosting workflow verifies PRs using isolated local bindings. Automatic PR deployments are disabled until they have independent Access applications, audiences and databases. A push to main runs verification again, validates the protected production environment inputs and deploys the current branch tip. GitHub never runs remote migrations or invitation scripts. The Worker serves assets after authentication, which counts toward Worker usage.
+The Hosting workflow uses the project-pinned Cloudflare CLI (`cf`) to package both Workers and verify PRs with isolated local bindings. Wrangler remains the bundler and supports the operator commands below. Automatic PR deployments are disabled until they have independent Access applications, audiences and databases. A push to main runs verification again, validates the protected production environment inputs and deploys the current branch tip with `cf deploy --no-provision --mode production`. GitHub never runs remote migrations or invitation scripts. The Worker serves assets after authentication, which counts toward Worker usage.
 
 ## Production
 

@@ -9,3 +9,5 @@ dist/
 !.dev.vars.example
 .private/
 wrangler.release.json
+
+.cloudflare/
