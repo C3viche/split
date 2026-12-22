@@ -16,7 +16,7 @@ For M4, keep Cloudflare Access active on the entire public hostname. Remove any 
 
 ## 3. Create the database and invite athletes
 
-From the checked-out M3 revision, use Node 24 and npm. Confirm the Cloudflare account before any remote write. Review rate limit namespace IDs in `wrangler.jsonc` for collisions with existing bindings in that account. They must be distinct from unrelated services.
+From the checked-out M3 revision, use Node 24 and npm. Confirm the Cloudflare account before any remote write. Review rate limit namespace IDs in `cloudflare.config.ts` (or `wrangler.jsonc` on M3) for collisions with existing bindings in that account. They must be distinct from unrelated services.
 
 ```sh
 npm ci
@@ -46,7 +46,7 @@ node scripts/seed.mjs < .private/invites.txt
 npx wrangler d1 execute DB --remote --env production --config wrangler.release.json --file .private/seed.sql
 ```
 
-Run each seed once. For later invitations, use a fresh private input file and explicitly select unused profiles in matching order, for example `node scripts/seed.mjs eli zoe < .private/invites.txt`. Add those addresses to the Access allowlist too. M4 also accepts new UUID profile IDs. Never reassign a previously used profile without reviewing retained data. It refuses to overwrite a seed file and conflicts abort the membership insert. Protect and dispose of local invite files after verification. Never run `seeds/local.sql` on a remote database. Keep actual D1 IDs out of the checked-in placeholder config. The deployment workflow regenerates the ignored release config. Review the target account, UUID and AUD again before merge.
+Run each seed once. For later invitations, use a fresh private input file and explicitly select unused profiles in matching order, for example `node scripts/seed.mjs eli zoe < .private/invites.txt`. Add those addresses to the Access allowlist too. M4 also accepts new UUID profile IDs. Never reassign a previously used profile without reviewing retained data. It refuses to overwrite a seed file and conflicts abort the membership insert. Protect and dispose of local invite files after verification. Never run `seeds/local.sql` on a remote database. Keep actual D1 IDs out of the checked-in placeholder config. The Wrangler commands above use the generated, ignored release config. M4 CI validates its inputs directly in `cloudflare.config.ts`. Review the target account, UUID and AUD again before merge.
 
 ## 4. Verify before inviting anyone
 

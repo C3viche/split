@@ -23,16 +23,23 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - name: Package the Worker without publishing
+      - name: Package both Workers without publishing
+        env:
+          SPLIT_COMMIT: ${{ github.sha }}
+          SPLIT_D1_ID: 00000000-0000-4000-8000-000000000003
+          ACCESS_AUD: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          ACCESS_ISSUER: https://split-test.cloudflareaccess.com
+          GARMIN_ENABLED: '1'
+          COROS_CLIENT_ID: synthetic
+          SPLIT_ORIGIN: https://split-test.example.org
         run: |
-          for target in preview production; do
-            npx wrangler deploy --dry-run --env "$target" \
-              --var "VERSION:$(jq -r .version package.json)" --var "COMMIT:$GITHUB_SHA"
+          for mode in preview production garmin; do
+            npx --no-install cf deploy --dry-run --no-provision --mode "$mode"
           done
       - run: npm run db:local
       - name: Check the local Worker and bundled frontend
         run: |
-          node_modules/.bin/wrangler dev --local --env local --port 8787 --no-live-reload &
+          node_modules/.bin/cf dev --mode local -- --port 8787 --persist-to .wrangler/state/v3 --no-live-reload &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           base=http://127.0.0.1:8787
@@ -59,17 +66,15 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build
-      - name: Validate production bindings
+      - name: Publish protected dashboard
         env:
+          SPLIT_COMMIT: ${{ github.sha }}
           SPLIT_D1_ID: ${{ vars.SPLIT_D1_ID }}
           ACCESS_ISSUER: ${{ vars.ACCESS_ISSUER }}
           ACCESS_AUD: ${{ vars.ACCESS_AUD }}
           GARMIN_ENABLED: ${{ vars.GARMIN_ENABLED }}
           COROS_CLIENT_ID: ${{ vars.COROS_CLIENT_ID }}
           SPLIT_ORIGIN: ${{ vars.SPLIT_ORIGIN }}
-        run: node scripts/prepare.mjs
-      - name: Publish protected dashboard
-        env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
@@ -79,5 +84,4 @@ jobs:
             echo "Skipping superseded commit $GITHUB_SHA"
             exit 0
           fi
-          npx wrangler deploy --config wrangler.release.json --env production \
-            --var "VERSION:$(jq -r .version package.json)" --var "COMMIT:$GITHUB_SHA"
+          npx --no-install cf deploy --no-provision --mode production

@@ -4,8 +4,9 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "db:local": "wrangler d1 migrations apply DB --env local --local && wrangler d1 execute DB --env local --local --file seeds/local.sql",
-        "dev": "npm run db:local && npm run build && wrangler dev --env local --local --ip 127.0.0.1 --no-live-reload",
+        "db:local": "node scripts/local-db.mjs",
+        "dev": "npm run db:local && npm run build && npm run dev:worker",
+        "dev:worker": "cf dev --mode local -- --persist-to .wrangler/state/v3 --no-live-reload",
         "build": "tsc --noEmit && tsc -p worker && vite build",
         "lint": "eslint src worker --max-warnings 0",
         "test": "vitest run"
@@ -30,6 +31,7 @@
         "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.3.1",
+        "cf": "1.0.0",
         "eslint": "^10.17.0",
         "eslint-plugin-react-hooks": "^7.1.1",
         "globals": "^17.15.0",
