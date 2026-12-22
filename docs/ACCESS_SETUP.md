@@ -16,7 +16,7 @@ In **Zero Trust → Access controls → Applications**, create a second **Self-h
 
 This bypass skips the Access login for importers. The Worker still requires a bearer token. Requests with a valid token update its last-use time and return 501 until M4. No uploads are stored. [Access policies](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/)
 
-## 3. Create the database and invite four athletes
+## 3. Create the database and invite athletes
 
 From the checked-out M3 revision, use Node 24 and npm. Confirm the Cloudflare account before any remote write. Review rate limit namespace IDs in `wrangler.jsonc` for collisions with existing bindings in that account. They must be distinct from unrelated services.
 
@@ -41,14 +41,14 @@ npx wrangler d1 migrations apply DB --remote --env production --config wrangler.
 mkdir -p -m 700 .private
 ```
 
-Use a local editor to create `.private/invites.txt` with four distinct emails, one per line, in the order **mia** (admin), **eli**, **zoe**, **dev**. These are fictional athlete IDs. The app admin has no privacy override. Confirm the mapping with each person. New rows are private, both optional shares off, radius 300 m. Only the addresses in both Access and D1 can use the dashboard.
+Use a local editor to create `.private/invites.txt` with your own invited email alone to start as **mia** (admin). For a batch of up to four, enter distinct emails, one per line, in the order **mia** (admin), **eli**, **zoe**, **dev**. These are fictional athlete IDs. The app admin has no privacy override. Confirm the mapping with each person. New rows are private, both optional shares off, radius 300 m. Only the addresses in both Access and D1 can use the dashboard.
 
 ```sh
 node scripts/seed.mjs < .private/invites.txt
 npx wrangler d1 execute DB --remote --env production --config wrangler.release.json --file .private/seed.sql
 ```
 
-Run the seed once. It refuses to overwrite a seed file and conflicts abort the membership insert. Protect and dispose of local invite files after verification. Never run `seeds/local.sql` on a remote database. Keep actual D1 IDs out of the checked-in placeholder config. The deployment workflow regenerates the ignored release config. Review the target account, UUID and AUD again before merge.
+Run each seed once. For later invitations, use a fresh private input file and explicitly select unused profiles in matching order, for example `node scripts/seed.mjs eli zoe < .private/invites.txt`. Add those addresses to the Access allowlist too. Only the four fictional profiles exist in M3. Never reassign a previously used profile without reviewing retained data. It refuses to overwrite a seed file and conflicts abort the membership insert. Protect and dispose of local invite files after verification. Never run `seeds/local.sql` on a remote database. Keep actual D1 IDs out of the checked-in placeholder config. The deployment workflow regenerates the ignored release config. Review the target account, UUID and AUD again before merge.
 
 ## 4. Verify before inviting anyone
 
