@@ -2,7 +2,7 @@ import { Miniflare } from 'miniflare'
 import { readFileSync } from 'node:fs'
 import { afterAll } from 'vitest'
 
-export async function database() {
+export async function database(live=true) {
     const mf = new Miniflare({workers:[{config:{
         name:'test', compatibilityDate:'2026-12-01', env:{DB:{type:'d1',id:'test'}},
         manifest:{mainModule:'index.js',modulesRoot:'/',modules:{
@@ -11,12 +11,25 @@ export async function database() {
     }}]})
     afterAll(() => mf.dispose())
     const db = await mf.getD1Database('DB')
-    for (const file of ['migrations/0001_auth.sql','migrations/0002_settings_revision.sql','seeds/local.sql']) {
+    for (const file of ['migrations/0001_auth.sql','migrations/0002_settings_revision.sql',...(live?['migrations/0003_workouts.sql','migrations/0004_coros.sql','seeds/local.sql']:[])]) {
         const statements = readFileSync(file,'utf8').split(';').map(s=>s.trim()).filter(Boolean)
         await db.batch(statements.map(s => db.prepare(s)))
     }
+    if(!live) await db.batch([
+        db.prepare("INSERT INTO users VALUES('mia','mia@example.org','admin')"),
+        db.prepare("INSERT INTO athlete_settings(athlete_id) VALUES('mia')"),
+    ])
     return db
 }
 
 export const allow = {limit:async()=>({success:true})}
 export const metadata = { VERSION: '0.1.0', COMMIT: 'a'.repeat(40) }
+
+export async function bucket(){
+    const mf = new Miniflare({workers:[{config:{
+        name:'objects',compatibilityDate:'2026-12-01',env:{STREAMS:{type:'r2',name:'streams'}},
+        manifest:{mainModule:'index.js',modulesRoot:'/',modules:{'index.js':{type:'esm',contents:'export default {}'}}},
+    }}]})
+    afterAll(()=>mf.dispose())
+    return mf.getR2Bucket('STREAMS')
+}

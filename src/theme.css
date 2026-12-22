@@ -274,5 +274,22 @@ body:has(dialog[open]) { overflow: hidden }
 .privacy section { margin: 18px 0; border-top: 1px solid var(--line); padding-top: 16px }
 .privacy h3 { font-weight: 650; font-size: 1.1rem }
 .privacy .token { padding: 12px 0; border-bottom: 1px solid var(--line); gap: 12px }
+.privacy .token-details { display: grid; gap: 4px; min-width: 0 }
+.privacy .token-details small, .privacy .token-empty { color: var(--muted) }
+.privacy .token-empty, .privacy .clear-revoked { margin-top: 12px }
 .privacy code { display: block; background: var(--soft); padding: 12px; margin: 12px 0; user-select: all }
 .privacy p:not(:empty) { margin-bottom: 10px }
+.connect-link,.connect-start { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:18px }
+.connect-start { padding:24px; background:var(--tint); border-radius:14px }
+.connect-start div { flex:1 1 340px }
+.connect-start p,.connections small { font-size:.89rem; color:var(--muted) }
+.connect-link button,.connect-start button { display:inline-flex; gap:6px; align-items:center; color:var(--accent); font-weight:600; font-size:.9rem }
+.connect-start button:first-of-type { background:var(--accent); color:var(--surface); padding:11px 14px; border-radius:9px }
+.connections { margin-top:16px }
+.connections fieldset { min-width:0 }
+.connections .importer-token { margin-top:16px }
+.connections .importer-token h4 { font-weight:650; margin-bottom:4px }
+.connections .importer-token code { white-space:pre-wrap; overflow-wrap:anywhere }
+.connections .drop { padding:16px; background:var(--soft); border:1px dashed var(--muted); border-radius:10px }
+.drop input::file-selector-button { cursor:pointer; color:var(--accent); font-weight:600; margin-right:8px }
+.connections .token button { margin-left:8px }

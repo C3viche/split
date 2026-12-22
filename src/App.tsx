@@ -3,6 +3,7 @@ import { Check, ChevronDown, Moon, Search, Sun, Users } from 'lucide-react'
 import type { Athlete, DashboardData, Goal, Group, NormalizedActivity } from './data'
 import { distance, duration, localDay, monday, pace, series, shift, summarize, type Unit } from './metrics'
 import { Avatar, color, formatDay, gain, lengthText, Modal, Segments, sportInfo } from './ui'
+import { Connections } from './Connections'
 import { Privacy } from './Privacy'
 import { Activities } from './Activities'
 import { Comparison, type ChartSettings } from './Chart'
@@ -118,7 +119,7 @@ function SummaryTable({ rows, today, unit }: { rows: Week[], today: string, unit
     </section>
 }
 
-export function Dashboard({name,data,today,demo}: {demo: boolean, name: string, data: DashboardData, today: string}) {
+export function Dashboard({name,data,today,demo,chooseGroup}: {chooseGroup?:(id:string)=>void,demo: boolean, name: string, data: DashboardData, today: string}) {
     const groups = data.groups.filter(group => group.athleteIds.includes(data.viewerId))
     const [groupId, setGroupId] = useState(groups[0]?.id)
     const [personal, setPersonal] = useState(!groups.length)
@@ -147,7 +148,7 @@ export function Dashboard({name,data,today,demo}: {demo: boolean, name: string, 
                         </svg>{name}
                     </div>
                     <GroupPicker groups={groups} current={personal ? undefined : group}
-                        choose={id => { setGroupId(id); setPersonal(false) }}/>
+                        choose={id => { setGroupId(id); setPersonal(false); chooseGroup?.(id) }}/>
                 </div>
                 <div className="flex items-center gap-3 preferences">
                     <Segments label="Distance units" options={[[ 'km','km'],['mi','mi']] as const} selected={unit} select={setUnit}/>
@@ -171,6 +172,7 @@ export function Dashboard({name,data,today,demo}: {demo: boolean, name: string, 
                 <small>{viewer.name} · UTC</small>
                 <button onClick={()=>setPrivacy(true)}>Privacy settings</button>
             </div>
+            {!demo&&<Connections viewer={viewer} unit={unit} first={!data.activities.some(a=>a.athleteId===viewer.id)}/>}
             {privacy && <Privacy viewer={viewer.id} close={()=>setPrivacy(false)}/>}
             {athletes.length ? <>
                 <section aria-label="Race and weekly goals" className="races">
@@ -179,7 +181,7 @@ export function Dashboard({name,data,today,demo}: {demo: boolean, name: string, 
                 <Comparison key={scope} athletes={detailed} items={items} today={today} unit={unit}
                     settings={chart} update={setChart}/>
                 <SummaryTable rows={weeks} today={today} unit={unit}/>
-                <Activities key={'activities-' + scope} athletes={detailed}
+                <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={detailed}
                     items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
             </> : <div className="empty">No athletes in this view.</div>}
             <footer>Last 28 days</footer>

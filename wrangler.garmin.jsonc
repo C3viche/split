@@ -1,0 +1,9 @@
+{
+    "name":"split-personal-garmin",
+    "main":"worker/garmin.ts",
+    "compatibility_date":"2026-12-01",
+    "workers_dev":false,
+    "preview_urls":false,
+    "services":[{"binding":"SPLIT","service":"split-dashboard"}],
+    "triggers":{"crons":["*/30 * * * *"]}
+}

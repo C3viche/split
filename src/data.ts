@@ -3,9 +3,9 @@ import { z } from 'zod'
 // Avoid the runtime code generation probe under the Worker’s script policy.
 z.config({ jitless: true })
 
-export const SourceSchema = z.enum(['garmin', 'coros', 'fit_upload', 'mock'])
+export const SourceSchema = z.enum(['garmin', 'coros', 'fit_upload', 'gpx_upload', 'mock'])
 export const SportSchema = z.enum([
-    'road_run', 'track_run', 'trail_run', 'ocr', 'strength', 'cycling', 'swimming', 'hiking',
+    'road_run', 'track_run', 'trail_run', 'ocr', 'strength', 'cycling', 'swimming', 'hiking', 'unknown',
 ])
 export type Sport = z.infer<typeof SportSchema>
 
@@ -43,6 +43,8 @@ export const LapSchema = z.object({
     distanceM: measurement,
     durationSec: positive,
     avgHr: positive.optional(),
+    avgCadence: measurement.optional(),
+    offsetSec: measurement.optional(),
 })
 export type Lap = z.infer<typeof LapSchema>
 
@@ -52,6 +54,8 @@ export const StreamSampleSchema = z.object({
     speedMps: measurement.optional(),
     altitudeM: z.number().optional(),
     cadence: measurement.optional(),
+    verticalOscillationMm: measurement.optional(),
+    contactMs: measurement.optional(),
     powerW: measurement.optional(),
 })
 export type StreamSample = z.infer<typeof StreamSampleSchema>
@@ -87,6 +91,8 @@ export const NormalizedActivitySchema = z.object({
     tzOffsetMinutes: z.int().min(-720).max(840),
     durationSec: positive,
     distanceM: measurement.optional(),
+    elapsedSec: positive.optional(),
+    trainingLoad: measurement.optional(),
     elevationGainM: measurement.optional(),
     elevationLossM: measurement.optional(),
     avgHr: positive.optional(),
@@ -96,7 +102,7 @@ export const NormalizedActivitySchema = z.object({
     route: z.array(PointSchema).optional(),
     laps: z.array(LapSchema).optional(),
     streams: z.array(StreamSampleSchema).optional(),
-}).refine(activity => activity.sport === 'strength' || activity.distanceM !== undefined, {
+}).refine(activity => activity.sport === 'strength' || activity.sport === 'unknown' || activity.distanceM !== undefined, {
     path: ['distanceM'],
     message: 'Distance is required except for strength sessions',
 })

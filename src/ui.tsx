@@ -11,6 +11,7 @@ export const sportInfo = {
     hiking: ['Hike', Trees],
     swimming: ['Swim', Waves],
     cycling: ['Ride', Bike],
+    unknown: ['Other', PersonStanding],
     strength: ['Strength', Dumbbell],
 } as const
 

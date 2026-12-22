@@ -30,3 +30,6 @@ export const audit = sqliteTable('audit_log',{
     timestamp:integer().notNull(),
 })
 export const connect = (db:D1Database) => drizzle(db)
+
+export const connections=sqliteTable('connections',{id:text().primaryKey(),owner:text().notNull()})
+export const pendingAuth=sqliteTable('pending_auth',{state:text().primaryKey(),owner:text().notNull()})

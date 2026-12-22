@@ -1,4 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm'
+import { ingest } from './ingest'
 import { Hono } from 'hono'
 import { api, digest } from './api'
 import { verifyAccess } from './access'
@@ -10,7 +11,9 @@ const release = z.object({
     COMMIT: z.union([z.literal('local'), z.string().regex(/^[a-f0-9]{40}$/)]),
 })
 
-export type Bindings = z.infer<typeof release> & {
+export type Bindings = z.infer<typeof release> & import('./oauth').Secrets & {
+    GARMIN_ENABLED?:string
+    STREAMS?: R2Bucket
     DB: D1Database
     ACCESS_ISSUER: string
     ACCESS_AUD: string
@@ -80,16 +83,22 @@ export function createApp(env: unknown, identify:Identity = access) {
             // Check revocation and record use in the same statement.
             const [owner] = await connect(c.env.DB).update(tokens).set({lastUsedAt:Date.now()})
                 .where(and(eq(tokens.hash,await digest(secret)),isNull(tokens.revokedAt)))
-                .returning({athleteId:tokens.athleteId})
+                .returning({athleteId:tokens.athleteId,id:tokens.id})
             if(!owner) return c.json({error:'Unauthorized'},401)
-            // M4 handlers must take their owner exclusively from this result.
-            return c.json({error:'Not implemented'},501)
+            if(c.env.GARMIN_ENABLED!=='1')return c.json({error:'Importer disabled'},503)
+            const active=await c.env.DB.prepare("SELECT id FROM connections WHERE id=? AND owner=? AND source='garmin'")
+                .bind(owner.id,owner.athleteId).first()
+            if(!active)return c.json({error:'Unauthorized'},401)
+            return ingest(c.env,request,owner.id)
         }
         const email = await identify(request,c.env).catch(()=>null)
         if(!email) return denied()
         const db = connect(c.env.DB)
         const [user] = await db.select({athleteId:users.athleteId}).from(users).where(eq(users.email,email))
         if(!user) return denied()
+        const viewer=request.headers.get('X-Split-Viewer')
+        if((viewer!==null||url.pathname==='/api/connections'||url.pathname==='/api/review')&&viewer!==user.athleteId)
+            return denied()
         c.set('db',db)
         c.set('athleteId',user.athleteId)
         await next()

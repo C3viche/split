@@ -13,7 +13,8 @@
             "vars": {
                 "VERSION": "0.1.0",
                 "COMMIT": "local",
-                "DEV_EMAIL": "mia@example.org"
+                "DEV_EMAIL": "mia@example.org",
+                "GARMIN_ENABLED": "1"
             },
             "d1_databases": [
                 {
@@ -40,7 +41,13 @@
                     }
                 }
             ],
-            "main": "worker/local.ts"
+            "main": "worker/local.ts",
+            "r2_buckets": [
+                {
+                    "binding": "STREAMS",
+                    "bucket_name": "split-streams-local"
+                }
+            ]
         },
         "preview": {
             "name": "split-dashboard-preview",
@@ -68,6 +75,12 @@
                         "limit": 60,
                         "period": 60
                     }
+                }
+            ],
+            "r2_buckets": [
+                {
+                    "binding": "STREAMS",
+                    "bucket_name": "split-streams-preview"
                 }
             ]
         },
@@ -98,7 +111,18 @@
                         "period": 60
                     }
                 }
-            ]
+            ],
+            "r2_buckets": [
+                {
+                    "binding": "STREAMS",
+                    "bucket_name": "split-streams-production"
+                }
+            ],
+            "triggers": {
+                "crons": [
+                    "*/30 * * * *"
+                ]
+            }
         }
     },
     "preview_urls": false

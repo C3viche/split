@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { DashboardDataSchema, SettingsSchema } from './data'
+import { NormalizedActivitySchema, DashboardDataSchema, SettingsSchema } from './data'
 
 export class SettingsConflict extends Error {}
 
@@ -13,7 +13,7 @@ async function request(path:string, init:RequestInit = {}):Promise<unknown> {
 }
 
 export const snapshot = z.object({data:DashboardDataSchema, demo:z.boolean(), today:z.iso.date()})
-export const loadDashboard = async () => snapshot.parse(await request('dashboard'))
+export const loadDashboard = async (group?:string) => snapshot.parse(await request('dashboard'+(group?'?group='+encodeURIComponent(group):'')))
 
 const token = z.object({
     id:z.uuid(),label:z.string(),createdAt:z.int(),lastUsedAt:z.int().nullable(),revokedAt:z.int().nullable(),
@@ -33,4 +33,26 @@ export async function update(viewer:string, path:string, body:unknown, revision?
             ...(revision ? {'X-Split-Revision':revision} : {})},
         body:JSON.stringify(body),
     })
+}
+
+export async function upload(viewer:string,file:File,zone:string){
+    const data=new FormData()
+    data.append('file',file)
+    data.append('zone',zone)
+    return z.object({results:z.array(z.object({status:z.string(),id:z.string().optional()}))}).parse(
+        await request('activities/upload',{method:'POST',headers:{'X-Split-Viewer':viewer},body:data}))
+}
+const accounts=z.object({garmin:z.boolean(),coros:z.boolean(),connections:z.array(z.object({
+    source:z.enum(['garmin','coros']),state:z.string(),checked:z.number().nullable(),id:z.string(),health:z.number(),
+}))})
+export async function loadConnections(viewer:string){
+    const init={headers:{'X-Split-Viewer':viewer}}
+    const [status,review]=await Promise.all([request('connections',init),request('review',init)])
+    return {...accounts.parse(status),review:z.array(z.object({
+        activity:NormalizedActivitySchema,matches:z.array(NormalizedActivitySchema),
+    })).parse(review)}
+}
+export async function workout(viewer:string,id:string,group?:string){
+    return NormalizedActivitySchema.parse(await request('activities/'+encodeURIComponent(id)+
+        (group?'?group='+encodeURIComponent(group):''),{headers:{'X-Split-Viewer':viewer}}))
 }

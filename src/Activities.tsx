@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react'
+import {workout} from './client'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { SportSchema, type Athlete, type Lap, type NormalizedActivity } from './data'
 import { distance, duration, isRun, localDay, pace, type Unit } from './metrics'
 import { Avatar, formatDay, gain, lengthText, Modal, sportInfo, SportLabel } from './ui'
 
 const pageSize = 10
-const sources = { garmin: 'Garmin', coros: 'COROS', fit_upload: 'FIT upload', mock: 'Sample data' }
+const sources = { garmin: 'Garmin', coros: 'COROS', gpx_upload: 'GPX upload', fit_upload: 'FIT upload', mock: 'Sample data' }
 
 function averagePace(item: NormalizedActivity, unit: Unit) {
     if (item.sport === 'strength') return null
@@ -35,7 +36,7 @@ function Splits({ laps, unit }: { laps: Lap[], unit: Unit }) {
     </table>
 }
 
-function Workout({ item, person, unit, close }: {
+export function Workout({ item, person, unit, close }: {
     item: NormalizedActivity, person: Athlete, unit: Unit, close: () => void
 }) {
     const day = formatDay(localDay(item), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
@@ -68,7 +69,8 @@ function Workout({ item, person, unit, close }: {
     </Modal>
 }
 
-export function Activities({ athletes, items, unit }: {
+export function Activities({ viewer, athletes, items, unit, group, demo }: {
+    viewer:string, group?:string, demo?:boolean,
     athletes: Athlete[], items: NormalizedActivity[], unit: Unit
 }) {
     const [athlete, setAthlete] = useState('')
@@ -76,6 +78,13 @@ export function Activities({ athletes, items, unit }: {
     const [limit, setLimit] = useState(pageSize)
     const [selectedId, setSelected] = useState<string | null>(null)
     const selected = items.find(item => item.id === selectedId)
+    const [detail,setDetail]=useState<NormalizedActivity>()
+    useEffect(()=>{
+        if(!selectedId||demo)return
+        let active=true
+        workout(viewer,selectedId,group).then(x=>{if(active)setDetail(x)}).catch(()=>{if(active)setSelected(null)})
+        return ()=>{active=false}
+    },[viewer,selectedId,group,demo,items])
     const opener = useRef<HTMLButtonElement>(null)
     const body = useRef<HTMLTableSectionElement>(null)
     const roster = new Map(athletes.map(person => [person.id, person]))
@@ -93,6 +102,7 @@ export function Activities({ athletes, items, unit }: {
     }
 
     function close() {
+        setDetail(undefined)
         setSelected(null)
         requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }))
     }
@@ -157,6 +167,6 @@ export function Activities({ athletes, items, unit }: {
         {matches.length > limit && <div className="mt-4 text-center">
             <button className="text-btn" onClick={showMore}>Show more activities</button>
         </div>}
-        {selected && <Workout item={selected} person={roster.get(selected.athleteId)!} unit={unit} close={close} />}
+        {selected && <Workout item={detail?.id===selected.id?detail:selected} person={roster.get(selected.athleteId)!} unit={unit} close={close} />}
     </section>
 }

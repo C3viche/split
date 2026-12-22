@@ -5,7 +5,7 @@ const profiles = ['mia','eli','zoe','dev']
 const emails = readFileSync(0,'utf8').trim().toLowerCase().split(/\r?\n/).map(line=>line.trim())
 const requested = process.argv.slice(2)
 const ids = requested.length ? requested : profiles.slice(0,emails.length)
-if(ids.some(id=>!profiles.includes(id)) || new Set(ids).size !== ids.length ||
+if(ids.some(id=>!profiles.includes(id) && !z.uuid().safeParse(id).success) || new Set(ids).size !== ids.length ||
     emails.length !== ids.length || new Set(emails).size !== ids.length ||
     emails.some(email=>!z.email().safeParse(email).success || email.endsWith('@example.org'))) {
     throw Error('Supply one distinct invitation email per profile, one per line.')
