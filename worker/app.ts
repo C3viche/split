@@ -11,7 +11,7 @@ const release = z.object({
     COMMIT: z.union([z.literal('local'), z.string().regex(/^[a-f0-9]{40}$/)]),
 })
 
-export type Bindings = z.infer<typeof release> & {
+export type Bindings = z.infer<typeof release> & import('./oauth').Secrets & {
     GARMIN_ENABLED?:string
     STREAMS?: R2Bucket
     DB: D1Database

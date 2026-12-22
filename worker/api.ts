@@ -2,6 +2,9 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
+import {authorize,callback,enabled,revoke} from './oauth'
+import {syncCoros} from './coros'
+import type {Connection} from './sync'
 import { reads } from './reads'
 import { SettingsSchema } from '../src/data'
 import { bounded, maxFile, parseFile } from './files'
@@ -24,9 +27,10 @@ export async function digest(secret:string) {
 
 api.route('/',reads)
 
+api.get('/coros/callback',callback)
 api.get('/connections',async c=>{
     const {results}=await c.env.DB.prepare('SELECT id,source,state,checked,health FROM connections WHERE owner=?').bind(c.var.athleteId).all()
-    return c.json({garmin:c.env.GARMIN_ENABLED==='1',connections:results})
+    return c.json({coros:enabled(c.env),garmin:c.env.GARMIN_ENABLED==='1',connections:results})
 })
 
 api.get('/settings',async c=>{
@@ -73,6 +77,31 @@ api.use('*',async(c,next)=>{
 function event(actor:string,action:typeof audit.$inferInsert.action) {
     return {actor,action,timestamp:Date.now()}
 }
+
+api.post('/coros/start',authorize)
+api.post('/coros/:action',async c=>{
+    const owner=c.var.athleteId,db=c.env.DB
+    const body=z.strictObject({id:z.uuid()}).safeParse(c.var.input)
+    if(!body.success)return c.json({error:'Invalid request'},400)
+    const row=await db.prepare("SELECT * FROM connections WHERE owner=? AND id=? AND source='coros'")
+        .bind(owner,body.data.id).first<Connection>()
+    if(!row)return c.json({error:'Not found'},404)
+    switch(c.req.param('action')){
+        case 'disconnect':
+            await db.prepare("DELETE FROM connections WHERE id=? AND owner=?").bind(row.id,owner).run()
+            return c.json({ok:true,revoked:await revoke(c.env,row)})
+        case 'confirm': {
+            const changed=await db.prepare("UPDATE connections SET state='ready',expires=NULL WHERE id=? AND state='confirm' AND expires>?")
+                .bind(row.id,Date.now()).run()
+            if(!changed.meta.changes)return c.json({error:'Expired'},409)
+            break
+        }
+        case 'sync':break
+        default:return c.json({error:'Not found'},404)
+    }
+    c.executionCtx.waitUntil(syncCoros(c.env,row.id))
+    return c.json({ok:true},202)
+})
 
 api.post('/review',async c=>{
     const body=z.strictObject({id:z.uuid(),target:z.uuid().nullable()}).safeParse(c.var.input)
@@ -138,23 +167,25 @@ api.post('/tokens/:id/revoke',async c=>{
 api.post('/disconnect',async c=>{
     const {db,athleteId,input} = c.var
     if(!empty.safeParse(input).success) return c.json({error:'Invalid request'},400)
+    const grant=await c.env.DB.prepare("SELECT * FROM connections WHERE owner=? AND source='coros'").bind(athleteId).first<Connection>()
     await db.batch([
         db.delete(pendingAuth).where(eq(pendingAuth.owner,athleteId)),
         db.delete(connections).where(eq(connections.owner,athleteId)),
         db.delete(tokens).where(eq(tokens.athleteId,athleteId)),
         db.insert(audit).values(event(athleteId,'disconnect')),
     ])
-    return c.json({ok:true})
+    return c.json({ok:true,revoked:grant?await revoke(c.env,grant):true})
 })
 
 api.post('/delete',async c=>{
     const {athleteId,input} = c.var
     if(!confirmation.safeParse(input).success) return c.json({error:'Invalid request'},400)
     const db=c.env.DB
+    const grant=await db.prepare("SELECT * FROM connections WHERE owner=? AND source='coros'").bind(athleteId).first<Connection>()
     await db.batch([
         db.prepare('INSERT OR REPLACE INTO cleanup SELECT object_key,0 FROM activities WHERE owner=? AND object_key IS NOT NULL').bind(athleteId),
         db.prepare('DELETE FROM users WHERE athlete_id=?').bind(athleteId),
         db.prepare("INSERT INTO audit_log VALUES(?,'delete',?)").bind(athleteId,Date.now()),
     ])
-    return c.json({ok:true,cleanup:'pending'})
+    return c.json({ok:true,cleanup:'pending',revoked:grant?await revoke(c.env,grant):true})
 })
