@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
 import { createApp } from './app'
 
-const metadata = { VERSION: '0.1.0', COMMIT: 'a'.repeat(40) }
-const app = createApp(metadata)
-const assets = { ...metadata, ASSETS: { fetch: async (req: Request) =>
+import { allow, database, metadata } from './fixture'
+const app = createApp(metadata,async()=>'mia@example.org')
+const assets = { ...metadata, DB:await database(), AUTH_LIMIT:allow, ASSETS: { fetch: async (req: Request) =>
     new URL(req.url).pathname === '/assets/missing-12345678.js'
         ? new Response(null, {status:404}) : new Response('static') } }
 
@@ -34,7 +34,7 @@ it('forwards assets and sets security headers on assets, API and errors', async 
 
 it('reserves immutable caching for successful fingerprinted assets', async () => {
     const cache = async (path:string) => (await app.request(path, {}, assets)).headers.get('cache-control')
-    expect(await cache('/assets/main-_X2m9aB3.js')).toBe('public, max-age=31536000, immutable')
+    expect(await cache('/assets/main-_X2m9aB3.js')).toBe('private, max-age=31536000, immutable')
     for (const path of ['/', '/assets/missing-12345678.js', '/assets/team.png', '/robots.txt', '/api/health'])
         expect(await cache(path)).not.toContain('immutable')
     expect(await cache('/api/health')).toBe('no-store')

@@ -12,3 +12,15 @@ it('labels mock views and omits the badge when demo mode is off', async () => {
     expect(render(true)).toContain('Demo data')
     expect(render(false)).not.toContain('Demo data')
 })
+
+it('provides privacy controls and labels summary rows without invented workouts', async()=>{
+    const today='2026-12-21'
+    const data=await new MockAdapter().load(today)
+    data.activities=data.activities.filter(a=>a.athleteId!=='eli')
+    data.summaries=[{athleteId:'eli',count:2,distanceM:12300,durationSec:3600,paceSecPerKm:null,
+        elevationM:null,partialElevation:false}]
+    const html=renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo/>)
+    expect(html).toContain('Privacy settings')
+    expect(html).toContain('Summary only')
+    expect(html).toContain('12.3 km')
+})

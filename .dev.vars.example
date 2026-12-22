@@ -1,3 +1,2 @@
-# Optional local overrides. No credentials are needed for M2.
-VERSION=0.1.0
-COMMIT=local
+# Local example identities only. Never put provider credentials here.
+DEV_EMAIL=mia@example.org

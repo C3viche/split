@@ -1,0 +1,125 @@
+import { and, eq, isNull, sql } from 'drizzle-orm'
+import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { z } from 'zod'
+import { MockAdapter } from '../src/mock'
+import { SettingsSchema } from '../src/data'
+import { project } from './privacy'
+import { audit, settings, tokens, users } from './db'
+import type { ContextEnv } from './app'
+
+export const api = new Hono<ContextEnv>()
+const label = z.string().trim().min(1).max(64).regex(/^[\p{L}\p{N} ._()-]+$/u)
+const tokenInput = z.strictObject({label})
+const empty = z.strictObject({})
+const confirmation = z.strictObject({confirm:z.literal('DELETE')})
+const fields = {id:tokens.id,label:tokens.label,createdAt:tokens.createdAt,
+    revokedAt:tokens.revokedAt,lastUsedAt:tokens.lastUsedAt}
+
+const hex = (bytes:Uint8Array) => Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+export async function digest(secret:string) {
+    return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret))))
+}
+
+api.get('/dashboard',async c=>{
+    const today = new Date().toISOString().slice(0,10)
+    const data = await new MockAdapter().load(today)
+    const policies = await c.var.db.select().from(settings)
+    return c.json({today, demo:true, data:project(data,c.var.athleteId,policies,today)})
+})
+
+api.get('/settings',async c=>{
+    const {db,athleteId} = c.var
+    const [profile] = await db.select().from(settings).where(eq(settings.athleteId,athleteId))
+    const list = await db.select(fields).from(tokens).where(eq(tokens.athleteId,athleteId))
+    if (!profile) return c.json({error:'Unavailable'},503)
+    return c.json({athleteId,revision:profile.revision,settings:{
+        visibility:profile?.visibility ?? 'private',shareRoutes:profile?.shareRoutes ?? false,
+        shareHealthMetrics:profile?.shareHealthMetrics ?? false,privacyZoneRadiusM:profile?.privacyZoneRadiusM ?? 300,
+    },tokens:list})
+})
+
+api.use('*',bodyLimit({maxSize:4096,onError:c=>c.json({error:'Request too large'},413)}))
+api.use('*',async(c,next)=>{
+    if(c.req.method !== 'POST') return c.json({error:'Not found'},404)
+    if(c.req.header('Origin') !== new URL(c.req.url).origin ||
+       c.req.header('X-Split-Viewer') !== c.var.athleteId ||
+       c.req.header('Content-Type')?.split(';')[0] !== 'application/json')
+        return c.json({error:'Forbidden'},403)
+    const input = await c.req.json<unknown>().catch(()=>null)
+    if(!input) return c.json({error:'Invalid request'},400)
+    c.set('input',input)
+    await next()
+})
+
+function event(actor:string,action:typeof audit.$inferInsert.action) {
+    return {actor,action,timestamp:Date.now()}
+}
+
+api.post('/settings',async c=>{
+    const {db,athleteId,input} = c.var
+    const parsed = SettingsSchema.safeParse(input)
+    if(!parsed.success) return c.json({error:'Invalid request'},400)
+    const previous = c.req.header('X-Split-Revision')
+    if (!previous) return c.json({error:'Missing revision'},400)
+    const revision = crypto.randomUUID()
+    // Only a successful compare-and-swap can produce this revision and its audit row.
+    const [changed] = await db.batch([
+        db.update(settings).set({...parsed.data,revision})
+            .where(and(eq(settings.athleteId,athleteId),eq(settings.revision,previous)))
+            .returning({revision:settings.revision}),
+        db.insert(audit).select(db.select({
+            actor:settings.athleteId,action:sql<string>`'settings'`.as('action'),timestamp:sql<number>`${Date.now()}`.as('timestamp'),
+        }).from(settings).where(and(eq(settings.athleteId,athleteId),eq(settings.revision,revision)))),
+    ])
+    if (!changed.length) return c.json({error:'Settings changed'},409)
+    return c.json({ok:true})
+})
+
+api.post('/tokens',async c=>{
+    const {db,athleteId,input} = c.var
+    const parsed = tokenInput.safeParse(input)
+    if(!parsed.success) return c.json({error:'Invalid request'},400)
+    const id = crypto.randomUUID()
+    const token = 'split_'+hex(crypto.getRandomValues(new Uint8Array(32)))
+    await db.batch([
+        db.insert(tokens).values({id,athleteId,label:parsed.data.label,hash:await digest(token),createdAt:Date.now()}),
+        db.insert(audit).values(event(athleteId,'create')),
+    ])
+    return c.json({id,token},201)
+})
+
+api.post('/tokens/:id/revoke',async c=>{
+    const {db,athleteId,input} = c.var
+    if(!empty.safeParse(input).success) return c.json({error:'Invalid request'},400)
+    const owned = and(eq(tokens.id,c.req.param('id')),eq(tokens.athleteId,athleteId))
+    const [record] = await db.select({id:tokens.id}).from(tokens).where(owned)
+    if(!record) return c.json({error:'Not found'},404)
+    await db.batch([
+        db.update(tokens).set({revokedAt:Date.now()}).where(and(owned,isNull(tokens.revokedAt))),
+        db.insert(audit).values(event(athleteId,'revoke')),
+    ])
+    return c.json({ok:true})
+})
+
+api.post('/disconnect',async c=>{
+    const {db,athleteId,input} = c.var
+    if(!empty.safeParse(input).success) return c.json({error:'Invalid request'},400)
+    await db.batch([
+        db.delete(tokens).where(eq(tokens.athleteId,athleteId)),
+        db.insert(audit).values(event(athleteId,'disconnect')),
+    ])
+    return c.json({ok:true})
+})
+
+api.post('/delete',async c=>{
+    const {db,athleteId,input} = c.var
+    if(!confirmation.safeParse(input).success) return c.json({error:'Invalid request'},400)
+    // M4: queue raw R2 deletion and remove normalized activity and daily data.
+    // Foreign keys cascade through current settings and token rows.
+    await db.batch([
+        db.delete(users).where(eq(users.athleteId,athleteId)),
+        db.insert(audit).values(event(athleteId,'delete')),
+    ])
+    return c.json({ok:true})
+})

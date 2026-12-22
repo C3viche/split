@@ -1,43 +1,55 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { DashboardData, ProviderAdapter } from './data'
-import { MockAdapter } from './mock'
+import { loadDashboard } from './client'
 import { Dashboard } from './App'
 import './theme.css'
 
 const APP_NAME = 'Split'
 document.title = APP_NAME
 
-function todayLocal() {
-    const now = new Date()
-    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-}
-
-function App({ provider }: { provider: ProviderAdapter }) {
-    const [today, setToday] = useState(todayLocal)
-    const [attempt, retry] = useState(0)
-    const [data, setData] = useState<DashboardData>()
-    const [failed, setFailed] = useState(false)
-    useEffect(() => {
-        const timer = window.setInterval(() => setToday(todayLocal()), 60000)
-        return () => window.clearInterval(timer)
-    }, [])
-    useEffect(() => {
+function App() {
+    const [view,setView] = useState<Awaited<ReturnType<typeof loadDashboard>>>()
+    const [failed,setFailed] = useState(false)
+    useEffect(()=>{
         let active = true
-        provider.load(today).then(value => {
-            if (active) setData(value)
-        }).catch(error => {
-            if (!active) return
-            console.error('Training data failed to load', error)
-            setFailed(true)
-        })
-        return () => { active = false }
-    }, [provider, today, attempt])
-    if (failed) return <div className="empty" role="alert">Training data could not load.
-        <button className="text-btn" onClick={() => { setFailed(false); retry(attempt + 1) }}>Try again</button>
+        let latest = 0
+        async function refresh() {
+            const request = ++latest
+            try {
+                const result = await loadDashboard()
+                if (active && request === latest) {
+                    setView(result)
+                    setFailed(false)
+                }
+            } catch {
+                if (active && request === latest) {
+                    setView(undefined)
+                    setFailed(true)
+                }
+            }
+        }
+        function clear() {
+            latest++
+            setView(undefined)
+        }
+        void refresh()
+        const timer = window.setInterval(refresh,60000)
+        window.addEventListener('pagehide',clear)
+        window.addEventListener('pageshow',refresh)
+        window.addEventListener('focus',refresh)
+        return ()=>{
+            active = false
+            window.clearInterval(timer)
+            window.removeEventListener('focus',refresh)
+            window.removeEventListener('pagehide',clear)
+            window.removeEventListener('pageshow',refresh)
+        }
+    },[])
+    if (failed) return <div className="empty" role="alert">Unable to load training data. Check your access.
+        <button className="text-btn" onClick={()=>location.reload()}>Sign in again</button>
     </div>
-    if (!data) return <div className="empty" role="status">Loading training data…</div>
-    return <Dashboard demo={provider instanceof MockAdapter} name={APP_NAME} data={data} today={today} />
+    if (!view) return <div className="empty" role="status">Loading training data…</div>
+    return <Dashboard key={view.data.viewerId} name={APP_NAME} {...view}/>
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App provider={new MockAdapter()} /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><App/></StrictMode>)
