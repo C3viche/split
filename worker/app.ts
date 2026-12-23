@@ -60,8 +60,10 @@ export function createApp(env: unknown, identify:Identity = access) {
         c.header('X-Robots-Tag', 'noindex, nofollow')
         c.header('Cross-Origin-Resource-Policy','same-origin')
         const hashed = /^\/assets\/[\w.-]+-[\w-]{8}\.\w+$/.test(c.req.path)
+        // Map tiles are the same for every member, and are the only data a browser may keep.
+        const tile = c.req.path.startsWith('/api/map/') && c.res.ok && c.res.headers.get('Cache-Control')
         c.header('Cache-Control', hashed && c.res.status === 200
-            ? 'private, max-age=31536000, immutable' : 'no-store')
+            ? 'private, max-age=31536000, immutable' : tile || 'no-store')
     })
 
     app.use('*',async(c,next)=>{

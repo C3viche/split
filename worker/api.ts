@@ -9,6 +9,7 @@ import { reads } from './reads'
 import { accountReads, accountWrites } from './account'
 import { blockWrites, progressReads } from './progress'
 import { formulaWrites } from './formulas'
+import { mapReads } from './map'
 import { maxHrWrites } from './maxHr'
 import { SettingsSchema } from '../src/data'
 import { chosenCategories, healthSwitch } from './privacy'
@@ -35,6 +36,7 @@ export async function digest(secret:string) {
 api.route('/',reads)
 api.route('/',accountReads)
 api.route('/',progressReads)
+api.route('/',mapReads)
 
 api.get('/coros/callback',callback)
 api.get('/connections',async c=>{
