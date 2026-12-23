@@ -6,13 +6,13 @@ import type { Progress, Week } from './analysis/progress'
 import { profiles } from './analysis/sports'
 import { MetricCard, RangeStrip } from './cards'
 import { axis, grid, metric } from './chartTheme'
+import type { Athlete } from './data'
 import { distance, duration, shift, type Unit } from './metrics'
-import { formatDay, gain, lengthText, Segments } from './ui'
-import { blockSpans, change, changeSentence, dateTicks, hoursMinutes, inRange, niceScale, paceScale, rollingAverage,
-    zoneNames, type Range, type Span, type TrendPoint } from './trends'
-
-/** How far back every "than … ago" sentence looks. */
-const since = 12
+import { color, formatDay, gain, lengthText, Segments } from './ui'
+import { peerDashes, PeerShape, shortName, Swatch } from './Group'
+import { blockSpans, change, changeSentence, dateTicks, hoursMinutes, inRange, metersIn, niceScale, paceScale,
+    predictionChange, rollingAverage, since, thresholdChange, volumeChange, vo2Change, weekPoints, zoneNames,
+    type Range, type Span, type TrendPoint } from './trends'
 
 type Value = number | [number, number]
 
@@ -25,6 +25,15 @@ interface Mark<T> {
     dashed?: boolean
     faint?: boolean
     stack?: string
+    /** A chosen peer's line, by its place among them. */
+    peer?: number
+}
+
+/** A group member drawn beside the viewer. */
+export interface Peer {
+    person: Athlete
+    progress: Progress
+    slot: number
 }
 
 const one = (format: (value: number) => string) => (value: Value) =>
@@ -85,7 +94,10 @@ function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, re
 
     const count = rows.length
     const active = cursor === null ? null : Math.min(count - 1, cursor)
-    const shown = active ?? last
+    // A comparison opens on the latest point the peers have too.
+    const together = rows.findLastIndex((_, i) => marks.some((mark, m) => mark.peer !== undefined && values[m][i] != null))
+    const shown = active ?? (together >= 0 ? together : last)
+    const compared = marks.some(mark => mark.peer !== undefined)
     const bars = marks.some(mark => mark.kind === 'bar')
     const stacked = marks.some(mark => mark.stack)
     const extent = stacked
@@ -105,6 +117,10 @@ function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, re
     const spoken = when(rows[shown]) + ': ' + (has(shown)
         ? marks.flatMap((mark, m) => text(m, shown) === null ? [] : [mark.name + ' ' + text(m, shown)]).join(', ')
         : missing(rows[shown]))
+
+    // Bars and bands sit below, then peers, and the viewer's own lines on top.
+    const layer = (m: number) => marks[m].kind !== 'line' ? 0 : marks[m].peer === undefined ? 2 : 1
+    const drawn = (bars ? marks.map((_, m) => m) : marks.map((_, m) => m).reverse()).sort((a, b) => layer(a) - layer(b))
 
     function move(index: number) {
         setCursor(Math.max(0, Math.min(count - 1, index)))
@@ -127,12 +143,14 @@ function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, re
     }
 
     return <div className="trend-chart">
-        <div className={list ? 'readout list' : 'readout'} data-active={active !== null} aria-hidden="true">
+        <div className={compared ? 'readout compared' : list ? 'readout list' : 'readout'} data-active={active !== null}
+            aria-hidden="true">
             <span className="readout-when">{when(rows[shown])}</span>
             {!has(shown) && <span>{missing(rows[shown])}</span>}
-            {has(shown) && marks.map((mark, m) => (list || text(m, shown) !== null) &&
-                <span key={mark.name} className="readout-item" style={tone(mark.color)}>
-                    {marks.length > 1 && <><i className={mark.kind + (mark.dashed ? ' dashed' : '')}/>
+            {has(shown) && marks.map((mark, m) => (list || compared || text(m, shown) !== null) &&
+                <span key={m} className="readout-item" style={tone(mark.color)}>
+                    {marks.length > 1 && <>{mark.peer === undefined ? <i className={mark.kind + (mark.dashed ? ' dashed' : '')}/>
+                        : <Swatch slot={mark.peer} stroke={mark.color}/>}
                         <span className="readout-name">{mark.name}</span></>}
                     <b>{text(m, shown) ?? '—'}</b>
                 </span>)}
@@ -149,29 +167,33 @@ function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, re
                         <YAxis {...axis} tickMargin={6} width={yWidth} domain={scale.domain} ticks={scale.ticks}
                             reversed={reversed} tickFormatter={tick} interval={0}/>
                         {/* The first mark is the one that matters, so lines draw it on top. */}
-                        {(bars ? marks.map((_, m) => m) : marks.map((_, m) => m).reverse()).map(m => {
+                        {drawn.map(m => {
                             const mark = marks[m]
                             const key = 'm' + m
-                            if (mark.kind === 'bar') return <Bar key={mark.name} dataKey={key} stackId={mark.stack}
+                            if (mark.kind === 'bar') return <Bar key={m} dataKey={key} stackId={mark.stack}
                                 fill={mark.color} fillOpacity={mark.faint ? 0.38 : 1} maxBarSize={24} isAnimationActive={false}
                                 radius={mark.stack ? 0 : [3, 3, 0, 0]} stroke={mark.stack && count <= 40 ? 'var(--surface)' : 'none'}
                                 // A true zero leaves a stub on the baseline. An unknown week leaves nothing.
                                 minPointSize={mark.stack ? 0 : value => value === 0 ? 2 : 0}/>
-                            if (mark.kind === 'band') return <Area key={mark.name} dataKey={key} stroke="none"
+                            if (mark.kind === 'band') return <Area key={m} dataKey={key} stroke="none"
                                 fill={mark.color} fillOpacity={0.16} activeDot={false} isAnimationActive={false}/>
-                            if (mark.kind === 'dots') return <Line key={mark.name} dataKey={key} stroke="none" isAnimationActive={false}
+                            if (mark.kind === 'dots') return <Line key={m} dataKey={key} stroke="none" isAnimationActive={false}
                                 activeDot={false} dot={{r: 1.6, fill: mark.color, fillOpacity: 0.4, strokeWidth: 0}}/>
                             const column = values[m]
                             const end = column.findLastIndex(value => value != null)
-                            return <Line key={mark.name} dataKey={key} type="linear" stroke={mark.color} strokeWidth={mark.faint ? 1.25 : 2}
+                            const peer = mark.peer
+                            return <Line key={m} dataKey={key} type="linear" stroke={mark.color}
+                                strokeWidth={mark.faint ? 1.25 : peer !== undefined ? 1.5 : compared ? 2.75 : 2}
                                 strokeOpacity={mark.faint ? 0.65 : 1}
-                                strokeDasharray={mark.dashed ? '5 4' : undefined} strokeLinejoin="round" strokeLinecap="round"
+                                strokeDasharray={peer !== undefined ? peerDashes[peer] : mark.dashed ? '5 4' : undefined} strokeLinejoin="round" strokeLinecap="round"
                                 isAnimationActive={false} activeDot={false}
                                 // A point with no neighbour has no line, so it needs a dot. The latest gets one too.
                                 dot={({cx, cy, index}: {cx?: number, cy?: number, index?: number}) => {
                                     const i = index!
                                     const alone = column[i - 1] == null && column[i + 1] == null
                                     return cx == null || cy == null || column[i] == null || (!alone && i !== end) ? <g key={i}/>
+                                        : peer !== undefined ? <PeerShape key={i} slot={peer} cx={cx} cy={cy}
+                                            r={i === end ? 3.5 : 2.5} fill={mark.color}/>
                                         : <circle key={i} cx={cx} cy={cy} r={i === end ? 3.5 : 2.5} fill={mark.color}
                                             stroke="var(--surface)" strokeWidth={i === end ? 2 : 0}/>
                                 }}/>
@@ -180,8 +202,11 @@ function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, re
                         {active !== null && <ReferenceLine x={days[active]} stroke="var(--line-hover)" strokeWidth={1}/>}
                         {active !== null && !bars && marks.map((mark, m) => {
                             const value = values[m][active]
-                            return mark.kind === 'line' && typeof value === 'number' && <ReferenceDot key={mark.name}
-                                x={days[active]} y={value} r={4.5} fill={mark.color} stroke="var(--surface)" strokeWidth={2}/>
+                            const peer = mark.peer
+                            return mark.kind === 'line' && typeof value === 'number' && <ReferenceDot key={m}
+                                x={days[active]} y={value} r={4.5} fill={mark.color} stroke="var(--surface)" strokeWidth={2}
+                                {...peer !== undefined && {shape: ({cx, cy}: {cx?: number, cy?: number}) =>
+                                    <PeerShape slot={peer} cx={cx!} cy={cy!} r={4} fill={mark.color}/>}}/>
                         })}
                     </ComposedChart>
                 </ResponsiveContainer>
@@ -205,10 +230,10 @@ function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, re
             <summary>Data<span className="sr-only">: {label}</span></summary>
             {open && <div className="table-scroll" tabIndex={0} role="region" aria-label={label + ', table'}>
                 <table>
-                    <thead><tr><th scope="col">Date</th>{marks.map(mark => <th scope="col" key={mark.name}>{mark.name}</th>)}</tr></thead>
+                    <thead><tr><th scope="col">Date</th>{marks.map((mark, m) => <th scope="col" key={m}>{mark.name}</th>)}</tr></thead>
                     <tbody>{days.map((date, i) => has(i) && <tr key={date}>
                         <th scope="row">{formatDay(date, {month: 'short', day: 'numeric', year: 'numeric'})}</th>
-                        {marks.map((mark, m) => <td key={mark.name}>{text(m, i) ?? '—'}</td>)}
+                        {marks.map((_, m) => <td key={m}>{text(m, i) ?? '—'}</td>)}
                     </tr>).reverse()}</tbody>
                 </table>
             </div>}
@@ -226,6 +251,16 @@ interface Context {
     /** The weeks and days in the chosen range. */
     shownWeeks: Week[]
     shownDays: Progress['days']
+    peers: (Peer & {short: string})[]
+}
+
+/** Each chosen peer's line over the viewer's weeks. Weeks they have nothing for stay blank. */
+function peerMarks(context: Context, series: (progress: Progress) => TrendPoint[], format: Mark<Week>['format']): Mark<Week>[] {
+    return context.peers.map(({person, progress, slot, short}) => {
+        const values = new Map(series(progress).map(point => [point.day, point.value]))
+        return {name: short, kind: 'line', color: color(person), peer: slot,
+            value: (week: Week) => values.get(week.week) ?? null, format}
+    })
 }
 
 const long = (range: Range) => range === '1Y' || range === '3Y'
@@ -242,9 +277,6 @@ function lastKnown<T>(items: T[], value: (item: T) => number | null) {
     }
 }
 
-const weekPoints = (weeks: Week[], value: (week: Week) => number | null): TrendPoint[] =>
-    weeks.map(week => ({day: week.week, value: value(week)}))
-
 function weekChart(context: Context) {
     return {rows: context.shownWeeks, day: (week: Week) => week.week, when: (week: Week) => weekName(context, week.week)}
 }
@@ -257,33 +289,7 @@ function SettingsLink({children}: {children: ReactNode}) {
     return <a className="card-link" href="#settings/goals">{children}</a>
 }
 
-// Comparisons shared by the cards and the summary above them.
-
-function predictionChange(context: Context) {
-    return {points: weekPoints(context.weeks, w => w.predictionSec),
-        o: {name: 'Predicted time', weeks: since, better: 'lower' as const, format: duration, words: ['faster', 'slower'] as const}}
-}
-
-function thresholdChange(context: Context) {
-    const scale = paceScale(profiles[context.progress.discipline], context.unit)
-    return {points: weekPoints(context.weeks, w => w.threshold === null ? null : scale.from(w.threshold)),
-        o: {name: 'Threshold ' + scale.noun, weeks: since, better: scale.better, format: scale.delta, words: scale.words}}
-}
-
-function vo2Change(context: Context) {
-    // A device reading and an estimate differ by method, not by fitness.
-    const source = context.weeks.at(-1)?.vo2Source
-    return {points: weekPoints(context.weeks, w => w.vo2Source === source ? w.vo2max : null),
-        o: {name: 'VO2max', weeks: since, better: 'higher' as const, format: (d: number) => d.toFixed(1)}}
-}
-
-const metersIn = {km: 1000, mi: 1609.344}
-
-function volumeChange(context: Context) {
-    const points = rollingAverage(context.weeks, w => w.distanceM, context.progress.today)
-    return {points, o: {name: 'Weekly distance', weeks: since, better: 'higher' as const,
-        format: (d: number) => (d / metersIn[context.unit]).toFixed(1) + ' ' + context.unit, words: ['more', 'less'] as const}}
-}
+// Resting HR is personal, so it stays with the page. The other comparisons are in trends.
 
 function restingChange(context: Context) {
     return {points: context.progress.days.map(d => ({day: d.day, value: d.restingHr7})),
@@ -293,13 +299,14 @@ function restingChange(context: Context) {
 
 /** Which markers moved over the last weeks. Only those with both ends known. */
 function Markers({context}: {context: Context}) {
+    const {progress, unit} = context
     const items = [
-        {...predictionChange(context), judged: true},
-        {...thresholdChange(context), judged: true},
-        {...vo2Change(context), judged: true},
+        {...predictionChange(progress), judged: true},
+        {...thresholdChange(progress, unit), judged: true},
+        {...vo2Change(progress), judged: true},
         {...restingChange(context), judged: true},
         // More distance is not by itself better.
-        {...volumeChange(context), judged: false},
+        {...volumeChange(progress, unit), judged: false},
     ].flatMap(({points, o, judged}) => {
         const delta = change(points, o.weeks)
         if (delta === undefined) return []
@@ -340,7 +347,7 @@ function GoalCard({context}: {context: Context}) {
     const known = lastKnown(context.weeks, w => w.predictionSec)
     const left = goal.date ? countdown(goal.date, progress.today) : undefined
     const gap = known && goal.targetSec ? known.value - goal.targetSec : undefined
-    const {points, o} = predictionChange(context)
+    const {points, o} = predictionChange(progress)
     const sentence = !known
         ? goal.raceDistanceM === null
             ? (own ? 'Add the race distance in Settings to see an estimated finish time.' : 'No finish time estimate without a race distance.')
@@ -395,31 +402,36 @@ function MileageCard({context, blocks}: {context: Context, blocks: Blocks}) {
 
     const {actions, spans} = blockParts(context, blocks)
     const now = weeks.at(-1)!
-    const {points, o} = volumeChange(context)
+    const {points, o} = volumeChange(progress, unit)
     const average = points.at(-1)?.value
     const written = (meters: number) => (meters / metersIn[unit]).toFixed(1) + ' ' + unit
     const thisWeek = now.distanceM === null ? 'No distance recorded this week.'
         : average == null ? 'This week so far.' : `${lengthText(now.distanceM, unit)} so far this week.`
-    const compared = changeSentence(points, {...o, name: '4-week average', words: ['more', 'less']})
+    const changed = changeSentence(points, {...o, name: '4-week average', words: ['more', 'less']})
     const sentence = average == null ? thisWeek
-        : `${compared ?? 'Average of the last four full weeks'}. ${thisWeek}`
+        : `${changed ?? 'Average of the last four full weeks'}. ${thisWeek}`
     const headline = average != null ? written(average) : now.distanceM === null ? '—' : lengthText(now.distanceM, unit)
     const rolling = new Map(points.map(p => [p.day, p.value]))
     const goal = progress.goal?.weeklyDistanceM
+    const compared = context.peers.length > 0
+    const length = one(v => v.toFixed(1) + ' ' + unit)
+    const converted = (series: TrendPoint[]) =>
+        series.map(point => ({day: point.day, value: point.value === null ? null : distance(point.value, unit)}))
 
     return <MetricCard label="Mileage history" wide value={headline + (average == null ? '' : ' a week')}
         sentence={sentence} actions={actions}>
         <div className="card-body">
             <TimeChart label="Weekly distance" {...weekChart(context)} spans={spans} tick={v => String(v)}
-                missing={() => 'No distance recorded'} caption={unit + ' per week'}
+                missing={() => 'No distance recorded'} caption={unit + ' per week' + (compared ? '. Lines are 4-week averages.' : '')}
                 reference={goal ? {at: distance(goal, unit),
                     label: `Weekly goal ${distance(goal, unit).toLocaleString('en-US', {maximumFractionDigits: 1})} ${unit}`} : undefined}
                 marks={[
-                    {name: 'Week', kind: 'bar', faint: true, color: metric.pace,
-                        value: w => w.distanceM === null ? null : distance(w.distanceM, unit), format: one(v => v.toFixed(1) + ' ' + unit)},
-                    {name: '4-week average', kind: 'line', color: metric.pace,
+                    {name: compared ? 'Your week' : 'Week', kind: 'bar', faint: true, color: metric.pace,
+                        value: w => w.distanceM === null ? null : distance(w.distanceM, unit), format: length},
+                    {name: compared ? 'You' : '4-week average', kind: 'line', color: metric.pace,
                         value: w => { const v = rolling.get(w.week); return v == null ? null : distance(v, unit) },
-                        format: one(v => v.toFixed(1) + ' ' + unit)},
+                        format: length},
+                    ...peerMarks(context, peer => converted(volumeChange(peer, unit).points), length),
                 ]}/>
             {own && progress.blocks.length === 0 && <p className="card-note">
                 <SettingsLink>Mark training blocks</SettingsLink> to highlight them on this history.</p>}
@@ -441,18 +453,31 @@ function ClimbingCard({context, blocks}: {context: Context, blocks: Blocks}) {
     const average = points.at(-1)?.value
     const thisWeek = now.elevationM === null ? 'No elevation data for this week yet.'
         : average == null ? 'Gained this week so far.' : `${height(now.elevationM)} so far this week.`
-    const compared = changeSentence(points, {name: '4-week average', weeks: since, better: 'higher', format: height, words: ['more', 'less']})
-    const sentence = average == null ? thisWeek : `${compared ?? 'Average of the last four full weeks'}. ${thisWeek}`
+    const changed = changeSentence(points, {name: '4-week average', weeks: since, better: 'higher', format: height, words: ['more', 'less']})
+    const sentence = average == null ? thisWeek : `${changed ?? 'Average of the last four full weeks'}. ${thisWeek}`
     const headline = average != null ? height(average) + ' a week' : now.elevationM === null ? '—' : height(now.elevationM)
     const suffix = unit === 'km' ? 'm' : 'ft'
+    const compared = context.peers.length > 0
+    const written = one(v => Math.round(v).toLocaleString('en-US') + ' ' + suffix)
+    const inUnit = (meters: number | null) => meters === null ? null : meters / metersInHeight[unit]
+    const averaged = (series: Week[], today: string) => rollingAverage(series, w => w.elevationM, today)
+        .map(point => ({day: point.day, value: inUnit(point.value)}))
+    const own = new Map(averaged(weeks, context.progress.today).map(point => [point.day, point.value]))
 
     return <MetricCard label="Weekly climbing" value={headline} sentence={sentence} actions={actions}>
         <div className="card-body">
             <TimeChart label="Weekly elevation gain" small {...weekChart(context)} spans={spans} tick={v => v.toLocaleString('en-US')}
-                missing={() => 'No elevation data'} caption={suffix + ' gained per week'}
-                marks={[{name: 'Climbing', kind: 'bar', color: metric.elevation,
-                    value: w => w.elevationM === null ? null : w.elevationM / metersInHeight[unit],
-                    format: one(v => Math.round(v).toLocaleString('en-US') + ' ' + suffix)}]}/>
+                missing={() => 'No elevation data'}
+                caption={suffix + ' gained per week' + (compared ? '. Lines are 4-week averages.' : '')}
+                marks={[
+                    {name: compared ? 'Your week' : 'Climbing', kind: 'bar', faint: compared, color: metric.elevation,
+                        value: w => inUnit(w.elevationM), format: written},
+                    ...compared ? [
+                        {name: 'You', kind: 'line' as const, color: metric.pace,
+                            value: (w: Week) => own.get(w.week) ?? null, format: written},
+                        ...peerMarks(context, peer => averaged(peer.weeks, peer.today), written),
+                    ] : [],
+                ]}/>
         </div>
     </MetricCard>
 }
@@ -467,7 +492,7 @@ function ThresholdCard({context}: {context: Context}) {
         ? 'Needs hard efforts recorded with heart rate: three lengths from 3 to 30 minutes, across two workouts, within 90 days.'
         : `Threshold is not estimated for ${profile.label.toLowerCase()} yet.`}/>
 
-    const {points, o} = thresholdChange(context)
+    const {points, o} = thresholdChange(progress, unit)
     const now = weeks.at(-1)!
     const written = (mps: number) => scale.format(scale.from(mps))
     const sentence = known.current ? changeSentence(points, o)
@@ -477,6 +502,8 @@ function ThresholdCard({context}: {context: Context}) {
         const [a, b] = [scale.from(w.thresholdLow), scale.from(w.thresholdHigh)]
         return [Math.min(a, b), Math.max(a, b)]
     }
+
+    const compared = context.peers.length > 0
 
     const {thresholdHrLow: low, thresholdHrHigh: high, lt1Hr, lt1} = now
     const max = progress.maxHr
@@ -498,9 +525,11 @@ function ThresholdCard({context}: {context: Context}) {
                 tick={scale.tick} span={scale.reversed ? 30 : 3} missing={() => 'Not enough hard efforts'}
                 caption={scale.reversed ? 'Faster is higher' : undefined}
                 marks={[
-                    {name: 'Threshold', kind: 'line', color: metric.pace,
+                    {name: compared ? 'You' : 'Threshold', kind: 'line', color: metric.pace,
                         value: w => w.threshold === null ? null : scale.from(w.threshold), format: one(scale.format)},
-                    {name: 'LT2 range', kind: 'band', color: metric.pace, value: band, format: one(scale.tick)},
+                    // The viewer's own range would crowd the other lines.
+                    ...compared ? peerMarks(context, peer => thresholdChange(peer, unit).points, one(scale.format))
+                        : [{name: 'LT2 range', kind: 'band' as const, color: metric.pace, value: band, format: one(scale.tick)}],
                 ]}/>
         </div>
     </MetricCard>
@@ -514,22 +543,31 @@ function Vo2Card({context}: {context: Context}) {
         ? 'Needs a device VO2max, or an outdoor effort of 5 minutes or more.'
         : `VO2max is not estimated for ${profile.label.toLowerCase()} yet.`}/>
 
-    const {points, o} = vo2Change(context)
+    const {points, o} = vo2Change(progress)
     const source = known.item.vo2Source!
     const sentence = known.current ? changeSentence(points, o)
         : `Last known in the ${weekName(context, known.item.week).toLowerCase()}.`
     const from = (wanted: Week['vo2Source']) => (w: Week) => w.vo2Source === wanted ? w.vo2max : null
     const written = one(v => v.toFixed(1))
     const both = context.shownWeeks.some(w => w.vo2Source === 'DEVICE') && context.shownWeeks.some(w => w.vo2Source === 'EST')
+    const compared = context.peers.length > 0
+    const mixed = both || context.peers.some(peer => peer.progress.weeks.at(-1)?.vo2Source
+        && peer.progress.weeks.at(-1)!.vo2Source !== source)
 
     return <MetricCard label="VO2max" badge={source} value={known.value.toFixed(1)} sentence={sentence}>
         <div className="card-body">
             <TimeChart label="VO2max by week" {...weekChart(context)} span={4} tick={v => String(v)} missing={() => 'No VO2max'}
-                caption={'ml/kg/min' + (both ? '. Device and estimate use different methods.' : '')}
-                marks={both ? [
-                    {name: 'Device', kind: 'line', color: metric.pace, value: from('DEVICE'), format: written},
-                    {name: 'Estimate', kind: 'line', dashed: true, color: metric.elevation, value: from('EST'), format: written},
-                ] : [{name: 'VO2max', kind: 'line', color: metric.pace, value: w => w.vo2max, format: written}]}/>
+                caption={'ml/kg/min' + (mixed ? '. Device and estimate use different methods.' : '')}
+                marks={[
+                    ...both ? [
+                        {name: compared ? 'You, device' : 'Device', kind: 'line' as const, color: metric.pace,
+                            value: from('DEVICE'), format: written},
+                        {name: compared ? 'You, estimate' : 'Estimate', kind: 'line' as const, dashed: true,
+                            color: metric.elevation, value: from('EST'), format: written},
+                    ] : [{name: compared ? 'You' : 'VO2max', kind: 'line' as const, color: metric.pace,
+                        value: (w: Week) => w.vo2max, format: written}],
+                    ...peerMarks(context, peer => vo2Change(peer).points, written),
+                ]}/>
         </div>
     </MetricCard>
 }
@@ -689,6 +727,35 @@ function shares(zones: number[]) {
     return total ? intensities.map(group => 100 * sum(group.zones.map(z => zones[z])) / total) : null
 }
 
+/** Zone seconds over the last four weeks, or nothing without heart rate. */
+function recentZones(weeks: Week[]) {
+    const recent = weeks.slice(-4).flatMap(w => w.zones ? [w.zones] : [])
+    return zoneNames.map((_, zone) => sum(recent.map(zones => zones[zone])))
+}
+
+/** Everyone's split, the viewer first. The column heads are the color key. */
+function SplitTable({context}: {context: Context}) {
+    const rows = [{key: 'you', name: 'You', weeks: context.weeks, swatch: null as ReactNode},
+        ...context.peers.map(({person, progress, slot, short}) => ({key: person.id, name: short, weeks: progress.weeks,
+            swatch: <Swatch slot={slot} stroke={color(person)}/>}))]
+    return <table className="split-compare" aria-label="Last 4 weeks, compared">
+        <thead><tr>
+            <th scope="col">Last 4 weeks</th>
+            {intensities.map(group => <th scope="col" key={group.name} style={tone(group.color)}>
+                <i aria-hidden="true"/>{group.name}
+            </th>)}
+        </tr></thead>
+        <tbody>{rows.map(row => {
+            const split = shares(recentZones(row.weeks))
+            return <tr key={row.key}>
+                <th scope="row"><span>{row.swatch}{row.name}</span></th>
+                {split ? split.map((share, i) => <td key={intensities[i].name}>{Math.round(share)}%</td>)
+                    : <td colSpan={intensities.length} className="pending">No heart rate</td>}
+            </tr>
+        })}</tbody>
+    </table>
+}
+
 function IntensityCard({context}: {context: Context}) {
     const [view, setView] = useState<'split' | 'zones'>('split')
     const {progress, weeks} = context
@@ -696,9 +763,9 @@ function IntensityCard({context}: {context: Context}) {
     if (!weeks.some(w => w.zones)) return <MetricCard label={label} value={null}
         empty="Workouts recorded with heart rate are split into easy, moderate and hard time here."/>
 
-    const recent = weeks.slice(-4).flatMap(w => w.zones ? [w.zones] : [])
-    const totals = zoneNames.map((_, zone) => sum(recent.map(zones => zones[zone])))
-    const split = shares(totals)?.map(Math.round)
+    const split = shares(recentZones(weeks))?.map(Math.round)
+    const compared = context.peers.length > 0
+    const assumed = context.peers.some(peer => peer.progress.restingAssumed)
 
     return <MetricCard label={label} badge="EST" value={split ? split[0] + '% easy' : '—'}
         sentence={split ? `Last 4 weeks of heart-rate time: ${split[1]}% moderate and ${split[2]}% hard.`
@@ -711,12 +778,13 @@ function IntensityCard({context}: {context: Context}) {
                     {intensities.map((group, i) => split[i] > 0 && <span key={group.name}
                         style={{flexGrow: split[i], background: group.color}}/>)}
                 </div>
-                <ul className="split-key" aria-label="Last 4 weeks">
+                {!compared && <ul className="split-key" aria-label="Last 4 weeks">
                     {intensities.map((group, i) => <li key={group.name} style={tone(group.color)}>
                         <i aria-hidden="true"/>{group.name} <b>{split[i]}%</b>
                     </li>)}
-                </ul>
+                </ul>}
             </>}
+            {compared && <SplitTable context={context}/>}
             {view === 'split'
                 ? <TimeChart key="split" label="Weekly share of easy, moderate and hard time" small {...weekChart(context)} list
                     tick={v => v + '%'} missing={w => w.durationSec ? 'No heart rate' : 'No workouts'}
@@ -736,13 +804,14 @@ function IntensityCard({context}: {context: Context}) {
                 which runs should be which.
                 {progress.maxHr !== null && ` Max heart rate ${progress.maxHr} bpm.`}
                 {progress.restingAssumed && ' Resting heart rate is assumed to be 60 bpm.'}
+                {compared && assumed && ' Where a member shares no resting heart rate, 60 bpm is assumed.'}
             </p>
         </div>
     </MetricCard>
 }
 
 /** The summary of recent change and the cards, in the order they answer "am I improving". */
-export function ProgressCards({progress, unit, own, name, range, blocksOn, toggleBlocks}: {
+export function ProgressCards({progress, unit, own, name, range, blocksOn, toggleBlocks, peers = [], group}: {
     progress: Progress
     unit: Unit
     own: boolean
@@ -750,15 +819,22 @@ export function ProgressCards({progress, unit, own, name, range, blocksOn, toggl
     range: Range
     blocksOn: boolean
     toggleBlocks: () => void
+    /** Group members to draw beside the viewer. */
+    peers?: Peer[]
+    /** The group section, which sits between the summary and the cards. */
+    group?: ReactNode
 }) {
+    const everyone = [name, ...peers.map(peer => peer.person.name)]
     const context: Context = {
         progress, unit, own, name, range, weeks: progress.weeks,
         shownWeeks: inRange(progress.weeks, w => w.week, progress.today, range, 7),
         shownDays: inRange(progress.days, d => d.day, progress.today, range, 1),
+        peers: peers.map(peer => ({...peer, short: shortName(peer.person.name, everyone)})),
     }
     const blocks = {on: blocksOn, toggle: toggleBlocks}
     return <>
         <Markers context={context}/>
+        {group}
         <h2 className="sr-only">Race, mileage and fitness</h2>
         <div className="card-grid progress-grid primary-grid">
             <GoalCard context={context}/>

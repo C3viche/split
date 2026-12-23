@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { buildProgress, type Progress as ProgressData } from './analysis/progress'
 import type { Row } from './analysis/estimates'
 import type { Goal } from './data'
+import { GroupSection, type Member } from './Group'
 import { shift } from './metrics'
 import { Progress } from './Progress'
-import { ProgressCards } from './progressCards'
+import { ProgressCards, type Peer } from './progressCards'
 import type { Range } from './trends'
 
 // Fictional athlete and synthetic workouts. A Sunday, so the last week is complete.
@@ -203,5 +204,136 @@ describe('page', () => {
         expect(page(true)).toContain('demo')
         expect(page(true)).not.toContain('Loading')
         expect(page(true, async () => full())).toContain('Loading')
+    })
+})
+
+// Fictional group members. Eli runs slower than Mia and has been getting faster too.
+const mia = {id: 'mia', name: 'Mia Chen', colorIndex: 0}
+const eli = {id: 'eli', name: 'Eli Brooks', colorIndex: 1}
+const zoe = {id: 'zoe', name: 'Zoe Grant', colorIndex: 2}
+
+function friend(): ProgressData {
+    const slower = rows.map(row => ({...row, analysis: {...row.analysis!,
+        best: Object.fromEntries(Object.entries(row.analysis!.best).map(([t, v]) => [t, v! * 0.85]))}}))
+    return build({athleteId: 'eli', rows: slower, health: [], goal: {...goal, target: '3:40:00'}})
+}
+
+describe('group', () => {
+    const members: Member[] = [{person: mia, state: full()}, {person: eli, state: friend()}, {person: zoe, state: build()}]
+    const section = (list = members, slots: (string | null)[] = [null, null, null]) => renderToStaticMarkup(
+        <GroupSection members={list} unit="km" slots={slots} toggle={() => {}} retry={() => {}}/>)
+    const row = (html: string, name: string) => html.split('<tr').find(part => part.includes(name))?.split('</tr>')[0] as string
+
+    it('sets everyone’s 12-week change side by side, with the viewer marked', () => {
+        const html = section()
+        for (const heading of ['Threshold pace', 'VO2max', 'Race time', 'Weekly mileage']) expect(html).toContain('>' + heading + '<')
+        expect(row(html, 'Mia Chen')).toContain('data-you="true"')
+        expect(row(html, 'Mia Chen')).toContain('>You<')
+        expect(row(html, 'Eli Brooks')).not.toContain('data-you')
+        expect(row(html, 'Eli Brooks')).toMatch(/s\/km faster/)
+        expect(row(html, 'Eli Brooks')).toMatch(/\d\.\d% faster/)
+        expect(row(html, 'Eli Brooks')).toContain('Marathon')
+        expect(html).not.toMatch(/rank|winner|best|worst|leader|🏅|NaN|undefined/i)
+    })
+
+    it('keeps the order it was given rather than sorting by speed or change', () => {
+        const html = section([members[0], members[2], members[1]])
+        expect(html.indexOf('Zoe Grant')).toBeLessThan(html.indexOf('Eli Brooks'))
+    })
+
+    it('leaves a missing value blank', () => {
+        const zoeRow = row(section(), 'Zoe Grant')
+        expect(zoeRow.match(/<span class="sr-only">Not enough data<\/span>/g)).toHaveLength(4)
+        expect(zoeRow.replace(/<[^>]+>/g, ' ')).not.toMatch(/\d|—|Unchanged/)
+    })
+
+    it('offers each peer, not the viewer, to compare with', () => {
+        const html = section(members, ['eli', null, null])
+        const chips = html.match(/<button[^>]*aria-pressed[^>]*>.*?<\/button>/g)!
+        expect(chips).toHaveLength(2)
+        expect(chips[0]).toContain('aria-pressed="true"')
+        expect(chips[0]).toContain('Eli')
+        // A shape marks the chosen line as well as its color.
+        expect(chips[0]).toContain('class="swatch"')
+        expect(chips[1]).toContain('aria-pressed="false"')
+        expect(chips[1]).not.toContain('aria-disabled')
+        expect(chips[1]).not.toContain('class="swatch"')
+    })
+
+    it('stops at three chosen peers and says why', () => {
+        const four = ['a', 'b', 'c', 'd'].map((id, i) => ({person: {id, name: 'Peer ' + id, colorIndex: i}, state: build()}))
+        const html = section([members[0], ...four], ['a', 'b', 'c'])
+        const chips = html.match(/<button[^>]*aria-pressed[^>]*>.*?<\/button>/g)!
+        expect(chips.filter(chip => chip.includes('aria-disabled="true"'))).toHaveLength(1)
+        expect(chips[3]).toContain('aria-disabled="true"')
+        expect(chips[3]).toContain('aria-describedby')
+        expect(html).toContain('Turn one off')
+    })
+
+    it('shows who is still loading, and keeps a failure to its own line', () => {
+        const html = section([members[0], {person: eli, state: 'loading'}, {person: zoe, state: 'failed'}])
+        expect(row(html, 'Eli Brooks')).toContain('Loading')
+        expect(row(html, 'Zoe Grant')).toBeUndefined()
+        expect(html).toContain('Couldn’t load Zoe’s trends.')
+        expect(html).toContain('Try again')
+        expect(html).not.toContain('aria-pressed')
+    })
+
+    it('keeps a live region ready, so a later failure is announced', () => {
+        expect(section()).toContain('<div role="status"></div>')
+    })
+
+    it('says one quiet line when there is no one to compare with', () => {
+        const html = section([members[0]])
+        expect(html).toContain('Group members who share their workouts will appear here.')
+        expect(html).not.toContain('<table')
+        expect(html).not.toContain('<button')
+    })
+})
+
+describe('compared cards', () => {
+    const peers: Peer[] = [{person: eli, progress: friend(), slot: 0}]
+    const compared = (list: Peer[] = peers) => renderToStaticMarkup(<ProgressCards progress={full()} unit="km" own
+        name="Mia Chen" range="6M" blocksOn toggleBlocks={() => {}} peers={list}/>)
+
+    it('draws chosen peers beside the viewer on comparable markers only', () => {
+        const html = compared()
+        for (const title of ['Mileage history', 'Weekly climbing', 'Threshold pace', 'VO2max']) {
+            expect(card(html, title), title).toContain('>Eli<')
+            expect(card(html, title), title).toContain('>You<')
+        }
+        for (const title of ['Goal', 'Fitness, fatigue and form', 'Aerobic efficiency', 'Resting HR', 'HRV']) {
+            expect(card(html, title), title).not.toContain('Eli')
+        }
+        // The viewer's LT2 band would crowd the other lines.
+        expect(card(html, 'Threshold pace')).not.toContain('>LT2 range<')
+        expect(html).not.toMatch(/NaN|undefined|Infinity/)
+    })
+
+    it('sets easy, moderate and hard shares side by side', () => {
+        const intensity = card(compared(), 'Intensity')
+        expect(intensity).toContain('aria-label="Last 4 weeks, compared"')
+        const eliRow = intensity.split('<tr').find(part => part.includes('>Eli<'))!
+        expect(eliRow.match(/\d+%/g)!.length).toBeGreaterThanOrEqual(3)
+        expect(intensity).toContain('60 bpm')
+    })
+
+    it('leaves a peer without data blank rather than zero', () => {
+        const html = compared([{person: zoe, progress: build(), slot: 1}])
+        const intensity = card(html, 'Intensity').split('<tr').find(part => part.includes('>Zoe<'))!.split('</tr>')[0]
+        expect(intensity).toContain('No heart rate')
+        expect(intensity).not.toContain('0%')
+        expect(card(html, 'Mileage history')).toContain('>Zoe<')
+        expect(html).not.toMatch(/NaN|undefined|Infinity/)
+    })
+
+    it('is unchanged with no one chosen', () => {
+        const plain = (html: string) => html.replace(/_R_\w*_|«\w+»/g, '')
+        expect(plain(compared([]))).toBe(plain(render(full())))
+    })
+
+    it('tells apart two members with the same first name', () => {
+        const html = compared([{person: {...eli, name: 'Mia Adler'}, progress: friend(), slot: 0}])
+        expect(card(html, 'Mileage history')).toContain('>Mia Adler<')
     })
 })

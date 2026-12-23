@@ -3,8 +3,10 @@ import type { Progress as ProgressData } from './analysis/progress'
 import { profiles, type Discipline } from './analysis/sports'
 import { loadProgress } from './client'
 import type { Athlete } from './data'
+import { GroupSection, type Member } from './Group'
 import type { Unit } from './metrics'
-import { ProgressCards } from './progressCards'
+import { compareLimit, toggleSlot, usePeers } from './peers'
+import { ProgressCards, type Peer } from './progressCards'
 import type { Range } from './trends'
 import { Avatar, color, formatDay, Segments } from './ui'
 import './progress.css'
@@ -16,6 +18,7 @@ const ranges = [['1M', '1M'], ['6M', '6M'], ['1Y', '1Y'], ['3Y', '3Y']] as const
 const estimated = (Object.keys(profiles) as Discipline[]).filter(d => profiles[d].vo2max || profiles[d].thresholdSpeed)
 
 const blocksKey = 'split.blocks'
+const noSlots: (string | null)[] = Array(compareLimit).fill(null)
 
 /** Whether to draw training blocks, remembered in this browser. */
 function useBlocks() {
@@ -111,6 +114,23 @@ export function Progress({viewer, group, athletes, unit, demo, loader}: {
     const {progress, failed, retry} = useSeries(load, viewer, athleteId, group, sport)
     const firstName = athlete?.name.split(' ')[0]
 
+    // The group is compared on the viewer's own page, and asked for once their own trends are in.
+    const others = athletes.filter(person => person.id !== viewer)
+    const {entries, retry: retryPeers} = usePeers(load, viewer, group, sport,
+        own && progress ? others.map(person => person.id) : [])
+    // Only listed athletes are read back, so a peer's data goes with them.
+    const members: Member[] = own && athlete && progress ? [{person: athlete, state: progress},
+        ...others.map(person => ({person, state: entries.get(person.id) ?? 'loading' as const}))] : []
+    const [selection, setSelection] = useState({scope: '', slots: noSlots})
+    const scope = JSON.stringify([viewer, group])
+    const loaded = new Map(members.slice(1).flatMap(({person, state}) =>
+        typeof state === 'object' ? [[person.id, {person, progress: state}]] : []))
+    // A choice made in another group, or of someone no longer shared, does not count.
+    const held = (chosen: typeof selection) => (chosen.scope === scope ? chosen.slots : noSlots)
+        .map(id => id && loaded.has(id) ? id : null)
+    const slots = held(selection)
+    const peers: Peer[] = slots.flatMap((id, slot) => id ? [{...loaded.get(id)!, slot}] : [])
+
     return <div className="progress-page">
         <div className="progress-title">
             <h1>{own ? 'My progress' : firstName + '’s progress'}</h1>
@@ -143,7 +163,10 @@ export function Progress({viewer, group, athletes, unit, demo, loader}: {
                                 : `${firstName} has no workouts yet.`}
                         </p>}
                         <ProgressCards key={athleteId + sport} progress={progress} unit={unit} own={own}
-                            name={athlete?.name ?? 'This athlete'} range={range} blocksOn={blocksOn} toggleBlocks={toggleBlocks}/>
+                            name={athlete?.name ?? 'This athlete'} range={range} blocksOn={blocksOn} toggleBlocks={toggleBlocks}
+                            peers={peers} group={own && <GroupSection members={members} unit={unit} slots={slots}
+                                retry={retryPeers}
+                                toggle={id => setSelection(last => ({scope, slots: toggleSlot(held(last), id)}))}/>}/>
                     </>}
     </div>
 }

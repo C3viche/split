@@ -1,6 +1,6 @@
 /** Pure helpers for the Progress page: comparisons, ranges, axes and units. */
-import type { Block } from './analysis/progress'
-import type { SportProfile } from './analysis/sports'
+import type { Block, Progress, Week } from './analysis/progress'
+import { profiles, type SportProfile } from './analysis/sports'
 import { duration, shift, type Unit } from './metrics'
 
 export interface TrendPoint { day: string, value: number | null }
@@ -148,4 +148,75 @@ export function hoursMinutes(seconds: number): string {
     const minutes = Math.round(seconds / 60)
     if (minutes < 60) return minutes + 'm'
     return Math.floor(minutes / 60) + 'h ' + String(minutes % 60).padStart(2, '0') + 'm'
+}
+
+/** How far back every "than … ago" comparison looks. */
+export const since = 12
+
+export const metersIn = {km: 1000, mi: 1609.344}
+
+export const weekPoints = (weeks: Week[], value: (week: Week) => number | null): TrendPoint[] =>
+    weeks.map(week => ({day: week.week, value: value(week)}))
+
+// The markers compared over time, shared by the cards, the summary above them and the group.
+
+export function predictionChange({weeks}: Progress) {
+    return {points: weekPoints(weeks, w => w.predictionSec),
+        o: {name: 'Predicted time', weeks: since, better: 'lower' as const, format: duration, words: ['faster', 'slower'] as const}}
+}
+
+export function thresholdChange({discipline, weeks}: Progress, unit: Unit) {
+    const scale = paceScale(profiles[discipline], unit)
+    return {points: weekPoints(weeks, w => w.threshold === null ? null : scale.from(w.threshold)),
+        o: {name: 'Threshold ' + scale.noun, weeks: since, better: scale.better, format: scale.delta, words: scale.words}}
+}
+
+export function vo2Change({weeks}: Progress) {
+    // A device reading and an estimate differ by method, not by fitness.
+    const source = weeks.at(-1)?.vo2Source
+    return {points: weekPoints(weeks, w => w.vo2Source === source ? w.vo2max : null),
+        o: {name: 'VO2max', weeks: since, better: 'higher' as const, format: (d: number) => d.toFixed(1)}}
+}
+
+export function volumeChange({weeks, today}: Progress, unit: Unit) {
+    return {points: rollingAverage(weeks, w => w.distanceM, today),
+        o: {name: 'Weekly distance', weeks: since, better: 'higher' as const,
+            format: (d: number) => (d / metersIn[unit]).toFixed(1) + ' ' + unit, words: ['more', 'less'] as const}}
+}
+
+export interface Moved {
+    /** Such as "6 s/km faster". */
+    text: string
+    /** Unset when it did not move, or when neither direction is better. */
+    improved: boolean | null
+}
+
+function moved(points: TrendPoint[], o: Parameters<typeof changeSentence>[1], judged = true): Moved | null {
+    const delta = change(points, o.weeks)
+    if (delta === undefined) return null
+    const size = o.format(Math.abs(delta))
+    if (size === o.format(0)) return {text: 'Unchanged', improved: null}
+    const better = (o.better === 'lower') === delta < 0
+    const [good, bad] = o.words ?? ['higher', 'lower']
+    return {text: size + ' ' + (better ? good : bad), improved: judged ? better : null}
+}
+
+/** How one athlete moved against their own past. An empty marker has nothing to compare. */
+export function groupChanges(progress: Progress, unit: Unit) {
+    const threshold = thresholdChange(progress, unit)
+    const vo2 = vo2Change(progress)
+    const volume = volumeChange(progress, unit)
+    // Races differ, so a predicted time moves in percent of where it was.
+    const {points} = predictionChange(progress)
+    const last = points.at(-1)
+    const before = last && points.find(point => point.day === shift(last.day, -7 * since))?.value
+    const percent = before ? points.map(p => ({day: p.day, value: p.value === null ? null : 100 * p.value / before})) : []
+    return {
+        threshold: moved(threshold.points, threshold.o),
+        vo2max: moved(vo2.points, vo2.o),
+        race: moved(percent, {name: 'Race time', weeks: since, better: 'lower',
+            format: d => d.toFixed(1) + '%', words: ['faster', 'slower']}),
+        // More distance is not by itself better.
+        volume: moved(volume.points, volume.o, false),
+    }
 }

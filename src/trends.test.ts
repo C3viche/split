@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import type { Progress, Week } from './analysis/progress'
 import { profiles } from './analysis/sports'
-import { blockSpans, change, changeSentence, dateTicks, hoursMinutes, inRange, niceScale, paceScale, rollingAverage } from './trends'
+import { shift } from './metrics'
+import { blockSpans, change, changeSentence, dateTicks, groupChanges, hoursMinutes, inRange, niceScale, paceScale, rollingAverage } from './trends'
 
 const pace = {name: 'Threshold pace', weeks: 12, better: 'lower' as const, format: (d: number) => Math.round(d) + ' s/km'}
 
@@ -134,5 +136,55 @@ describe('units', () => {
     it('writes hours and minutes', () => {
         expect([hoursMinutes(0), hoursMinutes(2700), hoursMinutes(3900), hoursMinutes(7199)])
             .toEqual(['0m', '45m', '1h 05m', '2h 00m'])
+    })
+})
+
+describe('groupChanges', () => {
+    /** Sixteen full weeks ending on Sunday 2026-12-20: the fourth is 12 weeks before the last, and has a 4-week average. */
+    function series(value: (i: number) => Partial<Week>, today = '2026-12-20'): Progress {
+        const weeks = Array.from({length: 16}, (_, i) => ({
+            week: shift('2026-08-31', 7 * i), threshold: null, vo2max: null, vo2Source: null,
+            predictionSec: null, distanceM: null, ...value(i),
+        }) as Week)
+        return {today, discipline: 'run', weeks} as Progress
+    }
+    const moving = series(i => ({
+        threshold: 3.8 + i * 0.025, vo2max: 50 + i * 0.1, vo2Source: 'EST',
+        predictionSec: 12_000 - i * 20, distanceM: 40_000 + i * 1000,
+    }))
+
+    it('says how far each marker moved against the athlete’s own past', () => {
+        expect(groupChanges(moving, 'km')).toEqual({
+            threshold: {text: '19 s/km faster', improved: true},
+            vo2max: {text: '1.2 higher', improved: true},
+            race: {text: '2.0% faster', improved: true},
+            // Four-week averages, and more distance is not by itself better.
+            volume: {text: '12.0 km more', improved: null},
+        })
+    })
+
+    it('reads a decline without judging distance', () => {
+        const found = groupChanges(series(i => ({
+            threshold: 4 - i * 0.02, predictionSec: 12_000 + i * 10, distanceM: 52_000 - i * 1000,
+        })), 'mi')
+        expect(found.threshold).toEqual({text: expect.stringMatching(/^\d+ s\/mi slower$/), improved: false})
+        expect(found.race).toEqual({text: '1.0% slower', improved: false})
+        expect(found.volume).toEqual({text: '7.5 mi less', improved: null})
+    })
+
+    it('leaves what it cannot compare empty, never zero', () => {
+        expect(groupChanges(series(() => ({})), 'km'))
+            .toEqual({threshold: null, vo2max: null, race: null, volume: null})
+        const late = series(i => i < 4 ? {} : {threshold: 4, distanceM: 30_000, predictionSec: 12_000})
+        expect(groupChanges(late, 'km')).toEqual({threshold: null, vo2max: null, race: null, volume: null})
+    })
+
+    it('calls an unmoved marker unchanged', () => {
+        expect(groupChanges(series(() => ({threshold: 4})), 'km').threshold).toEqual({text: 'Unchanged', improved: null})
+    })
+
+    it('does not compare a device VO2max with an estimate', () => {
+        const switched = series(i => ({vo2max: 50 + i, vo2Source: i < 6 ? 'EST' : 'DEVICE'}))
+        expect(groupChanges(switched, 'km').vo2max).toBeNull()
     })
 })
