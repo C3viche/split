@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { buildProgress } from './analysis/progress'
-import { loadProgress, loadSimilar, loadStreams, update } from './client'
+import { loadProgress, loadRecording, loadSimilar, update } from './client'
 
 it('starts COROS with an explicit origin-only referrer policy under the dashboard no-referrer policy', async () => {
     const fetch = vi.fn(async () => Response.json({ url: 'https://mcpus.coros.com/oauth2/authorize' }))
@@ -41,12 +41,16 @@ it('asks for progress with only the choices made', async () => {
     }
 })
 
-it('loads the samples of a recording, without its route', async () => {
-    const fetch = stub({streams: [{elapsedSec: 0, hr: 150}], segments: []})
+it('loads a recording with its route, if there is one to see', async () => {
+    const streams = [{elapsedSec: 0, hr: 150}]
+    const segments = [[{lat: 1, lng: 2, t: 0}, {lat: 1, lng: 3, t: 4}], [{lat: 1, lng: 2}, {lat: 1, lng: 3}]]
     try {
-        expect(await loadStreams('eli', 'a/b')).toEqual([{elapsedSec: 0, hr: 150}])
+        stub({streams})
+        expect(await loadRecording('eli', 'a/b')).toEqual({streams})
+        const fetch = stub({streams, segments})
+        expect(await loadRecording('eli', 'a/b')).toEqual({streams, segments})
         expect(fetch).toHaveBeenLastCalledWith('/api/activities/a%2Fb/streams', asEli)
-        await loadStreams('eli', 'id', 'club')
+        await loadRecording('eli', 'id', 'club')
         expect(fetch).toHaveBeenLastCalledWith('/api/activities/id/streams?group=club', asEli)
     } finally {
         vi.unstubAllGlobals()

@@ -6,7 +6,7 @@
 import { z } from 'zod'
 import type { Day, Progress, Week } from '../src/analysis/progress'
 import { categories, DashboardDataSchema, defaultCategories, PointSchema, type Category, type DailyMetrics,
-    type DashboardData, type Lap, type NormalizedActivity, type Settings, type StreamSample } from '../src/data'
+    type DashboardData, type Lap, type NormalizedActivity, type RoutePoint, type Settings, type StreamSample } from '../src/data'
 import { localDay, monday, summarize, isRun } from '../src/metrics'
 
 type Point = z.infer<typeof PointSchema>
@@ -76,6 +76,8 @@ const streamRules: Rules<StreamSample> = {
     elapsedSec:'workouts', speedMps:'workouts', altitudeM:'workouts', cadence:'workouts',
     verticalOscillationMm:'workouts', contactMs:'workouts', powerW:'workouts', hr:'heartRate',
 }
+/** With times, the line would tell how long the hidden start took, so only its owner gets them. */
+const pointRules: Rules<RoutePoint> = { lat:'routes', lng:'routes', t:'never' }
 const dailyRules: Rules<DailyMetrics> = {
     athleteId:'always', date:'always', restingHr:'restingHr', hrvMs:'hrvSleep', sleepSec:'hrvSleep', vo2Max:'vo2max',
 }
@@ -129,6 +131,13 @@ export function shareStreams(streams: StreamSample[], access: Access): StreamSam
     // A time on its own would still say that something was recorded then.
     return streams.map(sample => only(sample, streamRules, access.shown))
         .filter(sample => Object.keys(sample).length > 1)
+}
+
+/** A stored route, unless it was trimmed to a smaller hidden radius than is set now. */
+export function shareRoute(route: RoutePoint[][], access: Access, trimmedM: number): RoutePoint[][] | undefined {
+    if (!access.routes || access.radiusM > trimmedM) return undefined
+    return access.own ? route
+        : route.map(part => part.map(point => only(point, pointRules, access.shown, access.routes)))
 }
 
 function shareDaily(day: DailyMetrics, access: Access): DailyMetrics | null {
@@ -250,11 +259,11 @@ export function project(input: DashboardData, viewerId: string, policies: Policy
 }
 
 // Keep breaks at each excluded point, including intermediate returns home.
-export function segments(points:Point[],radiusM:number) {
+export function segments<T extends Point>(points:T[],radiusM:number) {
     if(!points.length) return []
     const ends=[points[0],points[points.length-1]].map(p=>({...p,radiusM}))
-    const result:Point[][]=[]
-    let part:Point[]=[]
+    const result:T[][]=[]
+    let part:T[]=[]
     for(const point of points) {
         if(ends.some(end=>inside(point,end))) part=[]
         else {

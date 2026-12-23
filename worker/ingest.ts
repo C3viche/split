@@ -30,7 +30,7 @@ export async function ingest(env:StorageEnv,request:Request,id:string){
         const history=(await DB.prepare('SELECT target,cursor,done FROM history WHERE connection=?')
             .bind(id).first<{target:string,cursor:string|null,done:number}>())!
         return Response.json({lease:run.lease,health:!!run.health,cursor:run.cursor,checked:run.checked,
-            history:{...history,done:!!history.done},records:true})
+            history:{...history,done:!!history.done},records:true,pointTimes:true})
     }
     const lease=z.object({lease:z.uuid()}).safeParse(body).data?.lease
     if(!lease)return fail(400)

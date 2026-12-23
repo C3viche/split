@@ -1,0 +1,206 @@
+import { memo, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { Maximize2, Minus, Plus } from 'lucide-react'
+import { fit, nearestOn, panBy, pointAt, ramp, smoothed, steps, strokes, toLocal, zoomBy, type Camera,
+    type Track } from './analysis/routeView'
+import { metric } from './chartTheme'
+import type { StreamSample } from './data'
+import { Segments } from './ui'
+import type { Quantity } from './WorkoutDetail'
+
+/** How near the line, in pixels, a pointer has to be to read it. */
+const reachPx = 28
+const zoomStep = 1.6
+
+/** The names of the color steps in theme.css. */
+const ramps: Record<Quantity['key'], string> = { pace: 'pace', hr: 'hr', altitude: 'elev' }
+const stepColor = (quantity: Quantity, step: number) => `var(--ramp-${ramps[quantity.key]}-${step})`
+const tone = (color: string) => ({ '--tone': color }) as CSSProperties
+
+/** An offset from the middle of the view, and how many pixels a unit of the whole route takes. */
+function offsetIn(drawing: SVGSVGElement, { frame }: Track, clientX: number, clientY: number) {
+    const box = drawing.getBoundingClientRect()
+    const scale = Math.min(box.width / frame.width, box.height / frame.height)
+    return { dx: (clientX - box.left - box.width / 2) / scale, dy: (clientY - box.top - box.height / 2) / scale, scale }
+}
+
+function colored(track: Track, streams: StreamSample[], quantity: Quantity, maxSpeedMps: number) {
+    const at = smoothed(streams, maxSpeedMps)
+    const read = (t: number) => {
+        const point = at(t)
+        return point ? quantity.read(point) : null
+    }
+    const scale = ramp(track.parts.flatMap(part => part.flatMap(point => read(point.t) ?? [])), quantity)
+    if (!scale) return null
+    const paths = strokes(track, t => {
+        const value = read(t)
+        return value === null ? null : scale.step(value)
+    })
+    // The most intense goes on top where the route meets itself, and stretches without a reading below.
+    const lines = [...paths].sort(([a], [b]) => (a ?? -1) - (b ?? -1))
+        .map(([step, d]) => ({ d, color: step === null ? 'var(--line-hover)' : stepColor(quantity, step) }))
+    return { ends: scale.ends, lines }
+}
+
+/** Kept apart so that panning and reading never build the long paths again. */
+const Lines = memo(function Lines({ lines }: { lines: { d: string, color: string }[] }) {
+    return lines.map(({ d, color }) => <path key={color} className="rt-line" d={d} style={tone(color)} />)
+})
+
+/** A workout's route as a line, from nothing but its own positions. */
+export function RouteMap({ track, streams, quantities, maxSpeedMps, time, readout, inspect }: {
+    track: Track
+    streams: StreamSample[]
+    quantities: Quantity[]
+    maxSpeedMps: number
+    /** The elapsed time that is being read, here or on the traces. */
+    time: number | null
+    /** What was recorded at that time, as text. */
+    readout: string | null
+    inspect: (time: number | null) => void
+}) {
+    const titleId = useId()
+    const helpId = useId()
+    const [key, setKey] = useState<Quantity['key']>('pace')
+    // Only a step taken with a button or key is eased. A drag has to follow the hand.
+    const [view, setView] = useState<{ camera: Camera, eased: boolean }>({ camera: fit, eased: false })
+    const [dragging, setDragging] = useState(false)
+    const map = useRef<HTMLDivElement>(null)
+    const drawing = useRef<SVGSVGElement>(null)
+    const pointers = useRef(new Map<number, { x: number, y: number }>())
+    const { camera } = view
+    const { width, height } = track.frame
+
+    const colorable = track.timed && streams.length > 0
+    const quantity = quantities.find(one => one.key === key)!
+    const drawn = useMemo(() => colorable ? colored(track, streams, quantity, maxSpeedMps) : null,
+        [colorable, track, streams, quantity, maxSpeedMps])
+    const plain = useMemo(() => [...strokes(track).values()].map(d => ({ d, color: metric.pace })), [track])
+    const dot = time === null ? undefined : pointAt(track, time)
+
+    const offset = (clientX: number, clientY: number) => offsetIn(drawing.current!, track, clientX, clientY)
+    const change = (next: (camera: Camera) => Camera, eased = false) =>
+        setView(now => ({ camera: next(now.camera), eased }))
+
+    // React listens for these passively, so it cannot keep a pinch from zooming the page as well.
+    useEffect(() => {
+        const element = map.current!
+        function wheel(event: WheelEvent) {
+            // A pinch on a trackpad arrives as a wheel with Ctrl held. A plain wheel scrolls the page.
+            if (!event.ctrlKey) return
+            event.preventDefault()
+            const { dx, dy } = offsetIn(drawing.current!, track, event.clientX, event.clientY)
+            const factor = Math.exp(-Math.max(-50, Math.min(50, event.deltaY)) / 100)
+            setView(now => ({ camera: zoomBy(now.camera, factor, track, dx, dy), eased: false }))
+        }
+        function touch(event: TouchEvent) {
+            if (event.touches.length > 1 && event.cancelable) event.preventDefault()
+        }
+        element.addEventListener('wheel', wheel, { passive: false })
+        element.addEventListener('touchmove', touch, { passive: false })
+        return () => {
+            element.removeEventListener('wheel', wheel)
+            element.removeEventListener('touchmove', touch)
+        }
+    }, [track])
+
+    function read(event: PointerEvent) {
+        const { dx, dy, scale } = offset(event.clientX, event.clientY)
+        const { x, y } = toLocal(camera, dx, dy)
+        inspect(nearestOn(track, x, y, reachPx / scale / camera.zoom, time ?? undefined) ?? null)
+    }
+
+    function down(event: PointerEvent<HTMLDivElement>) {
+        if (event.pointerType === 'mouse' && event.button) return
+        pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        if (event.pointerType !== 'mouse') return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setDragging(camera.zoom > 1)
+    }
+
+    function move(event: PointerEvent<HTMLDivElement>) {
+        const held = pointers.current.get(event.pointerId)
+        const now = { x: event.clientX, y: event.clientY }
+        if (held && pointers.current.size > 1) {
+            // Two fingers hold on to the route: it follows their middle, and grows as they part.
+            const other = [...pointers.current].find(([id]) => id !== event.pointerId)![1]
+            const spread = (place: { x: number, y: number }) => Math.max(10, Math.hypot(place.x - other.x, place.y - other.y))
+            const [before, after] = [held, now].map(place => offset((place.x + other.x) / 2, (place.y + other.y) / 2))
+            const factor = spread(now) / spread(held)
+            change(camera => panBy(zoomBy(camera, factor, track, before.dx, before.dy), after.dx - before.dx, after.dy - before.dy, track))
+        } else if (held && event.pointerType === 'mouse' && camera.zoom > 1) {
+            const { scale } = offset(now.x, now.y)
+            change(camera => panBy(camera, (now.x - held.x) / scale, (now.y - held.y) / scale, track))
+            inspect(null)
+        } else read(event)
+        if (held) pointers.current.set(event.pointerId, now)
+    }
+
+    function up(event: PointerEvent<HTMLDivElement>) {
+        const tapped = event.type === 'pointerup' && event.pointerType !== 'mouse' && pointers.current.size === 1
+        pointers.current.delete(event.pointerId)
+        setDragging(false)
+        if (tapped) read(event)
+    }
+
+    function press(event: KeyboardEvent) {
+        if (event.ctrlKey || event.metaKey || event.altKey) return
+        const far = Math.max(width, height) / 6
+        const pans: Record<string, [number, number]> = {
+            ArrowLeft: [far, 0], ArrowRight: [-far, 0], ArrowUp: [0, far], ArrowDown: [0, -far],
+        }
+        if (event.key === '+' || event.key === '=') change(camera => zoomBy(camera, zoomStep, track), true)
+        else if (event.key === '-') change(camera => zoomBy(camera, 1 / zoomStep, track), true)
+        else if (event.key === '0') change(() => fit, true)
+        // With the whole route in view there is nowhere to move to, so the arrows scroll the page.
+        else if (event.key in pans && camera.zoom > 1) change(camera => panBy(camera, ...pans[event.key], track), true)
+        else return
+        event.preventDefault()
+    }
+
+    const whole = camera.zoom === 1
+    const closest = zoomBy(camera, zoomStep, track).zoom === camera.zoom
+    const buttons = [
+        { name: 'Zoom out', Icon: Minus, off: whole, act: (camera: Camera) => zoomBy(camera, 1 / zoomStep, track) },
+        { name: 'Zoom in', Icon: Plus, off: closest, act: (camera: Camera) => zoomBy(camera, zoomStep, track) },
+        { name: 'Show whole route', Icon: Maximize2, off: whole, act: () => fit },
+    ]
+    return <section className="wd rt" aria-labelledby={titleId}>
+        <div className="wd-bar">
+            <h3 id={titleId} className="micro">Route</h3>
+            {colorable && <Segments label="Color route by" selected={key} select={setKey}
+                options={quantities.map(one => [one.key, one.label] as const)} />}
+        </div>
+        <div ref={map} className="rt-map" role="application" tabIndex={0} aria-label="Route map" aria-describedby={helpId}
+            data-hold={dragging ? 'dragging' : whole ? undefined : 'ready'} onKeyDown={press}
+            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+            onPointerLeave={event => { if (event.pointerType === 'mouse') inspect(null) }}>
+            <svg ref={drawing} viewBox={[-width / 2, -height / 2, width, height].join(' ')} aria-hidden="true">
+                {/* A background would be drawn first in this group, placed by track.frame. It then moves with the line. */}
+                <g className={view.eased ? 'eased' : undefined}
+                    style={{ transform: `scale(${camera.zoom}) translate(${-camera.x}px, ${-camera.y}px)` }}>
+                    <Lines lines={drawn?.lines ?? plain} />
+                    {dot && <>
+                        <path className="rt-dot ring" d={`M${dot.x} ${dot.y}h0`} />
+                        <path className="rt-dot" d={`M${dot.x} ${dot.y}h0`} />
+                    </>}
+                </g>
+            </svg>
+        </div>
+        <p id={helpId} className="sr-only">Plus and minus zoom, the arrow keys move a zoomed route, and zero shows all of it.
+            {track.timed && ' The traces below read out the values along it.'}</p>
+        <div className="rt-foot">
+            {drawn ? <p className="rt-legend" aria-hidden="true">
+                <span>{quantity.format(drawn.ends[0])}</span>
+                <span className="rt-ramp">{Array.from({ length: steps }, (_, step) =>
+                    <i key={step} style={tone(stepColor(quantity, step))} />)}</span>
+                <span>{quantity.format(drawn.ends[1])} {quantity.unit}</span>
+            </p> : <p className="wd-note">{colorable && quantity.empty}</p>}
+            <div role="group" aria-label="Zoom route" className="rt-zoom">
+                {buttons.map(({ name, Icon, off, act }) => <button key={name} aria-label={name} title={name}
+                    aria-disabled={off} onClick={() => { if (!off) change(act, true) }}><Icon size={16} aria-hidden="true" /></button>)}
+            </div>
+        </div>
+        <p className="wd-note rt-note">{readout && dot ? <b>{readout}</b> : <>The start and end are hidden.
+            <span className="rt-touch"> Two fingers zoom.</span></>}</p>
+    </section>
+}

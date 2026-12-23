@@ -26,15 +26,15 @@ function mean(values: (number | undefined)[]): number | null {
     return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null
 }
 
-/**
- * At most 600 points in order of `x`. A point with every value null marks a recording gap.
- * Speeds above `maxSpeedMps` are dropouts. Aligning by distance needs speed, and is empty without it.
- */
-export function align(streams: StreamSample[], by: Alignment, maxSpeedMps = Infinity): TracePoint[] {
-    const usable = (speed: number | undefined) => speed !== undefined && speed <= maxSpeedMps ? speed : undefined
-    if (by === 'distance' && streams.every(sample => usable(sample.speedMps) === undefined)) return []
+/** A sample and where it lies on the axis. `gap` marks the first one after a break in the recording. */
+export interface Position { sample: StreamSample, x: number, gap: boolean }
 
-    const samples: {sample: StreamSample, x: number, gap: boolean}[] = []
+const within = (speed: number | undefined, most: number) => speed !== undefined && speed <= most ? speed : undefined
+
+/** Every sample on the axis, in order. By distance needs speed, and is empty without it. */
+export function positions(streams: StreamSample[], by: Alignment, maxSpeedMps = Infinity): Position[] {
+    if (by === 'distance' && streams.every(sample => within(sample.speedMps, maxSpeedMps) === undefined)) return []
+    const samples: Position[] = []
     let meters = 0
     let previous: number | undefined
     for (const sample of streams) {
@@ -42,15 +42,49 @@ export function align(streams: StreamSample[], by: Alignment, maxSpeedMps = Infi
         if (previous !== undefined && seconds <= 0) continue
         previous = sample.elapsedSec
         const gap = seconds > gapSec
-        if (!gap) meters += (usable(sample.speedMps) ?? 0) * seconds
+        if (!gap) meters += (within(sample.speedMps, maxSpeedMps) ?? 0) * seconds
         samples.push({sample, x: meters, gap})
     }
-    if (!samples.length) return []
-    if (by === 'percent') {
+    if (by === 'percent' && samples.length) {
         const start = samples[0].sample.elapsedSec
         const duration = samples.at(-1)!.sample.elapsedSec - start
         for (const item of samples) item.x = duration ? (item.sample.elapsedSec - start) / duration * 100 : 0
     }
+    return samples
+}
+
+/** The first index whose value is at least `value`, in a list sorted by it. */
+export function firstFrom<T>(items: T[], value: number, read: (item: T) => number) {
+    let low = 0, high = items.length
+    while (low < high) {
+        const middle = low + high >> 1
+        if (read(items[middle]) < value) low = middle + 1
+        else high = middle
+    }
+    return low
+}
+
+const xOf = (item: Position) => item.x
+const secondsOf = (item: Position) => item.sample.elapsedSec
+function convert(axis: Position[], value: number, from: typeof xOf, to: typeof xOf) {
+    const next = firstFrom(axis, value, from)
+    if (next === axis.length) return undefined
+    if (!next) return to(axis[0])
+    const [a, b] = [axis[next - 1], axis[next]]
+    return to(a) + (to(b) - to(a)) * (value - from(a)) / (from(b) - from(a))
+}
+/** The elapsed time at a place on the axis. Undefined beyond the end of the workout. */
+export const timeAt = (axis: Position[], x: number) => convert(axis, x, xOf, secondsOf)
+/** The place on the axis at an elapsed time. */
+export const axisAt = (axis: Position[], t: number) => convert(axis, t, secondsOf, xOf) ?? axis.at(-1)?.x ?? 0
+
+/**
+ * At most 600 points in order of `x`. A point with every value null marks a recording gap.
+ * Speeds above `maxSpeedMps` are dropouts. Aligning by distance needs speed, and is empty without it.
+ */
+export function align(streams: StreamSample[], by: Alignment, maxSpeedMps = Infinity): TracePoint[] {
+    const samples = positions(streams, by, maxSpeedMps)
+    if (!samples.length) return []
 
     const end = samples.at(-1)!.x
     const bin = (x: number) => end ? Math.min(most - 1, Math.floor(x / end * most)) : 0
@@ -59,7 +93,7 @@ export function align(streams: StreamSample[], by: Alignment, maxSpeedMps = Infi
     const flush = () => {
         if (!members.length) return
         const speed = mean(members.map(item => {
-            const value = usable(item.sample.speedMps)
+            const value = within(item.sample.speedMps, maxSpeedMps)
             return value !== undefined && value >= stoppedMps ? value : undefined
         }))
         points.push({

@@ -162,6 +162,13 @@ Table layout and API shapes, batch sizes, module boundaries, card grid, type sca
 - **Same route:** the owner's own workouts grouped from privacy-trimmed routes. Fingerprints are never returned by the API.
 - Deferred: heat penalty (needs an outside weather service) and recovery heart rate (stops are not recorded reliably).
 
+## Route lines (owner, after sharing)
+
+- The workout page draws the route from its own stored positions. No map, no outside requests. A simplified background may come later. It would share the Web Mercator frame and the camera in `src/analysis/routeView.ts`.
+- The owner sees it colored by pace, heart rate or elevation, linked to the traces' crosshair. A group member with Workouts and Route maps shared sees one plain line: point times would tell how long the hidden start took, so they stay with the owner.
+- The ends of the line are where hiding stops, and are never called the start or the finish.
+- One finger and the wheel scroll the page. Dragging, two fingers, the buttons and the keyboard move the route.
+
 ## Sharing categories (owner; build after the milestone review)
 
 - Within full workout sharing, each member ticks what a group sees: Workouts, Mileage, LT1, LT2, VO2max, Race predictions, Heart rate, Fitness, Goal and blocks, Resting heart rate, HRV and sleep. Route maps keep their own switch.

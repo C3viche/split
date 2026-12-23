@@ -68,6 +68,46 @@ dialog:has(.wd) { width: min(94vw, 880px) }
 .wd-x { position: relative; height: 1.5em; margin: 2px var(--wd-edge) 0 var(--wd-gutter); font-size: .75rem; color: var(--muted) }
 .wd-x span { position: absolute; top: 0; white-space: nowrap }
 
+/* The route: a quiet field, a line, and the same crosshair as the traces. */
+.rt + .wd { margin-top: 32px }
+.rt-map {
+    position: relative;
+    height: 340px;
+    margin-top: 14px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--canvas);
+    /* One finger still scrolls the page. Two are handled by the map. */
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.rt-map[data-hold=ready] { cursor: grab }
+.rt-map[data-hold=dragging] { cursor: grabbing }
+/* The drawing fits inside the margin, and a zoomed route runs over it to the border. */
+.rt-map svg { position: absolute; inset: 24px; width: calc(100% - 48px); height: calc(100% - 48px); overflow: visible }
+.rt-line, .rt-dot { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.rt-line { stroke: var(--tone); stroke-width: 3px }
+.rt-dot { stroke: var(--ink); stroke-width: 10px }
+.rt-dot.ring { stroke: var(--surface); stroke-width: 15px }
+.rt-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 10px }
+.rt-foot .wd-note { margin-top: 0 }
+.rt-legend { display: flex; align-items: center; gap: 8px; font-size: .8125rem; color: var(--muted); white-space: nowrap }
+.rt-ramp { display: flex; gap: 2px }
+.rt-ramp i { width: 18px; height: 4px; border-radius: 2px; background: var(--tone) }
+.rt-zoom { display: flex; gap: 2px; margin-left: auto }
+.rt-zoom button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; color: var(--muted) }
+.rt-zoom button:hover { background: var(--soft); color: var(--ink) }
+.rt-zoom button[aria-disabled=true] { background: none; color: var(--muted); opacity: .45; cursor: default }
+.rt-note { margin-top: 6px; font-size: .8125rem; min-height: 1.5em }
+.rt-note b { font-weight: 600; color: var(--ink) }
+.rt-touch { display: none }
+@media (prefers-reduced-motion: no-preference) {
+    .rt-map g.eased { transition: transform .18s ease-out }
+}
+
 /* Detail on demand: smaller and muted, below the traces. */
 .wd-form { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line) }
 .wd-form table { width: 100%; max-width: 520px; margin-top: 8px; font-size: .8125rem; text-align: right }
@@ -84,8 +124,11 @@ dialog:has(.wd) { width: min(94vw, 880px) }
     .wd-bar h3 { width: 100% }
     .wd-bar select { flex: 1 1 100%; min-height: 44px }
     .wd-plot { height: 104px }
+    .rt-map { height: 280px }
     .wd-loading { min-height: 380px }
 }
 @media (pointer: coarse) {
     .wd-bar .segments button { min-height: 44px }
+    .rt-zoom button { width: 44px; height: 44px }
+    .rt-touch { display: inline }
 }

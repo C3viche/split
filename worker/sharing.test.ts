@@ -37,7 +37,7 @@ const workout = (upstream:string, days:number, seconds:number, speed:number, hr:
     startTimeUtc:ago(days)+'T12:00:00Z', tzOffsetMinutes:0, avgHr:hr, maxHr:hr+9, avgCadence:176,
     avgPaceSecPerKm:1000/speed, elevationGainM:123, elevationLossM:119, trainingLoad:217,
     laps:[{distanceM:1000, durationSec:250, avgHr:hr, avgCadence:176, offsetSec:1}],
-    route:Array.from({length:40}, (_,i) => ({lat:0, lng:i/1000})), streams:recording(seconds,speed,hr)})
+    route:Array.from({length:40}, (_,i) => ({lat:0, lng:i/1000, t:i*7})), streams:recording(seconds,speed,hr)})
 
 const goal = {event:'Secret Marathon', date:ago(-90), target:'3:11:00', raceDistanceM:42195, weeklyDistanceM:77000}
 
@@ -174,6 +174,22 @@ describe('sharing categories', () => {
         expect((await crawl()).seen).toEqual(expected(new Set(categories), {routes:true}))
         await choose(categories)
         expect((await crawl()).seen).toEqual(expected(new Set(categories)))
+    })
+
+    it('sends the times of route points to their owner and to no one else', async () => {
+        const {results:[{id}]} = await DB.prepare("SELECT id FROM activities WHERE owner='mia'").all<{id:string}>()
+        const route = async (who?:string) => (await (await get('activities/'+id+'/streams', who)).json() as
+            {segments?:object[][]}).segments
+        await choose(categories, {routes:true})
+        const own = await route('mia')
+        expect(own!.flat().every(point => 't' in point)).toBe(true)
+        // The same line, and nothing with it that says how long the hidden start took.
+        expect((await route())!.flat().map(point => Object.keys(point))).toEqual(own!.flat().map(() => ['lat','lng']))
+        await choose(categories)
+        expect(await route()).toBeUndefined()
+        await choose(categories.filter(c => c !== 'workouts'), {routes:true})
+        expect((await get('activities/'+id+'/streams')).status).toBe(404)
+        expect(await route('mia')).toEqual(own)
     })
 
     it('shows a member who has not chosen only what was shown before', async () => {

@@ -9,10 +9,10 @@ interface Personal {
     SPLIT:{fetch(request:Request):Promise<Response>}
 }
 type Fetch=(url:string,init:RequestInit)=>Promise<Response>
-// An older Split sends no history, and then none is read. One that does not ask for records gets none.
+// An older Split sends no history, and then none is read. One that does not ask for records or point times gets none.
 const begin=z.object({lease:z.uuid(),health:z.boolean(),checked:z.number().nullable(),cursor:z.string().nullable(),
     history:z.object({target:z.iso.date(),cursor:z.string().nullable(),done:z.boolean()}).optional(),
-    records:z.boolean().optional()})
+    records:z.boolean().optional(),pointTimes:z.boolean().optional()})
 const response=z.object({results:z.array(z.object({status:z.string()}))})
 const summary=z.object({
     activityId:z.string().regex(/^\d+$/),activityType:z.object({typeKey:z.string()}),
@@ -90,7 +90,8 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
     const publish=async(recorded:Item[],backfill:boolean)=>{
         // Split rejects fields it does not know. Only a dashboard that offers history knows the newer
         // ones, so either Worker can be deployed or rolled back first. JSON leaves undefined out.
-        const items=run.history?recorded:recorded.map(item=>({...item,treadmill:undefined}))
+        const items=recorded.map(item=>({...item,...(run.history?{}:{treadmill:undefined}),
+            ...(run.pointTimes?{}:{route:item.route?.map(({lat,lng})=>({lat,lng}))})}))
         if(encode(items).length<2000000)return post('activities',{items},backfill)
         if(items.length!==1||!items[0].streams?.length)return refuse('Recording too large',backfill)
         const {streams,...item}=items[0]

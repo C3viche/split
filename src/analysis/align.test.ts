@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StreamSample } from '../data'
-import { align, domain, nearest, paceScale, ticks } from './align'
+import { align, axisAt, domain, nearest, paceScale, positions, ticks, timeAt } from './align'
 
 /** Samples a second apart, both ends included. */
 const run = (seconds: number, sample: Omit<StreamSample, 'elapsedSec'>, from = 0): StreamSample[] =>
@@ -121,5 +121,25 @@ describe('axes', () => {
     it('picks a few round ticks inside the range', () => {
         expect(ticks(247, 353, [15, 30, 60])).toEqual([270, 300, 330])
         expect(ticks(0, 10400, [1000, 2000, 5000], 6)).toEqual([0, 2000, 4000, 6000, 8000, 10000])
+    })
+})
+
+describe('matching the axis to the clock', () => {
+    // Runs a minute at 2 m/s, pauses for two, and runs another minute.
+    const streams = [0, 120].flatMap(from => Array.from({ length: 61 }, (_, i) => ({ elapsedSec: from + (from ? 60 : 0) + i, speedMps: 2 })))
+
+    it('goes from a position on the axis to the time there and back', () => {
+        for (const by of ['distance', 'percent'] as const) {
+            const axis = positions(streams, by)
+            for (const t of [0, 12.5, 60, 200, 240]) expect(timeAt(axis, axisAt(axis, t)), by + t).toBeCloseTo(t, 6)
+        }
+        expect(axisAt(positions(streams, 'distance'), 30)).toBe(60)
+        expect(axisAt(positions(streams, 'percent'), 60)).toBe(25)
+    })
+
+    it('has no time beyond the end of a shorter workout, nor for one without speed by distance', () => {
+        expect(timeAt(positions(streams, 'distance'), 500)).toBeUndefined()
+        expect(timeAt(positions([], 'percent'), 50)).toBeUndefined()
+        expect(positions([{ elapsedSec: 0, hr: 100 }], 'distance')).toEqual([])
     })
 })
