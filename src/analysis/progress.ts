@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { GoalSchema, type Goal } from '../data'
 import { monday, shift } from '../metrics'
-import { atReserve, criticalSpeed, lt1, thresholdReserve, maxHr, parseTarget, predictSeconds, trimp, vo2maxEstimate, within, zoneSeconds, type Row } from './estimates'
+import { atReserve, criticalSpeed, hardEfforts, lt1, thresholdReserve, maxHr, parseTarget, predictSeconds, trimp, vo2maxEstimate, within, zoneSeconds, type Heart, type Row } from './estimates'
 import { disciplineOf, profiles, raceDistance, type Discipline, type SportProfile } from './sports'
 
 /** How far back the series reaches. Older rows still warm up the estimates. */
@@ -38,6 +38,8 @@ export const ProgressSchema = z.object({
     today: z.iso.date(),
     earliest: z.iso.date().nullable(),
     maxHr: value,
+    /** Whether the athlete set the max themselves. The worker sends it only to them. */
+    maxHrSource: z.enum(['SET', 'EST']).nullable(),
     restingAssumed: z.boolean(),
     building: z.boolean(),
     goal: GoalSchema.omit({athleteId: true}).extend({targetSec: value, raceDistanceM: value}).nullable(),
@@ -58,7 +60,7 @@ type Reading = 'restingHr' | 'hrvMs' | 'vo2Max'
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0)
 const mean = (values: number[]) => sum(values) / values.length
 
-function median(values: number[]): number | null {
+export function median(values: number[]): number | null {
     if (!values.length) return null
     const sorted = [...values].sort((a, b) => a - b)
     const middle = sorted.length >> 1
@@ -83,13 +85,12 @@ interface Context {
     health: Health[]
     loads: Map<Row, number>
     profile: SportProfile
-    max?: number
-    rest: number
+    heart?: Heart
     raceDistanceM: number | null
 }
 
 function weekOf(context: Context, week: string, today: string): Week {
-    const {rows, own, health, loads, profile, max, rest, raceDistanceM} = context
+    const {rows, own, health, loads, profile, heart, raceDistanceM} = context
     const last = shift(week, 6)
     const asOf = last < today ? last : today
     const inWeek = (row: Row) => row.day >= week && row.day <= asOf
@@ -103,11 +104,11 @@ function weekOf(context: Context, week: string, today: string): Week {
     const known = all.flatMap(row => loads.get(row) ?? [])
     const bins = all.flatMap(row => row.analysis?.hr ?? [])
 
-    const heart = max === undefined ? undefined : {max, rest}
-    const speed = criticalSpeed(rows, asOf, profile, heart)
+    const hard = hardEfforts(rows, asOf, profile, heart)
+    const speed = criticalSpeed(hard, profile)
     const thresholdHr = heart && profile.thresholdSpeed
         ? [thresholdReserve.low, thresholdReserve.high].map(share => Math.round(atReserve(heart, share))) : undefined
-    const estimate = vo2maxEstimate(rows, asOf, profile)
+    const estimate = vo2maxEstimate(hard, profile)
     const cross = speed === undefined || estimate === undefined ? speed : profile.thresholdSpeed?.(estimate)
     const first = heart && lt1(rows, asOf, heart, profile)
     const device = profile.vo2max ? within(health, asOf, 90).filter(h => h.vo2Max !== undefined)
@@ -132,7 +133,7 @@ function weekOf(context: Context, week: string, today: string): Week {
         lt1Hr: first?.hr ?? null,
         vo2max: device ?? estimate ?? null,
         vo2Source: device !== undefined ? 'DEVICE' : estimate !== undefined ? 'EST' : null,
-        predictionSec: raceDistanceM === null ? null : predictSeconds(rows, asOf, raceDistanceM, profile) ?? null,
+        predictionSec: raceDistanceM === null ? null : predictSeconds(hard, raceDistanceM, profile) ?? null,
         efficiency: median(steady.flatMap(row => row.analysis?.efficiency ?? [])),
         decoupling: median(steady.flatMap(row => row.analysis?.decoupling ?? [])),
         cardiacCost: median(costs(steady, profile)),
@@ -192,6 +193,8 @@ export function buildProgress(input: {
     health: Health[]
     goal: Omit<Goal, 'athleteId'> | null
     blocks: Block[]
+    /** The athlete's own max heart rate, used for the whole history in place of the estimate. */
+    maxHr?: number
 }): Progress {
     const {athleteId, discipline, rows, goal, blocks} = input
     const profile = profiles[discipline]
@@ -207,18 +210,19 @@ export function buildProgress(input: {
     const horizon = shift(today, -historyDays)
     const earliest = recorded.length ? recorded[0] > horizon ? recorded[0] : horizon : null
 
-    const max = maxHr(rows, today)
+    const max = input.maxHr ?? maxHr(rows, today)
     const resting = median([...health.values()].flatMap(h => h.restingHr ?? []))
     const rest = resting ?? assumedRestingHr
+    const heart = max !== undefined && max > rest ? {max, rest} : undefined
     const loads = new Map<Row, number>()
-    if (max !== undefined) for (const row of rows) {
-        const load = trimp(row, max, rest)
+    if (heart) for (const row of rows) {
+        const load = trimp(row, heart.max, rest)
         if (load !== undefined) loads.set(row, load)
     }
 
     const raceDistanceM = goal?.raceDistanceM ?? (goal?.event ? raceDistance(goal.event) : undefined) ?? null
     const context: Context = {
-        rows, health: [...health.values()], loads, profile, max, rest, raceDistanceM,
+        rows, health: [...health.values()], loads, profile, heart, raceDistanceM,
         own: rows.filter(row => disciplineOf[row.sport] === discipline),
     }
     const {first, days: trained} = training(loads, today)
@@ -235,6 +239,7 @@ export function buildProgress(input: {
     return {
         athleteId, discipline, today, earliest, blocks, weeks, days,
         maxHr: max ?? null,
+        maxHrSource: input.maxHr !== undefined ? 'SET' : max !== undefined ? 'EST' : null,
         restingAssumed: resting === null,
         building: first !== undefined && first > shift(today, -42),
         goal: goal && {

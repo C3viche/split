@@ -47,7 +47,7 @@ beforeEach(async () => {
     await DB.batch([
         ...['activities','daily','blocks','connections'].map(table => DB.prepare('DELETE FROM '+table)),
         DB.prepare("UPDATE athlete_settings SET visibility='private',share_health_metrics=0"),
-        DB.prepare('UPDATE users SET goal=NULL'),
+        DB.prepare('UPDATE users SET goal=NULL,max_hr=NULL'),
         DB.prepare('UPDATE members SET shared=1'),
     ])
 })
@@ -69,11 +69,13 @@ describe('progress', () => {
 
     it('reads the stored analysis and the summary of each workout', async () => {
         await add('recorded', ago(3), {streams:recording(150)})
+        // Another peak within 5 bpm, or the first could be a false reading.
+        await add('second', ago(4), {streams:recording(147)})
         await add('summary', ago(2), {avgHr:140})
         await add('bare', ago(1))
         const own = await progress()
         expect(own.maxHr).toBe(150)
-        expect(own.weeks.reduce((sum,week)=>sum+(week.zones?.reduce((a,b)=>a+b,0)??0),0)).toBe(600)
+        expect(own.weeks.reduce((sum,week)=>sum+(week.zones?.reduce((a,b)=>a+b,0)??0),0)).toBe(1200)
         expect(load(own)).toBeGreaterThan(0)
         expect(own.weeks.reduce((sum,week)=>sum+week.unknownLoad,0)).toBe(1)
     })
@@ -82,6 +84,7 @@ describe('progress', () => {
         // A stored row from before the flag was analyzed.
         const [{id}] = await add('belt', ago(3), {sport:'road_run', durationSec:1800, distanceM:7200,
             streams:Array.from({length:1801},(_,i)=>({elapsedSec:i,speedMps:4,hr:170}))})
+        await add('ride', ago(4), {sport:'cycling', distanceM:5000, streams:recording(170)})
         expect((await progress()).weeks.some(week=>week.vo2max !== null)).toBe(true)
         await DB.prepare("UPDATE activities SET summary=json_set(summary,'$.treadmill',json('true')) WHERE id=?").bind(id).run()
         const own = await progress()
@@ -167,6 +170,7 @@ describe('progress privacy', () => {
 
     it('holds back health from a peer without health sharing', async () => {
         await add('hard', ago(20), {streams:recording(180)})
+        await add('second', ago(20), {startTimeUtc:ago(20)+'T18:00:00Z', streams:recording(178)})
         await add('easy', ago(3), {streams:recording(130)})
         // The oldest reading predates every workout.
         await daily(ago(200), {restingHr:41, hrvMs:93})
@@ -194,6 +198,68 @@ describe('progress privacy', () => {
         expect(shared.restingAssumed).toBe(false)
         expect(shared.days.at(-2)).toMatchObject({restingHr:41, hrv:93})
         expect(load(shared)).toBeCloseTo(load(own))
+    })
+})
+
+describe('max heart rate', () => {
+    type MaxHr = {set:number|null, estimate:number|null}
+    const stored = async (who='mia') => (await (await get('account',who)).json() as {maxHr:MaxHr}).maxHr
+    const set = (maxHr:unknown, who='mia', headers:Record<string,string>={}) => post('max-hr',{maxHr},who,headers)
+
+    it('is estimated until set, and goes back to the estimate when cleared', async () => {
+        expect(await stored()).toEqual({set:null,estimate:null})
+        await add('one', ago(20), {streams:recording(181)})
+        await add('two', ago(3), {streams:recording(178)})
+        await add('false', ago(2), {streams:recording(215)})
+        expect(await stored()).toEqual({set:null,estimate:181})
+        expect(await progress()).toMatchObject({maxHr:181,maxHrSource:'EST'})
+
+        expect((await set(194)).status).toBe(200)
+        expect(await stored()).toEqual({set:194,estimate:181})
+        const own = await progress()
+        expect(own).toMatchObject({maxHr:194,maxHrSource:'SET'})
+        // 77% of the way from an assumed 60, in every week.
+        expect(own.weeks.every(week=>week.thresholdHrLow===163)).toBe(true)
+
+        expect((await set(null)).status).toBe(200)
+        expect(await progress()).toMatchObject({maxHr:181,maxHrSource:'EST'})
+    })
+
+    it('takes whole numbers from 100 to 220, above the resting heart rate', async () => {
+        for (const good of [100,220]) expect((await set(good)).status,String(good)).toBe(200)
+        for (const bad of [99,221,0,-1,185.5,'185',true,undefined,[185]]) expect((await set(bad)).status,String(bad)).toBe(400)
+        expect((await post('max-hr',{maxHr:185,athleteId:'eli'})).status).toBe(400)
+        expect((await stored()).set).toBe(220)
+        for (let i = 1; i <= 3; i++) await daily(ago(i), {restingHr:104})
+        for (const low of [100,104]) expect((await set(low)).status).toBe(400)
+        expect((await stored()).set).toBe(220)
+        expect((await set(105)).status).toBe(200)
+        // Clearing is always allowed.
+        expect((await set(null)).status).toBe(200)
+    })
+
+    it('changes only the signed-in athlete’s own', async () => {
+        await share('mia','group',true)
+        await add('one', ago(3))
+        expect((await set(170,'eli')).status).toBe(200)
+        expect((await stored()).set).toBeNull()
+        expect((await stored('eli')).set).toBe(170)
+        expect((await progress('?athlete=mia','eli')).maxHr).toBeNull()
+        for (const headers of [{origin:'https://evil.org'},{origin:''},{'x-split-viewer':'mia'}] as Record<string,string>[])
+            expect((await set(180,'eli',headers)).status).toBe(403)
+        expect((await set(180,'unknown')).status).toBe(403)
+        expect((await stored()).set).toBeNull()
+    })
+
+    it('does not tell a peer whether the max was set', async () => {
+        await share('mia','group')
+        await add('one', ago(3), {streams:recording(181)})
+        await add('two', ago(4), {streams:recording(180)})
+        expect(await progress('?athlete=mia','eli')).toMatchObject({maxHr:181,maxHrSource:null})
+        await set(194)
+        expect(await progress('?athlete=mia','eli')).toMatchObject({maxHr:194,maxHrSource:null})
+        const account = await (await get('account','eli')).text()
+        expect(account).not.toContain('194')
     })
 })
 

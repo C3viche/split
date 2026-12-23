@@ -7,6 +7,7 @@ import { BlockInputSchema, GoalSchema, type DailyMetrics, type NormalizedActivit
 import { shift } from '../src/metrics'
 import { blocksOf } from './account'
 import type { ContextEnv } from './app'
+import { setMaxHr } from './maxHr'
 import { roster } from './reads'
 
 /** The three years shown, and one more to warm up the estimates. */
@@ -54,14 +55,17 @@ progressReads.get('/progress', async c => {
     const today = new Date().toISOString().slice(0,10)
     // An athlete's local day can be a day ahead.
     const from = shift(today,-rowDays), to = shift(today,1)
-    return c.json(ProgressSchema.parse(buildProgress({
+    const progress = buildProgress({
         athleteId:athlete, today, discipline:discipline as Discipline,
         rows:await workouts(db,athlete,from,to),
         // Hidden health is never read, so no estimate made from it can reveal it.
         health:own || member.health ? await dailyHealth(db,athlete,from,to) : [],
         goal:member.goal ? GoalSchema.omit({athleteId:true}).parse(JSON.parse(member.goal)) : null,
         blocks:await blocksOf(db,athlete),
-    })))
+        maxHr:await setMaxHr(db,athlete) ?? undefined,
+    })
+    // Whether the max was set or estimated is only for its owner.
+    return c.json(ProgressSchema.parse(own ? progress : {...progress,maxHrSource:null}))
 })
 
 /** JSON changes, mounted behind the same Origin, viewer and content type checks as account changes. */

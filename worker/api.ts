@@ -8,6 +8,7 @@ import type {Connection} from './sync'
 import { reads } from './reads'
 import { accountReads, accountWrites } from './account'
 import { blockWrites, progressReads } from './progress'
+import { maxHrWrites } from './maxHr'
 import { SettingsSchema } from '../src/data'
 import { bounded, maxFile, parseFile } from './files'
 import { resolveMatch,save } from './store'
@@ -83,6 +84,7 @@ api.use('*',async(c,next)=>{
 })
 api.route('/',accountWrites)
 api.route('/',blockWrites)
+api.route('/',maxHrWrites)
 
 function event(actor:string,action:typeof audit.$inferInsert.action) {
     return {actor,action,timestamp:Date.now()}

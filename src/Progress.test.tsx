@@ -100,12 +100,73 @@ describe('cards', () => {
         expect(divide).toBeLessThan(html.indexOf('>Weekly climbing</h3>'))
     })
 
-    it('says next to an estimate that easy running alone makes it read low', () => {
+    it('says next to an estimate that it comes from hard runs', () => {
         const html = render(full())
-        for (const title of ['Goal', 'Threshold pace']) expect(card(html, title)).toContain('Reads slow when hard running is rare.')
-        expect(card(html, 'VO2max')).toContain('The estimate reads low when hard running is rare.')
+        for (const title of ['Goal', 'Threshold pace', 'VO2max']) expect(card(html, title)).toContain('hard runs from the 90 days before')
         const worn = render(build({rows, health: [{day: today, vo2Max: 55}]}))
-        expect(card(worn, 'VO2max')).not.toContain('reads low')
+        expect(card(worn, 'VO2max')).not.toContain('hard runs')
+    })
+
+    it('says no hard run in 90 days, never a slower number, when only easy running is left', () => {
+        const easy: Row[] = Array.from({length: 30}, (_, i) => ({
+            day: shift(today, -i * 3), sport: 'road_run', durationSec: 3600, distanceM: 10_000,
+            analysis: {version: 1, best: {300: 2.8, 600: 2.8, 1200: 2.8}, bestHr: {300: 138, 600: 138, 1200: 138}, bestPower: {},
+                hr: [[138, 3600, 10_000]], missing: [], peakHr: 150},
+        }))
+        const old = rows.map(row => ({...row, day: shift(row.day, -100)}))
+        const stopped = render(build({rows: [...old, ...easy], goal}))
+        expect(card(stopped, 'Goal')).toMatch(/No hard run in the last 90 days\. Predicted from the week of [A-Z]/)
+        expect(card(stopped, 'Threshold pace')).toMatch(/No hard run in the last 90 days\. Last estimated in the week of/)
+        expect(card(stopped, 'VO2max')).toMatch(/No hard run in the last 90 days\. Last known in the week of/)
+        for (const title of ['Goal', 'Threshold pace', 'VO2max']) expect(card(stopped, title)).not.toContain('than 12 weeks')
+        expect(stopped).not.toContain('Slipping')
+
+        // Never run hard since setting a max: nothing to show, and what would fill it.
+        const never = render(build({rows: easy, goal, maxHr: 190}))
+        expect(card(never, 'Goal')).toContain('No hard run in the last 90 days')
+        for (const title of ['Threshold pace', 'VO2max']) {
+            expect(card(never, title)).toContain('class="card-empty"')
+            expect(card(never, title)).toMatch(/[Nn]o hard run in the last 90 days/)
+            // 77% of the way from an assumed 60 to 190.
+            expect(card(never, title)).toContain('160 bpm')
+        }
+    })
+
+    it('says a max heart rate is missing, with a way to set it on your own page only', () => {
+        const single = build({rows: rows.slice(0, 1), goal})
+        // Its heart rate was recorded, so these must not ask for that.
+        for (const title of ['Intensity', 'Fitness, fatigue and form'])
+            expect(card(render(single), title)).toContain('once two of them agree on a max heart rate')
+        const own = card(render(single), 'Threshold pace')
+        expect(own).toContain('max heart rate')
+        expect(own).toContain('href="#settings/goals/max-hr"')
+        const theirs = render(single, {own: false})
+        expect(card(theirs, 'Threshold pace')).toContain('max heart rate')
+        expect(theirs).not.toContain('#settings')
+    })
+
+    it('asks the athlete, and no one else, to confirm an estimated max', () => {
+        const note = 'class="max-note"'
+        const html = render(full())
+        expect(html).toContain(note)
+        const text = html.split(note)[1].split('</p>')[0]
+        expect(text).toContain('188 bpm')
+        expect(text).toMatch(/wrong if you have not run hard/)
+        expect(text).toContain('href="#settings/goals/max-hr"')
+        expect(html.indexOf(note)).toBeLessThan(html.indexOf('>Threshold pace</h3>'))
+        expect(html.indexOf(note)).toBeGreaterThan(html.indexOf('Change over 12 weeks'))
+        for (const quiet of [render(full(), {own: false}), render({...full(), maxHrSource: 'SET'}),
+            render({...full(), maxHrSource: null}), render(build())]) expect(quiet).not.toContain(note)
+    })
+
+    it('leads intensity with easy, moderate and hard, and keeps six zones as detail', () => {
+        const intensity = card(render(full()), 'Intensity')
+        const at = (text: string) => intensity.indexOf(text)
+        expect(at('Weekly share of easy, moderate and hard time')).toBeGreaterThan(0)
+        expect(at('Weekly share of easy, moderate and hard time')).toBeLessThan(at('6 zones'))
+        expect(intensity).toMatch(/<summary>6 zones/)
+        expect(intensity).not.toContain('Weekly time in each heart-rate zone')
+        expect(intensity).not.toContain('aria-pressed')
     })
 
     it('groups heart-rate time into easy, moderate and hard without judging runs', () => {
@@ -157,10 +218,10 @@ describe('cards', () => {
         expect(goalCard).toContain('#settings/goals')
     })
 
-    it('says hard efforts with heart rate are needed for a threshold', () => {
+    it('says heart rate is needed for a threshold', () => {
         const summaries: Row[] = [{day: shift(today, -2), sport: 'road_run', durationSec: 3000, distanceM: 9000}]
         const html = render(build({rows: summaries}))
-        expect(card(html, 'Threshold pace')).toMatch(/hard efforts.*heart rate/i)
+        expect(card(html, 'Threshold pace')).toMatch(/heart rate/i)
         expect(card(html, 'Weekly climbing')).toMatch(/class="card-empty".*elevation data/)
     })
 
@@ -259,10 +320,20 @@ describe('group', () => {
         expect(html.indexOf('Zoe Grant')).toBeLessThan(html.indexOf('Eli Brooks'))
     })
 
-    it('leaves a missing value blank', () => {
+    it('says what is missing instead of a value', () => {
         const zoeRow = row(section(), 'Zoe Grant')
-        expect(zoeRow.match(/<span class="sr-only">Not enough data<\/span>/g)).toHaveLength(4)
-        expect(zoeRow.replace(/<[^>]+>/g, ' ')).not.toMatch(/\d|—|Unchanged/)
+        expect(zoeRow.match(/class="lacking"/g)).toHaveLength(4)
+        expect(zoeRow).toContain('No max heart rate')
+        expect(zoeRow.replace(/<[^>]+>/g, ' ')).not.toMatch(/\d|—|Unchanged|slower|lower/)
+    })
+
+    it('does not show easy running as lost fitness', () => {
+        const friendly = friend()
+        const weeks = friendly.weeks.map((week, i) => i < friendly.weeks.length - 3 ? week
+            : {...week, threshold: null, vo2max: null, vo2Source: null, predictionSec: null})
+        const eliRow = row(section([members[0], {person: eli, state: {...friendly, weeks}}]), 'Eli Brooks')
+        expect(eliRow.match(/No hard run in the last 90 days/g)).toHaveLength(3)
+        expect(eliRow).not.toMatch(/slower|lower/)
     })
 
     it('offers each peer, not the viewer, to compare with', () => {
@@ -339,7 +410,7 @@ describe('compared cards', () => {
     it('leaves a peer without data blank rather than zero', () => {
         const html = compared([{person: zoe, progress: build(), slot: 1}])
         const intensity = card(html, 'Intensity').split('<tr').find(part => part.includes('>Zoe<'))!.split('</tr>')[0]
-        expect(intensity).toContain('No heart rate')
+        expect(intensity).toContain('No max heart rate')
         expect(intensity).not.toContain('0%')
         expect(card(html, 'Mileage history')).toContain('>Zoe<')
         expect(html).not.toMatch(/NaN|undefined|Infinity/)

@@ -1,15 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Dashboard } from './App'
 import { squareCrop, type Account } from './account'
 import { Blocks, offeredBlock } from './Blocks'
 import { SettingsConflict } from './client'
+import { MaxHr } from './MaxHr'
 import { failureMessage, goalBody, GoalPanel, prefillDistance, GroupSharing, GroupsPanel, ManagePanel, parseTab, PreferencesPanel, ProfilePanel, SettingsTabs } from './Settings'
 
 const account: Account = {
     profile:{displayName:'Ana',fullName:'Ana Maria Lopez',photo:null},
     preferences:{unit:'mi',theme:'dark'}, goal:{weeklyDistanceM:16093.44,event:'City 10K',date:'2030-05-01',target:'45:00'},
-    admin:false, blocks:[],
+    admin:false, blocks:[], maxHr:{set:null,estimate:null},
     groups:[{id:'g',name:'Hill crew',shared:false,members:[
         {id:'athlete-ana',displayName:'Ana',fullName:'Ana Maria Lopez',photo:null,you:true},
         {id:'athlete-bo',displayName:'Bo',fullName:'Bo Diaz',photo:'/api/photos/bo',you:false}]}],
@@ -81,6 +82,8 @@ it('reads the settings tab from the address', () => {
     expect(parseTab('#settings/privacy')).toBe('privacy')
     expect(parseTab('#settings')).toBe('profile')
     expect(parseTab('#settings/nonsense')).toBe('profile')
+    // A part of a tab.
+    expect(parseTab('#settings/goals/max-hr')).toBe('goals')
     expect(parseTab('')).toBeNull()
 })
 
@@ -182,4 +185,32 @@ it('keeps the race distance when saving a goal', () => {
         race:{event:'Marathon',date:'2027-04-11',target:'3:10',raceDistanceM:42000}})
     expect(goalBody({...fields,distance:''},goal,'km').race).not.toHaveProperty('raceDistanceM')
     expect(goalBody({weekly:'80',event:'',date:'',target:'',distance:''},goal,'km').race).toBeUndefined()
+})
+
+describe('max heart rate', () => {
+    const show = (maxHr:Account['maxHr']) => renderToStaticMarkup(<MaxHr account={{...account,maxHr}} run={run}/>)
+    const input = (html:string) => html.match(/<input[^>]*name="max"[^>]*>/)![0]
+
+    it('is prefilled with the estimate to confirm or correct', () => {
+        const html = show({set:null,estimate:186})
+        expect(input(html)).toContain('value="186"')
+        expect(input(html)).toMatch(/min="100".*max="220"/)
+        expect(html).toContain('Automatic')
+        expect(html).toMatch(/too low if you have not run hard/)
+        expect(html).not.toContain('Use automatic')
+    })
+
+    it('shows the athlete’s own beside the estimate, with a way back', () => {
+        const html = show({set:194,estimate:186})
+        expect(input(html)).toContain('value="194"')
+        expect(html).toContain('186 bpm')
+        expect(html).toContain('Use automatic')
+    })
+
+    it('starts empty, and says why, without an estimate', () => {
+        const html = show({set:null,estimate:null})
+        expect(input(html)).toContain('value=""')
+        expect(html).toContain('two workouts')
+        expect(html).not.toMatch(/null|NaN/)
+    })
 })

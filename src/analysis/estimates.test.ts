@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { criticalSpeed, lt1, maxHr, parseTarget, predictSeconds, trimp, vo2maxEstimate, zoneSeconds, type Row } from './estimates'
-import { profiles, vdot } from './sports'
+import * as estimates from './estimates'
+import { hardEfforts, lt1, maxHr, parseTarget, trimp, zoneSeconds, type Heart, type Row } from './estimates'
+import { profiles, vdot, type SportProfile } from './sports'
 import type { WorkoutAnalysis } from './workout'
 
 const run = profiles.run
@@ -9,6 +10,14 @@ const today = '2026-12-20'
 /** A heart rate well into the reserve for every effort given. */
 const hard = (best: WorkoutAnalysis['best'] = {}, bpm = 175) => Object.fromEntries(Object.keys(best).map(t => [t, bpm]))
 const heart = {max: 190, rest: 50}
+
+// Estimates take only what passed the hard-effort rule, so each is tested through it.
+const criticalSpeed = (rows: Row[], asOf: string, profile: SportProfile, by: Heart | undefined) =>
+    estimates.criticalSpeed(hardEfforts(rows, asOf, profile, by), profile)
+const vo2maxEstimate = (rows: Row[], asOf: string, profile: SportProfile, by: Heart | undefined = heart) =>
+    estimates.vo2maxEstimate(hardEfforts(rows, asOf, profile, by), profile)
+const predictSeconds = (rows: Row[], asOf: string, distanceM: number, profile: SportProfile, by: Heart | undefined = heart) =>
+    estimates.predictSeconds(hardEfforts(rows, asOf, profile, by), distanceM, profile)
 
 function row(analysis: Partial<WorkoutAnalysis> = {}, fields: Partial<Row> = {}): Row {
     return {
@@ -21,14 +30,54 @@ function row(analysis: Partial<WorkoutAnalysis> = {}, fields: Partial<Row> = {})
 const onLine = (...windows: number[]) => ({best: Object.fromEntries(windows.map(t => [t, (4 * t + 200) / t]))})
 
 describe('max heart rate', () => {
-    test('is the highest peak of the past year over every sport', () => {
-        const rows = [row({peakHr: 180}), row({peakHr: 188}, {sport: 'cycling'}),
-            row({peakHr: 199}, {day: '2025-12-20'}), row({peakHr: 210}, {day: '2026-12-21'})]
+    const peaks = (...values: number[]) => values.map(peakHr => row({peakHr}))
+
+    test('is the highest peak of the past year over every sport that another workout supports', () => {
+        const rows = [row({peakHr: 184}), row({peakHr: 188}, {sport: 'cycling'}),
+            row({peakHr: 199}, {day: '2025-12-20'}), row({peakHr: 199}, {day: '2025-12-19'}),
+            row({peakHr: 210}, {day: '2026-12-21'}), row({peakHr: 210}, {day: '2026-12-22'})]
         expect(maxHr(rows, today)).toBe(188)
     })
 
+    test('passes over a reading no other workout comes within 5 bpm of', () => {
+        expect(maxHr(peaks(150, 215, 186, 189), today)).toBe(189)
+        expect(maxHr(peaks(190, 185), today)).toBe(190)
+        expect(maxHr(peaks(190, 184, 170, 166), today)).toBe(170)
+    })
+
+    test('is unknown when no two workouts agree', () => {
+        expect(maxHr(peaks(190, 184, 178), today)).toBeUndefined()
+        expect(maxHr(peaks(190), today)).toBeUndefined()
+        // Support from outside the year does not count.
+        expect(maxHr([row({peakHr: 190}), row({peakHr: 190}, {day: '2025-12-20'})], today)).toBeUndefined()
+    })
+
     test('is unknown without heart rate', () => {
-        expect(maxHr([row(), {day: today, sport: 'road_run', durationSec: 60}], today)).toBeUndefined()
+        const summary: Row = {day: today, sport: 'road_run', durationSec: 60}
+        expect(maxHr([row(), summary], today)).toBeUndefined()
+    })
+})
+
+describe('the hard-effort rule', () => {
+    // 77% of the way from 50 to 190 is 157.8.
+    const at = (bpm?: number) => [180, 600, 1200].map(t =>
+        row({...onLine(t), bestHr: bpm === undefined ? {} : {[t]: bpm}}))
+
+    test('is the same for threshold, VO2max and race time', () => {
+        for (const [bpm, counts] of [[158, true], [157, false], [undefined, false]] as const) {
+            const rows = at(bpm)
+            for (const value of [criticalSpeed(rows, today, run, heart), vo2maxEstimate(rows, today, run),
+                predictSeconds(rows, today, 10000, run)]) expect(value !== undefined, String(bpm)).toBe(counts)
+        }
+    })
+
+    test('has nothing to judge by without a usable max heart rate', () => {
+        expect(hardEfforts(at(180), today, run, undefined)).toEqual([])
+    })
+
+    test('looks at the heart rate of each window, not of the workout', () => {
+        const rows = [row({best: {300: 5, 1200: 4}, bestHr: {300: 170, 1200: 150}})]
+        expect(hardEfforts(rows, today, run, heart)).toMatchObject([{seconds: 300, speed: 5}])
     })
 })
 
@@ -37,14 +86,6 @@ describe('critical speed', () => {
         const race = row(onLine(180, 600, 1200))
         const tempo = row({best: {600: 4}})
         expect(criticalSpeed([race, tempo], today, run, heart)).toBeCloseTo(4)
-    })
-    test('efforts below the lactate threshold share of heart rate reserve do not count', () => {
-        // 77% of the way from 50 to 190 is 157.8.
-        const at = (bpm: number) => [180, 600, 1200].map(t => row({...onLine(t), bestHr: {[t]: bpm}}))
-        expect(criticalSpeed(at(158), today, run, heart)).toBeCloseTo(4)
-        expect(criticalSpeed(at(157), today, run, heart)).toBeUndefined()
-        expect(criticalSpeed([row({...onLine(180, 600, 1200), bestHr: {}}), row({best: {600: 4}, bestHr: {}})], today, run, heart))
-            .toBeUndefined()
     })
     test('is the slope of distance over time', () => {
         expect(criticalSpeed([row(onLine(180, 600)), row(onLine(1200))], today, run, heart)).toBeCloseTo(4)

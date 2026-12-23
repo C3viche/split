@@ -62,16 +62,19 @@ Distance within a recording comes from integrating speed. Gaps and stops split w
 
 | Value | Method | Blank when |
 |---|---|---|
-| Max HR | Highest sustained HR in the past year, spikes rejected | no HR data |
-| Threshold pace (LT2) | Critical speed fitted to best 3 to 30 minute efforts of the trailing 90 days; Daniels VDOT threshold pace as cross-check. Shown as a band between the two | fewer than 3 durations, or fewer than 2 workouts, with efforts that averaged at least 77% of heart-rate reserve over that stretch |
+| Max HR | The athlete's own number when set, for the whole history. Otherwise the highest sustained HR in the past year that another workout comes within 5 bpm of, so one false reading cannot set it | not set, and no two workouts agree |
+| Hard effort | A best effort of the trailing 90 days, outdoors, whose own stretch averaged at least 77% of heart-rate reserve. The one rule behind threshold, estimated VO2max and race prediction | no max HR, or no HR over that stretch |
+| Threshold pace (LT2) | Critical speed fitted to 3 to 30 minute hard efforts; Daniels VDOT threshold pace as cross-check. Shown as a band between the two | hard efforts cover fewer than 3 durations or fewer than 2 workouts |
 | LT1 | HR near 70% of reserve; pace is the athlete's typical steady pace at that HR. Marked "rough" | no HR, or too little time at that HR |
 | Six zones | % of heart-rate reserve, after Pfitzinger's *Advanced Marathoning*: recovery <62, general aerobic 62–70, long 70–73, marathon 73–77, lactate threshold 77–88, VO2max 88+. LT2 heart rate is 77–88 | no max HR |
-| VO2max | Garmin's value when present (labelled `DEVICE`), otherwise Daniels–Gilbert from best efforts | neither |
+| VO2max | Garmin's value when present (labelled `DEVICE`), otherwise Daniels–Gilbert from hard efforts of 5 minutes or more | neither |
 | Training load | Banister TRIMP from the HR histogram (resting HR assumed 60 when unknown, and said so); summary average HR when there is no recording | no HR |
 | Fitness, fatigue, form | 42-day and 7-day exponential load averages | under 42 days of history (shown as "building") |
-| Race prediction | Riegel (exponent 1.06) from best efforts of the last 90 days | no suitable effort, or no race distance |
+| Race prediction | Riegel (exponent 1.06) from hard efforts of 10 minutes or more | no such effort, or no race distance |
 
-A threshold or VO2max estimate reads low when the athlete rarely runs hard. The card says so.
+Without a hard run in 90 days these estimates are blank, never slower, and the cards and the group comparison say what is missing.
+
+An athlete who has only ever run easy looks the same as one whose max HR is low, so an automatic max cannot be trusted on its own. Each athlete can confirm or correct it in Settings → Goals (100 to 220 bpm, above resting HR) and go back to automatic. While it is automatic, their own Progress page says which max is used and that the estimates are wrong if they have not run hard. No one else is told whether it was set.
 
 Load from strength sessions and other sports without HR is unknown, not zero. Gaps in load are disclosed on the card.
 
@@ -154,7 +157,7 @@ Table layout and API shapes, batch sizes, module boundaries, card grid, type sca
 
 - **Climbing:** weekly elevation gain with the same block highlights.
 - **Cardiac cost:** heartbeats per km or mile on steady runs, trailing 6 weeks.
-- **Intensity split:** weekly easy (below 70% of reserve), moderate (70–77%) and hard (77%+). Individual runs are not judged, because Split does not know the intent.
+- **Intensity split:** leads its card, with the six zones as detail below it, because the long run and marathon zones are only 4 to 5 bpm wide. Weekly easy (below 70% of reserve), moderate (70–77%) and hard (77%+). Individual runs are not judged, because Split does not know the intent.
 - **Form decay:** first against last quarter of runs of 45 minutes or more, shown with pace.
 - **Same route:** the owner's own workouts grouped from privacy-trimmed routes. Fingerprints are never returned by the API.
 - Deferred: heat penalty (needs an outside weather service) and recovery heart rate (stops are not recorded reliably).

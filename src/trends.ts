@@ -196,9 +196,12 @@ export interface Moved {
     improved: boolean | null
 }
 
-function moved(points: TrendPoint[], o: Parameters<typeof changeSentence>[1], judged = true): Moved | null {
+/** What a blank marker is waiting for. */
+export interface Missing { missing: string }
+
+function moved(points: TrendPoint[], o: Parameters<typeof changeSentence>[1], missing: string, judged = true): Moved | Missing {
     const delta = change(points, o.weeks)
-    if (delta === undefined) return null
+    if (delta === undefined) return {missing}
     const size = o.format(Math.abs(delta))
     if (size === o.format(0)) return {text: 'Unchanged', improved: null}
     const better = (o.better === 'lower') === delta < 0
@@ -206,8 +209,22 @@ function moved(points: TrendPoint[], o: Parameters<typeof changeSentence>[1], ju
     return {text: size + ' ' + (better ? good : bad), improved: judged ? better : null}
 }
 
-/** How one athlete moved against their own past. An empty marker has nothing to compare. */
+export const noHardRun = 'No hard run in the last 90 days'
+const fewHardRuns = 'Not enough hard running in the last 90 days'
+
+/** Why the latest week has no threshold. A VO2max estimate shows that there was some hard running. */
+export const noThreshold = ({weeks}: Progress) => weeks.at(-1)?.vo2Source ? fewHardRuns : noHardRun
+
+/** Why an estimate from hard running has no change to show. */
+function blankEstimate({discipline, maxHr}: Progress, estimated: boolean, now: number | null | undefined, blank = noHardRun) {
+    return !estimated ? `Not estimated for ${profiles[discipline].label.toLowerCase()}`
+        : now != null ? `No estimate from ${since} weeks ago`
+            : maxHr === null ? 'No max heart rate' : blank
+}
+
+/** How one athlete moved against their own past, or what is missing to say so. */
 export function groupChanges(progress: Progress, unit: Unit) {
+    const profile = profiles[progress.discipline]
     const threshold = thresholdChange(progress, unit)
     const vo2 = vo2Change(progress)
     const volume = volumeChange(progress, unit)
@@ -217,11 +234,15 @@ export function groupChanges(progress: Progress, unit: Unit) {
     const before = last && points.find(point => point.day === shift(last.day, -7 * since))?.value
     const percent = before ? points.map(p => ({day: p.day, value: p.value === null ? null : 100 * p.value / before})) : []
     return {
-        threshold: moved(threshold.points, threshold.o),
-        vo2max: moved(vo2.points, vo2.o),
+        threshold: moved(threshold.points, threshold.o, blankEstimate(progress, !!profile.thresholdSpeed,
+            progress.weeks.at(-1)?.threshold, noThreshold(progress))),
+        vo2max: moved(vo2.points, vo2.o, progress.weeks.at(-1)?.vo2Source === 'DEVICE' ? `No device value from ${since} weeks ago`
+            : blankEstimate(progress, !!profile.vo2max, progress.weeks.at(-1)?.vo2max)),
         race: moved(percent, {name: 'Race time', weeks: since, better: 'lower',
-            format: d => d.toFixed(1) + '%', words: ['faster', 'slower']}),
+            format: d => d.toFixed(1) + '%', words: ['faster', 'slower']},
+        !progress.goal?.event ? 'No race goal' : progress.goal.raceDistanceM === null ? 'No race distance'
+            : blankEstimate(progress, !!profile.predictExponent, last?.value)),
         // More distance is not by itself better.
-        volume: moved(volume.points, volume.o, false),
+        volume: moved(volume.points, volume.o, 'Not enough weeks with distance', false),
     }
 }

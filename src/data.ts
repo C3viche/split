@@ -97,6 +97,10 @@ export const GoalInputSchema = z.strictObject({
     race: z.strictObject({event: text(60).min(1), date: z.iso.date(), target: text(30).min(1),
         raceDistanceM: positive.max(500_000).optional()}).optional(),
 })
+/** Heart rates a person can reach. Recordings above the top are already treated as sensor errors. */
+export const maxHrRange = {min: 100, max: 220} as const
+/** Null goes back to the estimate. */
+export const MaxHrInputSchema = z.strictObject({maxHr: z.int().min(maxHrRange.min).max(maxHrRange.max).nullable()})
 /** A training block covers its start and end days, up to two years of them. */
 export const BlockInputSchema = z.strictObject({name: text(40).min(1), start: z.iso.date(), end: z.iso.date()})
     .refine(({start,end}) => start <= end && Date.parse(end) - Date.parse(start) < 730 * 86_400_000)

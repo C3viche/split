@@ -4,7 +4,7 @@ import { profiles } from './analysis/sports'
 import type { Athlete } from './data'
 import type { Unit } from './metrics'
 import { compareLimit, type PeerEntry } from './peers'
-import { groupChanges, paceScale, since, type Moved } from './trends'
+import { groupChanges, paceScale, since, type Missing, type Moved } from './trends'
 import { Avatar, color } from './ui'
 
 /** A chosen peer's line differs from the others by dash and shape as well as color. */
@@ -41,10 +41,10 @@ export interface Member {
 
 const listed = new Intl.ListFormat('en-US')
 
-function Cell({label, moved}: {label: string, moved: Moved | null}) {
+function Cell({label, moved}: {label: string, moved: Moved | Missing}) {
     return <td role="cell" data-title={label}>
-        {moved ? <span data-improved={moved.improved ?? undefined}>{moved.text}</span>
-            : <span className="sr-only">Not enough data</span>}
+        {'missing' in moved ? <span className="lacking">{moved.missing}</span>
+            : <span data-improved={moved.improved ?? undefined}>{moved.text}</span>}
     </td>
 }
 
@@ -99,7 +99,8 @@ export function GroupSection({members, unit, slots, toggle, retry}: {
                 </tr>
             })}</tbody>
         </table>
-        <p className="group-foot">Race time is each person’s predicted finish for their own goal. Blank means not enough data to compare.</p>
+        <p className="group-foot">Race time is each person’s predicted finish for their own goal. Estimates come
+            from hard runs only, so weeks of easy running leave them out rather than lower them.</p>
         <div role="status">{failed.length > 0 && <p className="group-failed">
             Couldn’t load {failed.length === 1 ? failed[0] + '’s trends.' : 'trends for ' + listed.format(failed) + '.'}{' '}
             <button type="button" className="text-btn" onClick={retry}>Try again</button>
