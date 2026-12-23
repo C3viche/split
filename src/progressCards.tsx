@@ -161,7 +161,7 @@ function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, re
                 <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{width: 320, height: 180}}>
                     <ComposedChart data={data} margin={edge} accessibilityLayer={false} barCategoryGap={count > 60 ? '12%' : '22%'}>
                         <CartesianGrid {...grid}/>
-                        {spans.map((block, i) => <ReferenceArea key={block.id} x1={block.from} x2={block.to}
+                        {spans.map((block, i) => <ReferenceArea key={block.id} x1={block.from} x2={block.to} ifOverflow="visible"
                             fill={tints[i % tints.length]} fillOpacity={0.13} stroke="none" label={bandLabel(block.name)}/>)}
                         <XAxis {...axis} dataKey="day" height={xHeight} ticks={dates.ticks} tickFormatter={dates.format}
                             interval="preserveStartEnd" minTickGap={6}/>

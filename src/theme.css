@@ -338,6 +338,7 @@ body:has(dialog[open]) { overflow: hidden }
 .connections .token button { margin-left:8px }
 
 /* Surfaces: one hairline, no shadows. Hover brightens the border of metric cards. */
+.wrap > section[aria-labelledby=activities-title] { margin-top: 16px }
 .card, .races, .wrap > .comparison, .wrap > .weekly, .wrap > section[aria-labelledby=activities-title] {
     background: var(--surface);
     border: 1px solid var(--line);
