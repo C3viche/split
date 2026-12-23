@@ -19,6 +19,7 @@ export function corosActivity(input:unknown){
 class Throttled extends Error {
     constructor(readonly wait:number){super('Delayed')}
 }
+class UnsupportedText extends Error {}
 const result=z.object({structuredContent:z.unknown().optional(),isError:z.boolean().optional(),
     content:z.array(z.object({text:z.string().optional(),resource:z.object({blob:z.string()}).optional()})).optional()})
 type Tool='querySportRecords'|'downloadActivityFitFiles'|'queryDailyHealthData'
@@ -27,7 +28,7 @@ async function client(token:string){
     const version='2025-06-18'
     async function rpc(method:string,params:object,notify=false){
         const id=++seq
-        const res=await fetch(issuer+'/mcp',{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
+        const res=await fetch(issuer+'/mcp',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),
             headers:{authorization:'Bearer '+token,'content-type':'application/json',accept:'application/json, text/event-stream',
                 ...(session?{'mcp-session-id':session}:{}),...(id>1?{'mcp-protocol-version':version}:{})},
             body:JSON.stringify({jsonrpc:'2.0',method,params,...(notify?{}:{id})})})
@@ -59,7 +60,9 @@ async function client(token:string){
             if(!file||file.length>Math.ceil(maxFile/3)*4)throw Error('No FIT data')
             return Uint8Array.from(atob(file),x=>x.charCodeAt(0))
         }
-        return output.structuredContent??JSON.parse(output.content?.[0]?.text??'null') as unknown
+        if(output.structuredContent!=null)return output.structuredContent
+        try{return JSON.parse(output.content?.[0]?.text??'null') as unknown}
+        catch{throw new UnsupportedText()}
     }
 }
 
@@ -73,8 +76,13 @@ export async function syncCoros(env:Bindings,id:string){
     const db=env.DB
     const run=await start(db,id)
     if(!run||run.source!=='coros')return false
+    // Only fixed stage names can enter the retry state, never provider content.
+    let stage='token'
     try{
-        const call=await client(await accessToken(env,run))
+        const token=await accessToken(env,run)
+        stage='initialize'
+        const call=await client(token)
+        stage='records'
         const today=midnight(Date.now()),history=run.cursor==='history'
         const {from,until,incomplete}=run.cursor&&!history?windowSchema.parse(JSON.parse(run.cursor)):{
             from:run.checked&&!history?midnight(run.checked)-2*day:today-29*day,until:today,incomplete:false}
@@ -89,6 +97,7 @@ export async function syncCoros(env:Bindings,id:string){
             rows=await query()
         }
         const endDate=date(end)
+        stage='workout'
         let partial=incomplete,blocked=rows.length>=100
         for(const row of rows.slice(0,100)){
             const raw=info.safeParse(row).data
@@ -115,6 +124,7 @@ export async function syncCoros(env:Bindings,id:string){
             }
         }
         if(run.health){
+            stage='health'
             const readings=list(await call('queryDailyHealthData',{startDate,endDate}))
             const mapped=readings.map(row=>z.object({date:z.iso.date(),restingHr:z.number().optional(),sleepSec:z.number().optional()}).parse(row))
             if((await daily(db,run,mapped)).some(r=>r.status==='rejected'))partial=true
@@ -124,7 +134,8 @@ export async function syncCoros(env:Bindings,id:string){
         await finish(db,run,blocked||partial||more?'partial':rows.length||run.cursor&&!history?'current':'empty',
             blocked?undefined:cursor)
     }catch(e){
-        await finish(db,run,e instanceof Reconnect?'reconnect':'delayed',undefined,e instanceof Throttled?e.wait:0)
+        const reason=e instanceof Throttled?'rate_limit':stage+(e instanceof UnsupportedText?'_text':'')
+        await finish(db,run,e instanceof Reconnect?'reconnect':'delayed:'+reason,undefined,e instanceof Throttled?e.wait:0)
     }
     return true
 }

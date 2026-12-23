@@ -12,6 +12,16 @@ const labels:Record<string,string>={created:'Imported',updated:'Updated',duplica
     review:'Needs review',rejected:'Check workout format and timing'}
 const states:Record<string,string>={checking:'Checking…',partial:'Some details pending',delayed:'Delayed',
     reconnect:'Reconnect required',ready:'Waiting for first check',current:'Connected',empty:'No workouts found',confirm:'Confirm account'}
+const corosMessages = new Map([
+    ['confirm',''],
+    ['cancelled','COROS sign-in was cancelled. Choose Connect COROS to start again.'],
+    ['remove','Connection cancelled. Remove the authorization in COROS too.'],
+    ['failed','Split could not complete COROS authorization. Start again in the same browser.'],
+    ['rejected','COROS rejected the request to complete sign-in. Contact your Split administrator.'],
+    ['exchange','Split could not get a valid response from COROS. Try again later.'],
+    ['identity','Split could not verify your COROS identity. Contact your Split administrator.'],
+    ['storage','Split could not save the COROS connection. Contact your Split administrator.'],
+])
 function describe(a:NormalizedActivity){
     return [sportInfo[a.sport][0],localDay(a),duration(a.durationSec),a.source].join(' · ')
 }
@@ -75,7 +85,9 @@ export function ProviderSections({accounts,health,action,secret,dismiss}:{
 }
 
 export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:boolean}){
-    const [open,setOpen]=useState(()=>typeof location!=='undefined'&&location.search.includes('connection='))
+    const [initialMessage]=useState(()=>typeof location==='undefined'?undefined:
+        corosMessages.get(new URLSearchParams(location.search).get('connection')??''))
+    const [open,setOpen]=useState(initialMessage!==undefined)
     const [accounts,setAccounts]=useState<Accounts>()
     const [busy,setBusy]=useState(false)
     const [secret,setSecret]=useState<ImporterToken>()
@@ -84,7 +96,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
     const [zone,setZone]=useState(Intl.DateTimeFormat().resolvedOptions().timeZone)
     const [results,setResults]=useState<Outcome[]>([])
     const [selected,setSelected]=useState<NormalizedActivity>()
-    const [message,setMessage]=useState('')
+    const [message,setMessage]=useState(initialMessage??'')
     const files=useRef<HTMLInputElement>(null)
     const [revision,setRevision]=useState(0)
     useEffect(()=>{
@@ -95,11 +107,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
         async function refresh(){
             try{
                 const data=await loadConnections(viewer.id)
-                if(active){
-                    setAccounts(data)
-                    if(status==='remove')setMessage('Connection cancelled. Remove the authorization in COROS too.')
-                    if(status==='failed'||status==='cancelled')setMessage('Connection did not finish. You can try again.')
-                }
+                if(active)setAccounts(data)
             }catch{
                 if(active){
                     setAccounts(undefined)
@@ -171,7 +179,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
             <button onClick={()=>{setOpen(true);requestAnimationFrame(()=>files.current?.focus())}}><FileUp size={16}/>Upload files</button>
         </div>
         {selected?<Workout item={selected} unit={unit} person={viewer} close={()=>setSelected(undefined)}/>:
-        open&&<Modal title="Connected accounts" close={()=>{panelSession.current++;setSecret(undefined);setAccounts(undefined);setOpen(false)}}>
+        open&&<Modal title="Connected accounts" close={()=>{panelSession.current++;setSecret(undefined);setAccounts(undefined);setMessage('');setOpen(false)}}>
             <div className="privacy connections">
                 <p>Import up to 30 days of workouts, then check every 30 minutes. Imports follow your current privacy settings.</p>
                 <p role="status">{message}</p>

@@ -6,6 +6,8 @@ export class SettingsConflict extends Error {}
 async function request(path:string, init:RequestInit = {}):Promise<unknown> {
     const res = await fetch('/api/'+path, {
         ...init, cache:'no-store', credentials:'same-origin', mode:'same-origin', redirect:'error',
+        // WebKit sends Origin: null on same-origin POSTs under the page's no-referrer policy.
+        referrerPolicy: init.method === 'POST' ? 'strict-origin' : 'no-referrer',
     })
     if (res.status === 409) throw new SettingsConflict()
     if (!res.ok) throw Error('Request failed')
