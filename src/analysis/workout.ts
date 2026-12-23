@@ -1,8 +1,9 @@
-import type { Sport, StreamSample } from '../data'
+import { timedDistances, type Sport, type StreamSample } from '../data'
+import { isRun } from '../metrics'
 import { disciplineOf, profiles } from './sports'
 
 /** Raise when a change here means stored recordings have to be analyzed again. */
-export const analysisVersion = 1
+export const analysisVersion = 2
 export const bestWindows = [60, 180, 300, 600, 1200, 1800, 3600] as const
 
 export type HrBin = [bpm: number, seconds: number, meters: number]
@@ -15,6 +16,8 @@ export interface WorkoutAnalysis {
     bestHr: Partial<Record<number, number>>
     /** Window in seconds to mean power in W. */
     bestPower: Partial<Record<number, number>>
+    /** Metres to the fewest seconds they took, stops included. Only for outdoor runs, and not in version 1. */
+    bestTimes?: Partial<Record<number, number>>
     hr: HrBin[]
     peakHr?: number
     /** Meters a minute per heartbeat a minute. */
@@ -254,6 +257,46 @@ function aerobic(line: Timeline): Pick<WorkoutAnalysis, 'efficiency' | 'decoupli
     return result
 }
 
+/**
+ * The fewest seconds in which each distance was covered. The clock runs through stops and gaps, as it does in a
+ * race. No distance is assumed where none was recorded, or where the speed is impossible.
+ */
+function fastest(streams: StreamSample[], maxSpeedMps: number): Partial<Record<number, number>> {
+    const time = [0], covered = [0]
+    let previous: number | undefined
+    for (const {elapsedSec, speedMps} of streams) {
+        const seconds = previous === undefined ? 0 : elapsedSec - previous
+        if (previous !== undefined && seconds <= 0) continue
+        previous = elapsedSec
+        if (!seconds) continue
+        const speed = seconds <= breakSec && speedMps !== undefined && speedMps <= maxSpeedMps ? speedMps : 0
+        time.push(time.at(-1)! + seconds)
+        covered.push(covered.at(-1)! + speed * seconds)
+    }
+    /** When a distance was reached, within the interval that ends at `i`. */
+    const at = (meters: number, i: number) =>
+        time[i] - (covered[i] - meters) / (covered[i] - covered[i - 1]) * (time[i] - time[i - 1])
+    const result: Partial<Record<number, number>> = {}
+    for (const length of timedDistances) {
+        if (covered.at(-1)! < length) break
+        let best = Infinity
+        // The fastest stretch starts or ends on a sample.
+        for (let from = 0, to = 1; from < covered.length; from++) {
+            while (to < covered.length && covered[to] < covered[from] + length) to++
+            if (to === covered.length) break
+            best = Math.min(best, at(covered[from] + length, to) - time[from])
+        }
+        for (let from = 1, to = 1; to < covered.length; to++) {
+            if (covered[to] < length) continue
+            while (covered[from] <= covered[to] - length) from++
+            best = Math.min(best, time[to] - at(covered[to] - length, from))
+        }
+        // Rounded up, so that no time reads faster than it was. The tiny allowance is for adding fractions.
+        result[length] = Math.ceil(best * 10 - 1e-6) / 10
+    }
+    return result
+}
+
 export function analyzeWorkout(input: {sport: Sport, treadmill?: boolean, streams: StreamSample[]}): WorkoutAnalysis {
     const {sport, treadmill, streams} = input
     const empty: WorkoutAnalysis = {version: analysisVersion, best: {}, bestHr: {}, bestPower: {}, hr: [], missing: []}
@@ -266,6 +309,9 @@ export function analyzeWorkout(input: {sport: Sport, treadmill?: boolean, stream
     if (streams.every(sample => sample.speedMps === undefined)) result.missing.push('speed')
     const peak = bestMean(segments(line, item => item.hr), peakSec)?.value
     if (peak !== undefined) result.peakHr = Math.round(peak)
+
+    if (isRun(sport) && !treadmill && !result.missing.includes('speed'))
+        result.bestTimes = fastest(streams, profile.maxSpeedMps)
 
     // Treadmill speed is usually a wrist estimate, so nothing is derived from it.
     if (treadmill || !profile.effortSports.includes(sport)) return result

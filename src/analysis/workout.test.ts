@@ -98,6 +98,46 @@ describe('best efforts', () => {
     })
 })
 
+describe('fastest times', () => {
+    const times = (streams: StreamSample[]) => run(streams).bestTimes!
+
+    test('times each distance a run covers', () => {
+        const result = times(samples(2000, {speedMps: 4}))
+        expect(result).toMatchObject({400: 100, 1609.344: 402.4, 5000: 1250})
+        expect(result[10000]).toBeUndefined()
+    })
+
+    test('finds the fastest stretch, starting or ending between samples', () => {
+        const uneven = Array.from({length: 200}, (_, i) => ({elapsedSec: 7 * i, speedMps: i > 60 && i <= 120 ? 5 : 3}))
+        expect(times(uneven)[1500]).toBe(300)
+    })
+
+    test('keeps the clock running through a stop and a gap', () => {
+        const stop = samples(280, second => ({speedMps: second > 100 && second <= 160 ? 0 : 5}))
+        expect(times(stop)[1000]).toBe(260)
+        const gap = [...samples(100, {speedMps: 5}), ...samples(120, {speedMps: 5}, 160)]
+        expect(times(gap)[1000]).toBe(260)
+    })
+
+    test('never rounds a time down', () => {
+        expect(times(samples(700, {speedMps: 1609.344 / 360.04}))[1609.344]).toBe(360.1)
+        expect(times(samples(700, {speedMps: 1609.344 / 360}))[1609.344]).toBe(360)
+    })
+
+    test('drops impossible speeds', () => {
+        const spike = samples(600, second => ({speedMps: second > 300 && second <= 320 ? 30 : 3}))
+        expect(times(spike)[400]).toBeGreaterThanOrEqual(133.3)
+    })
+
+    test('times trail and obstacle runs, but no treadmill, ride or run without speed', () => {
+        const streams = samples(600, {speedMps: 4})
+        for (const sport of ['trail_run', 'ocr'] as const) expect(analyzeWorkout({sport, streams}).bestTimes?.[400]).toBe(100)
+        expect(analyzeWorkout({sport: 'road_run', treadmill: true, streams}).bestTimes).toBeUndefined()
+        expect(analyzeWorkout({sport: 'cycling', streams}).bestTimes).toBeUndefined()
+        expect(run(samples(600, {hr: 150})).bestTimes).toBeUndefined()
+    })
+})
+
 describe('heart rate', () => {
     test('no HR or no speed is reported, not zeroed', () => {
         const noHr = run(samples(1500, {speedMps: 3}))

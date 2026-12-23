@@ -55,6 +55,10 @@ export const GoalSchema = z.object({
 })
 export type Goal = z.infer<typeof GoalSchema>
 
+/** Distances whose fastest time is worked out for every outdoor run, in metres. */
+export const timedDistances = [400, 800, 1000, 1500, 1609.344, 3000, 3218.688, 5000, 8046.72, 10000, 15000, 16093.44,
+    21097.5, 42195, 50000] as const
+
 export const LapSchema = z.object({
     distanceM: measurement,
     durationSec: positive,
