@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { loadSettings, SettingsConflict, update, type Profile } from './client'
 import { SettingsSchema } from './data'
-import { Modal } from './ui'
 
-export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
+export type PrivacySection = 'privacy'|'tokens'|'account'
+
+/** Sharing choices, importer tokens and account removal, each shown in its own Settings tab. */
+export function Privacy({viewer,section}:{viewer:string,section:PrivacySection}) {
     const [profile,setProfile] = useState<Profile>()
     const [busy,setBusy] = useState(false)
     const [message,setMessage] = useState('')
@@ -28,6 +30,7 @@ export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
             }
             setConfirm(undefined)
             setProfile(await loadSettings(viewer))
+            window.dispatchEvent(new Event('split-refresh'))
             setMessage(path==='settings' ? 'Privacy saved.' :
                 path==='tokens/clear-revoked' ? 'Revoked tokens cleared.' : 'Token list updated.')
         } catch (error) {
@@ -42,12 +45,11 @@ export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
         }
     }
 
-    return <Modal title="Privacy settings" close={close}>
-        <div className="privacy">
+    return <div className="privacy">
             <p role="status">{message}</p>
             {!profile && !message && <p>Loading settings…</p>}
             {profile && <fieldset disabled={busy}>
-                <form key={profile.revision} onSubmit={e=>{
+                {section==='privacy' && <form key={profile.revision} onSubmit={e=>{
                     e.preventDefault()
                     const values = new FormData(e.currentTarget)
                     const input = SettingsSchema.parse({
@@ -72,10 +74,10 @@ export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
                             defaultValue={profile.settings.privacyZoneRadiusM}/>
                     </label>
                     <button className="primary">Save privacy</button>
-                </form>
-                <section>
+                </form>}
+                {section==='tokens' && <section>
                     <h3>Importer tokens</h3>
-                    <small>Manage personal Garmin tokens in Connected accounts.</small>
+                    <small>Tokens for personal Garmin Workers. Create one with the Connected accounts button.</small>
                     {profile.tokens.length===0 && <p className="token-empty">No importer tokens.</p>}
                     {profile.tokens.map(t=><div className="between token" key={t.id}>
                         <div className="token-details">
@@ -87,8 +89,8 @@ export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
                     </div>)}
                     {profile.tokens.some(token=>token.revokedAt!==null) &&
                         <button className="clear-revoked" onClick={()=>save('tokens/clear-revoked',{})}>Clear revoked tokens</button>}
-                </section>
-                <section>
+                </section>}
+                {section==='account' && <section>
                     {confirm ? <>
                         <p>{confirm==='delete' ? 'This permanently removes your membership, workouts, settings and tokens. Private file cleanup runs in the background. Minimal audit records remain. Type DELETE to confirm.'
                             : 'Disconnecting stops all imports. Workouts and sharing stay in place. Remove access at COROS and disable any personal Worker too.'}</p>
@@ -100,9 +102,8 @@ export function Privacy({viewer,close}:{viewer:string,close:()=>void}) {
                         <button onClick={()=>setConfirm('disconnect')}>Disconnect</button>
                         <button className="danger" onClick={()=>{setTyped('');setConfirm('delete')}}>Delete my data</button>
                     </>}
-                </section>
-                <a href="/cdn-cgi/access/logout">Sign out</a>
+                    <p className="sign-out"><a href="/cdn-cgi/access/logout">Sign out</a></p>
+                </section>}
             </fieldset>}
-        </div>
-    </Modal>
+    </div>
 }

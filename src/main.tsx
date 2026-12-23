@@ -23,7 +23,9 @@ function App() {
                     setFailed(false)
                 }
             } catch {
+                // The chosen group may have been deleted or left. Fall back to the default view.
                 if (active && request === latest) {
+                    if (group) return setGroup(undefined)
                     setView(undefined)
                     setFailed(true)
                 }

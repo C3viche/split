@@ -6,6 +6,7 @@ import {authorize,callback,enabled,revoke} from './oauth'
 import {syncCoros} from './coros'
 import type {Connection} from './sync'
 import { reads } from './reads'
+import { accountReads, accountWrites } from './account'
 import { SettingsSchema } from '../src/data'
 import { bounded, maxFile, parseFile } from './files'
 import { resolveMatch,save } from './store'
@@ -26,6 +27,7 @@ export async function digest(secret:string) {
 }
 
 api.route('/',reads)
+api.route('/',accountReads)
 
 api.get('/coros/callback',callback)
 api.get('/connections',async c=>{
@@ -75,6 +77,7 @@ api.use('*',async(c,next)=>{
     c.set('input',input)
     await next()
 })
+api.route('/',accountWrites)
 
 function event(actor:string,action:typeof audit.$inferInsert.action) {
     return {actor,action,timestamp:Date.now()}

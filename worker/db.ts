@@ -5,6 +5,7 @@ export const users = sqliteTable('users',{
     athleteId:text('athlete_id').primaryKey(),
     email:text().notNull().unique(),
     role:text({enum:['admin','member']}).notNull().default('member'),
+    joined:integer({mode:'boolean'}).notNull().default(false),
 })
 const owner = () => text('athlete_id').notNull().references(()=>users.athleteId,{onDelete:'cascade'})
 export const settings = sqliteTable('athlete_settings',{

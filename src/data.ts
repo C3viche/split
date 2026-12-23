@@ -20,7 +20,8 @@ export const AthleteSchema = z.object({
     colorIndex: z.int().nonnegative(),
     source: SourceSchema,
 })
-const DisplayAthleteSchema = AthleteSchema.pick({id:true,name:true,colorIndex:true}).strict()
+const DisplayAthleteSchema = AthleteSchema.pick({id:true,name:true,colorIndex:true})
+    .extend({photo: z.string().startsWith('/api/photos/').optional()}).strict()
 export type Athlete = z.infer<typeof DisplayAthleteSchema>
 
 export const GroupSchema = z.object({
@@ -32,9 +33,10 @@ export type Group = z.infer<typeof GroupSchema>
 
 export const GoalSchema = z.object({
     athleteId: id,
-    event: z.string().min(1),
-    date: z.iso.date(),
-    target: z.string().min(1),
+    // A weekly distance can stand alone. The three race fields are set together.
+    event: z.string().min(1).optional(),
+    date: z.iso.date().optional(),
+    target: z.string().min(1).optional(),
     weeklyDistanceM: positive,
 })
 export type Goal = z.infer<typeof GoalSchema>
@@ -81,6 +83,20 @@ export const SettingsSchema = z.strictObject({
     privacyZoneRadiusM: z.int().min(100).max(10000),
 })
 export type Settings = z.infer<typeof SettingsSchema>
+
+// Control and text-direction characters could disguise a name.
+const text = (max: number) => z.string().trim().max(max).regex(/^[^\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]*$/u)
+export const ProfileSchema = z.strictObject({displayName: text(40).min(1), fullName: text(80)})
+export const GroupNameSchema = text(48).min(1)
+export const EmailSchema = z.string().trim().toLowerCase().pipe(
+    z.email().max(254).refine(email => !email.endsWith('@example.org')),
+)
+export const GoalInputSchema = z.strictObject({
+    weeklyDistanceM: positive.max(1_000_000),
+    race: z.strictObject({event: text(60).min(1), date: z.iso.date(), target: text(30).min(1)}).optional(),
+})
+export const PreferencesSchema = z.strictObject({unit: z.enum(['km','mi']), theme: z.enum(['system','light','dark'])})
+export type Preferences = z.infer<typeof PreferencesSchema>
 
 export const NormalizedActivitySchema = z.object({
     id,
