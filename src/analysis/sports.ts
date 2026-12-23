@@ -17,8 +17,15 @@ export interface SportProfile {
     vo2max?: (speedMps: number, seconds: number) => number
     thresholdSpeed?: (vo2max: number) => number
     predictExponent?: number
+    /** Moving seconds after which the first and last quarter of a workout are compared. */
+    formMinSec?: number
+    /** Heartbeats spent on each kilometre of a steady effort. */
+    cardiacCost?: (avgHr: number, durationSec: number, distanceM: number) => number
     raceDistances: [RegExp, number][]
 }
+
+const beatsPerKm = (avgHr: number, durationSec: number, distanceM: number) =>
+    avgHr * durationSec / 60 / (distanceM / 1000)
 
 // Daniels–Gilbert: oxygen cost of running at v m/min is a + b·v + c·v².
 const cost = {a: -4.60, b: 0.182258, c: 0.000104}
@@ -41,7 +48,8 @@ export function thresholdSpeed(vo2max: number): number {
 export const profiles: Record<Discipline, SportProfile> = {
     run: {
         label: 'Running', paceUnit: 'per_km', effortSports: ['road_run', 'track_run'], maxSpeedMps: 12,
-        vo2max: vdot, thresholdSpeed, predictExponent: 1.06,
+        vo2max: vdot, thresholdSpeed, predictExponent: 1.06, formMinSec: 2700,
+        cardiacCost: beatsPerKm,
         // A number before "mile" or "5K" would make it another distance.
         raceDistances: [
             [/\bhalf[\s-]*marathon\b/i, 21097.5],

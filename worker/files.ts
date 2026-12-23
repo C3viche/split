@@ -70,18 +70,23 @@ export function decodeFit(bytes:Uint8Array,upstream:string,zone:string|number):I
         const speed=s.enhancedAvgSpeed??s.avgSpeed
         // An indoor or virtual ride has real power, so only runs are marked.
         const treadmill=isRun(sport)&&['treadmill','indoorRunning','virtualActivity'].includes(String(s.subSport))
+        // FIT counts a running cadence in strides, one for every two steps, and keeps its fraction apart.
+        // Split, like Garmin's summaries, counts steps.
+        const cadence=(whole:number|undefined,fraction:number|undefined)=>
+            whole===undefined||!isRun(sport)?whole:(whole+(fraction??0))*2
         return itemSchema.parse({upstream,session:sessions.length>1?i+1:0,sport,durationSec,treadmill:treadmill||undefined,
             startTimeUtc:new Date(start).toISOString(),tzOffsetMinutes:offset(start,zone),
             elapsedSec:s.totalElapsedTime,distanceM:s.totalDistance,elevationGainM:s.totalAscent,
             elevationLossM:s.totalDescent,avgHr:s.avgHeartRate||undefined,maxHr:s.maxHeartRate||undefined,
-            avgPaceSecPerKm:speed?1000/speed:undefined,avgCadence:s.avgCadence,
+            avgPaceSecPerKm:speed?1000/speed:undefined,avgCadence:cadence(s.avgCadence,s.avgFractionalCadence),
             laps:(messages.lapMesgs??[]).filter(l=>inRange(l.startTime)&&fitTime(l.startTime)<end&&l.totalTimerTime&&l.totalDistance!=null)
                 .map(l=>({offsetSec:(fitTime(l.startTime)-start)/1000,distanceM:l.totalDistance,durationSec:l.totalTimerTime,
-                    avgHr:l.avgHeartRate||undefined,avgCadence:l.avgCadence})),
+                    avgHr:l.avgHeartRate||undefined,avgCadence:cadence(l.avgCadence,l.avgFractionalCadence)})),
             route:records.flatMap(r=>r.positionLat!=null&&r.positionLong!=null?
                 [{lat:r.positionLat*180/2**31,lng:r.positionLong*180/2**31}]:[]),
             streams:records.map(r=>({elapsedSec:(fitTime(r.timestamp)-start)/1000,hr:r.heartRate||undefined,
-                speedMps:r.enhancedSpeed??r.speed,altitudeM:r.enhancedAltitude??r.altitude,cadence:r.cadence,
+                speedMps:r.enhancedSpeed??r.speed,altitudeM:r.enhancedAltitude??r.altitude,
+                cadence:cadence(r.cadence,r.fractionalCadence),
                 powerW:r.power,verticalOscillationMm:r.verticalOscillation,contactMs:r.stanceTime})),
         })
     })

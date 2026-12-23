@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { gzipSync,gunzipSync,strToU8,strFromU8 } from 'fflate'
-import { NormalizedActivitySchema,SourceSchema,PointSchema,StreamSampleSchema,type NormalizedActivity,type Sport,
-    type StreamSample } from '../src/data'
+import { NormalizedActivitySchema,SourceSchema,PointSchema,StreamSampleSchema,type NormalizedActivity,
+    type Sport } from '../src/data'
+import { routeCells } from '../src/analysis/route'
 import { analyzeWorkout } from '../src/analysis/workout'
 import { localDay } from '../src/metrics'
 import { segments } from './privacy'
@@ -26,11 +27,13 @@ export async function readObject(bucket:ObjectBucket,key:string){
     return parseObject(await file.arrayBuffer())
 }
 /** Writes nothing unless the recording it describes is still the stored one. */
-export function analysisUpsert(db:D1Database,id:string,key:string,sport:Sport,treadmill:boolean|undefined,streams:StreamSample[]){
+export function analysisUpsert(db:D1Database,id:string,key:string,sport:Sport,treadmill:boolean|undefined,
+    {segments,streams}:z.infer<typeof detail>){
     const result=analyzeWorkout({sport,treadmill,streams})
-    return db.prepare(`INSERT INTO analysis SELECT ?1,?2,?3 WHERE EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?4)
-        ON CONFLICT(activity) DO UPDATE SET version=excluded.version,data=excluded.data`)
-        .bind(id,result.version,JSON.stringify(result),key)
+    const route=routeCells(segments)
+    return db.prepare(`INSERT INTO analysis SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?5)
+        ON CONFLICT(activity) DO UPDATE SET version=excluded.version,data=excluded.data,route=excluded.route`)
+        .bind(id,result.version,JSON.stringify(result),route?JSON.stringify(route):null,key)
 }
 export async function fingerprint(bytes:Uint8Array<ArrayBuffer>){
     const hash=await crypto.subtle.digest('SHA-256',bytes)
@@ -130,7 +133,7 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
                 duration=excluded.duration,summary=excluded.summary,object_key=excluded.object_key,
                 radius=excluded.radius,quality=excluded.quality`,id,owner,localDay(activity),start,item.sport,item.durationSec,
                 JSON.stringify(activity),key,user.radius,quality,pending))
-            ops.push(key&&streams.length?analysisUpsert(db,id,key,activity.sport,activity.treadmill,streams)
+            ops.push(key?analysisUpsert(db,id,key,activity.sport,activity.treadmill,{segments:cleaned,streams})
                 :sql('DELETE FROM analysis WHERE activity=?',id))
             if(laps.length)ops.push(sql('DELETE FROM laps WHERE activity=?',id),
                 sql('INSERT INTO laps SELECT ?,key,value FROM json_each(?)',id,JSON.stringify(laps)))

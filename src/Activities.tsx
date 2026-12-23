@@ -1,26 +1,35 @@
-import {workout} from './client'
-import { useEffect, useRef, useState } from 'react'
+import {loadSimilar, loadStreams, workout} from './client'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { SportSchema, type Athlete, type Lap, type NormalizedActivity } from './data'
-import { distance, duration, isRun, localDay, pace, type Unit } from './metrics'
+import { SportSchema, type Athlete, type Lap, type NormalizedActivity, type Sport } from './data'
+import { distance, duration, isRun, localDay, type Unit } from './metrics'
 import { Avatar, formatDay, gain, lengthText, Modal, sportInfo, SportLabel } from './ui'
+import { paceScale } from './analysis/align'
+import { disciplineOf, profiles } from './analysis/sports'
+import { WorkoutTraces, type Candidate, type SameRouteLoader, type StreamLoader } from './WorkoutDetail'
 
 const pageSize = 10
+const sameRouteMost = 12
 const sources = { garmin: 'Garmin', coros: 'COROS', gpx_upload: 'GPX upload', fit_upload: 'FIT upload', mock: 'Sample data' }
 
+const scaleFor = (sport: Sport, unit: Unit) => paceScale(profiles[disciplineOf[sport]].paceUnit, unit)
+
+/** Pace or speed, as the sport is usually read. */
 function averagePace(item: NormalizedActivity, unit: Unit) {
     if (item.sport === 'strength') return null
     const seconds = item.avgPaceSecPerKm ?? (item.distanceM ? item.durationSec * 1000 / item.distanceM : null)
-    return seconds == null ? null : pace(seconds, unit) + ' /' + unit
+    const scale = scaleFor(item.sport, unit)
+    return seconds == null ? null : scale.format(scale.value(seconds)) + ' ' + scale.suffix
 }
 
-function Splits({ laps, unit }: { laps: Lap[], unit: Unit }) {
+function Splits({ laps, sport, unit }: { laps: Lap[], sport: Sport, unit: Unit }) {
     const showHr = laps.some(lap => lap.avgHr != null)
+    const scale = scaleFor(sport, unit)
     return <table className="w-full text-right text-sm tabular-nums">
         <caption className="pb-3 text-left font-semibold">Lap splits</caption>
         <thead className="text-[var(--muted)]">
             <tr>
-                <th className="text-left">Lap</th><th>Distance</th><th>Time</th><th>Pace /{unit}</th>
+                <th className="text-left">Lap</th><th>Distance</th><th>Time</th><th>{scale.name} {scale.suffix}</th>
                 {showHr && <th>Avg HR</th>}
             </tr>
         </thead>
@@ -29,22 +38,27 @@ function Splits({ laps, unit }: { laps: Lap[], unit: Unit }) {
                 <td className="py-2 text-left">{index + 1}</td>
                 <td>{unit === 'km' ? lap.distanceM + ' m' : distance(lap.distanceM, unit).toFixed(2) + ' mi'}</td>
                 <td>{duration(lap.durationSec)}</td>
-                <td>{lap.distanceM ? pace(lap.durationSec * 1000 / lap.distanceM, unit) : '—'}</td>
+                <td>{lap.distanceM ? scale.format(scale.value(lap.durationSec * 1000 / lap.distanceM)) : '—'}</td>
                 {showHr && <td>{lap.avgHr ?? '—'}</td>}
             </tr>)}
         </tbody>
     </table>
 }
 
-export function Workout({ item, person, unit, close }: {
+export function Workout({ item, person, unit, close, others, load, sameRoute }: {
     item: NormalizedActivity, person: Athlete, unit: Unit, close: () => void
+    others?: Candidate[]
+    /** Left out, the viewer's own recording is fetched. Null shows no traces. */
+    load?: StreamLoader | null
+    sameRoute?: SameRouteLoader
 }) {
+    const own = useCallback((id: string) => loadStreams(person.id, id), [person.id])
     const day = formatDay(localDay(item), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
     const time = new Date(Date.parse(item.startTimeUtc) + item.tzOffsetMinutes * 60_000).toISOString().slice(11, 16)
     const fields: [string, string | null][] = [
         ['Duration', duration(item.durationSec)],
         ['Distance', item.distanceM == null || item.sport === 'strength' ? null : lengthText(item.distanceM, unit)],
-        ['Average pace', averagePace(item, unit)],
+        [`Average ${scaleFor(item.sport, unit).name.toLowerCase()}`, averagePace(item, unit)],
         ['Elevation gain', item.elevationGainM == null ? null : gain(item.elevationGainM, unit)],
         ['Elevation loss', item.elevationLossM == null ? null : gain(item.elevationLossM, unit)],
         ['Average heart rate', item.avgHr == null ? null : item.avgHr + ' bpm'],
@@ -59,18 +73,24 @@ export function Workout({ item, person, unit, close }: {
                 <p className="text-sm text-[var(--muted)]">{day} · {time} local</p>
             </div>
         </div>
-        <dl className="mb-5 grid grid-cols-2 gap-4 border-y border-[var(--line)] py-5">
+        <dl className="wd-facts border-y border-[var(--line)] py-5">
             {fields.map(([label, value]) => value != null && <div key={label}>
                 <dt className="text-sm text-[var(--muted)]">{label}</dt>
                 <dd className="font-semibold tabular-nums">{value}</dd>
             </div>)}
         </dl>
-        {item.laps && item.laps.length > 0 && <Splits laps={item.laps} unit={unit} />}
+        <WorkoutTraces key={item.id} item={item} person={person} unit={unit} others={others}
+            load={load === undefined ? own : load} sameRoute={sameRoute} />
+        {item.laps && item.laps.length > 0 && <Splits laps={item.laps} sport={item.sport} unit={unit} />}
     </Modal>
 }
 
-export function Activities({ viewer, athletes, items, unit, group, demo }: {
+export function Activities({ viewer, athletes, items, unit, group, demo, streamLoader, similarLoader }: {
     viewer:string, group?:string, demo?:boolean,
+    /** Where recordings come from instead of the server, such as sample data in demo mode. */
+    streamLoader?: StreamLoader
+    /** Finds the viewer's other workouts over a workout's route. Sample data passes its own. */
+    similarLoader?: (id: string) => Promise<string[]>
     athletes: Athlete[], items: NormalizedActivity[], unit: Unit
 }) {
     const [athlete, setAthlete] = useState('')
@@ -85,6 +105,17 @@ export function Activities({ viewer, athletes, items, unit, group, demo }: {
         workout(viewer,selectedId,group).then(x=>{if(active)setDetail(x)}).catch(()=>{if(active)setSelected(null)})
         return ()=>{active=false}
     },[viewer,selectedId,group,demo,items])
+    const fetchStreams = useCallback((id: string) => loadStreams(viewer, id, group), [viewer, group])
+    // Read when a search finishes, so a dashboard refresh does not start it again.
+    const listed = useRef(items)
+    useEffect(() => { listed.current = items }, [items])
+    const findSameRoute = useCallback(async (id: string) => {
+        const ids = await (similarLoader ? similarLoader(id) : loadSimilar(viewer, id))
+        // A route repeats over months, so matches older than the list are fetched one by one.
+        const found = await Promise.allSettled(ids.slice(0, sameRouteMost).map(async other =>
+            listed.current.find(item => item.id === other) ?? (demo ? undefined : workout(viewer, other))))
+        return found.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : [])
+    }, [viewer, demo, similarLoader])
     const opener = useRef<HTMLButtonElement>(null)
     const body = useRef<HTMLTableSectionElement>(null)
     const roster = new Map(athletes.map(person => [person.id, person]))
@@ -167,6 +198,12 @@ export function Activities({ viewer, athletes, items, unit, group, demo }: {
         {matches.length > limit && <div className="mt-4 text-center">
             <button className="text-btn" onClick={showMore}>Show more activities</button>
         </div>}
-        {selected && <Workout item={detail?.id===selected.id?detail:selected} person={roster.get(selected.athleteId)!} unit={unit} close={close} />}
+        {selected && <Workout item={detail?.id===selected.id?detail:selected} person={roster.get(selected.athleteId)!} unit={unit} close={close}
+            load={streamLoader ?? (demo ? null : fetchStreams)}
+            sameRoute={selected.athleteId === viewer && (similarLoader || !demo) ? findSameRoute : undefined}
+            others={items.flatMap(item => {
+                const person = roster.get(item.athleteId)
+                return person ? [{ item, person }] : []
+            })} />}
     </section>
 }

@@ -72,3 +72,8 @@ export async function loadStreams(viewer:string,id:string,group?:string):Promise
     return z.object({streams:z.array(StreamSampleSchema)}).parse(await request('activities/'+encodeURIComponent(id)+
         '/streams'+(group?'?group='+encodeURIComponent(group):''),{headers:{'X-Split-Viewer':viewer}})).streams
 }
+/** Ids of the viewer's own other workouts over the same route, newest first. */
+export async function loadSimilar(viewer:string,id:string):Promise<string[]>{
+    return z.object({ids:z.array(z.string())}).parse(await request('activities/'+encodeURIComponent(id)+'/similar',
+        {headers:{'X-Split-Viewer':viewer}})).ids
+}

@@ -2,7 +2,9 @@
 -- One result per stored recording, so trends never reread the recordings.
 CREATE TABLE analysis(
  activity TEXT PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
- version INTEGER NOT NULL, data TEXT NOT NULL
+ version INTEGER NOT NULL, data TEXT NOT NULL,
+ -- Where the trimmed route went, as grid cells. As private as the route, and never returned.
+ route TEXT
 );
 CREATE TABLE blocks(
  id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(athlete_id) ON DELETE CASCADE,

@@ -1,5 +1,5 @@
 import {analysisVersion} from '../src/analysis/workout'
-import type {Sport,StreamSample} from '../src/data'
+import type {Sport} from '../src/data'
 import {analysisUpsert,parseObject,type StorageEnv} from './store'
 
 type Stored={id:string,sport:Sport,key:string,summary:string}
@@ -15,9 +15,9 @@ export async function backfill({DB,STREAMS}:StorageEnv,limit=10):Promise<number>
         try{
             const bytes=await (await STREAMS.get(key))?.arrayBuffer()
             // A missing or damaged recording will not improve, so it is recorded as such.
-            let streams:StreamSample[]=[]
-            if(bytes)try{streams=parseObject(bytes).streams}catch{console.count('unreadable recording')}
-            const written=await analysisUpsert(DB,id,key,sport,JSON.parse(summary).treadmill,streams).run()
+            let recording:ReturnType<typeof parseObject>={segments:[],streams:[]}
+            if(bytes)try{recording=parseObject(bytes)}catch{console.count('unreadable recording')}
+            const written=await analysisUpsert(DB,id,key,sport,JSON.parse(summary).treadmill,recording).run()
             count+=written.meta.changes
         }catch{
             // Storage may be back by the next run.

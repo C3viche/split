@@ -44,7 +44,7 @@ describe('empty and partial data', () => {
         expect(week(progress)).toMatchObject({
             distanceM: 10000, durationSec: 7200, load: null, unknownLoad: 2, zones: null,
             threshold: null, thresholdLow: null, thresholdHigh: null, lt1: null, lt1Hr: null,
-            vo2max: null, vo2Source: null, predictionSec: null, efficiency: null, decoupling: null,
+            vo2max: null, vo2Source: null, predictionSec: null, efficiency: null, decoupling: null, cardiacCost: null,
         })
         expect(day(progress)).toMatchObject({fitness: null, fatigue: null, form: null, restingHr: null, hrv: null})
     })
@@ -117,6 +117,28 @@ describe('weekly estimates', () => {
         const progress = build({rows: [row(50, {efficiency: 9, decoupling: 30}), row(30, {efficiency: 1.1, decoupling: 4}),
             row(8, {efficiency: 1.2, decoupling: 6}), row(1, {efficiency: 1.5})]})
         expect(week(progress)).toMatchObject({efficiency: 1.2, decoupling: 5})
+    })
+})
+
+describe('cardiac cost', () => {
+    // An hour over 10 km, so each beat a minute is 6 heartbeats a kilometre.
+    const steady = (days: number, avgHr?: number, fields: Partial<Row> = {}) => row(days, {efficiency: 1.2}, {avgHr, ...fields})
+
+    test('is the median heartbeats per kilometre of steady runs over six weeks', () => {
+        const progress = build({rows: [steady(42, 200), steady(41, 140), steady(8, 150), steady(1, 170),
+            // Not steady, or without what the sum needs.
+            row(2, {}, {avgHr: 100}), steady(3), steady(4, 100, {distanceM: undefined}), steady(5, 100, {distanceM: 0})]})
+        expect(week(progress).cardiacCost).toBe(900)
+    })
+
+    test('halves the middle pair and is blank with no steady run', () => {
+        expect(week(build({rows: [steady(1, 140), steady(2, 150)]})).cardiacCost).toBe(870)
+        expect(week(build({rows: [row(1, {}, {avgHr: 150})]})).cardiacCost).toBeNull()
+    })
+
+    test('is left out of a discipline whose profile has no formula for it', () => {
+        const rows = [steady(1, 150, {sport: 'cycling'})]
+        expect(week(build({rows, discipline: 'ride'})).cardiacCost).toBeNull()
     })
 })
 

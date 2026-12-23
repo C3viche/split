@@ -21,6 +21,8 @@ const WeekSchema = z.object({
     zones: z.array(z.number()).length(6).nullable(), threshold: value, thresholdLow: value, thresholdHigh: value,
     thresholdHrLow: value, thresholdHrHigh: value, lt1: value, lt1Hr: value, vo2max: value, vo2Source: z.enum(['DEVICE', 'EST']).nullable(),
     predictionSec: value, efficiency: value, decoupling: value,
+    /** Heartbeats per km, lower being fitter. */
+    cardiacCost: value,
 })
 export type Week = z.infer<typeof WeekSchema>
 
@@ -61,6 +63,13 @@ function median(values: number[]): number | null {
     const sorted = [...values].sort((a, b) => a - b)
     const middle = sorted.length >> 1
     return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+}
+
+/** Only a steady run, which is one with an efficiency, says what a kilometre costs. */
+function costs(rows: Row[], {cardiacCost}: SportProfile): number[] {
+    if (!cardiacCost) return []
+    return rows.flatMap(({analysis, avgHr, durationSec, distanceM}) =>
+        analysis?.efficiency === undefined || !avgHr || !distanceM ? [] : [cardiacCost(avgHr, durationSec, distanceM)])
 }
 
 /** Present values of the `count` days ending on `end`. */
@@ -126,6 +135,7 @@ function weekOf(context: Context, week: string, today: string): Week {
         predictionSec: raceDistanceM === null ? null : predictSeconds(rows, asOf, raceDistanceM, profile) ?? null,
         efficiency: median(steady.flatMap(row => row.analysis?.efficiency ?? [])),
         decoupling: median(steady.flatMap(row => row.analysis?.decoupling ?? [])),
+        cardiacCost: median(costs(steady, profile)),
     }
 }
 

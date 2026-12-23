@@ -1,6 +1,8 @@
 import {Hono} from 'hono'
 import {z} from 'zod'
-import { DashboardDataSchema,NormalizedActivitySchema,GoalSchema } from '../src/data'
+import { sameRoute } from '../src/analysis/route'
+import { disciplineOf } from '../src/analysis/sports'
+import { DashboardDataSchema,NormalizedActivitySchema,GoalSchema,type Sport } from '../src/data'
 import {shift} from '../src/metrics'
 import type {ContextEnv} from './app'
 import {project} from './privacy'
@@ -58,6 +60,25 @@ reads.get('/activities',async c=>{
         AND day BETWEEN ? AND ? AND (?='' OR sport=?) ORDER BY start DESC,id LIMIT 51 OFFSET ?`)
         .bind(JSON.stringify(ids),from,to,sport,sport,Number(offset)).all<{summary:string}>()
     return c.json({items:results.slice(0,50).map(x=>JSON.parse(x.summary)),next:results.length>50?Number(offset)+50:null})
+})
+// How many other workouts are compared, and how many of those on the same route are listed.
+const compared=500,listed=20
+/** The owner's own workouts of the same discipline over the same route. No one else may ask. */
+reads.get('/activities/:id/similar',async c=>{
+    const {id}=c.req.param(),viewer=c.var.athleteId,db=c.env.DB
+    const own=await db.prepare(`SELECT a.sport,json_extract(a.summary,'$.distanceM') distance,n.route FROM activities a
+        LEFT JOIN analysis n ON n.activity=a.id WHERE a.id=? AND a.owner=? AND a.pending=0`).bind(id,viewer)
+        .first<{sport:Sport,distance:number|null,route:string|null}>()
+    if(!own)return c.json(missing,404)
+    if(!own.route||!own.distance)return c.json({ids:[]})
+    const sports=Object.entries(disciplineOf).filter(([,d])=>d===disciplineOf[own.sport]).map(([sport])=>sport)
+    const {results}=await db.prepare(`SELECT a.id,n.route FROM activities a JOIN analysis n ON n.activity=a.id
+        WHERE a.owner=?1 AND a.pending=0 AND a.id!=?2 AND n.route IS NOT NULL AND a.sport IN (SELECT value FROM json_each(?3))
+        AND abs(json_extract(a.summary,'$.distanceM')-?4)<=0.1*max(json_extract(a.summary,'$.distanceM'),?4)
+        ORDER BY a.start DESC,a.id LIMIT ?5`).bind(viewer,id,JSON.stringify(sports),own.distance,compared)
+        .all<{id:string,route:string}>()
+    const cells=JSON.parse(own.route) as string[]
+    return c.json({ids:results.filter(x=>sameRoute(cells,JSON.parse(x.route))).slice(0,listed).map(x=>x.id)})
 })
 reads.get('/activities/:id/:part?',async c=>{
     const {id,part}=c.req.param()
