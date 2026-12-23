@@ -1,19 +1,37 @@
 @import "tailwindcss";
 
+/* Every color in the app is defined here. Components use the variables only. */
 :root {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: 'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
 }
-.dashboard {
-    --ink: #162231;
-    --muted: #58697b;
-    --surface: #fff;
-    --soft: #f1f5f7;
-    --line: #dfe6ec;
-    --accent: #005e56;
-    --tint: #def6ee;
-    --mark: #00816f;
+:root, .dashboard {
+    color-scheme: light;
+    --canvas: #f7f8f8;
+    --surface: #ffffff;
+    --soft: #eff0f2;
+    --raised: #fdfdfe;
+    --line: #e2e4e7;
+    --line-hover: #b6bac1;
+    --ink: #17181b;
+    --muted: #5d626b;
+    --accent: #27730f;
+    --tint: #eaf5e6;
+    --mark: #2f8a17;
+    --focus: #2563d9;
+    --danger: #b02930;
+    --backdrop: #101d2c66;
+    --m-pace: #1c2128;
+    --m-hr: #cf3b33;
+    --m-elev: #7c8794;
+    --m-ready: #2f8a17;
+    --z1: #858c95;
+    --z2: #2563d9;
+    --z3: #2f8a17;
+    --z4: #a98500;
+    --z5: #c9620e;
+    --z6: #cf3b33;
     --athlete-0: #087e75;
     --athlete-1: #7254ce;
     --athlete-2: #ce5728;
@@ -22,22 +40,34 @@
     --athlete-5: #88701b;
     --swim: #007893;
     --hike: #64802c;
-    --shadow: 0 8px 32px #12263925;
-    color: var(--ink);
-    background: var(--surface);
-    min-height: 100dvh;
-    line-height: 1.45;
-    color-scheme: light;
 }
-.dashboard[data-theme=dark] {
-    --ink: #f1f5f9;
-    --muted: #abbac8;
-    --surface: #111921;
-    --soft: #1e2b38;
-    --line: #2d3b49;
-    --accent: #83e2c3;
-    --tint: #193933;
-    --mark: #58d6b1;
+/* The second selector lets the page, scrollbars and dialog backdrop follow the chosen theme. */
+.dashboard[data-theme=dark], :root:has(.dashboard[data-theme=dark]) {
+    color-scheme: dark;
+    --canvas: #08090a;
+    --surface: #161718;
+    --soft: #202224;
+    --raised: #2c2e31;
+    --line: #2a2c2e;
+    --line-hover: #585a5c;
+    --ink: #f0f1f3;
+    --muted: #9da1a8;
+    --accent: #7ed463;
+    --tint: #172613;
+    --mark: #42af22;
+    --focus: #78b6ff;
+    --danger: #ff9797;
+    --backdrop: #000000a8;
+    --m-pace: #f0f4f8;
+    --m-hr: #f25c54;
+    --m-elev: #76808c;
+    --m-ready: #42af22;
+    --z1: #7d848d;
+    --z2: #4c8dff;
+    --z3: #42af22;
+    --z4: #e5c233;
+    --z5: #f08a32;
+    --z6: #f25c54;
     --athlete-0: #4ad2b4;
     --athlete-1: #b197fe;
     --athlete-2: #ff985f;
@@ -46,9 +76,9 @@
     --athlete-5: #e4c35d;
     --swim: #69dbea;
     --hike: #b4d77c;
-    --shadow: 0 10px 34px #0005;
-    color-scheme: dark;
 }
+body { background: var(--canvas); color: var(--ink) }
+.dashboard { color: var(--ink); background: var(--canvas); min-height: 100dvh; line-height: 1.45 }
 .road_run { color: var(--athlete-0) }
 .track_run { color: var(--athlete-3) }
 .trail_run { color: var(--athlete-2) }
@@ -57,15 +87,18 @@
 .cycling { color: var(--athlete-5) }
 .swimming { color: var(--swim) }
 .hiking { color: var(--hike) }
-::selection { background: var(--tint); color: var(--accent) }
+::selection { background: var(--tint); color: var(--ink) }
+input { caret-color: var(--accent) }
 button, select { cursor: pointer }
+button { touch-action: manipulation }
 button:disabled { cursor: default }
-:focus-visible { outline: 3px solid var(--athlete-3); outline-offset: 3px }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
 button, input, select { font-family: inherit }
-button { transition: background .15s, color .15s }
+button { transition: background-color .15s, color .15s, border-color .15s }
 select {
     border: 1px solid var(--line);
     background: var(--surface);
+    color: var(--ink);
     border-radius: 8px;
     padding: 8px 10px;
     font-size: .875rem;
@@ -78,7 +111,7 @@ nav { min-height: 72px }
     display: flex;
     align-items: center;
 }
-.brand { font-weight: 830; font-size: 1.8rem; letter-spacing: -.04em; gap: 7px; font-style: italic }
+.brand { font-weight: 800; font-size: 1.6rem; letter-spacing: -.04em; gap: 7px; font-style: italic }
 .brand svg { color: var(--mark) }
 .brand::after { content: ''; margin-inline: 18px 10px; height: 25px; width: 1px; background: var(--line) }
 .picker, .personal { font-size: .94rem; font-weight: 600; gap: 10px; padding: 7px 10px; border-radius: 8px }
@@ -100,12 +133,12 @@ nav { min-height: 72px }
     background-size: 300% 200%;
 }
 .avatar.fallback { background: var(--soft) }
-h1, h2, h3 { font-weight: 650; line-height: 1.2; letter-spacing: -.03em }
-h1 { font-size: clamp(1.7rem, 2.3vw, 2.1rem) }
-h2 { font-size: 1.32rem }
+h1, h2, h3 { font-weight: 600; line-height: 1.2; letter-spacing: -.02em; text-wrap: balance }
+h1 { font-size: clamp(1.5rem, 2vw, 1.75rem) }
+h2 { font-size: 1.125rem }
 .demo-badge {
     color: var(--ink);
-    background: color-mix(in srgb, var(--mark) 12%, var(--surface));
+    border: 1px solid var(--line);
     padding: 4px 8px;
     border-radius: 6px;
     font-size: .75rem;
@@ -115,7 +148,7 @@ h2 { font-size: 1.32rem }
 .page-title { margin: 33px 0 24px }
 .date, small, .subnote, footer, .inspection { color: var(--muted); font-size: .875rem }
 small { font-size: .8125rem }
-.races { display: flex; gap: 0; overflow: auto; padding-bottom: 6px; scroll-snap-type: x proximity; scrollbar-width: thin }
+.races { display: flex; gap: 0; overflow: auto; padding: 20px 24px; scroll-snap-type: x proximity; scrollbar-width: thin }
 .race { flex: 1 0 224px; padding: 0 26px; border-left: 1px solid var(--line); scroll-snap-align: start }
 .race:first-child { border-left: 0; padding-left: 0 }
 .race:last-child { padding-right: 0 }
@@ -133,16 +166,17 @@ small { font-size: .8125rem }
 .goal-progress { position: relative; width: 42px; aspect-ratio: 1; display: grid; place-items: center; flex: none }
 .goal-progress svg { position: absolute; inset: 0; transform: rotate(-90deg); stroke-width: 3; fill: none }
 .goal-progress span { font-size: .75rem; letter-spacing: -.03em; color: var(--ink); font-weight: 620 }
-.comparison { margin-top: 25px; position: relative; border: 1px solid var(--line); border-radius: 14px; padding: 0 24px 18px }
+.comparison { margin-top: 16px; position: relative; padding: 0 24px 18px }
 .tools { border-bottom: 1px solid var(--line); gap: 10px }
 .tabs { gap: 25px }
 .tabs button { color: var(--muted); font-weight: 570; padding: 20px 0; border-bottom: 2px solid transparent; margin-bottom: -1px }
-.tabs button[aria-pressed=true] { color: var(--ink); border-color: var(--mark) }
+.tabs button[aria-pressed=true] { color: var(--ink); border-color: var(--ink) }
 .options { gap: 13px }
 .segments { display: inline-flex; gap: 2px; border-radius: 8px; background: var(--soft); padding: 3px }
 .segments button, .keys button { padding: 5px 11px; min-height: 30px; font-weight: 570; font-size: .85rem; color: var(--muted); border-radius: 6px }
-.segments button:hover, .tabs button:hover { color: var(--accent) }
-.segments button[aria-pressed=true] { color: var(--ink); box-shadow: 0 1px 3px #0c203919; background: var(--surface) }
+.segments button:hover, .tabs button:hover { color: var(--ink) }
+.segments button { border: 1px solid transparent }
+.segments button[aria-pressed=true] { color: var(--ink); border-color: var(--line-hover); background: var(--raised) }
 .filters { padding: 17px 0 14px; flex-wrap: wrap; gap: 12px }
 .keys { flex-wrap: wrap; gap: 8px }
 .keys button { gap: 7px; border: 1px solid var(--line); border-radius: 20px; color: var(--ink) }
@@ -151,7 +185,8 @@ small { font-size: .8125rem }
 .keys button[aria-pressed=false] span { opacity: .35 }
 .date span { padding-left: 10px; margin-left: 4px; border-left: 1px solid var(--line) }
 .plot { height: clamp(230px, 28vh, 330px); position: relative; margin-left: -6px }
-.plot text.recharts-cartesian-axis-tick-value { font-size: .79rem; fill: var(--muted) }
+.plot text.recharts-cartesian-axis-tick-value { font-size: .75rem; fill: var(--muted) }
+.plot .recharts-cartesian-grid line { stroke-dasharray: none }
 .probe { position: absolute; inset: 12px 23px 32px 54px; cursor: crosshair; touch-action: pan-y }
 .probe span { position: absolute; inset-block: 0; border-left: 1px dashed var(--muted) }
 .inspection {
@@ -159,9 +194,9 @@ small { font-size: .8125rem }
     top: 72px;
     left: 12px;
     background: var(--surface);
-    border-radius: 12px;
+    border: 1px solid var(--line-hover);
+    border-radius: 8px;
     padding: 14px 18px;
-    box-shadow: var(--shadow);
     pointer-events: none;
     width: 320px;
     z-index: 2;
@@ -170,7 +205,7 @@ small { font-size: .8125rem }
 .inspection > div + div { margin-top: 10px }
 .inspection b, .inspection strong { color: var(--ink) }
 .inspection button { display: none }
-.weekly { margin: 33px 0 39px }
+.weekly { margin: 16px 0; padding: 20px 24px }
 .weekly table { width: 100%; text-align: right; font-size: .91rem }
 .weekly thead th { color: var(--muted); font-size: .835rem; padding-bottom: 10px; font-weight: 500 }
 .weekly th:first-child { text-align: left }
@@ -182,8 +217,8 @@ small { font-size: .8125rem }
 footer { padding: 30px 0; text-align: center }
 .empty { padding: 32px 12px; display: grid; place-items: center; gap: 10px }
 .text-btn { color: var(--accent); padding: 9px 15px; border-radius: 8px; font-size: .9rem; font-weight: 600 }
-dialog { margin: auto; width: min(92vw,520px); background: var(--surface); color: var(--ink); border-radius: 16px; box-shadow: var(--shadow); max-height: 88dvh }
-dialog::backdrop { background: #101d2c77 }
+dialog { margin: auto; width: min(92vw,520px); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; max-height: 88dvh; overscroll-behavior: contain }
+dialog::backdrop { background: var(--backdrop) }
 .modal-body { padding: 22px }
 body:has(dialog[open]) { overflow: hidden }
 .search { margin: 15px 0; padding: 10px; border: 1px solid var(--line); gap: 10px; border-radius: 8px }
@@ -203,7 +238,7 @@ body:has(dialog[open]) { overflow: hidden }
     .weekly table, .weekly tbody { display: block }
     .weekly thead { display: none }
     .weekly tbody { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px }
-    .weekly tbody tr { display: grid; grid-template-columns: repeat(3,1fr); gap: 13px 6px; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 12px }
+    .weekly tbody tr { display: grid; grid-template-columns: repeat(3,1fr); gap: 13px 6px; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface) }
     .weekly tbody th { grid-column: span 2; padding: 0 }
     .weekly td::before { content: attr(data-title); display: block; font-size: .78rem; color: var(--muted); margin-bottom: 2px }
     .weekly td:nth-last-child(2) { grid-column: span 3; display: flex; align-items: center; gap: 8px }
@@ -215,7 +250,7 @@ body:has(dialog[open]) { overflow: hidden }
     .preferences .personal span:last-child { display: none }
 }
 @media (max-width: 840px), (any-pointer: coarse) {
-    .inspection { position: static; width: 100%; pointer-events: auto; box-shadow: none; background: var(--soft); margin-top: 14px }
+    .inspection { position: static; width: 100%; pointer-events: auto; border-color: var(--line); background: var(--soft); margin-top: 14px }
     .inspection button { display: block; padding: 5px }
 }
 @media (max-width: 640px) {
@@ -231,6 +266,7 @@ body:has(dialog[open]) { overflow: hidden }
     .personal { padding: 3px }
     .personal .avatar { width: 26px }
     .page-title { margin: 20px 0; display: block }
+    .races { padding: 16px }
     .page-title .date { display: block; margin-top: 6px }
     .race { flex-basis: max(50%,170px); padding-inline: 7px }
     .race-title { min-height: 50px; align-items: flex-start }
@@ -249,7 +285,7 @@ body:has(dialog[open]) { overflow: hidden }
     .filters { padding: 12px 0 8px }
     .date { font-size: .8rem }
     .plot { height: 202px; margin-inline: -12px -6px }
-    .weekly { margin: 28px 0 }
+    .weekly { margin: 24px 0 }
     .weekly tbody { grid-template-columns: 1fr }
     .weekly tbody tr { gap: 12px 4px }
     .modal-body { padding: 16px }
@@ -268,9 +304,8 @@ body:has(dialog[open]) { overflow: hidden }
 .privacy button { border: 1px solid var(--line); padding: 8px 12px; border-radius: 8px; font-weight: 600 }
 .privacy button:disabled { opacity: .6 }
 .privacy button + button { margin-left: 8px }
-.privacy .primary { background: var(--accent); color: var(--surface) }
-.privacy .danger { color: #b02930 }
-[data-theme=dark] .privacy .danger { color: #ff9797 }
+.privacy .primary { background: var(--ink); border-color: var(--ink); color: var(--surface) }
+.privacy .danger { color: var(--danger) }
 .privacy section { margin: 18px 0; border-top: 1px solid var(--line); padding-top: 16px }
 .privacy h3 { font-weight: 650; font-size: 1.1rem }
 .privacy .token { padding: 12px 0; border-bottom: 1px solid var(--line); gap: 12px }
@@ -280,11 +315,11 @@ body:has(dialog[open]) { overflow: hidden }
 .privacy code { display: block; background: var(--soft); padding: 12px; margin: 12px 0; user-select: all }
 .privacy p:not(:empty) { margin-bottom: 10px }
 .connect-link,.connect-start { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:18px }
-.connect-start { padding:24px; background:var(--tint); border-radius:14px }
+.connect-start { padding:24px; background:var(--surface); border:1px solid var(--line); border-radius:12px }
 .connect-start div { flex:1 1 340px }
 .connect-start p,.connections small { font-size:.89rem; color:var(--muted) }
 .connect-link button,.connect-start button { display:inline-flex; gap:6px; align-items:center; color:var(--accent); font-weight:600; font-size:.9rem }
-.connect-start button:first-of-type { background:var(--accent); color:var(--surface); padding:11px 14px; border-radius:9px }
+.connect-start button:first-of-type { background:var(--ink); color:var(--surface); padding:11px 14px; border-radius:8px }
 .connections { margin-top:16px }
 .connections fieldset { min-width:0 }
 .connections .importer-token { margin-top:16px }
@@ -293,3 +328,72 @@ body:has(dialog[open]) { overflow: hidden }
 .connections .drop { padding:16px; background:var(--soft); border:1px dashed var(--muted); border-radius:10px }
 .drop input::file-selector-button { cursor:pointer; color:var(--accent); font-weight:600; margin-right:8px }
 .connections .token button { margin-left:8px }
+
+/* Surfaces: one hairline, no shadows. Hover brightens the border of metric cards. */
+.card, .races, .wrap > .comparison, .wrap > .weekly, .wrap > section[aria-labelledby=activities-title] {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+.wrap > section[aria-labelledby=activities-title] { padding: 20px 24px }
+/* Stacked rows are cards of their own at this width, so the section around them is not. */
+@media (max-width: 840px) {
+    .wrap > .weekly { padding: 0; border: 0; background: none }
+}
+@media (max-width: 640px) {
+    .wrap > section[aria-labelledby=activities-title] { padding: 16px 12px }
+}
+
+/* Metric cards. */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px }
+.card { min-width: 0; padding: 20px; overflow-wrap: anywhere; transition: border-color .15s }
+.card:hover { border-color: var(--line-hover) }
+.card.wide { grid-column: 1 / -1 }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 30px }
+.micro { font-size: .6875rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted) }
+.badge {
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: .6875rem;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--muted);
+}
+.card-actions { margin-left: auto }
+.card-value { margin-top: 8px; font-size: 2rem; font-weight: 600; line-height: 1.15; letter-spacing: -.03em }
+.card-sentence, .card-empty { margin-top: 4px; font-size: .875rem; color: var(--muted); max-width: 60ch }
+.card-empty { margin-top: 12px }
+.card-value ~ :not(.card-sentence) { margin-top: 20px }
+
+/* Range strips: gradient bands, ringed dots and a text label for every color. */
+.range { display: grid; gap: 8px; font-size: .75rem }
+.range-labels { position: relative; height: 1.45em; margin-inline: 6px; white-space: nowrap }
+.range-labels span { position: absolute; top: 0; display: flex; align-items: center; gap: 5px; font-weight: 550 }
+.range i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tone) }
+.range-track { position: relative; height: 8px; margin: 2px 6px; border-radius: 4px; background: var(--soft) }
+.range-band {
+    position: absolute;
+    inset-block: 0;
+    border-radius: 4px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 30%, transparent), color-mix(in srgb, var(--tone) 75%, transparent));
+}
+.range-dot {
+    position: absolute;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    translate: -50% -50%;
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    background: var(--tone);
+}
+.range-key { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted) }
+.range-key li { display: flex; align-items: center; gap: 6px }
+
+@media (pointer: coarse) {
+    .card-actions button { min-height: 44px; min-width: 44px }
+}
+@media (prefers-reduced-motion: reduce) {
+    .card { transition: none }
+}
