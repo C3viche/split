@@ -1,9 +1,8 @@
-import { Decoder,Stream } from '@garmin/fitsdk'
 import { z } from 'zod'
 import type { Bindings } from './app'
 import {accessToken,enabled,issuer,Reconnect} from './oauth'
 import {backfill} from './analyze'
-import {bounded,decodeFit,maxFile} from './files'
+import {bounded,decodeFit,fitOffset,maxFile} from './files'
 import {leaseGuard,save,sweep} from './store'
 import {start,finish} from './sync'
 
@@ -126,11 +125,8 @@ function recording(output:Output,row:Row){
     }catch(e){throw new Unsupported(e instanceof z.ZodError?'invalid':'unreadable')}
     // The recording states its own local time. Without it the workout waits: an
     // account, location or viewer time zone would only be a guess.
-    const {messages}=new Decoder(Stream.fromByteArray(bytes)).read({convertDateTimesToDates:false,mergeHeartRates:false})
-    const offsets=new Set((messages.activityMesgs??[]).map(({timestamp,localTimestamp})=>
-        typeof timestamp==='number'&&typeof localTimestamp==='number'?(localTimestamp-timestamp)/60:NaN))
-    const [tzOffsetMinutes]=offsets
-    if(offsets.size!==1||tzOffsetMinutes%15!==0||tzOffsetMinutes< -720||tzOffsetMinutes>840)throw new Unsupported('no_offset')
+    const tzOffsetMinutes=fitOffset(bytes)
+    if(tzOffsetMinutes==null)throw new Unsupported('no_offset')
     return items.map(item=>({...item,tzOffsetMinutes}))
 }
 
@@ -149,6 +145,8 @@ type Plan=z.infer<typeof planSchema>
 type Waiting={id:string,sport:number,tries:number,due:number,why:string|null,history:number}
 const retryHours=[1,6,24,72,168]
 const perRun=4,historyDays=1095,historyQueue=100,historyTries=6,newDays=35
+// COROS allows each user 50 files in 24 hours (coroslab/coros-mcp, docs/en/tools.md), so these cannot go
+// higher. A long history arrives sooner as a COROS bulk export, uploaded in Connected accounts.
 // Requests allowed in the last 24 hours before one more: [first attempt, retry].
 // History stops first, which leaves the rest for new workouts.
 const budgets={recent:[48,44],history:[40,36]}

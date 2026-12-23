@@ -4,7 +4,8 @@ import type {Bindings} from './app'
 import {scheduled,syncCoros} from './coros'
 import {database,bucket,metadata,allow} from './fixture'
 import {seal} from './oauth'
-import {readObject} from './store'
+import {parseFile} from './files'
+import {readObject,save} from './store'
 
 const DB=await database(),STREAMS=await bucket(),owner='mia',id='coros-link'
 const env:Bindings={...metadata,DB,STREAMS:STREAMS as unknown as Bindings['STREAMS'],AUTH_LIMIT:allow,INGEST_LIMIT:allow,ACCESS_AUD:'test',ACCESS_ISSUER:'https://example.org',
@@ -439,4 +440,14 @@ it('keeps new workouts when COROS rate limits a history listing',async()=>{
     expect(await link()).toMatchObject({state:'delayed:rate_limit',checked:now})
     expect((await link()).retry).toBeGreaterThanOrEqual(now+600000)
     expect(await past()).toMatchObject({reached:'2099-11-24'})
+})
+
+it('keeps one workout when COROS sends a recording that was already uploaded',async()=>{
+    const bytes=recording(),upload=await parseFile(bytes,'export.fit','Asia/Tokyo')
+    expect(await save(env,owner,'fit_upload',upload)).toMatchObject([{status:'created'}])
+    provide(runs(ids[0]),()=>file(bytes))
+    await sync()
+    expect(downloads()).toHaveLength(1)
+    expect(await saved()).toMatchObject([{source:'fit_upload',tzOffsetMinutes:-300}])
+    expect(await queue()).toEqual([])
 })

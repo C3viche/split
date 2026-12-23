@@ -49,3 +49,13 @@ it('does not claim daily health for a connection that imports none',()=>{
     expect(shown('garmin')).toContain('Workouts and daily health')
     expect(shown('coros')).not.toMatch(/daily health|Workouts only/i)
 })
+
+it('offers the faster way in while COROS history is still coming',()=>{
+    const link={state:'current',checked:null,id:'c',health:0}
+    const shown=(source:'garmin'|'coros',done:boolean)=>renderToStaticMarkup(<ProviderSections
+        accounts={{garmin:true,coros:true,review:[],connections:[{...link,source,history:{reached:'2025-03-09',done}}]}}
+        action={()=>{}} dismiss={()=>{}}/>)
+    expect(shown('coros',false)).toContain('Export Data')
+    expect(shown('coros',true)).not.toContain('Export Data')
+    expect(shown('garmin',false)).not.toContain('Export Data')
+})

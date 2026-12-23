@@ -50,6 +50,17 @@ function fitTime(value:unknown){
     if(typeof value!=='number')throw Error('Missing FIT time')
     return (value+631065600)*1000
 }
+/**
+ * How far the recording's own local time was from UTC, in minutes, if it says so clearly. Better than
+ * any time zone chosen later, which would be wrong for workouts recorded while travelling.
+ */
+export function fitOffset(bytes:Uint8Array):number|undefined{
+    const {messages}=new Decoder(Stream.fromByteArray(bytes)).read({convertDateTimesToDates:false,mergeHeartRates:false})
+    const offsets=new Set((messages.activityMesgs??[]).map(({timestamp,localTimestamp})=>
+        typeof timestamp==='number'&&typeof localTimestamp==='number'?(localTimestamp-timestamp)/60:NaN))
+    const [minutes]=offsets
+    return offsets.size!==1||minutes%15!==0||minutes< -720||minutes>840?undefined:minutes
+}
 export function decodeFit(bytes:Uint8Array,upstream:string,zone:string|number):Item[]{
     if(!bytes.length||bytes.length>maxFile)throw RangeError()
     const decoder=new Decoder(Stream.fromByteArray(bytes))
@@ -152,7 +163,7 @@ function gpx(bytes:Uint8Array,upstream:string,zone:string){
 export async function parseFile(bytes:Uint8Array,name:string,zone:string){
     if(bytes.length>maxFile||!zone)throw RangeError()
     const id=await fingerprint(new Uint8Array(bytes))
-    if(/\.fit$/i.test(name))return decodeFit(bytes,id,zone)
+    if(/\.fit$/i.test(name))return decodeFit(bytes,id,fitOffset(bytes)??zone)
     if(/\.gpx$/i.test(name))return [gpx(bytes,id,zone)]
     throw Error('Unsupported file')
 }

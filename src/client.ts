@@ -6,6 +6,9 @@ import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, Route
     StreamSampleSchema } from './data'
 
 export class SettingsConflict extends Error {}
+export class RequestFailed extends Error {
+    constructor(readonly status: number) { super('Request failed') }
+}
 
 async function request(path:string, init:RequestInit = {}):Promise<unknown> {
     // The server works out which day it is where the viewer is. The zone is used for the answer and not stored.
@@ -16,7 +19,7 @@ async function request(path:string, init:RequestInit = {}):Promise<unknown> {
         referrerPolicy: init.method === 'POST' ? 'strict-origin' : 'no-referrer',
     })
     if (res.status === 409) throw new SettingsConflict()
-    if (!res.ok) throw Error('Request failed')
+    if (!res.ok) throw new RequestFailed(res.status)
     return res.json()
 }
 
