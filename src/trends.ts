@@ -1,0 +1,227 @@
+/** Pure helpers for the Progress page: comparisons, ranges, axes and units. */
+import type { Block, Progress, Week } from './analysis/progress'
+import { profiles, type SportProfile } from './analysis/sports'
+import { duration, shift, type Unit } from './metrics'
+
+export interface TrendPoint { day: string, value: number | null }
+
+/** Pfitzinger's zones, easiest first. */
+export const zoneNames = ['Recovery', 'General aerobic', 'Long/medium-long', 'Marathon pace', 'Lactate threshold', 'VO2max']
+
+/** The latest value minus the value `weeks` earlier, when both are known. */
+export function change(points: TrendPoint[], weeks: number): number | undefined {
+    const latest = points.at(-1)
+    if (latest?.value == null) return undefined
+    const day = shift(latest.day, -7 * weeks)
+    const before = points.find(point => point.day === day)?.value
+    return before == null ? undefined : latest.value - before
+}
+
+export function changeSentence(points: TrendPoint[], o: {
+    name: string
+    weeks: number
+    better: 'lower' | 'higher'
+    /** The size of a change with its unit. */
+    format: (delta: number) => string
+    /** How an improvement and a decline read, when the usual words do not fit. */
+    words?: readonly [string, string]
+}): string | undefined {
+    const delta = change(points, o.weeks)
+    if (delta === undefined) return undefined
+    const size = o.format(Math.abs(delta))
+    if (size === o.format(0)) return `${o.name} is unchanged from ${o.weeks} weeks ago`
+    const [improved, declined] = o.words ?? (o.better === 'lower' ? ['faster', 'slower'] : ['higher', 'lower'])
+    const word = (o.better === 'lower') === delta < 0 ? improved : declined
+    return `${o.name} is ${size} ${word} than ${o.weeks} weeks ago`
+}
+
+export type Range = '1M' | '6M' | '1Y' | '3Y'
+export const rangeDays: Record<Range, number> = {'1M': 30, '6M': 182, '1Y': 365, '3Y': 1095}
+
+/** Items that reach into the range. `span` is how many days one item covers. */
+export function inRange<T>(items: T[], day: (item: T) => string, today: string, range: Range, span: number): T[] {
+    const before = shift(today, -rangeDays[range])
+    return items.filter(item => shift(day(item), span - 1) > before)
+}
+
+/** The mean of each complete week and the `size - 1` before it. An unknown week leaves it blank. */
+export function rollingAverage<T extends {week: string}>(weeks: T[], value: (week: T) => number | null,
+    today: string, size = 4): TrendPoint[] {
+    const complete = weeks.filter(week => shift(week.week, 6) <= today)
+    return complete.map((week, i) => {
+        const values = complete.slice(Math.max(0, i + 1 - size), i + 1).map(value)
+        const known = values.filter(v => v !== null)
+        return {day: week.week, value: known.length === size ? known.reduce((sum, v) => sum + v, 0) / size : null}
+    })
+}
+
+export type Span = Block & {from: string, to: string}
+
+/** The first and last of the given weeks each block touches. */
+export function blockSpans(blocks: Block[], weeks: string[]): Span[] {
+    return blocks.flatMap(block => {
+        const covered = weeks.filter(week => week <= block.end && shift(week, 6) >= block.start)
+        return covered.length ? [{...block, from: covered[0], to: covered.at(-1)!}] : []
+    })
+}
+
+const clockSteps = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 7200]
+
+/** A domain with round ticks, about four steps unless `steps` says. `time` steps in seconds and minutes. */
+export function niceScale(values: number[], options: {zero?: boolean, time?: boolean, steps?: number} = {}):
+    {domain: [number, number], ticks: number[]} {
+    const finite = values.filter(Number.isFinite)
+    let low = finite.length ? Math.min(...finite) : 0
+    let high = finite.length ? Math.max(...finite) : 0
+    if (options.zero) {
+        low = Math.min(0, low)
+        high = Math.max(0, high)
+    }
+    if (low === high) {
+        const pad = options.time ? 10 : Math.max(1, Math.abs(high) * 0.05)
+        if (options.zero && low === 0) high = 1
+        else {
+            low -= pad
+            high += pad
+        }
+    }
+    const rough = (high - low) / (options.steps ?? 4)
+    const power = 10 ** Math.floor(Math.log10(rough))
+    const step = options.time
+        ? clockSteps.find(s => s >= rough) ?? Math.ceil(rough / 3600) * 3600
+        : [1, 2, 2.5, 5, 10].map(s => s * power).find(s => s >= rough * 0.999)!
+    const first = Math.floor(low / step + 1e-9)
+    const last = Math.ceil(high / step - 1e-9)
+    const ticks = Array.from({length: last - first + 1}, (_, i) => Number(((first + i) * step).toFixed(6)))
+    return {domain: [ticks[0], ticks.at(-1)!], ticks}
+}
+
+const dateText = (day: string, options: Intl.DateTimeFormatOptions) =>
+    new Date(day).toLocaleDateString('en-US', {...options, timeZone: 'UTC'})
+
+/** Ticks for a sorted list of days: days in a short range, otherwise where each month starts. */
+export function dateTicks(days: string[], max: number): {ticks: string[], format: (day: string) => string} {
+    const span = days.length ? (Date.parse(days.at(-1)!) - Date.parse(days[0])) / 86_400_000 : 0
+    if (span <= 62) {
+        const step = Math.max(1, Math.ceil(days.length / max))
+        return {
+            // Counted back from the latest, which is the one that matters.
+            ticks: days.filter((_, i) => (days.length - 1 - i) % step === 0),
+            format: day => dateText(day, {month: 'short', day: 'numeric'}),
+        }
+    }
+    const starts = days.filter((day, i) => i > 0 && day.slice(0, 7) !== days[i - 1].slice(0, 7))
+    const every = (months: number) => starts.filter(day => (Number(day.slice(5, 7)) - 1) % months === 0)
+    const months = [1, 2, 3, 6].find(m => every(m).length <= max) ?? 12
+    return {
+        ticks: every(months),
+        format: day => dateText(day, span > 380 ? {month: 'short', year: 'numeric'} : {month: 'short'}),
+    }
+}
+
+const metersPerUnit = {km: 1000, mi: 1609.344}
+
+/** How a sport writes its speed: minutes per distance, or distance per hour. */
+export function paceScale(profile: SportProfile, unit: Unit) {
+    if (profile.paceUnit === 'speed') {
+        const suffix = unit === 'km' ? 'km/h' : 'mph'
+        return {
+            noun: 'speed', better: 'higher' as const, reversed: false, words: ['faster', 'slower'] as const,
+            from: (mps: number) => mps * 3600 / metersPerUnit[unit],
+            format: (value: number) => value.toFixed(1) + ' ' + suffix,
+            delta: (value: number) => value.toFixed(1) + ' ' + suffix,
+            tick: (value: number) => String(value),
+        }
+    }
+    const meters = profile.paceUnit === 'per_100m' ? 100 : metersPerUnit[unit]
+    const per = profile.paceUnit === 'per_100m' ? '100m' : unit
+    return {
+        noun: 'pace', better: 'lower' as const, reversed: true, words: ['faster', 'slower'] as const,
+        from: (mps: number) => meters / mps,
+        format: (value: number) => duration(value) + ' /' + per,
+        delta: (value: number) => Math.round(value) + ' s/' + per,
+        tick: (value: number) => duration(value),
+    }
+}
+
+export function hoursMinutes(seconds: number): string {
+    const minutes = Math.round(seconds / 60)
+    if (minutes < 60) return minutes + 'm'
+    return Math.floor(minutes / 60) + 'h ' + String(minutes % 60).padStart(2, '0') + 'm'
+}
+
+/** An axis label in hours. A light week's ticks are fractions of one, which read as minutes. */
+export function hourTick(seconds: number): string {
+    return seconds % 3600 ? hoursMinutes(seconds) : seconds ? seconds / 3600 + 'h' : '0'
+}
+
+/** How far back every "than … ago" comparison looks. */
+export const since = 12
+
+export const metersIn = {km: 1000, mi: 1609.344}
+
+export const weekPoints = (weeks: Week[], value: (week: Week) => number | null): TrendPoint[] =>
+    weeks.map(week => ({day: week.week, value: value(week)}))
+
+// The markers compared over time, shared by the cards, the summary above them and the group.
+
+export function predictionChange({weeks}: Progress) {
+    return {points: weekPoints(weeks, w => w.predictionSec),
+        o: {name: 'Predicted time', weeks: since, better: 'lower' as const, format: duration, words: ['faster', 'slower'] as const}}
+}
+
+export function thresholdChange({discipline, weeks}: Progress, unit: Unit) {
+    const scale = paceScale(profiles[discipline], unit)
+    return {points: weekPoints(weeks, w => w.threshold === null ? null : scale.from(w.threshold)),
+        o: {name: 'Threshold ' + scale.noun, weeks: since, better: scale.better, format: scale.delta, words: scale.words}}
+}
+
+export function vo2Change({weeks}: Progress) {
+    // A device reading and an estimate differ by method, not by fitness.
+    const source = weeks.at(-1)?.vo2Source
+    return {points: weekPoints(weeks, w => w.vo2Source === source ? w.vo2max : null),
+        o: {name: 'VO2max', weeks: since, better: 'higher' as const, format: (d: number) => d.toFixed(1)}}
+}
+
+export function volumeChange({weeks, today}: Progress, unit: Unit) {
+    return {points: rollingAverage(weeks, w => w.distanceM, today),
+        o: {name: 'Weekly distance', weeks: since, better: 'higher' as const,
+            format: (d: number) => (d / metersIn[unit]).toFixed(1) + ' ' + unit, words: ['more', 'less'] as const}}
+}
+
+export interface Moved {
+    /** Such as "6 s/km faster". */
+    text: string
+    /** Unset when it did not move, or when neither direction is better. */
+    improved: boolean | null
+}
+
+function moved(points: TrendPoint[], o: Parameters<typeof changeSentence>[1], judged = true): Moved | null {
+    const delta = change(points, o.weeks)
+    if (delta === undefined) return null
+    const size = o.format(Math.abs(delta))
+    if (size === o.format(0)) return {text: 'Unchanged', improved: null}
+    const better = (o.better === 'lower') === delta < 0
+    const [good, bad] = o.words ?? ['higher', 'lower']
+    return {text: size + ' ' + (better ? good : bad), improved: judged ? better : null}
+}
+
+/** How one athlete moved against their own past. An empty marker has nothing to compare. */
+export function groupChanges(progress: Progress, unit: Unit) {
+    const threshold = thresholdChange(progress, unit)
+    const vo2 = vo2Change(progress)
+    const volume = volumeChange(progress, unit)
+    // Races differ, so a predicted time moves in percent of where it was.
+    const {points} = predictionChange(progress)
+    const last = points.at(-1)
+    const before = last && points.find(point => point.day === shift(last.day, -7 * since))?.value
+    const percent = before ? points.map(p => ({day: p.day, value: p.value === null ? null : 100 * p.value / before})) : []
+    return {
+        threshold: moved(threshold.points, threshold.o),
+        vo2max: moved(vo2.points, vo2.o),
+        race: moved(percent, {name: 'Race time', weeks: since, better: 'lower',
+            format: d => d.toFixed(1) + '%', words: ['faster', 'slower']}),
+        // More distance is not by itself better.
+        volume: moved(volume.points, volume.o, false),
+    }
+}

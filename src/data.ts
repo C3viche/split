@@ -37,6 +37,7 @@ export const GoalSchema = z.object({
     event: z.string().min(1).optional(),
     date: z.iso.date().optional(),
     target: z.string().min(1).optional(),
+    raceDistanceM: positive.max(500_000).optional(),
     weeklyDistanceM: positive,
 })
 export type Goal = z.infer<typeof GoalSchema>
@@ -93,8 +94,12 @@ export const EmailSchema = z.string().trim().toLowerCase().pipe(
 )
 export const GoalInputSchema = z.strictObject({
     weeklyDistanceM: positive.max(1_000_000),
-    race: z.strictObject({event: text(60).min(1), date: z.iso.date(), target: text(30).min(1)}).optional(),
+    race: z.strictObject({event: text(60).min(1), date: z.iso.date(), target: text(30).min(1),
+        raceDistanceM: positive.max(500_000).optional()}).optional(),
 })
+/** A training block covers its start and end days, up to two years of them. */
+export const BlockInputSchema = z.strictObject({name: text(40).min(1), start: z.iso.date(), end: z.iso.date()})
+    .refine(({start,end}) => start <= end && Date.parse(end) - Date.parse(start) < 730 * 86_400_000)
 export const PreferencesSchema = z.strictObject({unit: z.enum(['km','mi']), theme: z.enum(['system','light','dark'])})
 export type Preferences = z.infer<typeof PreferencesSchema>
 
@@ -103,6 +108,8 @@ export const NormalizedActivitySchema = z.object({
     athleteId: id,
     source: SourceSchema,
     sport: SportSchema,
+    /** Its speed is a wrist estimate, so no effort is taken from it. */
+    treadmill: z.boolean().optional(),
     startTimeUtc: z.iso.datetime(),
     tzOffsetMinutes: z.int().min(-720).max(840),
     durationSec: positive,

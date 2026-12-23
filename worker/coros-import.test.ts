@@ -67,6 +67,28 @@ const link=()=>DB.prepare('SELECT state,cursor,checked,retry,failures,lease FROM
 const why=async()=>{const {cursor}=await link();return cursor?.startsWith('{')?JSON.parse(cursor).why:[]}
 const saved=async()=>(await DB.prepare("SELECT summary FROM activities WHERE owner=? ORDER BY start DESC").bind(owner).all<{summary:string}>())
     .results.map(x=>JSON.parse(x.summary))
+type Waiting={upstream:string,since?:number,tries?:number,due?:number,history?:number}
+const enqueue=(rows:Waiting[])=>DB.batch(rows.map(({upstream,since=now,tries=0,due=0,history=1})=>
+    DB.prepare('INSERT INTO waiting(connection,upstream,sport,since,tries,due,history) VALUES(?,?,100,?,?,?,?)')
+        .bind(id,upstream,since,tries,due,history)))
+const queue=async()=>(await DB.prepare('SELECT upstream id,sport,since,tries,due,why,history FROM waiting WHERE connection=? ORDER BY rowid')
+    .bind(id).all()).results
+const past=()=>DB.prepare('SELECT target,reached,done FROM history WHERE connection=?').bind(id).first()
+const spend=(count:number)=>DB.batch(Array.from({length:count},()=>DB.prepare('INSERT INTO fit_requests VALUES(?,?)').bind(owner,now-hour)))
+// The check for new workouts always ends today. Every earlier range is history.
+const split=(recent:object,older:(args:Args)=>object=()=>none)=>(args:Args)=>args.endDate==='20991223'?recent:older(args)
+const listings=()=>calls.filter(x=>x.name==='querySportRecords').map(x=>[x.args.startDate,x.args.endDate])
+function serve(){
+    vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{
+        urls.push(url)
+        const {method,id,params}=JSON.parse(String(init.body))
+        if(method==='notifications/initialized')return new Response(null,{status:202})
+        if(method==='initialize')return Response.json({jsonrpc:'2.0',id,result:{protocolVersion:'2025-06-18'}})
+        calls.push({name:params.name,args:params.arguments})
+        const result=tools[params.name](params.arguments)
+        return result instanceof Response?result:Response.json({jsonrpc:'2.0',id,result})
+    })
+}
 async function sync(){
     await DB.prepare('UPDATE connections SET retry=0 WHERE id=?').bind(id).run()
     calls=[]
@@ -78,15 +100,7 @@ beforeEach(async()=>{
     // leaseGuard compares with SQLite's real clock, so the lease must outlive it too.
     await DB.prepare("INSERT INTO connections(id,owner,source,credential) VALUES(?,?,'coros',?)").bind(id,owner,grant).run()
     urls=[]
-    vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{
-        urls.push(url)
-        const {method,id,params}=JSON.parse(String(init.body))
-        if(method==='notifications/initialized')return new Response(null,{status:202})
-        if(method==='initialize')return Response.json({jsonrpc:'2.0',id,result:{protocolVersion:'2025-06-18'}})
-        calls.push({name:params.name,args:params.arguments})
-        const result=tools[params.name](params.arguments)
-        return result instanceof Response?result:Response.json({jsonrpc:'2.0',id,result})
-    })
+    serve()
 })
 afterEach(async()=>{
     vi.unstubAllGlobals()
@@ -232,18 +246,18 @@ it('stops at the daily file budget and resumes when it frees up',async()=>{
 })
 
 it('records an attempt before downloading so an interrupted run moves on',async()=>{
-    let during=''
+    let during:unknown[]=[]
     provide(runs(...ids),()=>{throw Error('unused')})
     vi.stubGlobal('fetch',async(_url:string,init:RequestInit)=>{
         const {method,id:rpc,params}=JSON.parse(String(init.body))
         if(method==='initialize')return Response.json({jsonrpc:'2.0',id:rpc,result:{protocolVersion:'2025-06-18'}})
         if(!params?.name)return new Response(null,{status:202})
         if(params.name==='querySportRecords')return Response.json({jsonrpc:'2.0',id:rpc,result:runs(...ids)})
-        during||=(await link()).cursor!
+        if(!during.length)during=await queue()
         return Response.json({jsonrpc:'2.0',id:rpc,result:file(recording())})
     })
     await sync()
-    expect(JSON.parse(during).waiting[0]).toMatchObject({id:ids[0],tries:1,why:'fit_interrupted'})
+    expect(during[0]).toMatchObject({id:ids[0],tries:1,why:'fit_interrupted'})
 })
 
 it('keeps the queue when COROS rate limits a download',async()=>{
@@ -252,7 +266,7 @@ it('keeps the queue when COROS rate limits a download',async()=>{
     const row=await link()
     expect(row.state).toBe('delayed:rate_limit')
     expect(row.retry).toBeGreaterThanOrEqual(now+600000)
-    expect(JSON.parse(row.cursor!).waiting).toHaveLength(2)
+    expect(await queue()).toHaveLength(2)
 })
 
 it('reports the health reply once without saving it or slowing workouts',async()=>{
@@ -266,4 +280,162 @@ it('reports the health reply once without saving it or slowing workouts',async()
     }
     expect(await saved()).toHaveLength(2)
     expect(await DB.prepare("SELECT count(*) n FROM daily WHERE source='coros'").first('n')).toBe(0)
+})
+
+it('moves the queue in an old cursor to the table without losing an entry, even when COROS is down',async()=>{
+    const later=now+24*hour
+    const old=[{id:ids[0],sport:100,since:now-3*24*hour,tries:2,due:later,why:'fit_text'},
+        {id:ids[1],sport:400,since:now-2*hour,tries:0,due:later},
+        // Older than the 35 days a new entry is kept, so it starts that period again.
+        {id:'7',sport:100,since:now-40*24*hour,tries:5,due:later,why:'fit_http'}]
+    const moved=old.map((x,i)=>({why:null,...x,since:i===2?now:x.since,history:0}))
+    await DB.prepare("UPDATE connections SET state='partial',checked=?,cursor=? WHERE id=?")
+        .bind(now-hour,JSON.stringify({waiting:old,hold:now+hour,why:['fit_text','fit_http']}),id).run()
+    vi.stubGlobal('fetch',async()=>new Response('',{status:500}))
+    await sync()
+    const down=await link()
+    expect(down.state).toBe('delayed:initialize_http')
+    expect(JSON.parse(down.cursor!)).toEqual({hold:now+hour,why:['fit_text','fit_http']})
+    expect(await queue()).toEqual(moved)
+
+    serve()
+    provide(split(none))
+    await sync()
+    expect(await queue()).toEqual(moved)
+    expect(await link()).toMatchObject({state:'partial',failures:0})
+    expect(JSON.parse((await link()).cursor!)).toMatchObject({hold:now+hour,why:expect.arrayContaining(['fit_text','fit_http'])})
+    // History continues from the oldest day this check listed, so nothing before it is skipped.
+    expect(listings()).toEqual([['20991221','20991223'],['20991121','20991220']])
+    // A requested recheck replaces the cursor, which no longer holds the queue.
+    await DB.prepare("UPDATE connections SET cursor='history' WHERE id=?").bind(id).run()
+    await sync()
+    expect(await queue()).toEqual(moved)
+})
+
+it('keeps the old cursor queue when moving it to the table fails',async()=>{
+    const old=[{id:ids[0],sport:100,since:now-2*hour,tries:2,due:now+24*hour,why:'fit_text'}]
+    const cursor=JSON.stringify({waiting:old,hold:now+hour})
+    await DB.prepare("UPDATE connections SET state='partial',checked=?,cursor=? WHERE id=?").bind(now-hour,cursor,id).run()
+    // The database fails once, on the move, which is this run's first batch.
+    let failed=false
+    const flaky=new Proxy(DB,{get:(db,key)=>{
+        if(key==='batch'&&!failed)return async()=>{failed=true;throw Error('D1 unavailable')}
+        const value=Reflect.get(db,key) as unknown
+        return typeof value==='function'?value.bind(db):value
+    }})
+    await syncCoros({...env,DB:flaky},id)
+    expect(await link()).toMatchObject({state:'delayed:queue',cursor,lease:null})
+    expect(await queue()).toEqual([])
+
+    provide(split(none))
+    await sync()
+    expect(await queue()).toMatchObject([{id:ids[0],tries:2,why:'fit_text'}])
+})
+
+it('downloads new workouts before queued history, then fewest tries and newest first',async()=>{
+    const month=30*24*hour
+    await enqueue([{upstream:'11',since:now-2*month},{upstream:'12',since:now-month},
+        {upstream:'13',since:now-month,tries:1},{upstream:'14',since:now-month}])
+    provide(split(runs(ids[0])))
+    await sync()
+    expect(downloads().map(x=>x.labelId)).toEqual([ids[0],'12','14','11'])
+})
+
+it('stops history at 40 requests a day while new workouts and their retries still download',async()=>{
+    await spend(39)
+    await enqueue([{upstream:'11'},{upstream:'12'}])
+    provide(split(none))
+    await sync()
+    expect(downloads().map(x=>x.labelId)).toEqual(['11'])
+    expect(await queue()).toEqual([expect.objectContaining({id:'12',tries:0,why:'fit_budget'})])
+
+    await enqueue([{upstream:ids[1],history:0,tries:1}])
+    provide(split(runs(ids[0])))
+    await sync()
+    expect(downloads().map(x=>x.labelId)).toEqual([ids[0],ids[1]])
+    expect(await queue()).toEqual([expect.objectContaining({id:'12',tries:0,why:'fit_budget'})])
+
+    vi.setSystemTime(now+24*hour)
+    provide(none)
+    await sync()
+    expect(downloads().map(x=>x.labelId)).toEqual(['12'])
+})
+
+it('walks back through empty windows to the target, then stops',async()=>{
+    const windows:string[][]=[]
+    provide(split(none,args=>{windows.push([String(args.startDate),String(args.endDate)]);return none}))
+    for(let run=0;run<40;run++)await sync()
+    expect(windows).toHaveLength(36)
+    expect(windows[0]).toEqual(['20991025','20991123'])
+    const days=(value:string)=>Date.parse(value.replace(/(\d{4})(\d\d)/,'$1-$2-'))/(24*hour)
+    for(let i=1;i<windows.length;i++)expect(days(windows[i][1])).toBe(days(windows[i-1][0])-1)
+    expect(windows.at(-1)![0]).toBe('20961223')
+    expect(await past()).toEqual({target:'2096-12-23',reached:'2096-12-23',done:1})
+    expect(await link()).toMatchObject({state:'empty',cursor:''})
+})
+
+it('narrows a full history window toward its newest days',async()=>{
+    const full=quoted(report(Array.from({length:100},(_,i)=>entry(i+1,String(i+1))),130))
+    provide(split(none,args=>args.startDate==='20991025'?full:none))
+    await sync()
+    expect(listings().slice(1)).toEqual([['20991025','20991123'],['20991109','20991123']])
+    expect(await past()).toMatchObject({reached:'2099-11-09',done:0})
+    expect(await queue()).toEqual([])
+    await sync()
+    expect(listings().slice(1)).toEqual([['20991010','20991108']])
+})
+
+it('keeps a history entry older than 35 days and drops it after six tries',async()=>{
+    const old=now-100*24*hour
+    await enqueue([{upstream:'11',since:old,tries:5},{upstream:'12',tries:6},
+        {upstream:'13',since:now-36*24*hour,history:0,due:now+hour}])
+    provide(split(none),()=>text('private'))
+    await sync()
+    expect(await queue()).toEqual([expect.objectContaining({id:'11',since:old,tries:6})])
+    await sync()
+    expect(await queue()).toEqual([])
+    expect(await link()).toMatchObject({cursor:''})
+})
+
+it('queues only unknown workouts from a history window, without calling the check incomplete',async()=>{
+    provide(split(runs(ids[0]),()=>runs(ids[0],ids[1])))
+    await sync()
+    expect(await queue()).toEqual([{id:ids[1],sport:100,since:Date.parse('2099-11-23'),tries:0,due:0,why:null,history:1}])
+    expect(await link()).toMatchObject({state:'current',checked:now})
+    await sync()
+    expect(await saved()).toHaveLength(2)
+    expect(await queue()).toEqual([])
+})
+
+it('stops listing history while 100 entries are waiting',async()=>{
+    await enqueue(Array.from({length:100},(_,i)=>({upstream:String(i+1),due:now+hour})))
+    provide(split(none))
+    await sync()
+    expect(listings()).toHaveLength(1)
+    await DB.prepare("DELETE FROM waiting WHERE connection=? AND upstream='1'").bind(id).run()
+    await sync()
+    expect(listings()).toHaveLength(2)
+})
+
+it('leaves the incremental result current when a history listing fails, and repeats that window',async()=>{
+    provide(split(runs(...ids),()=>new Response('private',{status:500})))
+    await sync()
+    expect(await saved()).toHaveLength(2)
+    expect(await link()).toMatchObject({state:'current',checked:now,failures:0,retry:now+30000,lease:null})
+    expect(await why()).toEqual(['history_http'])
+    expect(await past()).toEqual({target:'2096-12-23',reached:'2099-11-24',done:0})
+    provide(split(runs(...ids)))
+    await sync()
+    expect(listings().slice(1)).toEqual([['20991025','20991123']])
+    expect(await past()).toMatchObject({reached:'2099-10-25'})
+    expect(await link()).toMatchObject({state:'current',cursor:''})
+})
+
+it('keeps new workouts when COROS rate limits a history listing',async()=>{
+    provide(split(runs(...ids),()=>new Response('',{status:429,headers:{'retry-after':'600'}})))
+    await sync()
+    expect(await saved()).toHaveLength(2)
+    expect(await link()).toMatchObject({state:'delayed:rate_limit',checked:now})
+    expect((await link()).retry).toBeGreaterThanOrEqual(now+600000)
+    expect(await past()).toMatchObject({reached:'2099-11-24'})
 })

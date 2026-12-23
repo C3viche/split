@@ -1,0 +1,246 @@
+import { z } from 'zod'
+import { GoalSchema, type Goal } from '../data'
+import { monday, shift } from '../metrics'
+import { atReserve, criticalSpeed, lt1, thresholdReserve, maxHr, parseTarget, predictSeconds, trimp, vo2maxEstimate, within, zoneSeconds, type Row } from './estimates'
+import { disciplineOf, profiles, raceDistance, type Discipline, type SportProfile } from './sports'
+
+/** How far back the series reaches. Older rows still warm up the estimates. */
+const historyDays = 1095
+const assumedRestingHr = 60
+
+const value = z.number().nullable()
+
+export const BlockSchema = z.object({
+    id: z.string().min(1), name: z.string().min(1).max(40), start: z.iso.date(), end: z.iso.date(),
+})
+export type Block = z.infer<typeof BlockSchema>
+
+/** Speeds are m/s. `distanceM` covers the discipline; duration, load and zones cover every sport. */
+const WeekSchema = z.object({
+    week: z.iso.date(), distanceM: value, elevationM: value, durationSec: z.number(), load: value, unknownLoad: z.int(),
+    zones: z.array(z.number()).length(6).nullable(), threshold: value, thresholdLow: value, thresholdHigh: value,
+    thresholdHrLow: value, thresholdHrHigh: value, lt1: value, lt1Hr: value, vo2max: value, vo2Source: z.enum(['DEVICE', 'EST']).nullable(),
+    predictionSec: value, efficiency: value, decoupling: value,
+    /** Heartbeats per km, lower being fitter. */
+    cardiacCost: value,
+})
+export type Week = z.infer<typeof WeekSchema>
+
+const DaySchema = z.object({
+    day: z.iso.date(), restingHr: value, restingHr7: value, hrv: value, hrv7: value, hrvLow: value, hrvHigh: value,
+    fitness: value, fatigue: value, form: value,
+})
+export type Day = z.infer<typeof DaySchema>
+
+export const ProgressSchema = z.object({
+    athleteId: z.string().min(1),
+    discipline: z.enum(Object.keys(profiles) as [Discipline, ...Discipline[]]),
+    today: z.iso.date(),
+    earliest: z.iso.date().nullable(),
+    maxHr: value,
+    restingAssumed: z.boolean(),
+    building: z.boolean(),
+    goal: GoalSchema.omit({athleteId: true}).extend({targetSec: value, raceDistanceM: value}).nullable(),
+    blocks: z.array(BlockSchema),
+    weeks: z.array(WeekSchema),
+    days: z.array(DaySchema),
+})
+export type Progress = z.infer<typeof ProgressSchema>
+
+interface Health {
+    day: string
+    restingHr?: number
+    hrvMs?: number
+    vo2Max?: number
+}
+type Reading = 'restingHr' | 'hrvMs' | 'vo2Max'
+
+const sum = (values: number[]) => values.reduce((total, v) => total + v, 0)
+const mean = (values: number[]) => sum(values) / values.length
+
+function median(values: number[]): number | null {
+    if (!values.length) return null
+    const sorted = [...values].sort((a, b) => a - b)
+    const middle = sorted.length >> 1
+    return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+}
+
+/** Only a steady run, which is one with an efficiency, says what a kilometre costs. */
+function costs(rows: Row[], {cardiacCost}: SportProfile): number[] {
+    if (!cardiacCost) return []
+    return rows.flatMap(({analysis, avgHr, durationSec, distanceM}) =>
+        analysis?.efficiency === undefined || !avgHr || !distanceM ? [] : [cardiacCost(avgHr, durationSec, distanceM)])
+}
+
+/** Present values of the `count` days ending on `end`. */
+function readings(health: Map<string, Health>, key: Reading, end: string, count: number): number[] {
+    return Array.from({length: count}, (_, i) => health.get(shift(end, -i))?.[key]).filter(v => v !== undefined)
+}
+
+interface Context {
+    rows: Row[]
+    own: Row[]
+    health: Health[]
+    loads: Map<Row, number>
+    profile: SportProfile
+    max?: number
+    rest: number
+    raceDistanceM: number | null
+}
+
+function weekOf(context: Context, week: string, today: string): Week {
+    const {rows, own, health, loads, profile, max, rest, raceDistanceM} = context
+    const last = shift(week, 6)
+    const asOf = last < today ? last : today
+    const inWeek = (row: Row) => row.day >= week && row.day <= asOf
+
+    const all = rows.filter(inWeek)
+    const mine = own.filter(inWeek)
+    const distances = mine.flatMap(row => row.distanceM ?? [])
+    const climbs = mine.flatMap(row => row.elevationGainM ?? [])
+    // A week is a true zero only once the athlete has started recording what it counts.
+    const started = (list: Iterable<Row>) => [...list].some(row => row.day <= asOf)
+    const known = all.flatMap(row => loads.get(row) ?? [])
+    const bins = all.flatMap(row => row.analysis?.hr ?? [])
+
+    const heart = max === undefined ? undefined : {max, rest}
+    const speed = criticalSpeed(rows, asOf, profile, heart)
+    const thresholdHr = heart && profile.thresholdSpeed
+        ? [thresholdReserve.low, thresholdReserve.high].map(share => Math.round(atReserve(heart, share))) : undefined
+    const estimate = vo2maxEstimate(rows, asOf, profile)
+    const cross = speed === undefined || estimate === undefined ? speed : profile.thresholdSpeed?.(estimate)
+    const first = heart && lt1(rows, asOf, heart, profile)
+    const device = profile.vo2max ? within(health, asOf, 90).filter(h => h.vo2Max !== undefined)
+        .reduce<Health | undefined>((latest, h) => latest && latest.day > h.day ? latest : h, undefined)?.vo2Max : undefined
+    const steady = within(own, asOf, 42)
+
+    return {
+        week,
+        distanceM: distances.length ? sum(distances) : !mine.length && started(own) ? 0 : null,
+        // A rest week climbed nothing; a workout without elevation leaves it unknown.
+        elevationM: climbs.length ? sum(climbs) : !mine.length && started(own) ? 0 : null,
+        durationSec: sum(all.map(row => row.durationSec)),
+        load: known.length ? sum(known) : !all.length && started(loads.keys()) ? 0 : null,
+        unknownLoad: all.length - known.length,
+        zones: heart && bins.length ? zoneSeconds(bins, heart) : null,
+        threshold: speed ?? null,
+        thresholdLow: speed === undefined ? null : Math.min(speed, cross ?? speed),
+        thresholdHigh: speed === undefined ? null : Math.max(speed, cross ?? speed),
+        thresholdHrLow: thresholdHr?.[0] ?? null,
+        thresholdHrHigh: thresholdHr?.[1] ?? null,
+        lt1: first?.speed ?? null,
+        lt1Hr: first?.hr ?? null,
+        vo2max: device ?? estimate ?? null,
+        vo2Source: device !== undefined ? 'DEVICE' : estimate !== undefined ? 'EST' : null,
+        predictionSec: raceDistanceM === null ? null : predictSeconds(rows, asOf, raceDistanceM, profile) ?? null,
+        efficiency: median(steady.flatMap(row => row.analysis?.efficiency ?? [])),
+        decoupling: median(steady.flatMap(row => row.analysis?.decoupling ?? [])),
+        cardiacCost: median(costs(steady, profile)),
+    }
+}
+
+/** Fitness, fatigue and form for every day from the first known load. */
+function training(loads: Map<Row, number>, today: string) {
+    const daily = new Map<string, number>()
+    for (const [row, load] of loads) daily.set(row.day, (daily.get(row.day) ?? 0) + load)
+    const first = [...daily.keys()].sort()[0]
+    const days = new Map<string, {fitness: number, fatigue: number, form: number | null}>()
+    const slow = 1 - Math.exp(-1 / 42)
+    const fast = 1 - Math.exp(-1 / 7)
+    let fitness = 0
+    let fatigue = 0
+    for (let day = first; day !== undefined && day <= today; day = shift(day, 1)) {
+        const form = day === first ? null : fitness - fatigue
+        const load = daily.get(day) ?? 0
+        fitness += slow * (load - fitness)
+        fatigue += fast * (load - fatigue)
+        days.set(day, {fitness, fatigue, form})
+    }
+    return {first, days}
+}
+
+function dayOf(health: Map<string, Health>, day: string): Omit<Day, 'fitness' | 'fatigue' | 'form'> {
+    const average = (key: Reading) => {
+        const values = readings(health, key, day, 7)
+        return values.length >= 3 ? mean(values) : null
+    }
+    const before = readings(health, 'hrvMs', shift(day, -7), 60)
+    let hrvLow: number | null = null
+    let hrvHigh: number | null = null
+    if (before.length >= 14) {
+        const middle = mean(before)
+        const deviation = Math.sqrt(sum(before.map(v => (v - middle) ** 2)) / (before.length - 1))
+        hrvLow = middle - deviation
+        hrvHigh = middle + deviation
+    }
+    return {
+        day,
+        restingHr: health.get(day)?.restingHr ?? null,
+        restingHr7: average('restingHr'),
+        hrv: health.get(day)?.hrvMs ?? null,
+        hrv7: average('hrvMs'),
+        hrvLow,
+        hrvHigh,
+    }
+}
+
+export function buildProgress(input: {
+    athleteId: string
+    today: string
+    discipline: Discipline
+    rows: Row[]
+    health: Health[]
+    goal: Omit<Goal, 'athleteId'> | null
+    blocks: Block[]
+}): Progress {
+    const {athleteId, discipline, rows, goal, blocks} = input
+    const profile = profiles[discipline]
+
+    // Two sources may each report part of a day.
+    const health = new Map<string, Health>()
+    for (const reading of input.health) health.set(reading.day, {...health.get(reading.day), ...reading})
+
+    // An athlete's local day can be ahead of the date the caller read.
+    const ahead = shift(input.today, 1)
+    const recorded = [...rows.map(row => row.day), ...health.keys()].filter(day => day <= ahead).sort()
+    const today = recorded.at(-1) === ahead ? ahead : input.today
+    const horizon = shift(today, -historyDays)
+    const earliest = recorded.length ? recorded[0] > horizon ? recorded[0] : horizon : null
+
+    const max = maxHr(rows, today)
+    const resting = median([...health.values()].flatMap(h => h.restingHr ?? []))
+    const rest = resting ?? assumedRestingHr
+    const loads = new Map<Row, number>()
+    if (max !== undefined) for (const row of rows) {
+        const load = trimp(row, max, rest)
+        if (load !== undefined) loads.set(row, load)
+    }
+
+    const raceDistanceM = goal?.raceDistanceM ?? (goal?.event ? raceDistance(goal.event) : undefined) ?? null
+    const context: Context = {
+        rows, health: [...health.values()], loads, profile, max, rest, raceDistanceM,
+        own: rows.filter(row => disciplineOf[row.sport] === discipline),
+    }
+    const {first, days: trained} = training(loads, today)
+
+    const weeks: Week[] = []
+    const days: Day[] = []
+    if (earliest !== null) {
+        for (let week = monday(earliest); week <= today; week = shift(week, 7)) weeks.push(weekOf(context, week, today))
+        for (let day = earliest; day <= today; day = shift(day, 1)) {
+            days.push({...dayOf(health, day), ...trained.get(day) ?? {fitness: null, fatigue: null, form: null}})
+        }
+    }
+
+    return {
+        athleteId, discipline, today, earliest, blocks, weeks, days,
+        maxHr: max ?? null,
+        restingAssumed: resting === null,
+        building: first !== undefined && first > shift(today, -42),
+        goal: goal && {
+            ...goal,
+            raceDistanceM,
+            targetSec: (goal.target && parseTarget(goal.target, raceDistanceM ?? undefined)) || null,
+        },
+    }
+}

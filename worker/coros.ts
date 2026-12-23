@@ -2,8 +2,9 @@ import { Decoder,Stream } from '@garmin/fitsdk'
 import { z } from 'zod'
 import type { Bindings } from './app'
 import {accessToken,enabled,issuer,Reconnect} from './oauth'
+import {backfill} from './analyze'
 import {bounded,decodeFit,maxFile} from './files'
-import {save,sweep} from './store'
+import {leaseGuard,save,sweep} from './store'
 import {start,finish} from './sync'
 
 class Throttled extends Error {
@@ -135,21 +136,41 @@ function recording(output:Output,row:Row){
 
 const day=86400000
 const midnight=(time:number)=>Math.floor(time/day)*day
-const date=(n:number)=>new Date(n).toISOString().slice(0,10).replaceAll('-','')
+const isoDate=(n:number)=>new Date(n).toISOString().slice(0,10)
+const date=(n:number)=>isoDate(n).replaceAll('-','')
 const hour=3600000
+// Only for moving the queue that earlier versions kept in the cursor.
 const waitingSchema=z.object({id:z.string(),sport:z.int(),since:z.int(),tries:z.int(),due:z.int(),why:z.string().optional()})
-// Discovery and downloads progress separately. A listed workout stays in waiting
+// Discovery and downloads progress separately. A listed workout stays in the waiting table
 // until its recording is saved, so it never holds up later dates or new workouts.
-const planSchema=z.object({from:z.int().optional(),until:z.int().optional(),waiting:z.array(waitingSchema).default([]),
-    hold:z.int().default(0),health:z.string().optional()})
+const planSchema=z.object({from:z.int().optional(),until:z.int().optional(),waiting:z.array(waitingSchema).optional(),
+    hold:z.int().default(0),health:z.string().optional(),older:z.string().optional(),why:z.array(z.string()).optional()})
 type Plan=z.infer<typeof planSchema>
+type Waiting={id:string,sport:number,tries:number,due:number,why:string|null,history:number}
 const retryHours=[1,6,24,72,168]
-const perRun=4,budget=48,retryBudget=36
-function remember(plan:Plan){
-    if(plan.from==null&&!plan.waiting.length&&!plan.health)return ''
-    // Only why is safe to read as a diagnostic. The queue holds provider identifiers.
-    const why=[...new Set([...plan.waiting.map(x=>x.why),plan.health].filter(x=>x!=null))]
-    return JSON.stringify({...plan,why})
+const perRun=4,historyDays=1095,historyQueue=100,historyTries=6,newDays=35
+// Requests allowed in the last 24 hours before one more: [first attempt, retry].
+// History stops first, which leaves the rest for new workouts.
+const budgets={recent:[48,44],history:[40,36]}
+// Every queue write in a run must still hold the lease.
+async function guarded(db:D1Database,run:{id:string,owner:string,lease:string},statements:D1PreparedStatement[]){
+    await db.batch([leaseGuard(db,run.owner,run),...statements,db.prepare('DELETE FROM guards')])
+}
+// Saved workouts leave the queue here. Their aliases show what was saved, even by an interrupted run.
+// The cursor is empty once nothing is left to do apart from listing older dates.
+async function remember(db:D1Database,run:{id:string,owner:string,lease:string},plan:Plan){
+    const [,{results}]=await db.batch<{why:string|null,history:number}>([
+        db.prepare(`DELETE FROM waiting WHERE connection=?1
+            AND upstream IN (SELECT upstream FROM aliases WHERE owner=?2 AND source='coros')
+            AND EXISTS(SELECT 1 FROM connections WHERE id=?1 AND lease=?3 AND expires>?4)`)
+            .bind(run.id,run.owner,run.lease,Date.now()),
+        db.prepare('SELECT why,min(history) history FROM waiting WHERE connection=? GROUP BY why').bind(run.id),
+    ])
+    // Only why is safe to read as a diagnostic. It holds fixed words, never provider content.
+    const why=[...new Set([...results.map(x=>x.why),plan.health,plan.older].filter(x=>x!=null))]
+    const {from,until,hold,health,older}=plan
+    const cursor=from!=null||health||older||results.length?JSON.stringify({from,until,hold,health,older,why}):''
+    return {cursor,recent:results.some(x=>!x.history)}
 }
 const word=(e:unknown,stage:string)=>stage+(e instanceof Unsupported?'_'+e.shape:'')
 export async function syncCoros(env:Bindings,id:string){
@@ -159,38 +180,61 @@ export async function syncCoros(env:Bindings,id:string){
     if(!run||run.source!=='coros')return false
     const began=Date.now(),today=midnight(began)
     // Only fixed stage names can enter the retry state, never provider content.
-    let stage='token',plan:Plan|undefined
+    let stage='queue',plan:Plan|undefined
+    // The cursor this run has stored, which changes only once a write of it has succeeded.
+    let stored=run.cursor
     try{
+        const recheck=run.cursor==='history'
+        const next=planSchema.parse(run.cursor&&!recheck?JSON.parse(run.cursor):{})
+        // Move a queue kept in the cursor before anything that can fail. An entry that
+        // already outlived the time new workouts are kept starts that time again.
+        if(next.waiting){
+            const moved=next.waiting.map(x=>({...x,since:x.since>began-newDays*day?x.since:began}))
+            delete next.waiting
+            const emptied=JSON.stringify(next)
+            await guarded(db,run,[db.prepare(`INSERT OR IGNORE INTO waiting(connection,upstream,sport,since,tries,due,why)
+                SELECT ?,value->>'id',value->>'sport',value->>'since',value->>'tries',value->>'due',value->>'why'
+                FROM json_each(?)`).bind(id,JSON.stringify(moved)),
+                db.prepare('UPDATE connections SET cursor=? WHERE id=?').bind(emptied,id)])
+            stored=emptied
+        }
+        stage='token'
         const token=await accessToken(env,run)
         stage='initialize'
         const call=await client(token)
         stage='records'
-        const history=run.cursor==='history'
-        const next=planSchema.parse(run.cursor&&!history?JSON.parse(run.cursor):{})
-        const from=next.from??(run.checked&&!history?midnight(run.checked)-2*day:today-29*day),until=next.until??today
-        // COROS lists by calendar range. Never treat a full page as complete.
-        // Narrow to the oldest uncapped slice, then resume at the next UTC day.
-        let end=Math.min(until,from+29*day)
-        const query=async()=>records(await call('querySportRecords',{startDate:date(from),endDate:date(end),limit:pageSize}))
-        let page=await query()
-        while(page.full&&end>from){
-            end=midnight((from+end)/2)
-            page=await query()
+        // COROS lists by calendar range. Never treat a full page as complete:
+        // narrow toward one end of the range until it fits.
+        const list=async(first:number,last:number,keep:'oldest'|'newest')=>{
+            const query=async()=>records(await call('querySportRecords',{startDate:date(first),endDate:date(last),limit:pageSize}))
+            let page=await query()
+            while(page.full&&last>first){
+                if(keep==='oldest')last=midnight((first+last)/2)
+                else first=midnight((first+last+day)/2)
+                page=await query()
+            }
+            if(page.full)throw new Unsupported('full')
+            return {rows:page.rows,first,last}
         }
-        if(page.full)throw new Unsupported('full')
+        const continued=next.from!=null
+        const from=next.from??(run.checked&&!recheck?midnight(run.checked)-2*day:today-29*day),until=next.until??today
+        const page=await list(from,Math.min(until,from+29*day),'oldest')
         stage='workout'
-        const {results}=await db.prepare(`SELECT DISTINCT upstream FROM aliases WHERE owner=? AND source='coros'
-            AND upstream IN (SELECT value FROM json_each(?))`)
-            .bind(run.owner,JSON.stringify([...page.rows,...next.waiting].map(x=>x.id))).all<{upstream:string}>()
-        const known=new Set(results.map(x=>x.upstream))
-        next.waiting=next.waiting.filter(x=>!known.has(x.id)&&x.since>began-35*day)
-        for(const x of next.waiting)known.add(x.id)
-        for(const {id,sport} of page.rows){
-            if(!known.has(id))next.waiting.push({id,sport,since:began,tries:0,due:0})
-            known.add(id)
-        }
-        const more=end<until
-        next.from=more?end+day:undefined
+        // New entries expire by age, older ones by attempts. Saved workouts leave the queue.
+        // History starts before the first day listed here and walks back from there.
+        await guarded(db,run,[
+            db.prepare(`DELETE FROM waiting WHERE connection=?1 AND (history=0 AND since<=?2 OR history=1 AND tries>=?3
+                OR upstream IN (SELECT upstream FROM aliases WHERE owner=?4 AND source='coros'))`)
+                .bind(id,began-newDays*day,historyTries,run.owner),
+            db.prepare(`INSERT OR IGNORE INTO waiting(connection,upstream,sport,since)
+                SELECT ?1,value->>'id',value->>'sport',?2 FROM json_each(?3)
+                WHERE NOT EXISTS(SELECT 1 FROM aliases WHERE owner=?4 AND source='coros' AND upstream=value->>'id')`)
+                .bind(id,began,JSON.stringify(page.rows),run.owner),
+            db.prepare('INSERT OR IGNORE INTO history(connection,target,reached) VALUES(?,?,?)')
+                .bind(id,isoDate(today-historyDays*day),isoDate(from)),
+        ])
+        const more=page.last<until
+        next.from=more?page.last+day:undefined
         next.until=more?until:undefined
         if(!more)run.checked=began
         plan=next
@@ -198,28 +242,33 @@ export async function syncCoros(env:Bindings,id:string){
         stage='fit'
         // New recordings go first. The small batch fits a Sync now request and the
         // query limit of Workers Free. The schedule continues with the rest.
-        const due=plan.hold>began?[]:plan.waiting.filter(x=>x.due<=began).sort((a,b)=>a.tries-b.tries).slice(0,perRun)
+        const due=plan.hold>began?[]:(await db.prepare(`SELECT upstream id,sport,tries,due,why,history FROM waiting
+            WHERE connection=? AND due<=? ORDER BY history,tries,since DESC,rowid LIMIT ?`)
+            .bind(id,began,perRun).all<Waiting>()).results
+        const held='EXISTS(SELECT 1 FROM connections WHERE id=? AND lease=? AND expires>?)'
+        const update=(item:Waiting,why:string)=>db.prepare(`UPDATE waiting SET why=? WHERE connection=? AND upstream=? AND ${held}`)
+            .bind(why,id,item.id,id,run.lease,Date.now())
         for(const item of due){
             if(Date.now()-began>15000)break
-            const before={...item}
+            const now=Date.now()
+            const room=`(SELECT count(*) FROM fit_requests WHERE owner=? AND requested>?)<? AND ${held}`
+            const values=[run.owner,now-day,budgets[item.history?'history':'recent'][item.tries?1:0],id,run.lease,now]
             // Count the attempt first. If this run is killed, the next one moves on to another recording.
-            Object.assign(item,{tries:item.tries+1,due:Date.now()+retryHours[Math.min(item.tries,retryHours.length-1)]*hour,why:'fit_interrupted'})
-            const [reserved]=await db.batch([db.prepare(`INSERT INTO fit_requests SELECT ?,? WHERE
-                (SELECT count(*) FROM fit_requests WHERE owner=? AND requested>?)<?
-                AND EXISTS(SELECT 1 FROM connections WHERE id=? AND lease=? AND expires>?)`)
-                .bind(run.owner,Date.now(),run.owner,Date.now()-day,before.tries?retryBudget:budget,id,run.lease,Date.now()),
-                db.prepare('UPDATE connections SET cursor=? WHERE id=? AND lease=?').bind(remember(plan),id,run.lease)])
+            const [,reserved]=await db.batch([
+                db.prepare(`UPDATE waiting SET tries=tries+1,due=?,why='fit_interrupted' WHERE connection=? AND upstream=? AND ${room}`)
+                    .bind(now+retryHours[Math.min(item.tries,retryHours.length-1)]*hour,id,item.id,...values),
+                db.prepare(`INSERT INTO fit_requests SELECT ?,? WHERE ${room}`).bind(run.owner,now,...values),
+            ])
             if(!reserved.meta.changes){
-                Object.assign(item,before,{why:'fit_budget'})
+                await update(item,'fit_budget').run()
                 break
             }
             try{
                 const items=recording(await call('downloadActivityFitFiles',{labelId:item.id,sportType:item.sport}),item)
                 const outcome=await save(env,run.owner,'coros',items,run)
                 if(outcome.some(x=>x.status==='rejected'))throw new Unsupported('rejected')
-                plan.waiting=plan.waiting.filter(x=>x!==item)
             }catch(e){
-                item.why=word(e,stage)
+                await update(item,word(e,stage)).run()
                 if(e instanceof Reconnect||e instanceof Throttled)throw e
                 // A refusal concerns the whole account, so do not repeat it for every workout.
                 if(e instanceof Unsupported&&/:(anomaly|identity|limit)\b/.test(e.shape)){
@@ -233,11 +282,40 @@ export async function syncCoros(env:Bindings,id:string){
             const range={startDate:date(today-day),endDate:date(today)}
             plan.health=await call('queryDailyHealthData',range).then(x=>'health_'+describe(read(x)),e=>word(e,'health'))
         }
-        const cursor=remember(plan)
-        await finish(db,run,cursor?'partial':page.rows.length||run.cursor&&!history?'current':'empty',cursor)
+        // One older window per run, only after the check for new workouts has had its turn
+        // and was not catching up over several runs.
+        stage='history'
+        if(!continued&&!more&&Date.now()-began<=15000){
+            const past=await db.prepare(`SELECT target,reached FROM history WHERE connection=?1 AND done=0
+                AND (SELECT count(*) FROM waiting WHERE connection=?1 AND history=1)<?2`)
+                .bind(id,historyQueue).first<{target:string,reached:string}>()
+            if(past)try{
+                const target=Date.parse(past.target),last=Date.parse(past.reached)-day
+                const older=await list(Math.max(target,last-29*day),last,'newest')
+                // For history, since is the newest day of the window, which orders the downloads.
+                await guarded(db,run,[
+                    db.prepare(`INSERT OR IGNORE INTO waiting(connection,upstream,sport,since,history)
+                        SELECT ?1,value->>'id',value->>'sport',?2,1 FROM json_each(?3)
+                        WHERE NOT EXISTS(SELECT 1 FROM aliases WHERE owner=?4 AND source='coros' AND upstream=value->>'id')`)
+                        .bind(id,last,JSON.stringify(older.rows),run.owner),
+                    db.prepare('UPDATE history SET reached=?,done=? WHERE connection=?')
+                        .bind(isoDate(older.first),Number(older.first<=target),id),
+                ])
+                delete plan.older
+            }catch(e){
+                if(e instanceof Reconnect||e instanceof Throttled)throw e
+                // The same window is listed again next time.
+                plan.older=word(e,stage)
+            }
+        }
+        const {cursor,recent}=await remember(db,run,plan)
+        // Waiting history does not make the check for new workouts incomplete.
+        const partial=recent||plan.from!=null||plan.health
+        await finish(db,run,partial?'partial':page.rows.length||run.cursor&&!recheck?'current':'empty',cursor)
     }catch(e){
         const reason=e instanceof Throttled?'rate_limit':word(e,stage)
-        await finish(db,run,e instanceof Reconnect?'reconnect':'delayed:'+reason,plan&&remember(plan),e instanceof Throttled?e.wait:0)
+        await finish(db,run,e instanceof Reconnect?'reconnect':'delayed:'+reason,
+            plan?(await remember(db,run,plan)).cursor:stored??undefined,e instanceof Throttled?e.wait:0)
     }
     return true
 }
@@ -250,6 +328,8 @@ export async function scheduled(env:Bindings){
         db.prepare('DELETE FROM fit_requests WHERE requested<=?').bind(now-86400000),
     ])
     await sweep(env)
+    // Stored recordings need no provider, and a failure here must not stop the imports.
+    await backfill(env).catch(()=>console.count('backfill failed'))
     if(!enabled(env))return
     const {results}=await db.prepare(`SELECT id FROM connections WHERE source='coros' AND retry<=?
         AND state NOT IN ('confirm','reconnect') ORDER BY retry LIMIT 10`).bind(now).all<{id:string}>()

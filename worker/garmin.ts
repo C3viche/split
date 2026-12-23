@@ -9,7 +9,9 @@ interface Personal {
     SPLIT:{fetch(request:Request):Promise<Response>}
 }
 type Fetch=(url:string,init:RequestInit)=>Promise<Response>
-const begin=z.object({lease:z.uuid(),health:z.boolean(),checked:z.number().nullable(),cursor:z.string().nullable()})
+// An older Split sends no history, and then none is read.
+const begin=z.object({lease:z.uuid(),health:z.boolean(),checked:z.number().nullable(),cursor:z.string().nullable(),
+    history:z.object({target:z.iso.date(),cursor:z.string().nullable(),done:z.boolean()}).optional()})
 const response=z.object({results:z.array(z.object({status:z.string()}))})
 const summary=z.object({
     activityId:z.string().regex(/^\d+$/),activityType:z.object({typeKey:z.string()}),
@@ -26,6 +28,7 @@ function normalize(row:unknown){
     const time=utc(a.startTimeGMT)
     // A changed provider shape still fails the run. A workout Split cannot store is skipped.
     return itemSchema.safeParse({upstream:a.activityId,sport:sportOf(a.activityType.typeKey),durationSec:a.duration,
+        treadmill:/treadmill|indoor_running/.test(a.activityType.typeKey)||undefined,
         distanceM:a.distance??undefined,startTimeUtc:new Date(time).toISOString(),tzOffsetMinutes:(utc(a.startTimeLocal)-time)/60000,
         avgHr:a.averageHR||undefined,maxHr:a.maxHR||undefined,avgCadence:a.averageRunningCadenceInStepsPerMinute??undefined,
         avgPaceSecPerKm:a.averageSpeed?1000/a.averageSpeed:undefined,trainingLoad:a.activityTrainingLoad??undefined,
@@ -58,6 +61,8 @@ export function recording(bytes:Uint8Array){
 const encode=(data:unknown)=>new TextEncoder().encode(JSON.stringify(data))
 const date=(time:number)=>new Date(time).toISOString().slice(0,10)
 const page=z.object({startDate:z.iso.date(),endDate:z.iso.date(),offset:z.int().nonnegative(),incomplete:z.boolean().default(false)})
+// Each end is the newest day still to read, or null once that part has reached the target.
+const older=z.object({end:z.iso.date().nullable(),offset:z.int().nonnegative(),healthEnd:z.iso.date().nullable()})
 export async function syncGarmin(env:Personal,provider:Fetch=fetch){
     const send=async(path:string,body:unknown)=>{
         const res=await env.SPLIT.fetch(new Request('https://split.internal/api/ingest/'+path,{method:'POST',redirect:'manual',
@@ -73,13 +78,18 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
     const run=begin.nullable().parse(await send('start',{}))
     if(!run)return
     const {lease}=run
-    const post=async(path:string,body:object)=>{
+    // The incremental pass fails on data Split cannot store. History skips it, or it would never move past.
+    const refuse=(reason:string,backfill:boolean)=>{if(!backfill)throw Error(reason)}
+    const post=async(path:string,body:object,backfill=false)=>{
         const result=await send(path,{lease,...body})
-        if(path!=='part'&&response.parse(result).results.some(r=>r.status==='rejected'))throw Error('Rejected')
+        if(path!=='part'&&response.parse(result).results.some(r=>r.status==='rejected'))refuse('Rejected',backfill)
     }
-    const publish=async(items:Item[])=>{
-        if(encode(items).length<2000000)return post('activities',{items})
-        if(items.length!==1||!items[0].streams?.length)throw Error('Recording too large')
+    const publish=async(recorded:Item[],backfill:boolean)=>{
+        // Split rejects fields it does not know. Only a dashboard that offers history knows the newer
+        // ones, so either Worker can be deployed or rolled back first. JSON leaves undefined out.
+        const items=run.history?recorded:recorded.map(item=>({...item,treadmill:undefined}))
+        if(encode(items).length<2000000)return post('activities',{items},backfill)
+        if(items.length!==1||!items[0].streams?.length)return refuse('Recording too large',backfill)
         const {streams,...item}=items[0]
         const transfer=crypto.randomUUID()
         let part=0
@@ -87,7 +97,7 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
             const samples=streams.slice(i,i+2000)
             await post('part',{part:part++,transfer,samples,hash:await fingerprint(encode(samples))})
         }
-        await post('publish',{item,transfer,total:part})
+        await post('publish',{item,transfer,total:part},backfill)
     }
     let retryMs=0,failed='delayed',token=''
     async function get(path:string,auth=false){
@@ -102,69 +112,118 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
         if(!res.ok&&res.status!==404)throw Error('Provider unavailable')
         return res
     }
-    const json=async(path:string)=>{
-        const bytes=await bounded(await get(path),4194304)
+    // A history window with nothing in it may come back as 404 or with no body.
+    const json=async(path:string,backfill=false,empty?:unknown)=>{
+        const res=await get(path)
+        if(backfill&&(res.status===404||!res.body)){await res.body?.cancel();return empty}
+        const bytes=await bounded(res,4194304)
+        if(backfill&&!bytes.byteLength)return empty
         // Preserve provider integer IDs beyond Number.MAX_SAFE_INTEGER.
         return JSON.parse(new TextDecoder().decode(bytes).replace(/("activityId"\s*:\s*)(\d+)(?=\s*[,}])/g,'$1"$2"')) as unknown
     }
-    try{
-        const auth=await get('/personalapitoken-service/personal-api/personal-api-key/token',true)
-        token=new TextDecoder().decode(await bounded(auth,16384)).trim()
-        if(!auth.ok||!token)throw Error('Authorization failed')
-        const now=Date.now()
-        const history=run.cursor==='history'
-        const {startDate,endDate,offset,incomplete}=run.cursor&&!history?page.parse(JSON.parse(run.cursor)):{
-            startDate:date(run.checked&&!history?run.checked-48*3600000:now-29*86400000),endDate:date(now),offset:0,incomplete:false}
-        let missingDetails=incomplete
+    // One page of summaries, newest first, then each recording.
+    async function activities(startDate:string,endDate:string,offset:number,backfill=false){
         const range=new URLSearchParams({startDate,endDate}).toString()
-        const rows=z.array(z.unknown()).max(20).parse(await json('/activitylist-service/activities/search/activities?'+range+'&start='+offset+'&limit=20'))
+        const rows=z.array(z.unknown()).max(20).parse(
+            await json('/activitylist-service/activities/search/activities?'+range+'&start='+offset+'&limit=20',backfill,[]))
         const items=rows.map(normalize).filter(item=>item!==undefined)
-        if(items.length<rows.length)missingDetails=true
-        if(items.length)await publish(items)
+        let missing=items.length<rows.length
+        if(items.length)await publish(items,backfill)
         for(const item of items){
             const file=await get('/download-service/files/activity/'+item.upstream)
-            if(file.status===404){missingDetails=true;continue}
+            if(file.status===404){missing=true;continue}
             let sessions:Item[]
             try{
                 const bytes=await bounded(file,maxFile)
                 sessions=decodeFit(recording(bytes),item.upstream,item.tzOffsetMinutes)
             }catch{
                 // The summary is committed. A damaged archive cannot block the next page.
-                missingDetails=true
+                missing=true
                 continue
             }
             // Keep binding failures, lost leases and throttling outside the decode fallback.
             if(sessions.length===1){
                 const measured=Object.fromEntries(Object.entries(sessions[0]).filter(([,value])=>value!=null))
-                await publish([itemSchema.parse({...item,...measured})])
-            }else await publish(sessions)
+                await publish([itemSchema.parse({...item,...measured})],backfill)
+            }else await publish(sessions,backfill)
         }
-        if(run.health&&!offset){
-            const readings=new Map<string,Record<string,number>>()
-            function add(day:unknown,key:string,value:unknown){
-                if(typeof day==='string'&&typeof value==='number'&&value>0)
-                    readings.set(day,{...readings.get(day),[key]:value})
-            }
-            const daily=z.object({data:z.array(z.object({calendarDate:z.string(),heartRate:z.object({restingValue:z.number().nullish()}).nullish()}))})
-                .parse(await json('/usersummary-service/v2/dailysummaries?'+range))
-            for(const row of daily.data)add(row.calendarDate,'restingHr',row.heartRate?.restingValue)
-            const dates=startDate+'/'+endDate
-            const hrv=z.object({hrvSummaries:z.array(z.record(z.string(),z.unknown()))}).parse(await json('/hrv-service/hrv/daily/'+dates))
-            for(const row of hrv.hrvSummaries)add(row.calendarDate,'hrvMs',row.lastNightAvg)
-            const records=z.array(z.record(z.string(),z.unknown()))
-            for(const row of records.parse(await json('/sleep-service/sleep/dailySleepSummariesByDate?'+range)))add(row.calendarDate,'sleepSec',row.sleepTimeSeconds)
-            for(const row of records.parse(await json('/metrics-service/metrics/maxmet/daily/'+dates))){
-                const v=z.record(z.string(),z.unknown()).safeParse(row.generic).data
-                if(v)add(v.calendarDate??row.calendarDate,'vo2Max',v.vo2MaxPreciseValue??v.vo2MaxValue)
-            }
-            const days=[...readings].map(([date,values])=>({date,...values}))
-            for(let i=0;i<days.length;i+=25)await post('daily-metrics',{items:days.slice(i,i+25)})
+        return {rows,items:items.length,missing}
+    }
+    async function health(startDate:string,endDate:string,backfill=false){
+        const range=new URLSearchParams({startDate,endDate}).toString()
+        const readings=new Map<string,Record<string,number>>()
+        function add(day:unknown,key:string,value:unknown){
+            if(typeof day==='string'&&typeof value==='number'&&value>0)
+                readings.set(day,{...readings.get(day),[key]:value})
         }
+        const daily=z.object({data:z.array(z.object({calendarDate:z.string(),heartRate:z.object({restingValue:z.number().nullish()}).nullish()}))})
+            .parse(await json('/usersummary-service/v2/dailysummaries?'+range,backfill,{data:[]}))
+        for(const row of daily.data)add(row.calendarDate,'restingHr',row.heartRate?.restingValue)
+        const dates=startDate+'/'+endDate
+        const hrv=z.object({hrvSummaries:z.array(z.record(z.string(),z.unknown()))})
+            .parse(await json('/hrv-service/hrv/daily/'+dates,backfill,{hrvSummaries:[]}))
+        for(const row of hrv.hrvSummaries)add(row.calendarDate,'hrvMs',row.lastNightAvg)
+        const records=z.array(z.record(z.string(),z.unknown()))
+        for(const row of records.parse(await json('/sleep-service/sleep/dailySleepSummariesByDate?'+range,backfill,[])))
+            add(row.calendarDate,'sleepSec',row.sleepTimeSeconds)
+        for(const row of records.parse(await json('/metrics-service/metrics/maxmet/daily/'+dates,backfill,[]))){
+            const v=z.record(z.string(),z.unknown()).safeParse(row.generic).data
+            if(v)add(v.calendarDate??row.calendarDate,'vo2Max',v.vo2MaxPreciseValue??v.vo2MaxValue)
+        }
+        const days=[...readings].map(([date,values])=>({date,...values}))
+        for(let i=0;i<days.length;i+=25)await post('daily-metrics',{items:days.slice(i,i+25)},backfill)
+    }
+    let progress:{cursor:string,reached:string|null,done:boolean}|undefined
+    // Walks back one activity page and one health window. The two move separately,
+    // so an endpoint that keeps failing for old dates does not stop the other.
+    async function history({target,cursor,done}:NonNullable<z.infer<typeof begin>['history']>,consent:boolean,now:number){
+        if(done)return
+        // Start where the first incremental window began.
+        const first=date(now-29*86400000)
+        const at=cursor?older.parse(JSON.parse(cursor)):{end:first,offset:0,healthEnd:first}
+        let reached:string|null=null
+        const save=()=>progress={cursor:JSON.stringify(at),reached,done:!at.end&&(!consent||!at.healthEnd)}
+        const attempt=async(step:()=>Promise<void>)=>{
+            try{await step();save()}
+            // A refused key or a rate limit ends the run. Anything else is retried next time.
+            catch(error){if(failed==='reconnect'||retryMs)throw error}
+        }
+        const {end,healthEnd}=at
+        if(end)await attempt(async()=>{
+            const {rows}=await activities(target,end,at.offset,true)
+            if(rows.length<20){
+                Object.assign(at,{end:null,offset:0})
+                reached=target
+            }else{
+                const oldest=rows.map(row=>summary.parse(row).startTimeLocal.slice(0,10)).sort()[0]
+                reached=oldest>target?oldest:target
+                at.offset+=20
+            }
+        })
+        if(consent&&healthEnd)await attempt(async()=>{
+            const back=(days:number)=>date(Date.parse(healthEnd)-days*86400000)
+            const from=back(27)>target?back(27):target
+            await health(from,healthEnd,true)
+            at.healthEnd=from>target?back(28):null
+        })
+    }
+    try{
+        const auth=await get('/personalapitoken-service/personal-api/personal-api-key/token',true)
+        token=new TextDecoder().decode(await bounded(auth,16384)).trim()
+        if(!auth.ok||!token)throw Error('Authorization failed')
+        const now=Date.now()
+        const recheck=run.cursor==='history'
+        const {startDate,endDate,offset,incomplete}=run.cursor&&!recheck?page.parse(JSON.parse(run.cursor)):{
+            startDate:date(run.checked&&!recheck?run.checked-48*3600000:now-29*86400000),endDate:date(now),offset:0,incomplete:false}
+        const {rows,items,missing}=await activities(startDate,endDate,offset)
+        const missingDetails=incomplete||missing
+        if(run.health&&!offset)await health(startDate,endDate)
         const more=rows.length===20
-        await send('finish',{lease,state:more||missingDetails?'partial':items.length||offset?'current':'empty',
-            cursor:more?JSON.stringify({startDate,endDate,offset:offset+20,incomplete:missingDetails}):''})
+        if(!more&&run.history)await history(run.history,run.health,now)
+        await send('finish',{lease,state:more||missingDetails?'partial':items||offset?'current':'empty',
+            cursor:more?JSON.stringify({startDate,endDate,offset:offset+20,incomplete:missingDetails}):'',history:progress})
     }catch{
-        await send('finish',{lease,state:failed,retryMs})
+        await send('finish',{lease,state:failed,retryMs,history:progress})
     }
 }
 export default {async scheduled(_event:ScheduledController,env:Personal){await syncGarmin(env)}}

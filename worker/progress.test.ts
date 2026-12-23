@@ -1,0 +1,318 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { Block, Progress } from '../src/analysis/progress'
+import { shift } from '../src/metrics'
+import { createApp } from './app'
+import { allow, bucket, database, metadata } from './fixture'
+import { save } from './store'
+
+const origin = 'https://example.org'
+const DB = await database()
+const STREAMS = await bucket()
+const env = {...metadata, DB, STREAMS, AUTH_LIMIT:allow, INGEST_LIMIT:allow, GARMIN_ENABLED:'1'}
+// Seeded: mia (admin) and eli share "club"; eli and zoe share "other"; dev is in no group.
+const as = (who:string) => createApp(metadata, async () => who+'@example.org')
+const get = (path:string, who='mia', headers:Record<string,string>={}) =>
+    as(who).request(origin+'/api/'+path, {headers:{'x-split-viewer':who,...headers}}, env)
+const post = (path:string, body:unknown, who='mia', headers:Record<string,string>={}) =>
+    as(who).request(origin+'/api/'+path, {method:'POST', headers:{origin,'x-split-viewer':who,
+        'content-type':'application/json',...headers}, body:JSON.stringify(body)}, env)
+
+const today = new Date().toISOString().slice(0,10)
+const ago = (days:number) => shift(today,-days)
+
+async function progress(query='', who='mia') {
+    const res = await get('progress'+query, who)
+    expect(res.status).toBe(200)
+    return res.json() as Promise<Progress>
+}
+const share = (who:string, visibility='group', health=false) =>
+    DB.prepare('UPDATE athlete_settings SET visibility=?,share_health_metrics=? WHERE athlete_id=?')
+        .bind(visibility,Number(health),who).run()
+
+// Ten minutes of running at 3 m/s.
+const recording = (hr:number) => Array.from({length:601},(_,i)=>({elapsedSec:i,speedMps:3,hr}))
+const workout = (upstream:string, day:string, extra:object={}) => ({upstream, sport:'road_run', durationSec:600,
+    distanceM:1800, startTimeUtc:day+'T12:00:00Z', tzOffsetMinutes:0, ...extra})
+const add = (upstream:string, day:string, extra:object={}, source='garmin', owner='mia') =>
+    save({DB,STREAMS}, owner, source, [workout(upstream,day,extra)])
+const daily = (day:string, values:object, source='garmin', owner='mia') =>
+    DB.prepare('INSERT INTO daily VALUES(?,?,?,?)')
+        .bind(owner,source,day,JSON.stringify({athleteId:owner,source,date:day,...values})).run()
+
+const distance = (p:Progress) => p.weeks.reduce((sum,week)=>sum+(week.distanceM??0),0)
+const seconds = (p:Progress) => p.weeks.reduce((sum,week)=>sum+week.durationSec,0)
+const load = (p:Progress) => p.weeks.reduce((sum,week)=>sum+(week.load??0),0)
+
+beforeEach(async () => {
+    await DB.batch([
+        ...['activities','daily','blocks','connections'].map(table => DB.prepare('DELETE FROM '+table)),
+        DB.prepare("UPDATE athlete_settings SET visibility='private',share_health_metrics=0"),
+        DB.prepare('UPDATE users SET goal=NULL'),
+        DB.prepare('UPDATE members SET shared=1'),
+    ])
+})
+
+describe('progress', () => {
+    it('counts each reviewed workout once', async () => {
+        await add('one', ago(3), {streams:recording(150)})
+        // The same workout again from another provider.
+        expect((await add('same', ago(3), {}, 'coros'))[0].status).toBe('duplicate')
+        // Two candidates for one upload leave it waiting for review.
+        await add('two', ago(2))
+        await add('three', ago(2))
+        expect((await add('which', ago(2), {}, 'coros'))[0].status).toBe('review')
+        const own = await progress()
+        expect(own).toMatchObject({athleteId:'mia', discipline:'run', today})
+        expect(distance(own)).toBe(5400)
+        expect(seconds(own)).toBe(1800)
+    })
+
+    it('reads the stored analysis and the summary of each workout', async () => {
+        await add('recorded', ago(3), {streams:recording(150)})
+        await add('summary', ago(2), {avgHr:140})
+        await add('bare', ago(1))
+        const own = await progress()
+        expect(own.maxHr).toBe(150)
+        expect(own.weeks.reduce((sum,week)=>sum+(week.zones?.reduce((a,b)=>a+b,0)??0),0)).toBe(600)
+        expect(load(own)).toBeGreaterThan(0)
+        expect(own.weeks.reduce((sum,week)=>sum+week.unknownLoad,0)).toBe(1)
+    })
+
+    it('takes no estimate from a treadmill run', async () => {
+        // A stored row from before the flag was analyzed.
+        const [{id}] = await add('belt', ago(3), {sport:'road_run', durationSec:1800, distanceM:7200,
+            streams:Array.from({length:1801},(_,i)=>({elapsedSec:i,speedMps:4,hr:170}))})
+        expect((await progress()).weeks.some(week=>week.vo2max !== null)).toBe(true)
+        await DB.prepare("UPDATE activities SET summary=json_set(summary,'$.treadmill',json('true')) WHERE id=?").bind(id).run()
+        const own = await progress()
+        expect(distance(own)).toBe(7200)
+        expect(own.weeks.every(week=>week.vo2max === null)).toBe(true)
+    })
+
+    it('reads a year of lead-in before the three years it shows, and nothing older', async () => {
+        await add('ancient', ago(1470))
+        expect((await progress()).earliest).toBeNull()
+        await add('old', ago(1450))
+        const own = await progress()
+        expect(own.earliest).toBe(ago(1095))
+        expect(distance(own)).toBe(0)
+    })
+
+    it('combines the daily health each source reports for a day', async () => {
+        await daily(ago(2), {restingHr:48, sleepSec:28000})
+        await daily(ago(2), {hrvMs:77}, 'coros')
+        const day = (await progress()).days.find(d=>d.day===ago(2))
+        expect(day).toMatchObject({restingHr:48, hrv:77})
+    })
+
+    it('covers running unless another discipline is asked for', async () => {
+        await add('run', ago(3))
+        await add('ride', ago(2), {sport:'cycling', distanceM:30000, durationSec:3600})
+        expect(distance(await progress())).toBe(1800)
+        const ride = await progress('?discipline=ride')
+        expect(ride.discipline).toBe('ride')
+        expect(distance(ride)).toBe(30000)
+        expect(seconds(ride)).toBe(4200)
+        for (const discipline of ['triathlon','','toString','__proto__'])
+            expect((await get('progress?discipline='+discipline)).status,discipline).toBe(400)
+    })
+
+    it('requires a signed-in member who is the viewer named', async () => {
+        expect((await get('progress','unknown')).status).toBe(403)
+        expect((await get('progress','mia',{'x-split-viewer':'eli'})).status).toBe(403)
+    })
+})
+
+describe('progress privacy', () => {
+    const hidden = async (who:string, query='?athlete=mia') => {
+        const res = await get('progress'+query, who)
+        expect(res.status,who+query).toBe(404)
+        expect(await res.json()).toEqual({error:'Not found'})
+    }
+
+    it('gives a stranger nothing', async () => {
+        await share('mia','group',true)
+        await add('one', ago(3))
+        await hidden('dev')
+        // zoe shares a group with eli, not with mia.
+        await hidden('zoe')
+        await hidden('zoe','?athlete=mia&group=club')
+        await hidden('eli','?athlete=mia&group=other')
+        await hidden('eli','?athlete=nobody')
+        await hidden('eli','?athlete=')
+    })
+
+    it('gives a summary-only peer, a private peer and an unshared group nothing', async () => {
+        await add('one', ago(3))
+        await share('mia','summary_only',true)
+        await hidden('eli')
+        await share('mia','private',true)
+        await hidden('eli')
+        await share('mia','group',true)
+        await DB.prepare("UPDATE members SET shared=0 WHERE group_id='club' AND owner='mia'").run()
+        await hidden('eli')
+    })
+
+    it('shows a full-sharing peer their trends and blocks, in the group that is shared', async () => {
+        await share('zoe')
+        await add('one', ago(3), {}, 'garmin', 'zoe')
+        expect((await post('blocks',{name:'Base',start:'2026-01-05',end:'2026-02-01'},'zoe')).status).toBe(201)
+        await hidden('eli','?athlete=zoe')
+        const seen = await progress('?athlete=zoe&group=other','eli')
+        expect(seen.athleteId).toBe('zoe')
+        expect(distance(seen)).toBe(1800)
+        expect(seen.blocks).toMatchObject([{name:'Base'}])
+        await hidden('mia','?athlete=zoe')
+    })
+
+    it('holds back health from a peer without health sharing', async () => {
+        await add('hard', ago(20), {streams:recording(180)})
+        await add('easy', ago(3), {streams:recording(130)})
+        // The oldest reading predates every workout.
+        await daily(ago(200), {restingHr:41, hrvMs:93})
+        for (let i = 1; i <= 30; i++) await daily(ago(i), {restingHr:41, hrvMs:93, sleepSec:27123, vo2Max:61.7})
+        await share('mia')
+        const own = await progress()
+        expect(own).toMatchObject({restingAssumed:false, earliest:ago(200)})
+        expect(own.weeks.at(-1)).toMatchObject({vo2max:61.7, vo2Source:'DEVICE'})
+
+        const seen = await progress('?athlete=mia','eli')
+        expect(seen.restingAssumed).toBe(true)
+        expect(seen.earliest).toBe(ago(20))
+        for (const day of seen.days) expect(day).toMatchObject(
+            {restingHr:null, restingHr7:null, hrv:null, hrv7:null, hrvLow:null, hrvHigh:null})
+        for (const week of seen.weeks) {
+            expect(week.vo2Source).not.toBe('DEVICE')
+            expect(week.vo2max).not.toBe(61.7)
+        }
+        expect(JSON.stringify(seen)).not.toMatch(/61\.7|27123|sleep/i)
+        // Load is worked out with the assumed resting rate instead.
+        expect(load(seen)).toBeLessThan(load(own))
+
+        await share('mia','group',true)
+        const shared = await progress('?athlete=mia','eli')
+        expect(shared.restingAssumed).toBe(false)
+        expect(shared.days.at(-2)).toMatchObject({restingHr:41, hrv:93})
+        expect(load(shared)).toBeCloseTo(load(own))
+    })
+})
+
+describe('race distance', () => {
+    const race = {event:'Hill challenge', date:'2031-04-13', target:'1:05:00', raceDistanceM:15000}
+
+    it('keeps the race distance of a goal', async () => {
+        expect((await post('goal',{goal:{weeklyDistanceM:64000,race}})).status).toBe(200)
+        const account = await (await get('account')).json() as {goal:unknown}
+        expect(account.goal).toEqual({weeklyDistanceM:64000,...race})
+        expect((await progress()).goal).toEqual({weeklyDistanceM:64000,...race,targetSec:3900})
+        for (const raceDistanceM of [0,-1,500001,'15000',null])
+            expect((await post('goal',{goal:{weeklyDistanceM:1,race:{...race,raceDistanceM}}})).status).toBe(400)
+    })
+})
+
+describe('blocks', () => {
+    const base = {name:'Base', start:'2026-01-05', end:'2026-03-29'}
+    const create = async (body:object=base, who='mia') => {
+        const res = await post('blocks',body,who)
+        expect(res.status).toBe(201)
+        return (await res.json() as {id:string}).id
+    }
+    const blocks = async (who='mia') => (await (await get('account',who)).json() as {blocks:Block[]}).blocks
+
+    it('adds, edits and deletes my blocks, listed by start', async () => {
+        const later = await create({name:'  Race build  ', start:'2026-06-01', end:'2026-09-01'})
+        const id = await create()
+        expect(await blocks()).toEqual([{id,...base},{id:later,name:'Race build',start:'2026-06-01',end:'2026-09-01'}])
+        expect((await progress()).blocks).toEqual(await blocks())
+        expect(await blocks('eli')).toEqual([])
+        // An edit may overlap the dates it replaces.
+        const moved = {name:'Winter base', start:'2026-01-12', end:'2026-04-05'}
+        expect((await post('blocks/'+id,moved)).status).toBe(200)
+        expect((await blocks())[0]).toEqual({id,...moved})
+        expect((await post('blocks/'+id+'/delete',{})).status).toBe(200)
+        expect((await post('blocks/'+id+'/delete',{})).status).toBe(404)
+        expect((await post('blocks/'+id,moved)).status).toBe(404)
+        expect((await blocks()).map(b=>b.id)).toEqual([later])
+    })
+
+    it('refuses an overlapping block with 409', async () => {
+        const id = await create()
+        for (const [start,end] of [['2026-03-29','2026-04-30'],['2025-12-01','2026-01-05'],
+            ['2026-02-01','2026-02-02'],['2025-12-01','2026-05-01']])
+            expect((await post('blocks',{name:'Clash',start,end})).status,start).toBe(409)
+        const next = await create({name:'Next', start:'2026-03-30', end:'2026-04-30'})
+        await create({name:'Before', start:'2026-01-04', end:'2026-01-04'})
+        expect((await post('blocks/'+next,{name:'Next',start:'2026-03-29',end:'2026-04-30'})).status).toBe(409)
+        expect((await blocks()).find(b=>b.id===next)?.start).toBe('2026-03-30')
+        expect((await blocks()).find(b=>b.id===id)).toEqual({id,...base})
+        // Each athlete has their own calendar.
+        await create(base,'eli')
+    })
+
+    it('does not let another member edit or delete my block', async () => {
+        await share('mia','group',true)
+        const id = await create()
+        for (const who of ['eli','dev']) {
+            expect((await post('blocks/'+id,{...base,name:'Mine now'},who)).status).toBe(404)
+            expect((await post('blocks/'+id+'/delete',{},who)).status).toBe(404)
+        }
+        expect(await blocks()).toEqual([{id,...base}])
+    })
+
+    it('validates the name and the dates', async () => {
+        const id = await create({name:'x'.repeat(40), start:'2024-01-01', end:'2025-12-30'})
+        const invalid = [
+            {...base,name:''}, {...base,name:'  '}, {...base,name:'x'.repeat(41)}, {...base,name:'a\u202eb'},
+            {...base,start:'2026-03-30'}, {...base,start:'soon'}, {...base,end:'2026-02-30'},
+            // 731 days.
+            {name:'Long',start:'2027-01-01',end:'2029-01-01'},
+            {...base,owner:'eli'}, {...base,id:'chosen'}, {name:'Base',start:'2026-01-05'},
+        ]
+        for (const body of invalid) {
+            expect((await post('blocks',body)).status,JSON.stringify(body)).toBe(400)
+            expect((await post('blocks/'+id,body)).status,JSON.stringify(body)).toBe(400)
+        }
+        await create({name:'One day', start:'2026-01-05', end:'2026-01-05'})
+        expect((await post('blocks/'+id+'/delete',{confirm:true})).status).toBe(400)
+        expect(await blocks()).toHaveLength(2)
+    })
+
+    it('stops at 50 blocks', async () => {
+        await DB.batch(Array.from({length:50},(_,i)=>
+            DB.prepare("INSERT INTO blocks VALUES(?,'mia','Week',?,?)").bind('b'+i,shift('2020-01-01',i),shift('2020-01-01',i))))
+        const res = await post('blocks',base)
+        expect(res.status).toBe(400)
+        expect(await res.json()).toEqual({error:'Too many blocks'})
+        expect((await post('blocks/b0',base)).status).toBe(200)
+        await create(base,'eli')
+    })
+
+    it('takes changes only from the signed-in page', async () => {
+        for (const headers of [{origin:'https://evil.org'},{origin:''},{'x-split-viewer':'eli'},
+            {'content-type':'text/plain'}] as Record<string,string>[])
+            expect((await post('blocks',base,'mia',headers)).status).toBe(403)
+        expect(await blocks()).toEqual([])
+    })
+})
+
+describe('history status', () => {
+    type Connections = {connections:{id:string, source:string, history:unknown}[]}
+    const connections = async (who='mia') =>
+        (await (await get('connections',who)).json() as Connections).connections
+
+    it('says how far back each of my connections has reached', async () => {
+        await DB.batch([
+            DB.prepare("INSERT INTO connections(id,owner,source) VALUES('watch','mia','garmin')"),
+            DB.prepare("INSERT INTO connections(id,owner,source) VALUES('band','mia','coros')"),
+            DB.prepare("INSERT INTO connections(id,owner,source) VALUES('other','eli','coros')"),
+            DB.prepare("INSERT INTO history(connection,target,reached,cursor) VALUES('watch','2023-12-24','2025-03-01','private')"),
+            DB.prepare("INSERT INTO history(connection,target,done) VALUES('other','2023-12-24',1)"),
+        ])
+        const mine = await connections()
+        expect(mine.find(c=>c.id==='watch')?.history).toEqual({reached:'2025-03-01',done:false})
+        expect(mine.find(c=>c.id==='band')?.history).toBeNull()
+        expect(mine).toHaveLength(2)
+        expect(JSON.stringify(mine)).not.toContain('private')
+        expect((await connections('eli'))[0].history).toEqual({reached:null,done:true})
+    })
+})

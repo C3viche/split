@@ -3,7 +3,10 @@ import {DailyMetricsSchema} from '../src/data'
 import {leaseGuard,type Fence} from './store'
 
 export type Connection={id:string,owner:string,source:'garmin'|'coros',health:number,credential:string|null,
-    external_id:string|null,cursor:string|null,checked:number|null,state:string,lease:string|null,expires:number|null,failures:number}
+    external_id:string|null,
+    /** As stored. finish() keeps it when given none, so pass finish() the new one instead of assigning here. */
+    readonly cursor:string|null,
+    checked:number|null,state:string,lease:string|null,expires:number|null,failures:number}
 export async function start(db:D1Database,id:string){
     const now=Date.now()
     return db.prepare(`UPDATE connections SET lease=?,expires=?,state='checking'

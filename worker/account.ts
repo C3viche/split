@@ -1,5 +1,6 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
+import type { Block } from '../src/analysis/progress'
 import type { ContextEnv } from './app'
 import { bounded } from './files'
 import { cleanJpeg, maxPhoto } from './photo'
@@ -10,6 +11,12 @@ export const photoUrl = (key:string|null) => key ? '/api/photos/'+key : null
 /** Membership of the same group, which is what entitles someone to a full name and photo. */
 const together = `EXISTS(SELECT 1 FROM members a JOIN members b USING(group_id) WHERE a.owner=? AND b.owner=u.athlete_id)`
 type Person = {id:string, displayName:string, fullName:string|null, photo:string|null}
+
+export async function blocksOf(db:D1Database, owner:string) {
+    const {results} = await db.prepare(`SELECT id,name,start_day start,end_day "end" FROM blocks
+        WHERE owner=? ORDER BY start_day`).bind(owner).all<Block>()
+    return results
+}
 
 /** Reads and the binary upload, mounted ahead of the JSON-only middleware. */
 export const accountReads = new Hono<ContextEnv>()
@@ -36,6 +43,7 @@ accountReads.get('/account', async c => {
         profile:{displayName:me.displayName,fullName:me.fullName,photo:photoUrl(me.photo)},
         preferences:{unit:me.unit,theme:me.theme},
         goal:me.goal ? JSON.parse(me.goal) as Omit<Goal,'athleteId'> : null,
+        blocks:await blocksOf(db,viewer),
         groups:[...groups.values()],
         admin:c.var.admin,
         ...(c.var.admin ? await roster(db,viewer) : {}),

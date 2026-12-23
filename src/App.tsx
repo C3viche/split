@@ -1,13 +1,13 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Check, ChevronDown, Search, Settings as Gear, Users } from 'lucide-react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { ArrowLeft, Check, ChevronDown, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
 import type { Athlete, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
-import { update } from './client'
 import { parseTab, Settings, type Tab } from './Settings'
 import { distance, duration, localDay, monday, pace, series, shift, summarize, type Unit } from './metrics'
-import { Avatar, color, formatDay, gain, lengthText, Modal, Segments, sportInfo } from './ui'
+import { Avatar, color, formatDay, gain, lengthText, Modal, sportInfo } from './ui'
 import { Connections } from './Connections'
 import { Activities } from './Activities'
 import { Comparison, type ChartSettings } from './Chart'
+import { Progress } from './Progress'
 
 function GroupPicker({ groups, current, choose }: {
     groups: Group[], current?: Group, choose: (id: string) => void
@@ -127,12 +127,12 @@ function watchScheme(changed: () => void) {
     return () => media.removeEventListener('change',changed)
 }
 
-/** The open settings tab lives in the address, so reload and Back keep their meaning. */
-function useSettingsTab() {
-    const read = () => typeof location === 'undefined' ? null : parseTab(location.hash)
-    const [tab,setTab] = useState<Tab|null>(read)
+/** The open page lives in the address, so reload and Back keep their meaning. */
+function useRoute() {
+    const read = () => typeof location === 'undefined' ? '' : location.hash
+    const [hash,setHash] = useState(read)
     useEffect(() => {
-        const changed = () => setTab(parseTab(location.hash))
+        const changed = () => setHash(location.hash)
         window.addEventListener('popstate',changed)
         window.addEventListener('hashchange',changed)
         return () => {
@@ -140,12 +140,28 @@ function useSettingsTab() {
             window.removeEventListener('hashchange',changed)
         }
     },[])
-    function open(next: Tab|null) {
-        history.pushState(null,'',next ? '#settings/' + next : location.pathname)
-        setTab(next)
+    function open(next: Tab|'progress'|null) {
+        const target = !next ? '' : next === 'progress' ? '#progress' : '#settings/' + next
+        history.pushState(null,'',target || location.pathname)
+        setHash(target)
         window.scrollTo(0,0)
     }
-    return [tab,open] as const
+    return [parseTab(hash),hash === '#progress',open] as const
+}
+
+/** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
+export function demoLoaders(today: string) {
+    async function sample() {
+        const mock = await import('./mock')
+        // Recordings are made to match the workouts of this date.
+        await new mock.MockAdapter().load(today)
+        return mock
+    }
+    return {
+        progress: async (viewer: string, athlete?: string) => (await sample()).mockProgress(today, athlete ?? viewer),
+        streams: async (id: string) => (await sample()).mockStreams(id),
+        similar: async (id: string) => (await sample()).mockSimilar(id),
+    }
 }
 
 export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {chooseGroup?:(id:string)=>void,demo: boolean, name: string, data: DashboardData, today: string, preferences?: Preferences}) {
@@ -153,10 +169,11 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
     const [groupId, setGroupId] = useState(groups[0]?.id)
     const [personal, setPersonal] = useState(!groups.length)
     const [chosen, setChosen] = useState<Preferences>()
-    const { unit, theme } = chosen ?? preferences ?? { unit: 'km' as const, theme: 'system' as const }
+    const { unit, theme } = chosen ?? preferences ?? { unit: 'mi' as const, theme: 'system' as const }
     const systemDark = useSyncExternalStore(watchScheme, () => matchMedia(darkQuery).matches, () => false)
     const dark = theme === 'dark' || (theme === 'system' && systemDark)
-    const [tab, openTab] = useSettingsTab()
+    const [tab, progress, open] = useRoute()
+    const loaders = useMemo(() => demo ? demoLoaders(today) : undefined, [demo, today])
     const [chart, setChart] = useState<ChartSettings>({days:14, metric:'distance', mode:'weekly'})
     // A group can be deleted or left while the page is open.
     const group = groups.find(group => group.id === groupId) ?? groups[0]
@@ -170,12 +187,11 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
         data.summaries?.find(s => s.athleteId === person.id)))
     const detailed = weeks.filter(w => !w.summaryOnly).map(w => w.person)
     const viewer = data.athletes.find(person => person.id === data.viewerId)!
+    // Trends are drawn from whole workouts, so summary-only members are not offered.
+    const trendAthletes = [viewer, ...data.athletes.filter(person => person.id !== viewer.id
+        && group?.athleteIds.includes(person.id) && !data.summaries?.some(s => s.athleteId === person.id))]
     // Drop open details and chart filters when a peer withdraws access.
     const scope = JSON.stringify([personal, group?.id, detailed.map(person => person.id)])
-    function selectUnit(next: Unit) {
-        setChosen({ unit: next, theme })
-        if (!demo) void update(data.viewerId, 'preferences', { unit: next, theme }).catch(() => {})
-    }
     return <div className="dashboard" data-theme={dark ? 'dark' : 'light'}>
         <header>
             <nav className="between wrap" aria-label="Training views">
@@ -186,20 +202,28 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                         </svg>{name}
                     </div>
                     <GroupPicker groups={groups} current={personal ? undefined : group}
-                        choose={id => { setGroupId(id); setPersonal(false); if (tab) openTab(null) }}/>
+                        choose={id => { setGroupId(id); setPersonal(false); if (tab) open(null) }}/>
                 </div>
                 <div className="flex items-center gap-3 preferences">
-                    <Segments label="Distance units" options={[[ 'km','km'],['mi','mi']] as const} selected={unit} select={selectUnit}/>
-                    <button className="icon" aria-label="Settings" aria-pressed={!!tab} onClick={() => openTab(tab ? null : 'profile')}>
+                    <button className="personal" aria-label="Progress" aria-pressed={progress}
+                        onClick={() => open(progress ? null : 'progress')}><TrendingUp size={18} aria-hidden="true"/><span>Progress</span></button>
+                    <button className="icon" aria-label="Settings" aria-pressed={!!tab} onClick={() => open(tab ? null : 'profile')}>
                         <Gear size={19}/>
                     </button>
-                    <button className="personal" aria-label="My training" aria-pressed={personal && !tab}
-                        onClick={() => { setPersonal(!!tab || !personal || !group); if (tab) openTab(null) }}><Avatar person={viewer}/><span>My training</span></button>
+                    <button className="personal" aria-label="My training" aria-pressed={personal && !tab && !progress}
+                        onClick={() => { setPersonal(!!tab || progress || !personal || !group); if (tab || progress) open(null) }}><Avatar person={viewer}/><span>My training</span></button>
                 </div>
             </nav>
         </header>
-        {tab ? <Settings viewer={viewer} tab={tab} select={openTab} close={() => openTab(null)}
-            unit={unit} saved={setChosen}/> : <main className="wrap">
+        {tab ? <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)}
+            unit={unit} saved={setChosen}/> : progress ? <main className="wrap">
+            <button type="button" className="progress-back" onClick={() => open(null)}>
+                <ArrowLeft size={15} aria-hidden="true"/>Overview
+            </button>
+            {demo && <span className="demo-badge">Demo data</span>}
+            <Progress viewer={viewer.id} group={group?.id} athletes={trendAthletes} unit={unit} demo={demo}
+                loader={loaders?.progress}/>
+        </main> : <main className="wrap">
             <div className="between page-title">
                 <div className="flex items-center gap-3">
                     <h1>{personal ? 'My training' : 'Training overview'}</h1>
@@ -209,10 +233,10 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
             </div>
             <div className="between privacy-link">
                 <small>{viewer.name} · UTC</small>
-                <button onClick={()=>openTab('privacy')}>Privacy settings</button>
+                <button onClick={()=>open('privacy')}>Privacy settings</button>
             </div>
             {!demo && viewer.name === 'Athlete' && <p className="profile-prompt">
-                Your friends see you as “Athlete”. <button onClick={()=>openTab('profile')}>Set up your profile</button>
+                Your friends see you as “Athlete”. <button onClick={()=>open('profile')}>Set up your profile</button>
             </p>}
             {!demo&&<Connections viewer={viewer} unit={unit} first={!data.activities.some(a=>a.athleteId===viewer.id)}/>}
             {athletes.length ? <>
@@ -223,6 +247,7 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                     settings={chart} update={setChart}/>
                 <SummaryTable rows={weeks} today={today} unit={unit}/>
                 <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={detailed}
+                    streamLoader={loaders?.streams} similarLoader={loaders?.similar}
                     items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
             </> : <div className="empty">No athletes in this view.</div>}
             <footer>Last 28 days</footer>

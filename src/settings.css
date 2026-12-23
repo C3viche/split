@@ -10,7 +10,7 @@
 .settings-tabs { display: grid; gap: 2px }
 .settings-tabs button { text-align: left; padding: 9px 12px; border-radius: 8px; color: var(--muted); font-weight: 570; white-space: nowrap }
 .settings-tabs button:hover { background: var(--soft); color: var(--ink) }
-.settings-tabs button[aria-current=page] { background: var(--tint); color: var(--accent) }
+.settings-tabs button[aria-current=page] { background: var(--soft); color: var(--ink) }
 .settings-panel { min-width: 0; overflow-wrap: anywhere; font-size: .94rem }
 .settings-panel fieldset { min-width: 0 }
 .settings-panel [role=status]:not(:empty) { margin: 12px 0; font-weight: 600; color: var(--accent) }
@@ -34,10 +34,9 @@
     display: inline-block; margin: 12px 8px 0 0; padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; cursor: pointer;
 }
 .settings-form button:disabled { opacity: .6 }
-.settings-form button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface) }
-.settings-form .danger { color: #b02930 }
-[data-theme=dark] .settings-form .danger { color: #ff9797 }
-.settings-form .button:focus-within { outline: 3px solid var(--athlete-3); outline-offset: 3px }
+.settings-form button.primary { background: var(--ink); border-color: var(--ink); color: var(--surface) }
+.settings-form .danger { color: var(--danger) }
+.settings-form .button:focus-within { outline: 2px solid var(--focus); outline-offset: 2px }
 .settings-form .picture { display: flex; gap: 20px; align-items: flex-start }
 .settings-form .picture > .avatar { width: 96px; font-size: 2.2rem }
 .settings-form .picture label.button { margin-top: 0 }
@@ -49,6 +48,16 @@
 .people b { display: block; font-weight: 600 }
 .people small { margin: 0 }
 .settings-form .people button:not(.segments button) { margin: 0 }
+.block-offer { margin-top: 16px; padding: 4px 16px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface) }
+.block-offer p { margin-top: 12px }
+.settings-form summary { cursor: pointer; font-weight: 600; width: fit-content; padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px }
+.settings-form summary:hover { border-color: var(--line-hover) }
+.settings-form summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.settings-form details[open] > summary { border-color: var(--line-hover) }
+.block-list { margin-top: 12px }
+.block-list li { flex-wrap: wrap }
+.block-list details[open] { order: 1; flex-basis: 100% }
+.block-add { margin-top: 16px }
 .settings .connect-link { margin: 12px 0 0 }
 .settings .connect-link button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px }
 .settings .sign-out { margin-top: 24px }

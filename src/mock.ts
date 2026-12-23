@@ -1,9 +1,12 @@
 import { z } from 'zod'
 import {
     DashboardDataSchema, type AthleteSchema, type DashboardData, type Goal, type Lap,
-    type NormalizedActivity, type ProviderAdapter, type Sport,
+    type NormalizedActivity, type ProviderAdapter, type Sport, type StreamSample,
 } from './data'
-import { isRun, monday, shift } from './metrics'
+import { isRun, localDay, monday, shift } from './metrics'
+import type { Row } from './analysis/estimates'
+import { buildProgress, type Progress } from './analysis/progress'
+import { analysisVersion, bestWindows, type WorkoutAnalysis } from './analysis/workout'
 
 const athletes: z.infer<typeof AthleteSchema>[] = [
     { id: 'mia', name: 'Mia Chen', specialty: 'Marathon', colorIndex: 0, source: 'garmin' },
@@ -24,6 +27,9 @@ function goals(today: string): Goal[] {
         { athleteId: 'noah', event: '10K', date: shift(today, 21), target: '43:00', weeklyDistanceM: 35_000 },
     ]
 }
+
+/** The workouts generated last for each id, so their recordings can be made to match. */
+const recorded = new Map<string, NormalizedActivity>()
 
 type Session = [sport: Sport, distanceM?: number]
 
@@ -64,6 +70,13 @@ const paceSecPerKm: Record<Exclude<Sport, 'strength' | 'road_run'>, number> = {
     cycling: 142, swimming: 1_170, hiking: 806, unknown: 360,
 }
 
+function seeded(seed: number) {
+    return function random(limit: number) {
+        seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0
+        return Math.floor(seed / 2 ** 32 * limit)
+    }
+}
+
 function splits(distanceM: number, pace: number, track: boolean): Lap[] {
     return Array.from({ length: distanceM / 1_000 }, (_, index) => ({
         distanceM: 1_000,
@@ -72,12 +85,9 @@ function splits(distanceM: number, pace: number, track: boolean): Lap[] {
 }
 
 function activities(today: string): NormalizedActivity[] {
-    let seed = 149
-    function random(limit: number) {
-        seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0
-        return Math.floor(seed / 2 ** 32 * limit)
-    }
+    const random = seeded(149)
 
+    recorded.clear()
     const records: NormalizedActivity[] = []
     const first = monday(shift(today, -27))
     const plans = [0, 1, 2, 3].map(schedule)
@@ -118,11 +128,192 @@ function activities(today: string): NormalizedActivity[] {
                         activity.elevationLossM = activity.elevationGainM + random(20) - 10
                     }
                 }
+                if (!fitness[athlete.id].heart) {
+                    delete activity.avgHr
+                    delete activity.maxHr
+                }
                 records.push(activity)
+                recorded.set(activity.id, activity)
             }
         }
     }
     return records
+}
+
+interface Heart { max: number, rest: number }
+
+/** Critical speed today, and the weekday of the week's hard run. No heart means no heart-rate sensor. */
+const fitness: Record<string, { speed: number, hardDay: number, heart?: Heart }> = {
+    mia: { speed: 3.94, hardDay: 1, heart: { max: 188, rest: 46 } },
+    eli: { speed: 3.42, hardDay: 2, heart: { max: 190, rest: 52 } },
+    zoe: { speed: 3.4, hardDay: 2, heart: { max: 191, rest: 50 } },
+    dev: { speed: 4.9, hardDay: 1, heart: { max: 194, rest: 44 } },
+    leah: { speed: 3.45, hardDay: 2, heart: { max: 187, rest: 54 } },
+    noah: { speed: 3.8, hardDay: 1 },
+}
+
+/** Enough to show a year, with the months before it that the first estimates need. */
+const historyDays = 72 * 7
+/** Meters of work above critical speed, which sets how much faster short efforts are. */
+const anaerobicM = 150
+
+const weekdayOf = (day: string) => (new Date(day).getUTCDay() + 6) % 7
+/** 0 at the start of the history and 1 today. */
+const progressed = (today: string, day: string) => 1 - (Date.parse(today) - Date.parse(day)) / 86_400_000 / historyDays
+
+/** Stands in for the analysis of a recording, which would be slow to generate for every week of history. */
+function row(activity: NormalizedActivity, today: string): Row {
+    const { speed: criticalSpeed, hardDay, heart } = fitness[activity.athleteId]
+    const { sport, durationSec, distanceM, avgHr, elevationGainM } = activity
+    const day = localDay(activity)
+    const done = progressed(today, day)
+    const effort = sport === 'road_run' || sport === 'track_run'
+    const hard = effort && (sport === 'track_run' || weekdayOf(day) === hardDay)
+    const speed = distanceM ? distanceM / durationSec : 0
+    const analysis: WorkoutAnalysis = {
+        version: analysisVersion, best: {}, bestHr: {}, bestPower: {}, hr: [], missing: heart ? [] : ['hr'],
+    }
+    const at = (share: number) => Math.round(heart!.rest + share * (heart!.max - heart!.rest))
+
+    if (heart && avgHr !== undefined) {
+        const spread = !effort ? [[avgHr - 8, .25], [avgHr, .5], [avgHr + 8, .25]]
+            : (hard ? [[.6, .35], [.74, .2], [.82, .3], [.9, .15]] : [[.55, .2], [.66, .3], [.71, .35], [.75, .15]])
+                .map(([share, part]) => [at(share), part])
+        analysis.hr = spread.map(([bpm, part]) => [bpm, durationSec * part, durationSec * part * speed])
+        analysis.peakHr = hard ? heart.max : activity.maxHr ?? avgHr + 15
+    }
+    if (effort && speed) {
+        for (const window of bestWindows.filter(t => t < durationSec)) {
+            analysis.best[window] = hard ? criticalSpeed * (.93 + .07 * done) + anaerobicM / window : speed * 1.02
+            if (analysis.hr.length) analysis.bestHr[window] = at(hard ? .85 : .7)
+        }
+        if (!hard && avgHr !== undefined && durationSec >= 1200) {
+            analysis.efficiency = speed * 60 / avgHr
+            if (durationSec >= 2700) analysis.decoupling = 6.5 - 3 * done + (durationSec % 7) / 10
+        }
+    }
+    return { day, sport, durationSec, distanceM, avgHr, elevationGainM, analysis }
+}
+
+/** The weeks before the dashboard's four, repeating its schedule with less volume the further back. */
+function history(today: string, athleteId: string): NormalizedActivity[] {
+    const { hardDay, heart } = fitness[athleteId]
+    const random = seeded(athletes.findIndex(athlete => athlete.id === athleteId) + 211)
+    const source = athletes.find(athlete => athlete.id === athleteId)!.source
+    const plans = [0, 1, 2, 3].map(schedule)
+    const records: NormalizedActivity[] = []
+    const end = monday(shift(today, -27))
+    for (let day = monday(shift(today, 1 - historyDays)), age = 0; day < end; day = shift(day, 1), age++) {
+        const done = progressed(today, day)
+        const sessions = plans[Math.floor(age / 7) % 4][athleteId][weekdayOf(day)]
+        for (const [index, [sport, plannedM]] of sessions.entries()) {
+            const distanceM = sport === 'strength' || !plannedM ? undefined
+                : Math.round(plannedM * (.75 + .25 * done)) + random(401) - 200
+            const pace = sport === 'road_run' ? roadPace[athleteId] : sport === 'strength' ? 0 : paceSecPerKm[sport]
+            const hard = weekdayOf(day) === hardDay
+            const share = (hard ? .74 : .68) + .03 * (1 - done)
+            records.push({
+                id: `${athleteId}-${day}-${index}`, athleteId, source, sport,
+                startTimeUtc: day + 'T12:00:00.000Z', tzOffsetMinutes: -300, distanceM,
+                durationSec: distanceM === undefined ? (30 + random(25)) * 60
+                    : Math.round(distanceM / 1_000 * pace * (1.06 - .06 * done) * (.98 + random(5) / 100)),
+                avgHr: heart && Math.round(heart.rest + share * (heart.max - heart.rest)) + random(5) - 2,
+                elevationGainM: sport === 'trail_run' || sport === 'ocr' || sport === 'hiking' ? 265 + random(360)
+                    : sport === 'road_run' ? 27 + random(91) : undefined,
+            })
+        }
+    }
+    return records
+}
+
+function healthDays(today: string, athleteId: string) {
+    const { heart } = fitness[athleteId]
+    if (!heart) return []
+    const random = seeded(athletes.findIndex(athlete => athlete.id === athleteId) + 353)
+    return Array.from({ length: historyDays }, (_, index) => {
+        const day = shift(today, index + 1 - historyDays)
+        const done = progressed(today, day)
+        return {
+            day,
+            restingHr: Math.round(heart.rest + 4 * (1 - done)) + random(3) - 1,
+            hrvMs: Math.round(72 - 9 * (1 - done)) + random(15) - 7,
+            // One athlete's watch reports VO2max, so both badges can be seen.
+            ...(athleteId === 'leah' && index % 7 === 0 ? { vo2Max: Math.round((44 + 3 * done) * 10) / 10 } : {}),
+        }
+    })
+}
+
+/** A base phase that ended some months ago, then the sixteen weeks up to race day. */
+function blocks(today: string, goal: Goal) {
+    const race = goal.date!
+    return [
+        { id: `${goal.athleteId}-base`, name: 'Base', start: shift(today, -300), end: shift(today, -133) },
+        { id: `${goal.athleteId}-build`, name: `${goal.event} build`, start: shift(race, -111), end: race },
+    ]
+}
+
+/** Sample trends for one athlete, estimated the same way the server estimates them. */
+export function mockProgress(today: string, athleteId: string): Progress {
+    const goal = goals(today).find(item => item.athleteId === athleteId)
+    if (!goal) throw Error('Unknown athlete')
+    const recent = activities(today).filter(activity => activity.athleteId === athleteId)
+    const { event, date, target, weeklyDistanceM } = goal
+    return buildProgress({
+        athleteId, today, discipline: 'run',
+        rows: [...history(today, athleteId), ...recent].map(activity => row(activity, today)),
+        health: healthDays(today, athleteId),
+        goal: { event, date, target, weeklyDistanceM },
+        blocks: blocks(today, goal),
+    })
+}
+
+/** Seconds between samples, short enough that none of them reads as a recording gap. */
+const sampleSec = 5
+
+/** A made-up recording that matches the summary of a workout the adapter has loaded. */
+export function mockStreams(activityId: string): StreamSample[] {
+    const activity = recorded.get(activityId)
+    if (!activity) return []
+    const { sport, durationSec, distanceM, avgHr, maxHr, laps, elevationGainM, avgCadence } = activity
+    const running = isRun(sport)
+    const hills = 3
+    const count = Math.ceil(durationSec / sampleSec)
+    return Array.from({ length: count + 1 }, (_, index) => {
+        const elapsedSec = Math.min(durationSec, index * sampleSec)
+        const done = elapsedSec / durationSec
+        const wave = Math.sin(done * 16 * Math.PI)
+        const sample: StreamSample = { elapsedSec }
+        if (avgHr !== undefined) {
+            const value = avgHr - 18 * Math.exp(-elapsedSec / 180) + 8 * (done - .4) + 2 * wave
+            sample.hr = Math.round(Math.min(maxHr ?? value, value))
+        }
+        if (distanceM !== undefined) {
+            let end = 0
+            const lap = laps?.find(item => (end += item.durationSec) >= elapsedSec)
+            sample.speedMps = lap ? lap.distanceM / lap.durationSec : distanceM / durationSec * (1 + .04 * wave)
+        }
+        if (elevationGainM !== undefined) {
+            sample.altitudeM = 120 + elevationGainM / hills / 2 * (1 - Math.cos(done * hills * 2 * Math.PI))
+        }
+        if (running) {
+            // Form loosens a little over the run.
+            sample.cadence = Math.round((avgCadence ?? 172) + 3 - 6 * done + wave)
+            sample.contactMs = Math.round(232 + 16 * done - 2 * wave)
+            sample.verticalOscillationMm = Math.round(82 + 8 * done + wave)
+        }
+        return sample
+    })
+}
+
+/** Sample data has no routes, so a workout of the same sport and about the same length stands in. */
+export function mockSimilar(activityId: string): string[] {
+    const own = recorded.get(activityId)
+    if (!own?.distanceM) return []
+    return [...recorded.values()]
+        .filter(other => other.id !== own.id && other.athleteId === own.athleteId && other.sport === own.sport
+            && Math.abs(other.distanceM! - own.distanceM!) <= .1 * own.distanceM!)
+        .sort((a, b) => Date.parse(b.startTimeUtc) - Date.parse(a.startTimeUtc))
+        .map(other => other.id)
 }
 
 /** The mock exercises the same validation boundary as future imported summaries. */

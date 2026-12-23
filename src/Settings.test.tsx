@@ -1,13 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { Dashboard } from './App'
 import { squareCrop, type Account } from './account'
-import { GoalPanel, GroupSharing, GroupsPanel, ManagePanel, parseTab, PreferencesPanel, ProfilePanel, SettingsTabs } from './Settings'
+import { Blocks, offeredBlock } from './Blocks'
+import { SettingsConflict } from './client'
+import { failureMessage, goalBody, GoalPanel, prefillDistance, GroupSharing, GroupsPanel, ManagePanel, parseTab, PreferencesPanel, ProfilePanel, SettingsTabs } from './Settings'
 
 const account: Account = {
     profile:{displayName:'Ana',fullName:'Ana Maria Lopez',photo:null},
     preferences:{unit:'mi',theme:'dark'}, goal:{weeklyDistanceM:16093.44,event:'City 10K',date:'2030-05-01',target:'45:00'},
-    admin:false,
+    admin:false, blocks:[],
     groups:[{id:'g',name:'Hill crew',shared:false,members:[
         {id:'athlete-ana',displayName:'Ana',fullName:'Ana Maria Lopez',photo:null,you:true},
         {id:'athlete-bo',displayName:'Bo',fullName:'Bo Diaz',photo:'/api/photos/bo',you:false}]}],
@@ -93,4 +95,91 @@ it('offers Settings from the dashboard and asks a new member to set up a profile
     expect(view('Athlete')).toContain('aria-label="Settings"')
     expect(view('Athlete')).toContain('Set up your profile')
     expect(view('Ana')).not.toContain('Set up your profile')
+})
+
+const marathon = {weeklyDistanceM:80_000,event:'Marathon',date:'2027-04-11',target:'3:10'}
+const training:Account = {...account, preferences:{unit:'km',theme:'dark'}, goal:marathon}
+
+const now = '2026-12-23'
+
+it('offers 16 weeks ending on race day and saves nothing until accepted', () => {
+    const spy = vi.fn(run)
+    const html = renderToStaticMarkup(<Blocks account={training} run={spy} today={now}/>)
+    expect(offeredBlock(marathon,[],now)).toEqual({name:'Marathon',start:'2026-12-21',end:'2027-04-11'})
+    expect(html).toContain('value="2026-12-21"')
+    expect(html).toContain('value="2027-04-11"')
+    expect(html).toContain('16 weeks')
+    expect(html).toContain('Add this block')
+    expect(spy).not.toHaveBeenCalled()
+})
+
+it('offers no block without a race date or when one already ends on race day', () => {
+    const blocks = [{id:'b',name:'Spring',start:'2027-01-04',end:'2027-04-11'}]
+    expect(offeredBlock(marathon,blocks,now)).toBeUndefined()
+    expect(offeredBlock({weeklyDistanceM:80_000},[],now)).toBeUndefined()
+    expect(offeredBlock(null,[],now)).toBeUndefined()
+    expect(renderToStaticMarkup(<Blocks account={{...training,blocks}} run={run} today={now}/>)).not.toContain('Add this block')
+})
+
+it('offers no block once race day has passed', () => {
+    expect(offeredBlock(marathon,[],'2027-04-11')).toBeDefined()
+    expect(offeredBlock(marathon,[],'2027-04-12')).toBeUndefined()
+    expect(renderToStaticMarkup(<Blocks account={training} run={run} today="2027-04-12"/>)).not.toContain('Add this block')
+})
+
+it('offers no block over weeks another block already covers', () => {
+    const covering = (start:string,end:string) => offeredBlock(marathon,[{id:'b',name:'B',start,end}],now)
+    expect(covering('2026-11-01','2026-12-21')).toBeUndefined()
+    expect(covering('2027-02-01','2027-03-01')).toBeUndefined()
+    expect(covering('2027-04-11','2027-05-01')).toBeUndefined()
+    expect(covering('2026-11-01','2026-12-20')).toBeDefined()
+    expect(covering('2027-04-12','2027-05-01')).toBeDefined()
+})
+
+it('lists blocks with edit and delete', () => {
+    const blocks = [{id:'block-1',name:'Base',start:'2026-06-01',end:'2026-08-30'}]
+    const html = renderToStaticMarkup(<Blocks account={{...training,blocks}} run={run}/>)
+    expect(html).toContain('Jun 1, 2026')
+    expect(html).toContain('Aug 30, 2026')
+    expect(html).toContain('<summary aria-label="Edit Base">Edit</summary>')
+    expect(html).toContain('value="2026-06-01"')
+    expect(html).toContain('aria-label="Delete Base"')
+    expect(html).toContain('Add a block')
+    expect(visible(html)).not.toContain('block-1')
+})
+
+it('stops offering new blocks at the limit', () => {
+    const blocks = Array.from({length:50},(_,i) => ({id:'b'+i,name:'Block '+i,start:'2020-01-01',end:'2020-01-01'}))
+    const html = renderToStaticMarkup(<Blocks account={{...training,blocks}} run={run}/>)
+    expect(html).toContain('50 blocks')
+    expect(html).not.toContain('Add a block')
+    expect(html).not.toContain('Add this block')
+})
+
+it('says why a block was refused', () => {
+    expect(failureMessage('blocks',new SettingsConflict(),'Failed.')).toBe('Blocks cannot overlap. Change the dates.')
+    expect(failureMessage('blocks/b',new SettingsConflict(),'Failed.')).toBe('Blocks cannot overlap. Change the dates.')
+    expect(failureMessage('blocks',Error(),'Failed.')).toBe('Failed.')
+    expect(failureMessage('admin/invite/cancel',new SettingsConflict(),'Failed.')).toBe('That person has already signed in.')
+})
+
+it('prefills the distance of a recognised race and leaves obstacle races blank', () => {
+    const shown = (goal:Account['goal']) => renderToStaticMarkup(<GoalPanel account={{...training,goal}} run={run}/>)
+        .match(/<input[^>]*name="distance"[^>]*>/)![0]
+    expect(shown(marathon)).toContain('value="42195"')
+    expect(shown({...marathon,event:'Spartan Beast'})).toContain('value=""')
+    expect(shown({...marathon,raceDistanceM:42000})).toContain('value="42000"')
+    expect(prefillDistance('Marathon','','')).toBe('42195')
+    expect(prefillDistance('1500 m','42195','Marathon')).toBe('1500')
+    expect(prefillDistance('Spartan','42195','Marathon')).toBe('')
+    expect(prefillDistance('Marathon','30000','City run')).toBe('30000')
+})
+
+it('keeps the race distance when saving a goal', () => {
+    const goal = {...marathon,raceDistanceM:42000}
+    const fields = {weekly:'90',event:'Marathon',date:'2027-04-11',target:'3:10',distance:'42000'}
+    expect(goalBody(fields,goal,'km')).toEqual({weeklyDistanceM:90_000,
+        race:{event:'Marathon',date:'2027-04-11',target:'3:10',raceDistanceM:42000}})
+    expect(goalBody({...fields,distance:''},goal,'km').race).not.toHaveProperty('raceDistanceM')
+    expect(goalBody({weekly:'80',event:'',date:'',target:'',distance:''},goal,'km').race).toBeUndefined()
 })

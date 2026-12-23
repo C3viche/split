@@ -33,3 +33,15 @@ Existing memberships keep sharing and existing goals move to the member. Every l
 Inviting from Settings → Manage members creates the Split profile only. Add the address to the Access policy by hand. After removing someone or cancelling an invitation, remove the address there too.
 
 Profile pictures live in the same private R2 bucket as workout detail. Replaced, removed and deleted-account pictures are queued in `cleanup` and removed by the scheduled run.
+
+## Trends and history
+
+`migrations/0006_trends.sql` adds the `analysis`, `blocks`, `history` and `waiting` tables. Apply it **before** merging, the same way as `0005_profiles.sql` above, after confirming that it is the only pending migration. It is additive, so the previously deployed Worker keeps working. The new Worker cannot save a recording without it.
+
+Recordings stored before this release are analysed by the scheduled run, ten at a time, newest first. Older GPX uploads have no speed and stay blank for pace analysis until the file is uploaded again.
+
+Deploy the Garmin personal Worker after the dashboard. It reads no older history, and leaves out the treadmill flag, until the dashboard offers history, so the order only affects when those start.
+
+Running cadence read from recordings before this release is half the real value: FIT counts strides, Split shows steps. After both Workers are deployed, choose **Recheck last 30 days** on each Garmin connection. The history import downloads older Garmin workouts again, which corrects them. Upload a FIT file again to correct it. COROS recordings are not downloaded again. The scheduled backfill corrects them, and any other run saved before this release, the first time it analyses it: ten every 30 minutes.
+
+`migrations/0007_miles.sql` makes miles the default unit and switches every existing member to miles. Anyone who wants kilometres changes it under Settings → Preferences. Apply it together with `0006_trends.sql`.

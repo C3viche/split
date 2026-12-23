@@ -1,11 +1,18 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/inter'
 import { loadDashboard } from './client'
 import { Dashboard } from './App'
 import './theme.css'
 
 const APP_NAME = 'Split'
 document.title = APP_NAME
+
+/** Before preferences load, loading and error states follow the device theme. */
+function Status({children}:{children:ReactNode}) {
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches
+    return <div className="dashboard" data-theme={dark ? 'dark' : 'light'}>{children}</div>
+}
 
 function App() {
     const [view,setView] = useState<Awaited<ReturnType<typeof loadDashboard>>>()
@@ -50,10 +57,10 @@ function App() {
             window.removeEventListener('pageshow',refresh)
         }
     },[group])
-    if (failed) return <div className="empty" role="alert">Unable to load training data. Check your access.
+    if (failed) return <Status><div className="empty" role="alert">Unable to load training data. Check your access.
         <button className="text-btn" onClick={()=>location.reload()}>Sign in again</button>
-    </div>
-    if (!view) return <div className="empty" role="status">Loading training data…</div>
+    </div></Status>
+    if (!view) return <Status><div className="empty" role="status">Loading training data…</div></Status>
     return <Dashboard chooseGroup={setGroup} key={view.data.viewerId} name={APP_NAME} {...view}/>
 }
 

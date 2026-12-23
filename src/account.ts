@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { BlockSchema } from './analysis/progress'
 import { PreferencesSchema } from './data'
 
 const photo = z.string().startsWith('/api/photos/').nullable()
@@ -7,7 +8,8 @@ const account = z.object({
     profile:z.object({displayName:z.string(),fullName:z.string().nullable(),photo}),
     preferences:PreferencesSchema,
     goal:z.object({weeklyDistanceM:z.number(),event:z.string().optional(),date:z.string().optional(),
-        target:z.string().optional()}).nullable(),
+        target:z.string().optional(),raceDistanceM:z.number().optional()}).nullable(),
+    blocks:z.array(BlockSchema),
     groups:z.array(z.object({id:z.string(),name:z.string(),shared:z.boolean(),members:z.array(member)})),
     admin:z.boolean(),
     people:z.array(z.object({id:z.string(),displayName:z.string(),email:z.string(),pending:z.boolean(),

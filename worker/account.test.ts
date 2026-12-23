@@ -84,10 +84,14 @@ describe('profile', () => {
         expect((await dashboard('mia')).data.goals).toEqual([])
     })
     it('persists distance unit and theme per member', async () => {
-        expect((await account()).preferences).toEqual({unit:'km',theme:'system'})
-        expect((await post('preferences',{unit:'mi',theme:'dark'})).status).toBe(200)
-        expect((await dashboard('mia')).preferences).toEqual({unit:'mi',theme:'dark'})
-        expect((await account('eli')).preferences).toEqual({unit:'km',theme:'system'})
+        expect((await account()).preferences).toEqual({unit:'mi',theme:'system'})
+        expect((await post('preferences',{unit:'km',theme:'dark'})).status).toBe(200)
+        expect((await dashboard('mia')).preferences).toEqual({unit:'km',theme:'dark'})
+        expect((await account('eli')).preferences).toEqual({unit:'mi',theme:'system'})
+        // Invitations insert no unit, so the database supplies it.
+        await DB.prepare("INSERT INTO users(athlete_id,email,role) VALUES('new','new@example.org','member')").run()
+        expect(await DB.prepare("SELECT unit FROM users WHERE athlete_id='new'").first('unit')).toBe('mi')
+        await DB.prepare("DELETE FROM users WHERE athlete_id='new'").run()
         expect((await post('preferences',{unit:'yards',theme:'dark'})).status).toBe(400)
     })
 })
