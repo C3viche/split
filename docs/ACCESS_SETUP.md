@@ -48,6 +48,16 @@ npx wrangler d1 execute DB --remote --env production --config wrangler.release.j
 
 Run each seed once. For later invitations, use a fresh private input file and explicitly select unused profiles in matching order, for example `node scripts/seed.mjs eli zoe < .private/invites.txt`. Add those addresses to the Access allowlist too. M4 also accepts new UUID profile IDs. Never reassign a previously used profile without reviewing retained data. It refuses to overwrite a seed file and conflicts abort the membership insert. Protect and dispose of local invite files after verification. Never run `seeds/local.sql` on a remote database. Keep actual D1 IDs out of the checked-in placeholder config. The Wrangler commands above use the generated, ignored release config. M4 CI validates its inputs directly in `cloudflare.config.ts`. Review the target account, UUID and AUD again before merge.
 
+### Invite one athlete to an existing production dashboard
+
+Add the athlete's exact email to the **Invited athletes** Cloudflare Access policy. Then run the roster script from the repository with the project dependencies installed and both `gh` and the Cloudflare CLI signed in.
+
+```sh
+node scripts/invite-athlete.mjs
+```
+
+Enter the same email at the prompt. The script checks that GitHub's production database matches the active dashboard, then creates and verifies a private member profile with a fresh ID and route and health sharing disabled. Existing profiles keep their settings. After both steps, the athlete can sign in using their email PIN.
+
 ## 4. Verify before inviting anyone
 
 1. In a fresh private window, confirm the root and `/api/health` require Access. An unlisted email must not receive a PIN. An Access identity without membership must receive 403 from the Worker. A valid member should see only their own fictional workouts initially. The public M2 dashboard instructions no longer apply.
