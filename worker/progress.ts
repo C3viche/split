@@ -21,8 +21,8 @@ async function workouts(db:D1Database, owner:string, from:string, to:string):Pro
         ORDER BY a.start,a.id`).bind(owner,from,to)
         .all<{day:string,sport:Sport,summary:string,analysis:string|null}>()
     return results.map(({day,sport,summary,analysis}) => {
-        const {durationSec,distanceM,avgHr,treadmill} = JSON.parse(summary) as NormalizedActivity
-        return {day,sport,durationSec,distanceM,avgHr,treadmill,
+        const {durationSec,distanceM,elevationGainM,avgHr,treadmill} = JSON.parse(summary) as NormalizedActivity
+        return {day,sport,durationSec,distanceM,elevationGainM,avgHr,treadmill,
             ...(analysis ? {analysis:JSON.parse(analysis) as Row['analysis']} : {})}
     })
 }

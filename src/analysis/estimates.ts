@@ -8,6 +8,7 @@ export interface Row {
     sport: Sport
     durationSec: number
     distanceM?: number
+    elevationGainM?: number
     avgHr?: number
     treadmill?: boolean
     analysis?: WorkoutAnalysis

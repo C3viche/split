@@ -17,7 +17,7 @@ export type Block = z.infer<typeof BlockSchema>
 
 /** Speeds are m/s. `distanceM` covers the discipline; duration, load and zones cover every sport. */
 const WeekSchema = z.object({
-    week: z.iso.date(), distanceM: value, durationSec: z.number(), load: value, unknownLoad: z.int(),
+    week: z.iso.date(), distanceM: value, elevationM: value, durationSec: z.number(), load: value, unknownLoad: z.int(),
     zones: z.array(z.number()).length(6).nullable(), threshold: value, thresholdLow: value, thresholdHigh: value,
     thresholdHrLow: value, thresholdHrHigh: value, lt1: value, lt1Hr: value, vo2max: value, vo2Source: z.enum(['DEVICE', 'EST']).nullable(),
     predictionSec: value, efficiency: value, decoupling: value,
@@ -88,6 +88,7 @@ function weekOf(context: Context, week: string, today: string): Week {
     const all = rows.filter(inWeek)
     const mine = own.filter(inWeek)
     const distances = mine.flatMap(row => row.distanceM ?? [])
+    const climbs = mine.flatMap(row => row.elevationGainM ?? [])
     // A week is a true zero only once the athlete has started recording what it counts.
     const started = (list: Iterable<Row>) => [...list].some(row => row.day <= asOf)
     const known = all.flatMap(row => loads.get(row) ?? [])
@@ -107,6 +108,8 @@ function weekOf(context: Context, week: string, today: string): Week {
     return {
         week,
         distanceM: distances.length ? sum(distances) : !mine.length && started(own) ? 0 : null,
+        // A rest week climbed nothing; a workout without elevation leaves it unknown.
+        elevationM: climbs.length ? sum(climbs) : !mine.length && started(own) ? 0 : null,
         durationSec: sum(all.map(row => row.durationSec)),
         load: known.length ? sum(known) : !all.length && started(loads.keys()) ? 0 : null,
         unknownLoad: all.length - known.length,

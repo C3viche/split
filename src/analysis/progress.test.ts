@@ -217,3 +217,10 @@ describe('range', () => {
         expect(build({blocks})).toMatchObject({athleteId: 'mia', discipline: 'run', today, blocks})
     })
 })
+
+test('weekly climbing is the discipline\'s elevation gain, unknown rather than zero when unrecorded', () => {
+    const climbed = build({rows: [row(1, null, {elevationGainM: 120}), row(1, null, {elevationGainM: 80}),
+        row(1, null, {sport: 'cycling', elevationGainM: 900})]})
+    expect(climbed.weeks.at(-1)!.elevationM).toBe(200)
+    expect(build({rows: [row(1, null)]}).weeks.at(-1)!.elevationM).toBeNull()
+})
