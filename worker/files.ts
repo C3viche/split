@@ -3,6 +3,7 @@ import {SaxesParser} from 'saxes'
 import { z } from 'zod'
 import { fingerprint,itemSchema,type Item } from './store'
 import type { Sport } from '../src/data'
+import { isRun } from '../src/metrics'
 
 export const maxFile=10*1024*1024
 export async function bounded(message:Request|Response,max:number){
@@ -67,7 +68,9 @@ export function decodeFit(bytes:Uint8Array,upstream:string,zone:string|number):I
         const records=(messages.recordMesgs??[]).filter(r=>inRange(r.timestamp))
         const sport=sportOf([s.sport,s.subSport].join(' '))
         const speed=s.enhancedAvgSpeed??s.avgSpeed
-        return itemSchema.parse({upstream,session:sessions.length>1?i+1:0,sport,durationSec,
+        // An indoor or virtual ride has real power, so only runs are marked.
+        const treadmill=isRun(sport)&&['treadmill','indoorRunning','virtualActivity'].includes(String(s.subSport))
+        return itemSchema.parse({upstream,session:sessions.length>1?i+1:0,sport,durationSec,treadmill:treadmill||undefined,
             startTimeUtc:new Date(start).toISOString(),tzOffsetMinutes:offset(start,zone),
             elapsedSec:s.totalElapsedTime,distanceM:s.totalDistance,elevationGainM:s.totalAscent,
             elevationLossM:s.totalDescent,avgHr:s.avgHeartRate||undefined,maxHr:s.maxHeartRate||undefined,
@@ -84,7 +87,7 @@ export function decodeFit(bytes:Uint8Array,upstream:string,zone:string|number):I
     })
 }
 
-type Point={lat:number,lng:number,time:number,alt?:number}
+type Point={lat:number,lng:number,time:number,alt?:number,speed?:number}
 function length(a:Point,b:Point){
     const r=Math.PI/180
     return 12742000*Math.asin(Math.sqrt(Math.min(1,Math.sin((a.lat-b.lat)*r/2)**2+
@@ -118,7 +121,11 @@ function gpx(bytes:Uint8Array,upstream:string,zone:string){
         if(point&&path.endsWith('trkpt/ele'))point.alt=z.number().parse(Number(text))
         if(point&&tag.local==='trkpt'){
             if(!Number.isFinite(point.time)||point.time<=(points.at(-1)?.time??0)||points.length>=60000)throw Error('Invalid timing')
-            if(previous)distanceM+=length(point,previous)
+            if(previous){
+                const step=length(point,previous)
+                distanceM+=step
+                point.speed=Math.round(step*1e5/(point.time-previous.time))/100
+            }
             points.push(point)
             previous=point
             point=undefined
@@ -132,7 +139,7 @@ function gpx(bytes:Uint8Array,upstream:string,zone:string){
     return itemSchema.parse({upstream,sport:sportOf(type),startTimeUtc:new Date(start).toISOString(),
         tzOffsetMinutes:offset(start,zone),distanceM,durationSec:(points.at(-1)!.time-start)/1000,
         route:segments===1?points.map(({lat,lng})=>({lat,lng})):undefined,
-        streams:points.filter(p=>p.alt!=null).map(p=>({altitudeM:p.alt,elapsedSec:(p.time-start)/1000}))})
+        streams:points.map(p=>({elapsedSec:(p.time-start)/1000,speedMps:p.speed,altitudeM:p.alt}))})
 }
 
 export async function parseFile(bytes:Uint8Array,name:string,zone:string){

@@ -1,15 +1,15 @@
 import {Encoder} from '@garmin/fitsdk'
 import {it,expect} from 'vitest'
-import {database,metadata,allow} from './fixture'
+import {database,bucket,metadata,allow} from './fixture'
 import {createApp} from './app'
 import {parseFile} from './files'
 
 const xml='<gpx><trk><type>running</type><trkseg><trkpt lat="10" lon="1"><time>2026-04-01T01:00:00Z</time></trkpt><trkpt lat="10" lon="1.001"><time>2026-04-01T01:01:00Z</time></trkpt></trkseg></trk></gpx>'
-const DB=await database()
+const DB=await database(),STREAMS=await bucket()
 const app=createApp(metadata,async()=>'mia@example.org')
 function upload(body:FormData,extra={}){
     return app.request('https://example.org/api/activities/upload',{method:'POST',body,headers:{
-        origin:'https://example.org','x-split-viewer':'mia',...extra}},{DB,AUTH_LIMIT:allow})
+        origin:'https://example.org','x-split-viewer':'mia',...extra}},{DB,STREAMS,AUTH_LIMIT:allow})
 }
 it('accepts timed GPX once and checks actual size, type and origin',async()=>{
     const body=new FormData()

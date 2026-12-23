@@ -1,0 +1,150 @@
+import { describe, expect, test } from 'vitest'
+import { criticalSpeed, lt1, maxHr, parseTarget, predictSeconds, trimp, vo2maxEstimate, zoneSeconds, type Row } from './estimates'
+import { profiles, vdot } from './sports'
+import type { WorkoutAnalysis } from './workout'
+
+const run = profiles.run
+const today = '2026-12-20'
+
+function row(analysis: Partial<WorkoutAnalysis> = {}, fields: Partial<Row> = {}): Row {
+    return {
+        day: today, sport: 'road_run', durationSec: 3600,
+        analysis: {version: 1, best: {}, bestPower: {}, hr: [], missing: [], ...analysis}, ...fields,
+    }
+}
+
+/** Best speeds that lie on distance = 4 t + 200. */
+const onLine = (...windows: number[]) => ({best: Object.fromEntries(windows.map(t => [t, (4 * t + 200) / t]))})
+
+describe('max heart rate', () => {
+    test('is the highest peak of the past year over every sport', () => {
+        const rows = [row({peakHr: 180}), row({peakHr: 188}, {sport: 'cycling'}),
+            row({peakHr: 199}, {day: '2025-12-20'}), row({peakHr: 210}, {day: '2026-12-21'})]
+        expect(maxHr(rows, today)).toBe(188)
+    })
+
+    test('is unknown without heart rate', () => {
+        expect(maxHr([row(), {day: today, sport: 'road_run', durationSec: 60}], today)).toBeUndefined()
+    })
+})
+
+describe('critical speed', () => {
+    test('is the slope of distance over time', () => {
+        expect(criticalSpeed([row(onLine(180, 600)), row(onLine(1200))], today, run)).toBeCloseTo(4)
+    })
+
+    test('needs two workouts and three durations', () => {
+        expect(criticalSpeed([row(onLine(180, 600, 1200))], today, run)).toBeUndefined()
+        expect(criticalSpeed([row(onLine(180)), row(onLine(600))], today, run)).toBeUndefined()
+    })
+
+    test('ignores windows outside three to thirty minutes', () => {
+        const rows = [row({best: {60: 9, ...onLine(180, 600).best}}), row({best: {...onLine(1200).best, 3600: 1}})]
+        expect(criticalSpeed(rows, today, run)).toBeCloseTo(4)
+    })
+
+    test('accepts equal speeds and rejects a fit that rises with duration', () => {
+        const equal = [row({best: {180: 3.3, 300: 3.3}}), row({best: {600: 3.3}})]
+        expect(criticalSpeed(equal, today, run)).toBeCloseTo(3.3)
+        const rising = [row({best: {180: 2, 300: 3}}), row({best: {600: 4}})]
+        expect(criticalSpeed(rising, today, run)).toBeUndefined()
+    })
+
+    test('uses only recent outdoor efforts of the discipline', () => {
+        const short = row(onLine(180, 600))
+        for (const other of [
+            row(onLine(1200), {day: '2026-09-21'}),
+            row(onLine(1200), {sport: 'trail_run'}),
+            row(onLine(1200), {treadmill: true}),
+            row(onLine(1200), {sport: 'cycling'}),
+        ]) expect(criticalSpeed([short, other], today, run)).toBeUndefined()
+        expect(criticalSpeed([short, row(onLine(1200), {day: '2026-09-22'})], today, run)).toBeCloseTo(4)
+    })
+
+    test('is blank for a discipline without a threshold formula', () => {
+        const rides = [row(onLine(180, 600), {sport: 'cycling'}), row(onLine(1200), {sport: 'cycling'})]
+        expect(criticalSpeed(rides, today, profiles.ride)).toBeUndefined()
+    })
+})
+
+describe('estimated VO2max', () => {
+    test('is the highest over efforts of five minutes or more', () => {
+        const rows = [row({best: {180: 6, 300: 4.5}}), row({best: {1200: 4.4}})]
+        expect(vo2maxEstimate(rows, today, run)).toBeCloseTo(Math.max(vdot(4.5, 300), vdot(4.4, 1200)))
+        expect(vo2maxEstimate([row({best: {180: 6}})], today, run)).toBeUndefined()
+        expect(vo2maxEstimate(rows, today, profiles.ride)).toBeUndefined()
+    })
+})
+
+describe('first threshold', () => {
+    test('is the pace at about 78 percent of max heart rate', () => {
+        // 78% of 190 is 148.
+        const rows = [row({hr: [[144, 900, 9000], [145, 300, 900], [151, 300, 1200], [152, 900, 9000]]})]
+        expect(lt1(rows, today, 190, run)).toEqual({hr: 148, speed: 3.5})
+    })
+
+    test('skips time that had no speed', () => {
+        const rows = [row({hr: [[147, 500, 1500], [148, 5000, 0], [149, 100, 300]]})]
+        expect(lt1(rows, today, 190, run)).toEqual({hr: 148, speed: 3})
+    })
+
+    test('needs ten minutes of moving time at that heart rate', () => {
+        expect(lt1([row({hr: [[148, 599, 1800], [149, 5000, 0]]})], today, 190, run)).toBeUndefined()
+    })
+
+    test('leaves out other disciplines, trails and treadmills', () => {
+        const hr: WorkoutAnalysis['hr'] = [[148, 900, 2700]]
+        const rows = [row({hr}, {sport: 'cycling'}), row({hr}, {sport: 'trail_run'}), row({hr}, {treadmill: true})]
+        expect(lt1(rows, today, 190, run)).toBeUndefined()
+        expect(lt1([row({hr}, {sport: 'cycling'})], today, 190, profiles.ride)).toBeUndefined()
+    })
+})
+
+describe('zones and load', () => {
+    test('a bin belongs to the zone whose lower bound it reaches', () => {
+        const bins: WorkoutAnalysis['hr'] = [[119, 1, 0], [120, 2, 0], [139, 4, 0], [140, 8, 0],
+            [160, 16, 0], [174, 32, 0], [186, 64, 0]]
+        expect(zoneSeconds(bins, 200)).toEqual([1, 6, 8, 16, 32, 64])
+    })
+
+    test('load is summed over the bins', () => {
+        expect(trimp(row({hr: [[120, 3600, 0]]}), 180, 60)).toBeCloseTo(50.14, 1)
+    })
+
+    test('load falls back to the average heart rate', () => {
+        expect(trimp(row({}, {avgHr: 120}), 180, 60)).toBeCloseTo(50.14, 1)
+        expect(trimp({day: today, sport: 'strength', durationSec: 3600, avgHr: 120}, 180, 60)).toBeCloseTo(50.14, 1)
+    })
+
+    test('load is unknown without heart rate or a usable range', () => {
+        expect(trimp(row(), 180, 60)).toBeUndefined()
+        expect(trimp(row({hr: [[120, 3600, 0]]}), 60, 60)).toBeUndefined()
+    })
+
+    test('heart rate below rest or above max is clamped', () => {
+        expect(trimp(row({}, {avgHr: 50}), 180, 60)).toBe(0)
+        expect(trimp(row({}, {avgHr: 200}), 180, 60)).toBe(trimp(row({}, {avgHr: 180}), 180, 60))
+    })
+})
+
+describe('race prediction', () => {
+    test('is the Riegel time of the best long effort', () => {
+        const seconds = predictSeconds([row({best: {300: 9, 1200: 4}})], today, 10000, run)!
+        expect(Math.abs(seconds - 2612)).toBeLessThan(2)
+    })
+
+    test('is blank without a suitable effort or formula', () => {
+        expect(predictSeconds([row({best: {300: 4}})], today, 10000, run)).toBeUndefined()
+        expect(predictSeconds([row({best: {1200: 4}}, {day: '2026-09-01'})], today, 10000, run)).toBeUndefined()
+        expect(predictSeconds([row({best: {1200: 8}}, {sport: 'cycling'})], today, 10000, profiles.ride)).toBeUndefined()
+    })
+})
+
+test('a race target is read as a time', () => {
+    const cases: [string, number | undefined, number | undefined][] = [
+        ['3:10:00', undefined, 11400], ['43:00', undefined, 2580], ['4:12', 1500, 252], [' 3:10 ', 42195, 11400],
+        ['1:30', 21097.5, 5400], ['95:00', 21097.5, 5700], ['3:10', undefined, 190], ['top ten', 42195, undefined],
+        ['3:75', undefined, undefined], ['0:00', undefined, undefined], ['3', 42195, undefined],
+    ]
+    for (const [target, distance, seconds] of cases) expect(parseTarget(target, distance), target).toBe(seconds)
+})

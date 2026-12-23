@@ -26,6 +26,7 @@ function normalize(row:unknown){
     const time=utc(a.startTimeGMT)
     // A changed provider shape still fails the run. A workout Split cannot store is skipped.
     return itemSchema.safeParse({upstream:a.activityId,sport:sportOf(a.activityType.typeKey),durationSec:a.duration,
+        treadmill:/treadmill|indoor_running/.test(a.activityType.typeKey)||undefined,
         distanceM:a.distance??undefined,startTimeUtc:new Date(time).toISOString(),tzOffsetMinutes:(utc(a.startTimeLocal)-time)/60000,
         avgHr:a.averageHR||undefined,maxHr:a.maxHR||undefined,avgCadence:a.averageRunningCadenceInStepsPerMinute??undefined,
         avgPaceSecPerKm:a.averageSpeed?1000/a.averageSpeed:undefined,trainingLoad:a.activityTrainingLoad??undefined,

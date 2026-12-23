@@ -37,6 +37,7 @@ export const GoalSchema = z.object({
     event: z.string().min(1).optional(),
     date: z.iso.date().optional(),
     target: z.string().min(1).optional(),
+    raceDistanceM: positive.max(500_000).optional(),
     weeklyDistanceM: positive,
 })
 export type Goal = z.infer<typeof GoalSchema>
@@ -103,6 +104,8 @@ export const NormalizedActivitySchema = z.object({
     athleteId: id,
     source: SourceSchema,
     sport: SportSchema,
+    /** Its speed is a wrist estimate, so no effort is taken from it. */
+    treadmill: z.boolean().optional(),
     startTimeUtc: z.iso.datetime(),
     tzOffsetMinutes: z.int().min(-720).max(840),
     durationSec: positive,

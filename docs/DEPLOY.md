@@ -33,3 +33,11 @@ Existing memberships keep sharing and existing goals move to the member. Every l
 Inviting from Settings → Manage members creates the Split profile only. Add the address to the Access policy by hand. After removing someone or cancelling an invitation, remove the address there too.
 
 Profile pictures live in the same private R2 bucket as workout detail. Replaced, removed and deleted-account pictures are queued in `cleanup` and removed by the scheduled run.
+
+## Trends and history
+
+`migrations/0006_trends.sql` adds the `analysis`, `blocks`, `history` and `waiting` tables. Apply it **before** merging, the same way as `0005_profiles.sql` above, after confirming that it is the only pending migration. It is additive, so the previously deployed Worker keeps working. The new Worker cannot save a recording without it.
+
+Recordings stored before this release are analysed by the scheduled run, ten at a time, newest first. Older GPX uploads have no speed and stay blank for pace analysis until the file is uploaded again.
+
+Deploy the Garmin personal Worker after the dashboard. It sends a treadmill flag that the previous dashboard rejects.
