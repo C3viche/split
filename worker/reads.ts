@@ -3,7 +3,7 @@ import {z} from 'zod'
 import { sameRoute } from '../src/analysis/route'
 import { disciplineOf } from '../src/analysis/sports'
 import { DashboardDataSchema,NormalizedActivitySchema,GoalSchema,type Sport } from '../src/data'
-import {shift} from '../src/metrics'
+import {shift,todayIn} from '../src/metrics'
 import type {ContextEnv} from './app'
 import {accessOf,chosenCategories,project,shareActivity,shareRoute,shareStreams,type Policy} from './privacy'
 import {photoUrl} from './account'
@@ -31,15 +31,23 @@ export async function roster(db:D1Database,viewer:string,group?:string) {
         return {id,name,photo,goal,visibility,policy,access:accessOf(policy,viewer)}
     })
     if(!members.some(x=>x.id===viewer))return null
-    return {members,groups:groups.map(g=>({...g,athleteIds:g.id===selected?members.map(x=>x.id):[viewer]}))}
+    return {members,selected,groups:groups.map(g=>({...g,athleteIds:g.id===selected?members.map(x=>x.id):[viewer]}))}
 }
 
 reads.get('/dashboard',async c=>{
     const viewer=c.var.athleteId, db=c.env.DB
     const scope=await roster(db,viewer,c.req.query('group'))
     if(!scope)return c.json(missing,404)
-    const {groups,members}=scope
-    const today=new Date().toISOString().slice(0,10)
+    const {members}=scope
+    const sharing=await db.prepare(`SELECT count(*) others,
+        (SELECT shared=1 AND visibility!='private' FROM members JOIN athlete_settings ON athlete_id=owner
+            WHERE group_id=?1 AND owner=?2) own
+        FROM members m JOIN athlete_settings s ON s.athlete_id=m.owner
+        WHERE m.group_id=?1 AND m.owner!=?2 AND (m.shared=0 OR s.visibility='private')`)
+        .bind(scope.selected,viewer).first<{others:number,own:number|null}>()
+    // Only how many. A page about training never names someone who keeps theirs private.
+    const groups=scope.groups.map(g=>g.id===scope.selected?{...g,sharing:!!sharing?.own,quiet:sharing?.others??0}:g)
+    const today=todayIn(c.req.header('X-Split-Zone'))
     const args=[JSON.stringify(members.map(m=>m.id)),shift(today,-34),shift(today,1)]
     const clause='owner IN (SELECT value FROM json_each(?)) AND day BETWEEN ? AND ?'
     const {results}=await db.prepare(`SELECT summary FROM activities WHERE pending=0 AND ${clause} ORDER BY start DESC LIMIT 2001`)

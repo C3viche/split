@@ -28,6 +28,18 @@ export function localDay(activity: NormalizedActivity): string {
     return new Date(local).toISOString().slice(0, 10)
 }
 
+/** The time zone of this browser or device. */
+export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+
+/** The date it is now in a time zone, or in UTC when the zone is missing or unknown. */
+export function todayIn(zone: string | undefined, now = new Date()) {
+    const day = (timeZone: string) => Object.fromEntries(new Intl.DateTimeFormat('en-US',
+        {timeZone, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(now).map(part => [part.type, part.value]))
+    let parts = day('UTC')
+    try { if (zone) parts = day(zone) } catch { /* A zone this runtime does not know. */ }
+    return `${parts.year}-${parts.month}-${parts.day}`
+}
+
 export function shift(day: string, days: number): string {
     const date = new Date(day)
     date.setUTCDate(date.getUTCDate() + days)

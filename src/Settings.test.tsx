@@ -6,12 +6,13 @@ import { Blocks, offeredBlock } from './Blocks'
 import { SettingsConflict } from './client'
 import { Formulas } from './Formulas'
 import { MaxHr } from './MaxHr'
-import { failureMessage, goalBody, GoalPanel, prefillDistance, GroupSharing, GroupsPanel, ManagePanel, parseTab, PreferencesPanel, ProfilePanel, SettingsTabs } from './Settings'
+import { failureMessage, goalBody, GoalPanel, GroupSharing, GroupsPanel, lengthUnit, ManagePanel, parseTab, PreferencesPanel, ProfilePanel,
+    remeasured, renamed, SettingsTabs, shownLength } from './Settings'
 
 const account: Account = {
     profile:{displayName:'Ana',fullName:'Ana Maria Lopez',photo:null},
     preferences:{unit:'mi',theme:'dark'}, goal:{weeklyDistanceM:16093.44,event:'City 10K',date:'2030-05-01',target:'45:00'},
-    admin:false, blocks:[], maxHr:{set:null,estimate:null}, formulas:null,
+    visibility:'group', admin:false, blocks:[], maxHr:{set:null,estimate:null}, formulas:null,
     groups:[{id:'g',name:'Hill crew',shared:false,members:[
         {id:'athlete-ana',displayName:'Ana',fullName:'Ana Maria Lopez',photo:null,you:true},
         {id:'athlete-bo',displayName:'Bo',fullName:'Bo Diaz',photo:'/api/photos/bo',you:false}]}],
@@ -20,11 +21,42 @@ const admin: Account = {...account, admin:true,
     people:[{id:'athlete-ana',displayName:'Ana',email:'ana@example.com',pending:false},
         {id:'athlete-bo',displayName:'Bo',email:'bo@example.com',pending:false},
         {id:'athlete-new',displayName:'Athlete',email:'new@example.com',pending:true}],
-    allGroups:[{id:'g',name:'Hill crew',members:['athlete-ana','athlete-bo']}],
+    allGroups:[{id:'g',name:'Hill crew',members:['athlete-ana','athlete-bo'],quiet:[]}],
 }
 const run = async () => true
 // Athlete IDs may appear in markup attributes, never as visible text.
 const visible = (html:string) => html.replace(/<[^>]*>/g,' ')
+
+it('asks about each group only when there are several, or when one was left off', () => {
+    const shown = (visibility:Account['visibility'],...shared:boolean[]) => visible(renderToStaticMarkup(<GroupSharing run={run}
+        account={{...account,visibility,groups:shared.map((on,i) => ({...account.groups[0],id:'g'+i,name:'Crew '+i,shared:on}))}}/>))
+    for (const html of [shown('group',true),shown('summary_only',true),shown('private',true),shown('private',false)]) expect(html).toBe('')
+    expect(shown('group',false)).toContain('Share with Crew 0')
+    expect(shown('group',false)).toContain('No group is switched on')
+    expect(shown('private',true,false)).toContain('still “Only me”')
+    expect(shown('group',true,false)).toContain('Share with Crew 1')
+    for (const html of [shown('group',true,false),shown('private',false,false)])
+        expect(html).not.toMatch(/still “Only me”|No group is switched on/)
+    expect(shown('private')).toContain('not in a group yet')
+})
+
+it('tells the admin who has not signed in or does not share yet', () => {
+    const html = visible(renderToStaticMarkup(<ManagePanel run={run} account={{...admin,
+        allGroups:[{id:'g',name:'Hill crew',members:['athlete-ana','athlete-bo','athlete-new'],quiet:['athlete-bo','athlete-new']}]}}/>))
+    expect(html).toContain('bo@example.com · not sharing yet')
+    expect(html).toContain('new@example.com · has not signed in')
+    expect(html).not.toContain('ana@example.com ·')
+})
+
+it('says how many are missing from a group page, and only there', () => {
+    const page = (group:object) => visible(renderToStaticMarkup(<Dashboard name="Split" demo={false} today="2026-12-23"
+        data={{viewerId:'a',athletes:[{id:'a',name:'Ana',colorIndex:6}],activities:[],goals:[],
+            groups:[{id:'g',name:'Hill crew',athleteIds:['a'],...group}]}}/>))
+    expect(page({sharing:true,quiet:1})).toContain('1 member is not sharing with Hill crew yet.')
+    expect(page({sharing:true,quiet:2})).toContain('2 members are not sharing with Hill crew yet.')
+    expect(page({sharing:false,quiet:0})).toContain('You are not sharing with Hill crew')
+    for (const group of [{sharing:true,quiet:0},{}]) expect(page(group)).not.toMatch(/ot sharing with/)
+})
 
 it('edits display name, full name and picture without showing athlete IDs', () => {
     const html = renderToStaticMarkup(<ProfilePanel account={account} run={run} viewer="athlete-ana"/>)
@@ -170,22 +202,45 @@ it('says why a block was refused', () => {
 it('prefills the distance of a recognised race and leaves obstacle races blank', () => {
     const shown = (goal:Account['goal']) => renderToStaticMarkup(<GoalPanel account={{...training,goal}} run={run}/>)
         .match(/<input[^>]*name="distance"[^>]*>/)![0]
-    expect(shown(marathon)).toContain('value="42195"')
+    const {unit} = training.preferences
+    expect(shown(marathon)).toContain(`value="${shownLength(42195,unit)}"`)
     expect(shown({...marathon,event:'Spartan Beast'})).toContain('value=""')
-    expect(shown({...marathon,raceDistanceM:42000})).toContain('value="42000"')
-    expect(prefillDistance('Marathon','','')).toBe('42195')
-    expect(prefillDistance('1500 m','42195','Marathon')).toBe('1500')
-    expect(prefillDistance('Spartan','42195','Marathon')).toBe('')
-    expect(prefillDistance('Marathon','30000','City run')).toBe('30000')
+    expect(shown({...marathon,raceDistanceM:42000})).toContain(`value="${shownLength(42000,unit)}"`)
+    const none = {event:'',length:'',unit:'mi' as const}
+    const named = renamed(none,'Marathon','mi')
+    expect(named).toEqual({event:'Marathon',length:'26.22',unit:'mi'})
+    expect(renamed(named,'1500 m','mi')).toEqual({event:'1500 m',length:'1500',unit:'m'})
+    expect(renamed(renamed(named,'1500 m','mi'),'Marathon','mi')).toEqual(named)
+    expect(renamed(named,'Spartan','mi')).toMatchObject({length:''})
+    expect(renamed({event:'City run',length:'18',unit:'mi'},'Marathon','mi')).toMatchObject({length:'18'})
+})
+
+it('takes the race distance in miles, kilometres or metres', () => {
+    expect([lengthUnit(1500,'mi'),lengthUnit(42195,'mi'),lengthUnit(undefined,'km')]).toEqual(['m','mi','km'])
+    const none = {weekly:'',date:'',target:''}
+    const meters = (length:string,unit:'mi'|'km'|'m',event='City run',goal:Account['goal']=null) =>
+        goalBody({...none,event,length,unit},goal,'mi').race!.raceDistanceM
+    expect(meters('10','mi')).toBeCloseTo(16093.44,2)
+    expect(meters('12.5','km')).toBeCloseTo(12500,6)
+    expect(meters('1500','m')).toBe(1500)
+    // What the field rounds is still saved exactly.
+    expect(meters('26.22','mi','Marathon')).toBe(42195)
+    expect(meters('9.94','mi','City run',{event:'City run',raceDistanceM:16000})).toBe(16000)
+    // A known distance is converted. One typed by hand may have been meant in the new unit.
+    expect(remeasured({event:'Marathon',length:'26.22',unit:'mi'},'km')).toMatchObject({length:'42.195',unit:'km'})
+    expect(remeasured({event:'City run',length:'10',unit:'mi'},'km')).toMatchObject({length:'10',unit:'km'})
 })
 
 it('keeps the race distance when saving a goal', () => {
     const goal = {...marathon,raceDistanceM:42000}
-    const fields = {weekly:'90',event:'Marathon',date:'2027-04-11',target:'3:10',distance:'42000'}
+    const fields = {weekly:'90',event:'Marathon',date:'2027-04-11',target:'3:10',length:'42',unit:'km' as const}
+    const race = {event:'',date:'',target:'',length:'',unit:'km' as const}
     expect(goalBody(fields,goal,'km')).toEqual({weeklyDistanceM:90_000,
         race:{event:'Marathon',date:'2027-04-11',target:'3:10',raceDistanceM:42000}})
-    expect(goalBody({...fields,distance:''},goal,'km').race).not.toHaveProperty('raceDistanceM')
-    expect(goalBody({weekly:'80',event:'',date:'',target:'',distance:''},goal,'km').race).toBeUndefined()
+    expect(goalBody({...fields,length:''},goal,'km').race).not.toHaveProperty('raceDistanceM')
+    expect(goalBody({weekly:'80',...race},goal,'km').race).toBeUndefined()
+    expect(goalBody({weekly:'',...race,event:'Spartan'},goal,'km'))
+        .toEqual({weeklyDistanceM:undefined,race:{event:'Spartan'}})
 })
 
 describe('max heart rate', () => {

@@ -25,7 +25,8 @@ const stub = (body: unknown) => {
     vi.stubGlobal('fetch', fetch)
     return fetch
 }
-const asEli = expect.objectContaining({ headers: { 'X-Split-Viewer': 'eli' } })
+const asEli = expect.objectContaining({ headers: { 'X-Split-Viewer': 'eli',
+    'X-Split-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone } })
 
 it('asks for progress with only the choices made', async () => {
     const progress = buildProgress({athleteId: 'eli', today: '2030-03-04', discipline: 'run', rows: [],

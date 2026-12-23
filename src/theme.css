@@ -297,6 +297,8 @@ small { font-size: .8125rem }
 .weekly td small { display: block; font-size: .78rem }
 .trend { width: 78px; margin-left: auto; overflow: visible }
 .subnote, footer { margin-top: 12px; font-size: .81rem }
+.quiet-note { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px }
+.quiet-note .text-btn { padding-inline: 0 }
 footer { padding: 30px 0; text-align: center }
 .empty { padding: 32px 12px; display: grid; place-items: center; gap: 10px }
 .text-btn { color: var(--accent); padding: 9px 15px; border-radius: 8px; font-size: .9rem; font-weight: 600 }
@@ -387,6 +389,8 @@ body:has(dialog[open]) { overflow: hidden }
 .privacy button { border: 1px solid var(--line); padding: 8px 12px; border-radius: 8px; font-weight: 600 }
 .privacy button:disabled { opacity: .6 }
 .privacy button + button { margin-left: 8px }
+.privacy .answers { display: flex; flex-wrap: wrap; gap: 8px }
+.privacy .answers button { margin: 0 }
 .privacy .primary { background: var(--ink); border-color: var(--ink); color: var(--surface) }
 .privacy .danger { color: var(--danger) }
 .privacy section { margin: 18px 0; border-top: 1px solid var(--line); padding-top: 16px }

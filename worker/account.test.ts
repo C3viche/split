@@ -77,7 +77,14 @@ describe('profile', () => {
         expect((await dashboard('eli')).data.goals.some(g=>g.athleteId==='mia')).toBe(false)
         expect((await post('goal',{goal:{weeklyDistanceM:30000}})).status).toBe(200)
         expect((await account()).goal).toEqual({weeklyDistanceM:30000})
-        for (const goal of [{weeklyDistanceM:0},{weeklyDistanceM:2e6},{weeklyDistanceM:1,race:{...race,date:'soon'}},
+        // A race can stand alone, and of it only the name is needed.
+        for (const alone of [{event:'Spartan'},{event:'Spartan',date:'2031-04-13'},{event:'Spartan',target:'1:45:00'}]) {
+            expect((await post('goal',{goal:{race:alone}})).status).toBe(200)
+            expect((await account()).goal).toEqual(alone)
+            expect((await dashboard('mia')).data.goals).toContainEqual({athleteId:'mia',...alone})
+            expect((await get('progress')).status).toBe(200)
+        }
+        for (const goal of [{},{race:{date:'2031-04-13'}},{race:{event:'',target:'3:05:00'}},{weeklyDistanceM:0},{weeklyDistanceM:2e6},{weeklyDistanceM:1,race:{...race,date:'soon'}},
             {weeklyDistanceM:1,athleteId:'eli'}]) expect((await post('goal',{goal})).status).toBe(400)
         expect((await post('goal',{goal:null})).status).toBe(200)
         expect((await account()).goal).toBeNull()
@@ -94,6 +101,17 @@ describe('profile', () => {
         await DB.prepare("DELETE FROM users WHERE athlete_id='new'").run()
         expect((await post('preferences',{unit:'yards',theme:'dark'})).status).toBe(400)
     })
+})
+
+it('counts the days where the viewer is', async () => {
+    // These two are never on the same date.
+    const days = await Promise.all(['Pacific/Kiritimati','Etc/GMT+12'].map(async zone => {
+        const read = async (path:string) => ((await (await get(path,'mia',{'x-split-zone':zone})).json()) as {today:string}).today
+        const day = await read('dashboard')
+        expect(await read('progress')).toBe(day)
+        return day
+    }))
+    expect(days[0] > days[1]).toBe(true)
 })
 
 describe('photos', () => {
@@ -192,6 +210,33 @@ describe('groups', () => {
         expect(await visibleTo('mia',id)).toEqual(['mia'])
         expect((await post('groups/'+id+'/sharing',{shared:true},'dev')).status).toBe(404)
         expect((await post('groups/other/sharing',{shared:true,athleteId:'eli'},'zoe')).status).toBe(400)
+    })
+    it('puts the admin in a new group, and counts those who do not share', async () => {
+        type Named = {data:{groups:{id:string,sharing?:boolean,quiet?:number}[]}}
+        const seen = async (who:string, group:string) => {
+            const response = await get('dashboard?group='+group,who)
+            return response.status === 200 ? (await response.json() as Named).data.groups.find(g => g.id === group) : response.status
+        }
+        const {id} = await (await post('admin/groups',{name:'Quiet crew'})).json() as {id:string}
+        const mine = async () => (await account()).groups.find(g => g.id === id)!
+        expect((await mine()).shared).toBe(false)
+        expect((await mine()).members.map(m => m.id)).toEqual(['mia'])
+        await post('admin/groups/'+id+'/members',{athleteId:'zoe'})
+        expect(await seen('mia',id)).toMatchObject({sharing:false,quiet:1})
+        const listed = async () => (await (await get('account')).json() as {allGroups:{id:string,quiet:string[]}[]})
+            .allGroups.find(g => g.id === id)!.quiet.sort()
+        expect(await listed()).toEqual(['mia','zoe'])
+        // Both choices are needed: the switch for the group, and a level other than private.
+        await share('zoe','private')
+        await post('groups/'+id+'/sharing',{shared:true},'zoe')
+        expect(await seen('mia',id)).toMatchObject({quiet:1})
+        await share('zoe')
+        expect(await seen('mia',id)).toMatchObject({sharing:false,quiet:0})
+        expect(await seen('zoe',id)).toMatchObject({sharing:true,quiet:1})
+        expect(await listed()).toEqual(['mia'])
+        expect(await seen('dev',id)).toBe(404)
+        await share('zoe','private')
+        await post('admin/groups/'+id+'/delete',{})
     })
     it('renames, removes members and deletes', async () => {
         const id = (await account()).allGroups!.find(g=>g.name==='Hill repeats')!.id

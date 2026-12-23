@@ -252,7 +252,7 @@ export function RouteMap({ track, streams, quantities, maxSpeedMps, time, readou
         <p id={helpId} className="sr-only">Plus and minus zoom, the arrow keys move a zoomed route, and zero shows all of it.
             {track.timed && ' The traces below read out the values along it.'}</p>
         {colorable && !drawn && <p className="wd-note">{quantity.empty}</p>}
-        <p className="wd-note rt-note">{readout && dot ? <b>{readout}</b> : <>The start and end are hidden.
+        <p className="wd-note rt-note">{readout && dot ? <b>{readout}</b> : <>The start and end are hidden.{mapOn && wasOff && mapped === false && ' There is no map of this place.'}
             <span className="rt-touch"> Two fingers zoom.</span></>}</p>
     </section>
 }

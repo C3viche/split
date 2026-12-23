@@ -4,7 +4,7 @@ import {z} from 'zod'
 import {loadConnections,update,upload,workout} from './client'
 import {formatDay,Modal,sportInfo} from './ui'
 import {Workout} from './Activities'
-import {duration,localDay,type Unit} from './metrics'
+import {deviceZone,duration,localDay,type Unit} from './metrics'
 import type {Athlete,NormalizedActivity} from './data'
 
 type Outcome={file:string,label:string,id?:string}
@@ -30,7 +30,7 @@ type Accounts=Awaited<ReturnType<typeof loadConnections>>
 function reached({history}:Accounts['connections'][number]){
     if(!history)return null
     if(history.done)return 'History complete'
-    return history.reached?'History back to '+formatDay(history.reached,{month:'short',day:'numeric',year:'numeric'})
+    return history.reached?'Still importing older history, back to '+formatDay(history.reached,{month:'short',day:'numeric',year:'numeric'})+' so far'
         :'Older history not imported yet'
 }
 type ImporterToken={id:string,token:string}
@@ -99,7 +99,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
     const [busy,setBusy]=useState(false)
     const [secret,setSecret]=useState<ImporterToken>()
     const panelSession=useRef(0)
-    const [zone,setZone]=useState(Intl.DateTimeFormat().resolvedOptions().timeZone)
+    const [zone,setZone]=useState(deviceZone)
     const [results,setResults]=useState<Outcome[]>([])
     const [selected,setSelected]=useState<NormalizedActivity>()
     const [message,setMessage]=useState(initialMessage??'')

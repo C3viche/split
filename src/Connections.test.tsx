@@ -29,7 +29,7 @@ it('shows how far back each connection has reached',()=>{
     const shown=(history:{reached:string|null,done:boolean}|null)=>renderToStaticMarkup(<ProviderSections
         accounts={{garmin:true,coros:true,review:[],connections:[{...link,history}]}}
         action={()=>{}} dismiss={()=>{}}/>)
-    expect(shown({reached:'2025-03-09',done:false})).toContain('History back to Mar 9, 2025')
+    expect(shown({reached:'2025-03-09',done:false})).toContain('Still importing older history, back to Mar 9, 2025 so far')
     expect(shown({reached:'2023-12-24',done:true})).toContain('History complete')
     expect(shown({reached:null,done:false})).toContain('Older history not imported yet')
     expect(shown(null)).not.toMatch(/history/i)

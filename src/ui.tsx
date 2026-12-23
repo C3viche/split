@@ -3,6 +3,8 @@ import { Bike, Dumbbell, Footprints, Mountain, PersonStanding, Route, Trees, Wav
 import type { Athlete, Sport } from './data'
 import { distance, type Unit } from './metrics'
 
+/** What everyone is called until they choose a name. */
+export const unnamed = 'Athlete'
 export const sportInfo = {
     road_run: ['Road run', Footprints],
     track_run: ['Track run', Route],

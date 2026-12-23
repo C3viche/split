@@ -10,7 +10,7 @@ import { Formulas } from './Formulas'
 import { MaxHr } from './MaxHr'
 import { distance, type Unit } from './metrics'
 import { Privacy } from './Privacy'
-import { Avatar, Segments } from './ui'
+import { Avatar, Segments, unnamed } from './ui'
 import './settings.css'
 
 const tabs = {
@@ -81,51 +81,86 @@ export function ProfilePanel({account,run,viewer}:{account:Account,run:Run,viewe
 }
 
 const shownDistance = (meters:number,unit:Unit) => String(Math.round(distance(meters,unit)*10)/10)
-const namedDistance = (event:string) => String(raceDistance(event) ?? '')
 
-/** The distance field after the race name changes. A distance typed by hand is kept. */
-export function prefillDistance(event:string,current:string,previous:string) {
-    return current === '' || current === namedDistance(previous) ? namedDistance(event) : current
+export type LengthUnit = Unit | 'm'
+const metersIn = (unit:LengthUnit) => unit === 'm' ? 1 : 1 / distance(1,unit)
+/** A race distance as the field shows it. */
+export const shownLength = (meters:number,unit:LengthUnit) =>
+    String(Number((meters / metersIn(unit)).toFixed({m:0,km:3,mi:2}[unit])))
+/** Track distances are named in metres, whatever unit the rest is in. */
+export const lengthUnit = (meters:number|undefined,unit:Unit):LengthUnit => meters && meters < 3000 ? 'm' : unit
+
+export interface RaceFields { event:string, length:string, unit:LengthUnit }
+/** The race after its name changes. A distance typed by hand is kept. */
+export function renamed(race:RaceFields,event:string,preferred:Unit):RaceFields {
+    const before = raceDistance(race.event), meters = raceDistance(event)
+    if (race.length !== '' && race.length !== (before ? shownLength(before,race.unit) : '')) return {...race,event}
+    if (!meters) return {...race,event,length:''}
+    const unit = meters < 3000 ? 'm' : race.unit === 'm' ? preferred : race.unit
+    return {event,length:shownLength(meters,unit),unit}
+}
+/** The exact distance behind what the field shows: 26.22 mi beside "Marathon" is 42,195 m. */
+function exactLength({event,length,unit}:RaceFields,stored?:number) {
+    return [stored,raceDistance(event)].find(meters => meters && shownLength(meters,unit) === length)
+}
+/** The race in another unit. Only a known distance is converted, because a typed one may be meant in the new unit. */
+export function remeasured(race:RaceFields,unit:LengthUnit,stored?:number):RaceFields {
+    const meters = exactLength(race,stored)
+    return {...race,unit,length:meters ? shownLength(meters,unit) : race.length}
 }
 
-type GoalFields = Record<'weekly'|'event'|'date'|'target'|'distance',string>
+type GoalFields = Record<'weekly'|'date'|'target',string> & RaceFields
 
 /** The goal as the server takes it. Saving replaces the whole goal, so every stored part is sent. */
-export function goalBody({weekly,event,date,target,distance:length}:GoalFields,goal:Account['goal'],unit:Unit) {
+export function goalBody({weekly,date,target,...fields}:GoalFields,goal:Account['goal'],unit:Unit) {
     // Keep the exact stored distance unless the number was edited.
-    const weeklyDistanceM = goal && weekly === shownDistance(goal.weeklyDistanceM,unit)
-        ? goal.weeklyDistanceM : Number(weekly) / distance(1,unit)
-    const race = event || date || target || length
-        ? {event,date,target,...(length ? {raceDistanceM:Number(length)} : {})} : undefined
+    const stored = goal?.weeklyDistanceM
+    const weeklyDistanceM = stored !== undefined && weekly === shownDistance(stored,unit) ? stored
+        : weekly ? Number(weekly) / distance(1,unit) : undefined
+    const {event,length} = fields
+    const race = event || date || target || length ? {event,...(date ? {date} : {}),...(target ? {target} : {}),
+        ...(length ? {raceDistanceM:exactLength(fields,goal?.raceDistanceM) ?? Number(length) * metersIn(fields.unit)} : {})} : undefined
     return {weeklyDistanceM,race}
 }
 
+const lengthUnits = {mi:'miles',km:'kilometres',m:'metres'} as const
+
 export function GoalPanel({account,run}:{account:Account,run:Run}) {
+    // A saved goal or another unit starts the form again.
+    return <GoalForm key={JSON.stringify(account.goal)+account.preferences.unit} account={account} run={run}/>
+}
+
+function GoalForm({account,run}:{account:Account,run:Run}) {
     const {goal} = account
     const unit = account.preferences.unit
-    const length = goal?.raceDistanceM ?? (goal?.event ? raceDistance(goal.event) : undefined)
+    const [race,setRace] = useState<RaceFields>(() => {
+        const event = goal?.event ?? '', meters = goal?.raceDistanceM ?? raceDistance(event), shown = lengthUnit(meters,unit)
+        return {event,length:meters ? shownLength(meters,shown) : '',unit:shown}
+    })
     function save(form:HTMLFormElement) {
-        const [weekly,event,date,target,meters] = ['weekly','event','date','target','distance'].map(name => field(form,name))
-        void run('goal',{goal:goalBody({weekly,event,date,target,distance:meters},goal,unit)},
-            'Goal saved.','A race needs a name, a date and a target.')
+        const [weekly,date,target] = ['weekly','date','target'].map(name => field(form,name))
+        void run('goal',{goal:goalBody({weekly,date,target,...race,event:race.event.trim()},goal,unit)},
+            'Goal saved.','Add a weekly distance or a race. A race needs a name.')
     }
-    function named(input:HTMLInputElement) {
-        const meters = input.form!.elements.namedItem('distance') as HTMLInputElement
-        meters.value = prefillDistance(input.value,meters.value,input.dataset.previous ?? goal?.event ?? '')
-        input.dataset.previous = input.value
-    }
-    return <form key={JSON.stringify(goal)+unit} onSubmit={submit(save)}>
+    return <form onSubmit={submit(save)}>
+        <p>Fill in what you have. Everything here is optional, as long as there is a weekly distance or a race name.</p>
         <label>Weekly running distance ({unit})
-            <input name="weekly" type="number" min="0.1" max="600" step="0.1" required
-                defaultValue={goal ? shownDistance(goal.weeklyDistanceM,unit) : ''}/></label>
+            <input name="weekly" type="number" min="0.1" max="600" step="0.1"
+                defaultValue={goal?.weeklyDistanceM ? shownDistance(goal.weeklyDistanceM,unit) : ''}/></label>
         <fieldset>
-            <legend>Next race (optional)</legend>
-            <label>Race<input name="event" maxLength={60} defaultValue={goal?.event ?? ''}
-                onChange={event => named(event.target)}/></label>
+            <legend>Next race</legend>
+            <label>Race<input name="event" maxLength={60} value={race.event}
+                onChange={event => setRace(renamed(race,event.target.value,unit))}/></label>
             <label>Date<input name="date" type="date" defaultValue={goal?.date ?? ''}/></label>
             <label>Target<input name="target" maxLength={30} placeholder="Finish time or place" defaultValue={goal?.target ?? ''}/></label>
-            <label>Race distance in metres<input name="distance" type="number" min="1" max="500000" step="any"
-                defaultValue={length ?? ''}/></label>
+            <div className="measured">
+                <label>Race distance<input name="distance" type="number" min="0" max={500_000 / metersIn(race.unit)} step="any"
+                    value={race.length} onChange={event => setRace({...race,length:event.target.value})}/></label>
+                <select aria-label="Race distance unit" value={race.unit}
+                    onChange={event => setRace(remeasured(race,event.target.value as LengthUnit,goal?.raceDistanceM))}>
+                    {Object.entries(lengthUnits).map(([value,name]) => <option key={value} value={value}>{name}</option>)}
+                </select>
+            </div>
             <small>Used to predict your finish time. Filled in for common race names; leave it blank for obstacle races.</small>
         </fieldset>
         <small>People you share training with can see your goal.</small>
@@ -152,6 +187,12 @@ export function PreferencesPanel({account,run,saved}:{account:Account,run:Run,sa
 }
 
 export function GroupSharing({account,run}:{account:Account,run:Run}) {
+    // Sharing takes both choices. With only one made, say which is missing.
+    const some = account.groups.some(group => group.shared), hidden = account.visibility === 'private'
+    const half = some && hidden ? '“Who can see my training?” is still “Only me”, so these groups see nothing. Change it above and save.'
+        : !some && !hidden ? 'No group is switched on, so nobody else can see your training yet.' : ''
+    // The level says it all for a single group, unless the two ever disagree.
+    if (account.groups.length === 1 && (hidden || some)) return null
     return <section aria-label="Group sharing">
         <h3>Groups you share with</h3>
         {account.groups.length === 0 ? <p>You are not in a group yet, so nobody else can see your training.</p> : <>
@@ -163,6 +204,7 @@ export function GroupSharing({account,run}:{account:Account,run:Run}) {
                     event.target.checked ? 'Sharing with '+group.name+'.' : 'Stopped sharing with '+group.name+'.')}/>
                 Share with {group.name}
             </label>)}
+            {half && <p className="profile-prompt">{half}</p>}
         </>}
     </section>
 }
@@ -174,7 +216,8 @@ export function GroupsPanel({account}:{account:Account}) {
         <ul className="people">{group.members.map(member => <li key={member.id}>
             <Avatar person={person(member.id,member.displayName,member.photo)}/>
             <div><b>{member.displayName}{member.you && ' (you)'}</b>
-                {member.fullName && <small>{member.fullName}</small>}</div>
+                {member.fullName ? <small>{member.fullName}</small>
+                    : member.displayName === unnamed && <small>Has not set a name yet</small>}</div>
         </li>)}</ul>
     </section>)}</>
 }
@@ -184,12 +227,12 @@ export function ManagePanel({account,run}:{account:Account,run:Run}) {
     const known = new Map(people.map(p => [p.id,p]))
     // A new member has no name yet, so the invitation email identifies them.
     const label = (p:NonNullable<Account['people']>[number]) =>
-        p.displayName === 'Athlete' ? p.email : p.displayName + ' · ' + p.email
+        p.displayName === unnamed ? p.email : p.displayName + ' · ' + p.email
     return <>
         <p>People already sharing with a group become visible to anyone you add to it.
             Managing groups never changes what someone has chosen to share.</p>
         <form className="inline" onSubmit={submit(form => {
-            void run('admin/groups',{name:field(form,'name')},'Group created.').then(ok => { if (ok) form.reset() })
+            void run('admin/groups',{name:field(form,'name')},'Group created, with you in it. Turn on sharing under Privacy.').then(ok => { if (ok) form.reset() })
         })}>
             <label>New group name<input name="name" required maxLength={48}/></label>
             <button className="primary">Create group</button>
@@ -204,7 +247,8 @@ export function ManagePanel({account,run}:{account:Account,run:Run}) {
                 const member = known.get(id)
                 return member && <li key={id}>
                     <Avatar person={person(id,member.displayName,member.photo)}/>
-                    <div><b>{member.displayName}</b><small>{member.email}</small></div>
+                    <div><b>{member.displayName}</b><small>{member.email}{member.pending ? ' · has not signed in'
+                        : group.quiet.includes(id) && ' · not sharing yet'}</small></div>
                     <button aria-label={'Remove '+label(member)+' from '+group.name} onClick={()=>void run(
                         'admin/groups/'+group.id+'/members/remove',{athleteId:id},'Removed from '+group.name+'.')}>Remove</button>
                 </li>
@@ -279,6 +323,14 @@ export function Settings({viewer,tab,select,close,unit,saved}:{
         setBusy(false)
         return ok
     }
+    /** With one group, choosing who can see the training is choosing that group, so there is no second switch. */
+    async function levelSaved(visibility?:Account['visibility']) {
+        const only = account?.groups.length === 1 ? account.groups[0] : undefined
+        try {
+            if (only && !only.shared && visibility && visibility !== 'private')
+                await update(viewer.id,'groups/'+only.id+'/sharing',{shared:true})
+        } finally { await reload() }
+    }
     const current = tab === 'manage' && account && !account.admin ? 'profile' : tab
     return <main className="wrap settings">
         <button className="back" onClick={close}><ArrowLeft size={16}/>Back to training</button>
@@ -295,7 +347,7 @@ export function Settings({viewer,tab,select,close,unit,saved}:{
                     <Privacy viewer={viewer.id} section="tokens"/>
                 </>}
                 {current === 'account' && <Privacy viewer={viewer.id} section="account"/>}
-                {current === 'privacy' && <Privacy viewer={viewer.id} section="privacy"/>}
+                {current === 'privacy' && <Privacy viewer={viewer.id} section="privacy" saved={levelSaved}/>}
                 {account && <fieldset className="settings-form" disabled={busy}>
                     {current === 'profile' && <ProfilePanel key={account.profile.displayName+account.profile.fullName}
                         account={account} run={run} viewer={viewer.id}/>}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NormalizedActivity } from './data'
-import { distance, duration, localDay, monday, pace, series, shift, summarize } from './metrics'
+import { distance, duration, localDay, monday, pace, series, shift, summarize, todayIn } from './metrics'
 
 function workout(overrides: Partial<NormalizedActivity> = {}): NormalizedActivity {
     return {
@@ -101,5 +101,17 @@ describe('local calendar and chart totals', () => {
         expect(points[6].total.durationSec).toBe(600)
         const daily = series(items, '2026-01-07', 7, false)
         expect(daily.map(p => p.total)).toEqual(points.map(p => p.daily))
+    })
+})
+
+describe('today', () => {
+    const evening = new Date('2026-12-24T01:30:00Z')
+    it('is the date where the viewer is', () => {
+        expect(todayIn('America/New_York',evening)).toBe('2026-12-23')
+        expect(todayIn('Europe/Berlin',evening)).toBe('2026-12-24')
+        expect(todayIn('Pacific/Auckland',new Date('2026-12-31T12:00:00Z'))).toBe('2027-01-01')
+    })
+    it('falls back to UTC for a missing or unknown zone', () => {
+        for (const zone of [undefined,'','Mars/Olympus','x'.repeat(5000)]) expect(todayIn(zone,evening)).toBe('2026-12-24')
     })
 })

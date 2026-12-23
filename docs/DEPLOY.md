@@ -87,6 +87,14 @@ The map must keep its visible “© OpenStreetMap” link, as the [data license]
 
 For local development run `npm run map:local` after `npm run db:local`, with `pmtiles` on the PATH or its location in `PMTILES`. It stores about 3 MB around Chicago in the local bucket. For another area add its box, such as `npm run map:local -- -74.03,40.70,-73.90,40.82`.
 
+## Goals without a weekly distance
+
+A goal can be saved with only a race, or only a weekly distance, from this release on. It needs no migration. An older Worker cannot read a goal that has no weekly distance, and the training overview then fails to load for everyone in that member's groups. Before rolling the dashboard back, count such goals and ask their owners to add a weekly distance:
+
+```sql
+SELECT count(*) FROM users WHERE goal IS NOT NULL AND json_extract(goal,'$.weeklyDistanceM') IS NULL;
+```
+
 ## Sharing categories
 
 `migrations/0008_sharing_categories.sql` adds the sharing list and the `health_records` table, switches every connection to import health, and restarts the health half of each history import from today. Apply it **before** merging, with `0006` and `0007`. It is additive, so the previously deployed Worker keeps working, but that Worker starts reading health on its next run.

@@ -1,23 +1,26 @@
 import { z } from 'zod'
 import { FormulaSetSchema } from './analysis/formulas'
 import { BlockSchema } from './analysis/progress'
-import { PreferencesSchema } from './data'
+import { PreferencesSchema, SettingsSchema } from './data'
 
 const photo = z.string().startsWith('/api/photos/').nullable()
 const member = z.object({id:z.string(),displayName:z.string(),fullName:z.string().nullable(),photo,you:z.boolean()})
 const account = z.object({
     profile:z.object({displayName:z.string(),fullName:z.string().nullable(),photo}),
     preferences:PreferencesSchema,
-    goal:z.object({weeklyDistanceM:z.number(),event:z.string().optional(),date:z.string().optional(),
+    goal:z.object({weeklyDistanceM:z.number().optional(),event:z.string().optional(),date:z.string().optional(),
         target:z.string().optional(),raceDistanceM:z.number().optional()}).nullable(),
     blocks:z.array(BlockSchema),
     maxHr:z.object({set:z.number().nullable(),estimate:z.number().nullable()}),
     formulas:FormulaSetSchema.nullable(),
+    visibility:SettingsSchema.shape.visibility,
     groups:z.array(z.object({id:z.string(),name:z.string(),shared:z.boolean(),members:z.array(member)})),
     admin:z.boolean(),
     people:z.array(z.object({id:z.string(),displayName:z.string(),email:z.string(),pending:z.boolean(),
         fullName:z.string().nullable().optional(),photo:photo.optional()})).optional(),
-    allGroups:z.array(z.object({id:z.string(),name:z.string(),members:z.array(z.string())})).optional(),
+    allGroups:z.array(z.object({id:z.string(),name:z.string(),members:z.array(z.string()),
+        /** Members whose training this group cannot see yet. */
+        quiet:z.array(z.string())})).optional(),
 })
 export type Account = z.infer<typeof account>
 
