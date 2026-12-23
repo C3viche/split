@@ -357,7 +357,7 @@ function GoalCard({context}: {context: Context}) {
                 : `Finish times are not estimated for ${profile.label.toLowerCase()} yet.`
         : !known.current
             ? `Predicted from the ${weekName(context, known.item.week).toLowerCase()}. A recent effort of 10 minutes or more updates it.`
-            : changeSentence(points, o) ?? `Predicted ${goal.event} finish time from your recent efforts.`
+            : changeSentence(points, o) ?? `Predicted ${goal.event} finish time from recent efforts.`
 
     return <MetricCard label="Goal" wide badge={known ? 'EST' : undefined} actions={action} sentence={sentence}
         value={known ? duration(known.value) : left ?? goal.target ?? goal.event}>
@@ -519,7 +519,7 @@ function ThresholdCard({context}: {context: Context}) {
                         ...(lt1Hr === null ? [] : [{at: lt1Hr, color: 'var(--z3)', label: `LT1 ≈${lt1Hr}`}]),
                         {at: max, color: metric.hr, label: `Max ${max}`},
                     ]}/>
-                {lt1 !== null && <p className="card-note">LT1 is about {written(lt1)}: a rough estimate from your usual pace at that heart rate.</p>}
+                {lt1 !== null && <p className="card-note">LT1 is about {written(lt1)}: a rough estimate from the usual pace at that heart rate.</p>}
             </div>}
             <TimeChart label={label + ' by week'} {...weekChart(context)} reversed={scale.reversed} time={scale.reversed}
                 tick={scale.tick} span={scale.reversed ? 30 : 3} missing={() => 'Not enough hard efforts'}
@@ -600,19 +600,20 @@ function RestingCard({context}: {context: Context}) {
 }
 
 function HrvCard({context}: {context: Context}) {
+    const {own} = context
     const days = context.progress.days
     const known = lastKnown(days, d => d.hrv7)
     if (!known) return <MetricCard label="HRV" value={null} empty={healthEmpty(context, 'HRV')}/>
     const {hrvLow: low, hrvHigh: high} = known.item
     const where = low === null || high === null ? 'A baseline appears after 14 readings.'
         : (known.value < low ? 'Below' : known.value > high ? 'Above' : 'Within')
-            + ` your 60-day baseline of ${Math.round(low)}–${ms(high)}.`
+            + ` ${own ? 'your' : 'the'} 60-day baseline of ${Math.round(low)}–${ms(high)}.`
     const sentence = known.current ? where : `Last 7-day average, ${dayName(context, known.item.day)}. ${where}`
 
     return <MetricCard label="HRV" badge="7D" value={ms(known.value)} sentence={sentence}>
         <div className="card-body">
             <TimeChart label="Heart rate variability by day" small {...dayChart(context)} tick={v => String(v)}
-                missing={() => 'No reading'} caption="ms. The shaded band is your prior 60 days."
+                missing={() => 'No reading'} caption="ms. The shaded band is the prior 60 days."
                 marks={[
                     {name: '7-day average', kind: 'line', color: metric.pace, value: d => d.hrv7, format: one(ms)},
                     {name: 'Baseline', kind: 'band', color: metric.baseline,
@@ -800,8 +801,8 @@ function IntensityCard({context}: {context: Context}) {
                         value: (w: Week) => w.zones?.[zone] ?? null, format: one(hoursMinutes),
                     }))}/>}
             <p className="card-note">
-                All sports, by heart-rate reserve: easy is under 70%, moderate 70–77%, hard 77% and up. Your plan decides
-                which runs should be which.
+                All sports, by heart-rate reserve: easy is under 70%, moderate 70–77%, hard 77% and up. The training plan
+                decides which runs should be which.
                 {progress.maxHr !== null && ` Max heart rate ${progress.maxHr} bpm.`}
                 {progress.restingAssumed && ' Resting heart rate is assumed to be 60 bpm.'}
                 {compared && assumed && ' Where a member shares no resting heart rate, 60 bpm is assumed.'}

@@ -186,6 +186,16 @@ describe('cards', () => {
         expect(html).not.toContain('#settings')
         expect(html).toContain('Mia Chen')
     })
+
+    it('never calls another athlete’s data yours', () => {
+        // Current estimates, and ones gone stale, which word their sentences differently.
+        const stale = build({rows: rows.map(row => ({...row, day: shift(row.day, -120)})), health, goal})
+        for (const progress of [full(), stale, build({rows, goal}), build()]) {
+            const text = render(progress, {own: false}).replace(/<[^>]+>/g, ' ')
+            expect(text.match(/[^.]*\byour?\b[^.]*/gi)).toBeNull()
+        }
+        expect(card(render(full()), 'HRV')).toContain('your 60-day baseline')
+    })
 })
 
 describe('page', () => {
