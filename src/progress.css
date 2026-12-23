@@ -48,6 +48,7 @@
 .group tbody th { font-weight: 600 }
 .group td { font-weight: 600 }
 .group td [data-improved=true] { color: var(--accent) }
+.group .lacking { display: block; max-width: 24ch; font-size: .75rem; font-weight: 400; color: var(--muted) }
 .group td.pending, .split-compare td.pending { font-weight: 400; color: var(--muted) }
 .group tr[data-you] > * { background: var(--soft) }
 .who { display: flex; align-items: center; gap: 10px }
@@ -91,6 +92,10 @@
 .primary-grid .micro { font-size: .75rem; color: var(--ink) }
 .primary-grid .plot-box { min-height: 250px }
 .primary-grid .card:first-child .card-value { font-size: 3.5rem }
+
+/* What the estimates below rest on, until the athlete confirms it. */
+.max-note { margin: 0 0 12px; font-size: .8125rem; color: var(--muted); text-wrap: pretty }
+.max-note b { font-weight: 600; color: var(--ink) }
 
 /* Everything else supports them: smaller, flat on the canvas, three across. */
 .support-title { margin: 40px 0 4px; padding-top: 24px; border-top: 1px solid var(--line); font-size: 1rem; color: var(--muted) }
@@ -199,12 +204,16 @@
 .split-compare tbody th span { display: flex; align-items: center; gap: 6px }
 
 /* The last four weeks as one bar, with each part named. */
-.zone-split { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden }
+.zone-split { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden }
 .zone-split span { min-width: 2px }
 .split-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 14px; font-size: .8125rem; color: var(--muted) }
 .split-key li { display: flex; align-items: center; gap: 6px }
 .split-key i { width: 9px; height: 9px; border-radius: 2px; background: var(--tone) }
-.split-key b { color: var(--ink); font-weight: 600 }
+.split-key b { color: var(--ink); font-weight: 600; font-size: 1rem }
+/* The six zones are finer than most heart-rate data, so they wait behind the split. */
+.zone-detail { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--line) }
+.zone-detail > summary { width: fit-content; padding: 6px 0; font-size: .8125rem; font-weight: 600; color: var(--muted); cursor: pointer }
+.zone-detail > summary:hover, .zone-detail[open] > summary { color: var(--ink) }
 
 .skeleton { min-height: 220px; gap: 12px }
 .skeleton:hover { border-color: var(--line) }
@@ -244,7 +253,7 @@
 @media (pointer: coarse) {
     .progress-scope .segments button, .toggle, .progress-tools .keys button, .compare-chip, .group-failed .text-btn { min-height: 44px }
     .support-grid .card-actions .segments button { min-height: 44px }
-    .chart-data summary { padding: 12px 0 }
+    .chart-data summary, .zone-detail > summary { padding: 12px 0 }
     .card-link, .progress-back { display: inline-flex; align-items: center; min-height: 44px }
 }
 @media (prefers-reduced-motion: reduce) {

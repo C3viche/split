@@ -141,12 +141,13 @@ describe('units', () => {
 
 describe('groupChanges', () => {
     /** Sixteen full weeks ending on Sunday 2026-12-20: the fourth is 12 weeks before the last, and has a 4-week average. */
-    function series(value: (i: number) => Partial<Week>, today = '2026-12-20'): Progress {
+    function series(value: (i: number) => Partial<Week>, more: Partial<Progress> = {}): Progress {
+        const today = '2026-12-20'
         const weeks = Array.from({length: 16}, (_, i) => ({
             week: shift('2026-08-31', 7 * i), threshold: null, vo2max: null, vo2Source: null,
             predictionSec: null, distanceM: null, ...value(i),
         }) as Week)
-        return {today, discipline: 'run', weeks} as Progress
+        return {today, discipline: 'run', weeks, maxHr: 190, goal: {event: 'Marathon', raceDistanceM: 42195}, ...more} as Progress
     }
     const moving = series(i => ({
         threshold: 3.8 + i * 0.025, vo2max: 50 + i * 0.1, vo2Source: 'EST',
@@ -172,11 +173,28 @@ describe('groupChanges', () => {
         expect(found.volume).toEqual({text: '7.5 mi less', improved: null})
     })
 
-    it('leaves what it cannot compare empty, never zero', () => {
-        expect(groupChanges(series(() => ({})), 'km'))
-            .toEqual({threshold: null, vo2max: null, race: null, volume: null})
-        const late = series(i => i < 4 ? {} : {threshold: 4, distanceM: 30_000, predictionSec: 12_000})
-        expect(groupChanges(late, 'km')).toEqual({threshold: null, vo2max: null, race: null, volume: null})
+    it('says what is missing instead of a change, never zero or a decline', () => {
+        const none = {missing: 'No hard run in the last 90 days'}
+        const volume = {missing: 'Not enough weeks with distance'}
+        expect(groupChanges(series(() => ({})), 'km')).toEqual({threshold: none, vo2max: none, race: none, volume})
+        // Fit 12 weeks ago, and only easy running since.
+        const stopped = series(i => i > 12 ? {} : {threshold: 4, vo2max: 50, vo2Source: 'EST', predictionSec: 12_000})
+        expect(groupChanges(stopped, 'km')).toEqual({threshold: none, vo2max: none, race: none, volume})
+        const before = {missing: 'No estimate from 12 weeks ago'}
+        const late = series(i => i < 4 ? {} : {threshold: 4, vo2max: 50, vo2Source: 'EST', distanceM: 30_000, predictionSec: 12_000})
+        expect(groupChanges(late, 'km')).toEqual({threshold: before, vo2max: before, race: before, volume})
+    })
+
+    it('tells apart one hard run, no max heart rate, no race and a sport without estimates', () => {
+        const one = series(() => ({vo2max: 50, vo2Source: 'EST', predictionSec: 12_000}))
+        expect(groupChanges(one, 'km').threshold).toEqual({missing: 'Not enough hard running in the last 90 days'})
+        const heartless = {missing: 'No max heart rate'}
+        expect(groupChanges(series(() => ({}), {maxHr: null}), 'km'))
+            .toMatchObject({threshold: heartless, vo2max: heartless, race: heartless})
+        expect(groupChanges(series(() => ({}), {goal: null}), 'km').race).toEqual({missing: 'No race goal'})
+        const spartan = {event: 'Spartan', raceDistanceM: null} as Progress['goal']
+        expect(groupChanges(series(() => ({}), {goal: spartan}), 'km').race).toEqual({missing: 'No race distance'})
+        expect(groupChanges(series(() => ({}), {discipline: 'ride'}), 'km').threshold).toEqual({missing: 'Not estimated for cycling'})
     })
 
     it('calls an unmoved marker unchanged', () => {
@@ -185,7 +203,7 @@ describe('groupChanges', () => {
 
     it('does not compare a device VO2max with an estimate', () => {
         const switched = series(i => ({vo2max: 50 + i, vo2Source: i < 6 ? 'EST' : 'DEVICE'}))
-        expect(groupChanges(switched, 'km').vo2max).toBeNull()
+        expect(groupChanges(switched, 'km').vo2max).toEqual({missing: 'No device value from 12 weeks ago'})
     })
 })
 

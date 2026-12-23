@@ -6,6 +6,7 @@ import { Blocks } from './Blocks'
 import { SettingsConflict, update } from './client'
 import { Connections } from './Connections'
 import type { Athlete, Preferences } from './data'
+import { MaxHr } from './MaxHr'
 import { distance, type Unit } from './metrics'
 import { Privacy } from './Privacy'
 import { Avatar, Segments } from './ui'
@@ -19,7 +20,7 @@ export type Tab = keyof typeof tabs
 
 export function parseTab(hash:string):Tab|null {
     if (!/^#settings(\/|$)/.test(hash)) return null
-    const name = hash.slice('#settings/'.length)
+    const name = hash.split('/')[1] ?? ''
     return Object.hasOwn(tabs,name) ? name as Tab : 'profile'
 }
 
@@ -299,6 +300,7 @@ export function Settings({viewer,tab,select,close,unit,saved}:{
                         account={account} run={run} viewer={viewer.id}/>}
                     {current === 'goals' && <>
                         <GoalPanel account={account} run={run}/>
+                        <MaxHr account={account} run={run}/>
                         <Blocks account={account} run={run}/>
                     </>}
                     {current === 'privacy' && <GroupSharing account={account} run={run}/>}
