@@ -12,7 +12,7 @@ type Member={id:string,name:string,photo:string|null,goal:string|null,visibility
 const missing={error:'Not found'}
 async function roster(db:D1Database,viewer:string,group?:string) {
     const {results:groups}=await db.prepare(`SELECT id,name FROM training_groups JOIN members ON id=group_id
-        WHERE owner=? ORDER BY id`).bind(viewer).all<{id:string,name:string}>()
+        WHERE owner=? ORDER BY members.rowid`).bind(viewer).all<{id:string,name:string}>()
     const selected=group??groups[0]?.id??''
     if(selected&&!groups.some(g=>g.id===selected)) return null
     const {results:members}=await db.prepare(`SELECT u.athlete_id id,display_name name,photo_key photo,u.goal,s.visibility,share_routes routes,

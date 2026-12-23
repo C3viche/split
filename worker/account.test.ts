@@ -173,6 +173,9 @@ describe('groups', () => {
         expect((await post('admin/groups/'+id+'/members',{athleteId:'zoe'})).status).toBe(200)
         // zoe already shares with "My groups", but joining a new one exposes nothing yet.
         expect(await visibleTo('mia',id)).toEqual(['mia'])
+        // A newly joined group must not replace the one the dashboard opens on.
+        const opened = await (await get('dashboard')).json() as Dashboard
+        expect(opened.data.groups.find(g=>g.athleteIds.length>1)?.id).toBe('club')
         expect((await account('zoe')).groups.find(g=>g.id===id)).toMatchObject({name:'Hill repeats',shared:false})
         expect((await get('activities?group='+id+'&athlete=zoe')).status).toBe(200)
         expect((await post('groups/'+id+'/sharing',{shared:true},'zoe')).status).toBe(200)
