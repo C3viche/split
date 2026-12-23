@@ -5,6 +5,7 @@
     "type": "module",
     "scripts": {
         "db:local": "node scripts/local-db.mjs",
+        "map:local": "node scripts/local-map.mjs",
         "dev": "npm run db:local && npm run build && npm run dev:worker",
         "dev:worker": "cf dev --mode local -- --persist-to .wrangler/state/v3 --no-live-reload",
         "build": "tsc --noEmit && tsc -p worker && vite build",
@@ -14,11 +15,14 @@
     "dependencies": {
         "@fontsource-variable/inter": "^5.3.2",
         "@garmin/fitsdk": "^21.223.0",
+        "@mapbox/vector-tile": "^3.0.0",
         "drizzle-orm": "^0.45.4",
         "fflate": "^0.8.4",
         "hono": "^5.0.4",
         "jose": "^6.3.1",
         "lucide-react": "^1.94.0",
+        "pbf": "^5.2.1",
+        "pmtiles": "^4.5.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "recharts": "^3.11.3",

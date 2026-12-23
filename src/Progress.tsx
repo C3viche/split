@@ -8,7 +8,7 @@ import type { Unit } from './metrics'
 import { compareLimit, toggleSlot, usePeers } from './peers'
 import { ProgressCards, type Peer } from './progressCards'
 import type { Range } from './trends'
-import { Avatar, color, formatDay, Segments } from './ui'
+import { Avatar, color, formatDay, Segments, useRemembered } from './ui'
 import './progress.css'
 
 type Loader = typeof loadProgress
@@ -17,20 +17,7 @@ const ranges = [['1M', '1M'], ['6M', '6M'], ['1Y', '1Y'], ['3Y', '3Y']] as const
 /** Sports with estimates of their own are worth switching to. */
 const estimated = (Object.keys(profiles) as Discipline[]).filter(d => profiles[d].vo2max || profiles[d].thresholdSpeed)
 
-const blocksKey = 'split.blocks'
 const noSlots: (string | null)[] = Array(compareLimit).fill(null)
-
-/** Whether to draw training blocks, remembered in this browser. */
-function useBlocks() {
-    const [on, setOn] = useState(() => {
-        try { return localStorage.getItem(blocksKey) !== 'off' } catch { return true }
-    })
-    const toggle = () => {
-        setOn(!on)
-        try { localStorage.setItem(blocksKey, on ? 'off' : 'on') } catch { /* Private browsing: this visit only. */ }
-    }
-    return [on, toggle] as const
-}
 
 /** Loads one athlete's series and keeps it fresh. Another athlete's data is never shown in its place. */
 function useSeries(load: Loader | undefined, viewer: string, athlete: string, group: string | undefined, sport: Discipline) {
@@ -107,7 +94,7 @@ export function Progress({viewer, group, athletes, unit, demo, loader}: {
     const [chosen, setChosen] = useState(viewer)
     const [sport, setSport] = useState<Discipline>('run')
     const [range, setRange] = useState<Range>('6M')
-    const [blocksOn, toggleBlocks] = useBlocks()
+    const [blocksOn, toggleBlocks] = useRemembered('split.blocks')
     // A group change or withdrawn access falls back to the viewer.
     const athlete = athletes.find(person => person.id === chosen) ?? athletes.find(person => person.id === viewer)
     const athleteId = athlete?.id ?? viewer

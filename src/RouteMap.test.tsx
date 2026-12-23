@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { layRoute } from './analysis/routeView'
 import type { NormalizedActivity, StreamSample } from './data'
 import { RouteMap } from './RouteMap'
@@ -20,7 +20,7 @@ describe('RouteMap', () => {
         expect(lines(html)).toHaveLength(5)
         expect(html).toMatch(/aria-pressed="true"[^>]*>Pace</)
         expect(html).toMatch(/>Heart rate<.*>Elevation</)
-        expect(html).toMatch(/class="rt-legend".*7:\d\d.*4:\d\d.*\/km/)
+        expect(html).toMatch(/class="rt-legend[^>]*>.*7:\d\d.*4:\d\d.*\/km/)
     })
 
     it('draws one plain line, with nothing to choose, when the times are not known', () => {
@@ -52,5 +52,16 @@ describe('RouteMap', () => {
         expect(html).not.toMatch(/finish|>\s*start\s*</i)
         expect(html).not.toMatch(/\byour\b/i)
         for (const name of ['Zoom in', 'Zoom out', 'Show whole route']) expect(html).toContain(`aria-label="${name}"`)
+    })
+
+    it('shows no map, no control for one and no credit until a map is known to be there', () => {
+        const html = draw([points])
+        expect(html).not.toMatch(/>Map<|OpenStreetMap|casing|class="map/)
+    })
+
+    it('offers the map to someone who has turned it off in this browser', () => {
+        vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'split.map' ? 'off' : null })
+        expect(draw([points])).toMatch(/aria-pressed="false" title="Show map">Map</)
+        vi.unstubAllGlobals()
     })
 })

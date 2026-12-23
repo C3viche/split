@@ -56,6 +56,21 @@
     --athlete-5: #88701b;
     --swim: #007893;
     --hike: #64802c;
+    /* The map under a route: few tones, all of them near the card. */
+    --map-land: #f3f4f3;
+    --map-green: #dde9d6;
+    --map-water: #cfdee8;
+    --map-major: #ffffff;
+    --map-minor: #fbfcfc;
+    --map-path: #dcdcd6;
+    --map-name: #5d626b;
+    --map-name-green: #496542;
+    --map-name-water: #40637c;
+    /* Frosted glass for what floats over a map. */
+    --glass: #ffffffb8;
+    --glass-line: #17181b1a;
+    --glass-light: #ffffffd9;
+    --glass-shadow: 0 1px 2px #17181b0d, 0 6px 20px #17181b14;
     /* The same surface, for a dialog inside a card that has changed its own. */
     --sheet: var(--surface);
 }
@@ -109,6 +124,34 @@
     --athlete-5: #e4c35d;
     --swim: #69dbea;
     --hike: #b4d77c;
+    --map-land: #1b1d1f;
+    --map-green: #1d2a20;
+    --map-water: #17262f;
+    --map-major: #3c4146;
+    --map-minor: #2a2d31;
+    --map-path: #2f3331;
+    --map-name: #8b9098;
+    --map-name-green: #7d9a78;
+    --map-name-water: #7195ac;
+    --glass: #202224c4;
+    --glass-line: #ffffff1f;
+    --glass-light: #ffffff14;
+    --glass-shadow: 0 1px 2px #0000004d, 0 6px 20px #00000059;
+}
+/* Mostly the surface itself, so that text on it reads over any map. */
+.glass {
+    border: 1px solid var(--glass-line);
+    background: var(--glass);
+    box-shadow: inset 0 1px var(--glass-light), var(--glass-shadow);
+    color: var(--ink);
+    -webkit-backdrop-filter: blur(12px) saturate(1.5);
+    backdrop-filter: blur(12px) saturate(1.5);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass { background: var(--surface) }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .glass { background: var(--surface); border-color: var(--line-hover); -webkit-backdrop-filter: none; backdrop-filter: none }
 }
 body { background: var(--canvas); color: var(--ink) }
 .dashboard { color: var(--ink); background: var(--canvas); min-height: 100dvh; line-height: 1.45 }
