@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { DashboardDataSchema, NormalizedActivitySchema, SportSchema } from './data'
 import { localDay, monday, summarize } from './metrics'
-import { MockAdapter, mockProgress, mockSimilar, mockStreams } from './mock'
+import { MockAdapter, mockProgress, mockRoute, mockSimilar, mockStreams } from './mock'
 import { align } from './analysis/align'
 import { formChange } from './analysis/form'
 import { ProgressSchema } from './analysis/progress'
+import { layRoute } from './analysis/routeView'
 import { profiles } from './analysis/sports'
 
 const adapter = new MockAdapter()
@@ -169,6 +170,33 @@ describe('mock trends', () => {
         const strength = activities.find(a => a.sport === 'strength')!
         expect(mockStreams(strength.id).every(sample => sample.speedMps === undefined)).toBe(true)
         expect(mockStreams('nobody')).toEqual([])
+    })
+
+    it('gives outdoor runs a route as long as the run, with both ends hidden', async () => {
+        const { activities } = await adapter.load(today)
+        const runs = activities.filter(a => a.athleteId === 'mia' && a.sport === 'road_run')
+        for (const run of runs) {
+            const segments = mockRoute(run.id)!
+            const track = layRoute(segments)!
+            expect(track.timed).toBe(true)
+            const points = segments.flat()
+            expect(points[0].t).toBeGreaterThan(30)
+            expect(points.at(-1)!.t).toBeLessThan(run.durationSec - 30)
+            const meters = segments.reduce((sum, part) => sum + part.slice(1).reduce((all, point, i) => all + 111_320
+                * Math.hypot(point.lat - part[i].lat, (point.lng - part[i].lng) * Math.cos(point.lat * Math.PI / 180)), 0), 0)
+            expect(meters / run.distanceM!).toBeGreaterThan(.7)
+            expect(meters / run.distanceM!).toBeLessThan(1)
+        }
+        expect(mockRoute(runs[0].id)).toEqual(mockRoute(runs[0].id))
+    })
+
+    it('gives another athlete’s route no times, and none to workouts that have no route', async () => {
+        const { activities } = await adapter.load(today)
+        const first = (id: string, sport: string) => mockRoute(activities.find(a => a.athleteId === id && a.sport === sport)!.id)
+        expect(first('zoe', 'trail_run')!.flat().every(point => !('t' in point))).toBe(true)
+        expect(first('zoe', 'strength')).toBeUndefined()
+        expect(first('dev', 'track_run')).toBeUndefined()
+        expect(mockRoute('nobody')).toBeUndefined()
     })
 
     it('finds other workouts of the same athlete, sport and distance', async () => {

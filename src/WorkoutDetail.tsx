@@ -1,33 +1,37 @@
 import { useEffect, useId, useMemo, useState, type CSSProperties, type PointerEvent, type KeyboardEvent } from 'react'
-import { align, domain, nearest, paceScale, ticks, type Alignment, type TracePoint } from './analysis/align'
+import { align, axisAt, domain, nearest, paceScale, positions, ticks, timeAt, type Alignment, type TracePoint } from './analysis/align'
 import { formChange, type FormChange } from './analysis/form'
+import { layRoute } from './analysis/routeView'
 import { disciplineOf, profiles } from './analysis/sports'
 import { metric } from './chartTheme'
-import type { Athlete, NormalizedActivity, StreamSample } from './data'
+import type { Recording } from './client'
+import type { Athlete, NormalizedActivity } from './data'
 import { distance, duration, localDay, type Unit } from './metrics'
+import { RouteMap } from './RouteMap'
 import { color, formatDay, lengthText, Segments, sportInfo } from './ui'
 import './workout.css'
 
-export type StreamLoader = (id: string) => Promise<StreamSample[]>
+export type StreamLoader = (id: string) => Promise<Recording>
 export interface Candidate { item: NormalizedActivity, person: Athlete }
 /** The athlete's other workouts over the same route as the one given. */
 export type SameRouteLoader = (id: string) => Promise<NormalizedActivity[]>
 
 /** The recording of one workout. It is undefined while loading. */
 function useStreams(id: string | undefined, load: StreamLoader | null) {
-    const [result, setResult] = useState<{ id: string, streams?: StreamSample[] }>()
+    const [result, setResult] = useState<{ id: string, recording?: Recording }>()
     const [attempt, setAttempt] = useState(0)
     useEffect(() => {
         if (!id || !load) return
         let active = true
-        load(id).then(streams => { if (active) setResult({ id, streams }) })
+        load(id).then(recording => { if (active) setResult({ id, recording }) })
             .catch(() => { if (active) setResult({ id }) })
         return () => { active = false }
     }, [id, load, attempt])
     const current = result && result.id === id ? result : undefined
     return {
-        streams: current?.streams,
-        failed: !!current && !current.streams,
+        streams: current?.recording?.streams,
+        segments: current?.recording?.segments,
+        failed: !!current && !current.recording,
         retry() {
             setResult(undefined)
             setAttempt(attempt + 1)
@@ -55,7 +59,8 @@ interface Series {
     item: NormalizedActivity
 }
 
-interface Quantity {
+export interface Quantity {
+    key: 'pace' | 'hr' | 'altitude'
     label: string
     unit: string
     color: string
@@ -78,6 +83,7 @@ export function quantities(item: NormalizedActivity, unit: Unit, person?: Athlet
     const metersPerHeight = unit === 'mi' ? 0.3048 : 1
     const height = unit === 'mi' ? 'ft' : 'm'
     return [{
+        key: 'pace',
         label: scale.name,
         unit: scale.suffix,
         color: metric.pace,
@@ -94,6 +100,7 @@ export function quantities(item: NormalizedActivity, unit: Unit, person?: Athlet
             return seconds === null ? null : 'avg ' + scale.format(scale.value(seconds))
         },
     }, {
+        key: 'hr',
         label: 'Heart rate',
         unit: 'bpm',
         color: metric.hr,
@@ -105,6 +112,7 @@ export function quantities(item: NormalizedActivity, unit: Unit, person?: Athlet
             : 'No heart rate recorded. A chest strap or optical sensor fills this.',
         summary: workout => workout.avgHr === undefined ? null : 'avg ' + Math.round(workout.avgHr),
     }, {
+        key: 'altitude',
         label: 'Elevation',
         unit: height,
         color: metric.elevation,
@@ -331,6 +339,8 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
 
     const aligned = useMemo(() => first.streams && align(first.streams, by, profile.maxSpeedMps),
         [first.streams, by, profile])
+    const track = useMemo(() => layRoute(first.segments), [first.segments])
+    const axisOf = useMemo(() => positions(first.streams ?? [], by, profile.maxSpeedMps), [first.streams, by, profile])
     const compared = useMemo(() => second.streams && align(second.streams, by, profile.maxSpeedMps),
         [second.streams, by, profile])
 
@@ -343,7 +353,7 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
     ]
     const max = by === 'percent' ? 100 : Math.max(0, ...series.map(line => line.points.at(-1)?.x ?? 0))
     const form = useMemo(() => first.streams && formChange(first.streams, profile), [first.streams, profile])
-    const list = quantities(item, unit, person)
+    const list = useMemo(() => quantities(item, unit, person), [item, unit, person])
     const drawings = list.map(quantity => chart(quantity, series, max))
     const inspectable = drawings.some(Boolean)
     const axis = axisText(by, profile.paceUnit === 'per_100m', unit)
@@ -359,6 +369,13 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
             return (series.length > 1 ? line.name + ' ' : '') + quantity.label.toLowerCase() + ' '
                 + (value === null ? 'none' : quantity.format(value) + ' ' + quantity.unit)
         }))].join(', ')
+
+    // The same reading for this workout alone, as text beside its route.
+    const here = at === null || !aligned ? undefined : nearest(aligned, at)
+    const readout = here && [position, ...list.flatMap(quantity => {
+        const value = quantity.read(here)
+        return value === null ? [] : quantity.format(value) + ' ' + quantity.unit
+    })].join(' · ')
 
     function inspect(event: PointerEvent<HTMLDivElement>) {
         const box = event.currentTarget.getBoundingClientRect()
@@ -390,65 +407,70 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
         (item.treadmill || other?.item.treadmill) && 'Treadmill pace is the watch’s own estimate.',
     ].filter(note => typeof note === 'string')
 
-    return <section className="wd" aria-labelledby={titleId}>
-        <div className="wd-bar">
-            <h3 id={titleId} className="micro">Traces</h3>
-            {aligned && hasSpeed && <Segments label="Align by" selected={by}
-                options={[['distance', 'Distance'], ['percent', '% of duration']] as const}
-                select={next => { setChoice(next); setCursor(null) }} />}
-            {!!first.streams?.length && candidates.length > 0 && <select aria-label="Compare with" value={other ? compareId : ''}
-                onChange={event => { setCompareId(event.target.value); setCursor(null) }}>
-                <option value="">{other ? 'No comparison' : 'Compare with…'}</option>
-                {groups.map(group => <optgroup key={group.key} label={group.label}>
-                    {group.options.map(candidate =>
-                        <option key={candidate.item.id} value={candidate.item.id}>{optionText(candidate, unit)}</option>)}
-                </optgroup>)}
-            </select>}
-        </div>
+    return <>
+        {track && <RouteMap track={track} streams={first.streams!} quantities={list} maxSpeedMps={profile.maxSpeedMps}
+            time={at === null ? null : timeAt(axisOf, at) ?? null} readout={readout ?? null}
+            inspect={time => setCursor(time === null ? null : axisAt(axisOf, time))} />}
+        <section className="wd" aria-labelledby={titleId}>
+            <div className="wd-bar">
+                <h3 id={titleId} className="micro">Traces</h3>
+                {aligned && hasSpeed && <Segments label="Align by" selected={by}
+                    options={[['distance', 'Distance'], ['percent', '% of duration']] as const}
+                    select={next => { setChoice(next); setCursor(null) }} />}
+                {!!first.streams?.length && candidates.length > 0 && <select aria-label="Compare with" value={other ? compareId : ''}
+                    onChange={event => { setCompareId(event.target.value); setCursor(null) }}>
+                    <option value="">{other ? 'No comparison' : 'Compare with…'}</option>
+                    {groups.map(group => <optgroup key={group.key} label={group.label}>
+                        {group.options.map(candidate =>
+                            <option key={candidate.item.id} value={candidate.item.id}>{optionText(candidate, unit)}</option>)}
+                    </optgroup>)}
+                </select>}
+            </div>
 
-        {!load ? <p className="wd-empty">Traces are not available for sample data.</p>
-            : first.failed ? <p className="wd-empty" role="alert">Traces could not be loaded.
-                <button className="text-btn" onClick={first.retry}>Try again</button>
-            </p>
-                : !aligned ? <p className="wd-loading" role="status">Loading traces…</p>
-                    // The watch's summary can still report pace and heart rate, so this is not "none recorded".
-                    : !first.streams?.length ? <p className="wd-empty">
-                        Only a summary is stored for this workout. A synced or uploaded recording fills the traces.
-                    </p> : <>
-                    {other && <ul className="wd-legend">
-                        {[{ person, item }, other].map((entry, i) => <li key={entry.item.id}>
-                            <Swatch dashed={i === 1}
-                                color={sameAthlete ? (i ? 'var(--muted)' : 'var(--ink)') : color(entry.person)} />
-                            <b>{sameAthlete ? (i ? 'Compared' : 'This workout') : entry.person.name}</b>
-                            <span>{optionText(entry, unit)}</span>
-                        </li>)}
-                    </ul>}
-                    <div role="status">
-                        {other && !second.streams && !second.failed && <p className="wd-note">Loading second workout…</p>}
-                        {notes.map(note => <p key={note} className="wd-note">{note}</p>)}
-                    </div>
-                    {other && second.failed && <p className="wd-note" role="alert">The second workout could not be loaded.
-                        <button className="text-btn" onClick={second.retry}>Try again</button>
-                    </p>}
-                    {inspectable && <p className="wd-at" aria-hidden="true">
-                        {position === null ? <span>Hover or drag across a trace, or use the arrow keys.</span>
-                            : <><span>{by === 'percent' ? 'Duration' : 'Distance'}</span> <b>{position}</b></>}
-                    </p>}
-                    <div className="wd-stack">
-                        {list.map((quantity, i) => <Panel key={quantity.label} quantity={quantity} series={series}
-                            drawing={drawings[i]} cursor={at} />)}
-                        {inspectable && <div role="slider" tabIndex={0} className="wd-probe" aria-label="Inspect traces"
-                            aria-valuemin={0} aria-valuemax={Math.round(max)} aria-valuenow={Math.round(at ?? 0)}
-                            aria-valuetext={spoken} onKeyDown={step}
-                            onPointerDown={inspect} onPointerMove={inspect}
-                            onPointerLeave={event => { if (event.pointerType === 'mouse') setCursor(null) }}
-                            onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setCursor(at ?? 0) }}
-                            onBlur={() => setCursor(null)} />}
-                    </div>
-                    {inspectable && <div className="wd-x" aria-hidden="true">
-                        {axis.labels(max).map(label => <span key={label.text} style={placed(label.at)}>{label.text}</span>)}
-                    </div>}
-                    {form && <Form change={form} item={item} unit={unit} />}
-                </>}
-    </section>
+            {!load ? <p className="wd-empty">Traces are not available for sample data.</p>
+                : first.failed ? <p className="wd-empty" role="alert">Traces could not be loaded.
+                    <button className="text-btn" onClick={first.retry}>Try again</button>
+                </p>
+                    : !aligned ? <p className="wd-loading" role="status">Loading traces…</p>
+                        // The watch's summary can still report pace and heart rate, so this is not "none recorded".
+                        : !first.streams?.length ? <p className="wd-empty">
+                            Only a summary is stored for this workout. A synced or uploaded recording fills the traces.
+                        </p> : <>
+                        {other && <ul className="wd-legend">
+                            {[{ person, item }, other].map((entry, i) => <li key={entry.item.id}>
+                                <Swatch dashed={i === 1}
+                                    color={sameAthlete ? (i ? 'var(--muted)' : 'var(--ink)') : color(entry.person)} />
+                                <b>{sameAthlete ? (i ? 'Compared' : 'This workout') : entry.person.name}</b>
+                                <span>{optionText(entry, unit)}</span>
+                            </li>)}
+                        </ul>}
+                        <div role="status">
+                            {other && !second.streams && !second.failed && <p className="wd-note">Loading second workout…</p>}
+                            {notes.map(note => <p key={note} className="wd-note">{note}</p>)}
+                        </div>
+                        {other && second.failed && <p className="wd-note" role="alert">The second workout could not be loaded.
+                            <button className="text-btn" onClick={second.retry}>Try again</button>
+                        </p>}
+                        {inspectable && <p className="wd-at" aria-hidden="true">
+                            {position === null ? <span>Hover or drag across a trace, or use the arrow keys.</span>
+                                : <><span>{by === 'percent' ? 'Duration' : 'Distance'}</span> <b>{position}</b></>}
+                        </p>}
+                        <div className="wd-stack">
+                            {list.map((quantity, i) => <Panel key={quantity.label} quantity={quantity} series={series}
+                                drawing={drawings[i]} cursor={at} />)}
+                            {inspectable && <div role="slider" tabIndex={0} className="wd-probe" aria-label="Inspect traces"
+                                aria-valuemin={0} aria-valuemax={Math.round(max)} aria-valuenow={Math.round(at ?? 0)}
+                                aria-valuetext={spoken} onKeyDown={step}
+                                onPointerDown={inspect} onPointerMove={inspect}
+                                onPointerLeave={event => { if (event.pointerType === 'mouse') setCursor(null) }}
+                                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setCursor(at ?? 0) }}
+                                onBlur={() => setCursor(null)} />}
+                        </div>
+                        {inspectable && <div className="wd-x" aria-hidden="true">
+                            {axis.labels(max).map(label => <span key={label.text} style={placed(label.at)}>{label.text}</span>)}
+                        </div>}
+                        {form && <Form change={form} item={item} unit={unit} />}
+                    </>}
+        </section>
+    </>
 }

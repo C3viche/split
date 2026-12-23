@@ -52,7 +52,9 @@ it('loads sample trends and recordings in demo mode', async () => {
     expect((await loaders.progress('mia')).athleteId).toBe('mia')
     expect((await loaders.progress('mia', 'eli')).athleteId).toBe('eli')
     const run = data.activities.find(a => a.athleteId === 'mia' && a.sport === 'road_run')!
-    expect((await loaders.streams(run.id)).length).toBeGreaterThan(100)
+    const recording = await loaders.streams(run.id)
+    expect(recording.streams.length).toBeGreaterThan(100)
+    expect(recording.segments!.flat().every(point => point.t !== undefined)).toBe(true)
     expect((await loaders.similar(run.id)).length).toBeGreaterThan(0)
 })
 

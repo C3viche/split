@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import {
     DashboardDataSchema, type AthleteSchema, type DashboardData, type Goal, type Lap,
-    type NormalizedActivity, type ProviderAdapter, type Sport, type StreamSample,
+    type NormalizedActivity, type ProviderAdapter, type RoutePoint, type Sport, type StreamSample,
 } from './data'
 import { isRun, localDay, monday, shift } from './metrics'
 import type { Row } from './analysis/estimates'
 import { buildProgress, type Progress } from './analysis/progress'
+import { positions } from './analysis/align'
 import { analysisVersion, bestWindows, type WorkoutAnalysis } from './analysis/workout'
 
 const athletes: z.infer<typeof AthleteSchema>[] = [
@@ -305,7 +306,51 @@ export function mockStreams(activityId: string): StreamSample[] {
     })
 }
 
-/** Sample data has no routes, so a workout of the same sport and about the same length stands in. */
+const viewerId = 'mia'
+/** As the default sharing setting: this much around the start and the finish is hidden. */
+const hiddenM = 300
+/** Enough points for the corners of a loop to look round. */
+const loopPoints = 720
+
+/**
+ * A made-up route for an outdoor run: one wandering loop as long as the recording. Like a real one,
+ * another athlete's has no times.
+ */
+export function mockRoute(activityId: string): RoutePoint[][] | undefined {
+    const activity = recorded.get(activityId)
+    if (!activity?.distanceM || !['road_run', 'trail_run'].includes(activity.sport)) return undefined
+    const { distanceM, athleteId } = activity
+    // An athlete repeats a route on runs of about the same length.
+    const random = seeded(athletes.findIndex(athlete => athlete.id === athleteId) * 100 + Math.round(distanceM / 4_000) + 17)
+    const waves = [2, 3, 5, 9, 14].map(turns => ({ turns, size: (.12 + random(100) / 500) / Math.sqrt(turns), at: random(628) / 100 }))
+    const loop = Array.from({ length: loopPoints + 1 }, (_, i) => {
+        const angle = i / loopPoints * 2 * Math.PI
+        const reach = waves.reduce((sum, { turns, size, at }) => sum + size * Math.sin(turns * angle + at), 1)
+        return { x: 1.3 * reach * Math.cos(angle), y: reach * Math.sin(angle), along: 0 }
+    })
+    for (let i = 1; i <= loopPoints; i++)
+        loop[i].along = loop[i - 1].along + Math.hypot(loop[i].x - loop[i - 1].x, loop[i].y - loop[i - 1].y)
+    const samples = positions(mockStreams(activityId), 'distance')
+    const scale = samples.at(-1)!.x / loop.at(-1)!.along
+    let next = 1
+    const points = samples.map(({ sample, x }) => {
+        while (next < loopPoints && loop[next].along * scale < x) next++
+        const [a, b] = [loop[next - 1], loop[next]]
+        const share = Math.min(1, (x / scale - a.along) / (b.along - a.along))
+        return { east: (a.x + (b.x - a.x) * share) * scale, north: (a.y + (b.y - a.y) * share) * scale, t: sample.elapsedSec }
+    })
+    const ends = [points[0], points.at(-1)!]
+    const [lat, lng] = [40.6, -74.4]
+    return [points
+        .filter(({ east, north }) => ends.every(end => Math.hypot(east - end.east, north - end.north) > hiddenM))
+        .map(({ east, north, t }) => ({
+            lat: lat + north / 111_320,
+            lng: lng + east / 111_320 / Math.cos(lat * Math.PI / 180),
+            ...(athleteId === viewerId && { t }),
+        }))]
+}
+
+/** Runs of about the same length mostly share a sample route, so they stand in for the search. */
 export function mockSimilar(activityId: string): string[] {
     const own = recorded.get(activityId)
     if (!own?.distanceM) return []
@@ -321,7 +366,7 @@ export class MockAdapter implements ProviderAdapter {
     async load(today: string): Promise<DashboardData> {
         z.iso.date().parse(today)
         return DashboardDataSchema.parse({
-            viewerId: 'mia',
+            viewerId,
             athletes,
             groups: [
                 { id: 'morning', name: 'Morning Miles', athleteIds: ['mia', 'eli', 'zoe', 'dev'] },

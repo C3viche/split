@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { ProgressSchema, type Progress } from './analysis/progress'
 import type { Discipline } from './analysis/sports'
-import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, SettingsSchema, StreamSampleSchema,
-    type StreamSample } from './data'
+import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, RoutePointSchema, SettingsSchema,
+    StreamSampleSchema } from './data'
 
 export class SettingsConflict extends Error {}
 
@@ -69,9 +69,13 @@ export async function loadProgress(viewer:string,athlete?:string,group?:string,d
     const query=new URLSearchParams(Object.entries({athlete,group,discipline}).flatMap(([k,v])=>v?[[k,v]]:[])).toString()
     return ProgressSchema.parse(await request('progress'+(query?'?'+query:''),{headers:{'X-Split-Viewer':viewer}}))
 }
-export async function loadStreams(viewer:string,id:string,group?:string):Promise<StreamSample[]>{
-    return z.object({streams:z.array(StreamSampleSchema)}).parse(await request('activities/'+encodeURIComponent(id)+
-        '/streams'+(group?'?group='+encodeURIComponent(group):''),{headers:{'X-Split-Viewer':viewer}})).streams
+const recording=z.object({streams:z.array(StreamSampleSchema),
+    /** The route, in pieces around what is hidden. Left out when the viewer may not see it. */
+    segments:z.array(z.array(RoutePointSchema)).optional()})
+export type Recording=z.infer<typeof recording>
+export async function loadRecording(viewer:string,id:string,group?:string):Promise<Recording>{
+    return recording.parse(await request('activities/'+encodeURIComponent(id)+
+        '/streams'+(group?'?group='+encodeURIComponent(group):''),{headers:{'X-Split-Viewer':viewer}}))
 }
 /** Ids of the viewer's own other workouts over the same route, newest first. */
 export async function loadSimilar(viewer:string,id:string):Promise<string[]>{

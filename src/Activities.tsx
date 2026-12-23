@@ -1,4 +1,4 @@
-import {loadSimilar, loadStreams, workout} from './client'
+import {loadSimilar, loadRecording, workout} from './client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { SportSchema, type Athlete, type Lap, type NormalizedActivity, type Sport } from './data'
@@ -52,7 +52,7 @@ export function Workout({ item, person, unit, close, others, load, sameRoute }: 
     load?: StreamLoader | null
     sameRoute?: SameRouteLoader
 }) {
-    const own = useCallback((id: string) => loadStreams(person.id, id), [person.id])
+    const own = useCallback((id: string) => loadRecording(person.id, id), [person.id])
     const day = formatDay(localDay(item), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
     const time = new Date(Date.parse(item.startTimeUtc) + item.tzOffsetMinutes * 60_000).toISOString().slice(11, 16)
     const fields: [string, string | null][] = [
@@ -105,7 +105,7 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
         workout(viewer,selectedId,group).then(x=>{if(active)setDetail(x)}).catch(()=>{if(active)setSelected(null)})
         return ()=>{active=false}
     },[viewer,selectedId,group,demo,items])
-    const fetchStreams = useCallback((id: string) => loadStreams(viewer, id, group), [viewer, group])
+    const fetchStreams = useCallback((id: string) => loadRecording(viewer, id, group), [viewer, group])
     // Read when a search finishes, so a dashboard refresh does not start it again.
     const listed = useRef(items)
     useEffect(() => { listed.current = items }, [items])

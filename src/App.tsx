@@ -180,7 +180,10 @@ export function demoLoaders(today: string) {
     }
     return {
         progress: async (viewer: string, athlete?: string) => (await sample()).mockProgress(today, athlete ?? viewer),
-        streams: async (id: string) => (await sample()).mockStreams(id),
+        streams: async (id: string) => {
+            const mock = await sample()
+            return {streams: mock.mockStreams(id), segments: mock.mockRoute(id)}
+        },
         similar: async (id: string) => (await sample()).mockSimilar(id),
     }
 }
