@@ -143,3 +143,18 @@ Analysis math is test-driven with hand-checked values. Import, backfill, history
 ## Left to the builder
 
 Table layout and API shapes, batch sizes, module boundaries, card grid, type scale, motion details, block tint palette, and how work is split between subagents.
+
+## Visual hierarchy (owner, during the build)
+
+1. **Front and center:** goal and race prediction, mileage with blocks, threshold pace, fitness (VO2max), and the workout log.
+2. **Supporting:** weekly climbing, easy/moderate/hard split, fitness/fatigue/form, aerobic efficiency with cardiac cost, resting HR, HRV, zones.
+3. **Detail on demand:** form decay and same-route comparison, inside a workout.
+
+## Additions approved during the build
+
+- **Climbing:** weekly elevation gain with the same block highlights.
+- **Cardiac cost:** heartbeats per km or mile on steady runs, trailing 6 weeks.
+- **Intensity split:** weekly easy (below 70% of reserve), moderate (70–77%) and hard (77%+). Individual runs are not judged, because Split does not know the intent.
+- **Form decay:** first against last quarter of runs of 45 minutes or more, shown with pace.
+- **Same route:** the owner's own workouts grouped from privacy-trimmed routes. Fingerprints are never returned by the API.
+- Deferred: heat penalty (needs an outside weather service) and recovery heart rate (stops are not recorded reliably).
