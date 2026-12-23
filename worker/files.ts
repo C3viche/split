@@ -24,18 +24,67 @@ export async function bounded(message:Request|Response,max:number){
     return bytes
 }
 
+// Tried in order, on the words of Garmin's activity type keys, FIT sports and GPX types. A name often holds
+// another one, as "motorcycling" does "cycling", so the narrower name comes first.
+const sportNames:[RegExp,Sport][]=[
+    [/multi ?sport|transition|triathlon|duathlon|swim ?run|brick/,'multisport'],
+    [/wheelchair/,'wheelchair'],
+    [/spartan|obstacle|\bocr\b/,'ocr'],
+    [/fish|hunt/,'fishing'],
+    [/gliding|parachut|sky ?div|\bfly|flying|flight|wingsuit|jumpmaster/,'flying'],
+    [/motor|moto ?cross|snow ?mobil|driving|auto racing|\batv\b/,'motor_sport'],
+    [/horse/,'horse_riding'],
+    [/water ?ski|wake|surf|kite|tubing/,'surfing'],
+    [/snow ?sho/,'snowshoeing'],
+    [/cross ?country ?ski|skate ?ski|classic ?ski|nordic/,'cross_country_skiing'],
+    [/\bski|skiing/,'skiing'],
+    [/snow ?board/,'snowboarding'],
+    [/skat/,'skating'],
+    [/pad+el/,'padel'],
+    [/paddl|kayak|canoe|raft/,'paddling'],
+    [/pickle/,'pickleball'],
+    [/table tennis|platform|squash|badminton|racquet|racket/,'racket'],
+    [/tennis/,'tennis'],
+    [/\brow/,'rowing'],
+    [/ellip/,'elliptical'],
+    [/stair|step(per|ping)|floor climb/,'stairs'],
+    [/mountaineer/,'mountaineering'],
+    [/climb|boulder/,'climbing'],
+    [/cycling|bike|biking|\bride|bmx|cyclo ?cross/,'cycling'],
+    [/trail.*\brun|\brun.*trail/,'trail_run'],
+    [/track\b.*\brun|\brun.*\btrack(?! me)\b/,'track_run'],
+    [/running|\brun\b|treadmill/,'road_run'],
+    [/hiking|hike/,'hiking'],
+    [/walk|ruck/,'walking'],
+    [/swim/,'swimming'],
+    [/diving|snorkel|apnea|scuba/,'diving'],
+    [/sail|boat/,'sailing'],
+    [/strength|weight ?training/,'strength'],
+    [/yoga/,'yoga'],
+    [/pilates/,'pilates'],
+    [/flexib|mobility|stretch/,'mobility'],
+    [/meditat|breath/,'meditation'],
+    [/hiit|amrap|emom|tabata/,'hiit'],
+    [/danc/,'dance'],
+    [/box(ing|e)|martial/,'martial_arts'],
+    [/golf/,'golf'],
+    [/soccer/,'soccer'],
+    [/basketball/,'basketball'],
+    [/volleyball/,'volleyball'],
+    [/american football/,'american_football'],
+    [/baseball|softball/,'baseball'],
+    [/hockey/,'hockey'],
+    [/rugby/,'rugby'],
+    [/team sport|lacrosse|cricket|ultimate/,'team_sport'],
+    [/shooting|archery/,'target_sport'],
+    [/gaming|\be ?sports?\b/,'gaming'],
+    [/cardio|jump ?rop|fitness equipment/,'cardio'],
+]
 export function sportOf(input:string):Sport {
-    const label=input.toLowerCase().replace(/[^a-z]/g,'')
-    if(/spartan|obstacle|ocr/.test(label))return 'ocr'
-    if(/trail/.test(label)&&/run/.test(label))return 'trail_run'
-    if(/track/.test(label)&&/run/.test(label))return 'track_run'
-    if(/cycling|bike|biking|ride/.test(label))return 'cycling'
-    if(/running|^run$|treadmill/.test(label))return 'road_run'
-    if(/hiking|hike/.test(label))return 'hiking'
-    if(/swim/.test(label))return 'swimming'
-    if(/strength|weighttraining/.test(label))return 'strength'
-    console.count('unmapped sport')
-    return 'unknown'
+    const words=input.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/[^a-z]+/g,' ').trim()
+    const found=sportNames.find(([name])=>name.test(words))?.[1]
+    if(!found)console.count('unmapped sport')
+    return found??'unknown'
 }
 
 function offset(time:number,zone:string|number){

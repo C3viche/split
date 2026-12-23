@@ -1,5 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Bike, Dumbbell, Footprints, Mountain, PersonStanding, Route, Trees, Waves, X } from 'lucide-react'
+import { Accessibility, Activity, Basketball, BicepsFlexed, Bike, BowArrow, Brain, CircleDot, Dumbbell, FishingRod, Flame,
+    Flower2, Football, FootballHelmet, Footprints, Gamepad2, GolfBall, HandFist, HeartPulse, Kayak, Medal, Motorbike, Mountain,
+    MountainSnow, Music, PawPrint, PersonStanding, PersonWalking, PersonWheelchair, Plane, Route, Sailboat, Snowflake,
+    StairsArrowUpRight, TableTennis, TennisBall, Tent, Trees, Trophy, Volleyball, Waves, WavesArrowDown, WavesLadder, Wind,
+    X, type LucideIcon } from 'lucide-react'
 import type { Athlete, Sport } from './data'
 import { distance, type Unit } from './metrics'
 
@@ -11,11 +15,55 @@ export const sportInfo = {
     trail_run: ['Trail run', Mountain],
     ocr: ['Obstacle race', PersonStanding],
     hiking: ['Hike', Trees],
-    swimming: ['Swim', Waves],
+    swimming: ['Swim', WavesLadder],
     cycling: ['Ride', Bike],
     unknown: ['Other', PersonStanding],
     strength: ['Strength', Dumbbell],
-} as const
+    walking: ['Walk', PersonWalking],
+    mountaineering: ['Mountaineering', MountainSnow],
+    climbing: ['Climb', Tent],
+    skiing: ['Ski', MountainSnow],
+    cross_country_skiing: ['Cross-country ski', Snowflake],
+    snowboarding: ['Snowboard', MountainSnow],
+    snowshoeing: ['Snowshoe', Snowflake],
+    skating: ['Skate', Wind],
+    rowing: ['Row', Kayak],
+    paddling: ['Paddle', Kayak],
+    surfing: ['Surf', Waves],
+    sailing: ['Sail or boat', Sailboat],
+    diving: ['Dive', WavesArrowDown],
+    fishing: ['Fish or hunt', FishingRod],
+    cardio: ['Cardio', HeartPulse],
+    hiit: ['HIIT', Flame],
+    elliptical: ['Elliptical', Activity],
+    stairs: ['Stairs', StairsArrowUpRight],
+    yoga: ['Yoga', Flower2],
+    pilates: ['Pilates', BicepsFlexed],
+    mobility: ['Mobility', Accessibility],
+    meditation: ['Meditation', Brain],
+    dance: ['Dance', Music],
+    martial_arts: ['Martial arts', HandFist],
+    multisport: ['Multisport', Medal],
+    tennis: ['Tennis', TennisBall],
+    pickleball: ['Pickleball', CircleDot],
+    padel: ['Padel', TennisBall],
+    racket: ['Racket sport', TableTennis],
+    golf: ['Golf', GolfBall],
+    soccer: ['Soccer', Football],
+    basketball: ['Basketball', Basketball],
+    volleyball: ['Volleyball', Volleyball],
+    american_football: ['Football', FootballHelmet],
+    baseball: ['Baseball', CircleDot],
+    hockey: ['Hockey', Trophy],
+    rugby: ['Rugby', Trophy],
+    team_sport: ['Team sport', Trophy],
+    wheelchair: ['Wheelchair', PersonWheelchair],
+    horse_riding: ['Horse ride', PawPrint],
+    target_sport: ['Target sport', BowArrow],
+    flying: ['Flight', Plane],
+    motor_sport: ['Motor sport', Motorbike],
+    gaming: ['Gaming', Gamepad2],
+} as const satisfies Record<Sport, readonly [string, LucideIcon]>
 
 export function SportLabel({ sport }: { sport: Sport }) {
     const [label, Icon] = sportInfo[sport]

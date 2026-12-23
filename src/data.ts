@@ -4,10 +4,24 @@ import { z } from 'zod'
 z.config({ jitless: true })
 
 export const SourceSchema = z.enum(['garmin', 'coros', 'fit_upload', 'gpx_upload', 'mock'])
-export const SportSchema = z.enum([
+/** Split's first sports. An older dashboard knows only these. */
+export const firstSports = [
     'road_run', 'track_run', 'trail_run', 'ocr', 'strength', 'cycling', 'swimming', 'hiking', 'unknown',
+] as const
+/** The rest get a name, an icon and their own totals. Nothing else is worked out from them. */
+export const SportSchema = z.enum([
+    ...firstSports,
+    'walking', 'mountaineering', 'climbing', 'skiing', 'cross_country_skiing', 'snowboarding', 'snowshoeing', 'skating',
+    'rowing', 'paddling', 'surfing', 'sailing', 'diving', 'fishing',
+    'cardio', 'hiit', 'elliptical', 'stairs', 'yoga', 'pilates', 'mobility', 'meditation', 'dance', 'martial_arts',
+    'multisport', 'tennis', 'pickleball', 'padel', 'racket', 'golf',
+    'soccer', 'basketball', 'volleyball', 'american_football', 'baseball', 'hockey', 'rugby', 'team_sport',
+    'wheelchair', 'horse_riding', 'target_sport', 'flying', 'motor_sport', 'gaming',
 ])
 export type Sport = z.infer<typeof SportSchema>
+/** A workout of these sports without a distance is a faulty one. */
+const measured: Sport[] = ['road_run', 'track_run', 'trail_run', 'ocr', 'cycling', 'swimming', 'hiking']
+export const needsDistance = (sport: Sport) => measured.includes(sport)
 
 const id = z.string().min(1)
 const measurement = z.number().nonnegative()
@@ -152,9 +166,9 @@ export const NormalizedActivitySchema = z.object({
     route: z.array(RoutePointSchema).optional(),
     laps: z.array(LapSchema).optional(),
     streams: z.array(StreamSampleSchema).optional(),
-}).refine(activity => activity.sport === 'strength' || activity.sport === 'unknown' || activity.distanceM !== undefined, {
+}).refine(activity => !needsDistance(activity.sport) || activity.distanceM !== undefined, {
     path: ['distanceM'],
-    message: 'Distance is required except for strength sessions',
+    message: 'Distance is required for this sport',
 })
 export type NormalizedActivity = z.infer<typeof NormalizedActivitySchema>
 

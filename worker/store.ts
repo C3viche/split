@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { gzipSync,gunzipSync,strToU8,strFromU8 } from 'fflate'
-import { NormalizedActivitySchema,SourceSchema,RoutePointSchema,StreamSampleSchema,type NormalizedActivity,
+import { needsDistance,NormalizedActivitySchema,SourceSchema,RoutePointSchema,StreamSampleSchema,type NormalizedActivity,
     type Sport } from '../src/data'
 import { routeCells } from '../src/analysis/route'
 import { analyzeWorkout } from '../src/analysis/workout'
@@ -14,7 +14,7 @@ export const itemSchema=z.strictObject({
     ...z.object(NormalizedActivitySchema.shape).omit({id:true,source:true,athleteId:true}).shape,
     upstream:z.string().trim().regex(/^[\w.:-]{1,150}$/),
     session:z.int().min(0).max(99).default(0),
-}).refine(x=>(x.distanceM!=null || ['strength','unknown'].includes(x.sport)) &&
+}).refine(x=>(x.distanceM!=null || !needsDistance(x.sport)) &&
     x.durationSec<=604800 && (x.route?.length??0)<=60000 && (x.streams?.length??0)<=60000 && (x.laps?.length??0)<=500)
 export type Item=z.infer<typeof itemSchema>
 const detail=z.object({segments:z.array(z.array(RoutePointSchema)),streams:z.array(StreamSampleSchema)})
@@ -62,12 +62,13 @@ export async function fingerprint(bytes:Uint8Array<ArrayBuffer>){
     const hash=await crypto.subtle.digest('SHA-256',bytes)
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
 }
-type Match={id:string,radius:number,quality:number,pending:number,object_key:string|null,summary:string,fingerprint?:string}
+type Match={id:string,sport:Sport,radius:number,quality:number,pending:number,object_key:string|null,summary:string,fingerprint?:string}
 export function candidates(db:D1Database,owner:string,source:string,start:number,duration:number,sport:string){
-    return db.prepare(`SELECT a.* FROM activities a WHERE owner=? AND pending=0
-        AND start BETWEEN ? AND ? AND sport=? AND abs(duration-?)<=0.03*max(duration,?)
-        AND NOT EXISTS (SELECT 1 FROM aliases x WHERE x.activity=a.id AND source=?)
-        ORDER BY start LIMIT 20`).bind(owner,start-120000,start+120000,sport,duration,duration,source)
+    // One provider may name a sport that another left unknown, as Split itself did before it knew the name.
+    return db.prepare(`SELECT a.* FROM activities a WHERE owner=?1 AND pending=0
+        AND start BETWEEN ?2 AND ?3 AND (sport=?4 OR 'unknown' IN (sport,?4)) AND abs(duration-?5)<=0.03*max(duration,?5)
+        AND NOT EXISTS (SELECT 1 FROM aliases x WHERE x.activity=a.id AND source=?6)
+        ORDER BY start LIMIT 20`).bind(owner,start-120000,start+120000,sport,duration,source)
 }
 export function guard(db:D1Database,condition:string,...values:unknown[]){
     return db.prepare('INSERT INTO guards SELECT CASE WHEN ('+condition+') THEN 1 ELSE 0 END').bind(...values)
@@ -160,7 +161,7 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
         const measured=Object.fromEntries(Object.entries(fields).filter(([,v])=>v!=null))
         const quality=(streams.length?100:0)+(laps.length?50:0)+(cleaned.length?20:0)+Object.keys(measured).length
         const previous=old?NormalizedActivitySchema.parse(JSON.parse(old.summary)):undefined
-        const replace=!old||quality>old.quality||(existing&&quality===old.quality)||
+        const replace=!old||quality>old.quality||(quality===old.quality&&(!!existing||old.sport==='unknown'&&item.sport!=='unknown'))||
             (retrim&&previous?.source===source)||
             (!!STREAMS&&!!old.object_key&&await addsTimes(STREAMS,{key:old.object_key,radius:old.radius},
                 {segments:cleaned,streams,radius:user.radius}))

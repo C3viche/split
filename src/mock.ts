@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
-    DashboardDataSchema, type AthleteSchema, type DashboardData, type Goal, type Lap,
-    type NormalizedActivity, type ProviderAdapter, type RoutePoint, type Sport, type StreamSample,
+    DashboardDataSchema, type firstSports, type AthleteSchema, type DashboardData, type Goal, type Lap,
+    type NormalizedActivity, type ProviderAdapter, type RoutePoint, type StreamSample,
 } from './data'
 import { isRun, localDay, monday, shift } from './metrics'
 import type { Row } from './analysis/estimates'
@@ -32,7 +32,8 @@ function goals(today: string): Goal[] {
 /** The workouts generated last for each id, so their recordings can be made to match. */
 const recorded = new Map<string, NormalizedActivity>()
 
-type Session = [sport: Sport, distanceM?: number]
+type MockSport = (typeof firstSports)[number]
+type Session = [sport: MockSport, distanceM?: number]
 
 // Monday first. Weekly progression follows four rolling blocks so every 28-day
 // window has one down week, one obstacle race and eight track sessions.
@@ -66,7 +67,7 @@ function schedule(week: number): Record<string, Session[][]> {
 }
 
 const roadPace: Record<string, number> = { mia: 289, eli: 327, zoe: 334, dev: 280, leah: 320, noah: 298 }
-const paceSecPerKm: Record<Exclude<Sport, 'strength' | 'road_run'>, number> = {
+const paceSecPerKm: Record<Exclude<MockSport, 'strength' | 'road_run'>, number> = {
     track_run: 228, trail_run: 377, ocr: 521,
     cycling: 142, swimming: 1_170, hiking: 806, unknown: 360,
 }
