@@ -4,13 +4,14 @@ import { Dashboard } from './App'
 import { squareCrop, type Account } from './account'
 import { Blocks, offeredBlock } from './Blocks'
 import { SettingsConflict } from './client'
+import { Formulas } from './Formulas'
 import { MaxHr } from './MaxHr'
 import { failureMessage, goalBody, GoalPanel, prefillDistance, GroupSharing, GroupsPanel, ManagePanel, parseTab, PreferencesPanel, ProfilePanel, SettingsTabs } from './Settings'
 
 const account: Account = {
     profile:{displayName:'Ana',fullName:'Ana Maria Lopez',photo:null},
     preferences:{unit:'mi',theme:'dark'}, goal:{weeklyDistanceM:16093.44,event:'City 10K',date:'2030-05-01',target:'45:00'},
-    admin:false, blocks:[], maxHr:{set:null,estimate:null},
+    admin:false, blocks:[], maxHr:{set:null,estimate:null}, formulas:null,
     groups:[{id:'g',name:'Hill crew',shared:false,members:[
         {id:'athlete-ana',displayName:'Ana',fullName:'Ana Maria Lopez',photo:null,you:true},
         {id:'athlete-bo',displayName:'Bo',fullName:'Bo Diaz',photo:'/api/photos/bo',you:false}]}],
@@ -212,5 +213,20 @@ describe('max heart rate', () => {
         expect(input(html)).toContain('value=""')
         expect(html).toContain('two workouts')
         expect(html).not.toMatch(/null|NaN/)
+    })
+})
+
+describe('formulas', () => {
+    const show = (formulas:Account['formulas']) => renderToStaticMarkup(<Formulas account={{...account,formulas}} run={run}/>)
+    const chosen = (html:string) => html.match(/aria-pressed="true"[^>]*>([^<]+)</)![1]
+
+    it('offers women’s, men’s or neither, and says what the choice changes', () => {
+        expect(chosen(show(null))).toBe('Not set')
+        expect(chosen(show('women'))).toBe('Women’s')
+        expect(chosen(show('men'))).toBe('Men’s')
+        const text = visible(show(null))
+        expect(text).toMatch(/training load/)
+        expect(text).toMatch(/Only you can see this/)
+        expect(text).toMatch(/Not set uses the men’s/)
     })
 })

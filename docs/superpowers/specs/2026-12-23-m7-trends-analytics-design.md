@@ -68,7 +68,7 @@ Distance within a recording comes from integrating speed. Gaps and stops split w
 | LT1 | HR near 70% of reserve; pace is the athlete's typical steady pace at that HR. Marked "rough" | no HR, or too little time at that HR |
 | Six zones | % of heart-rate reserve, after Pfitzinger's *Advanced Marathoning*: recovery <62, general aerobic 62–70, long 70–73, marathon 73–77, lactate threshold 77–88, VO2max 88+. LT2 heart rate is 77–88 | no max HR |
 | VO2max | Garmin's value when present (labelled `DEVICE`), otherwise Daniels–Gilbert from hard efforts of 5 minutes or more | neither |
-| Training load | Banister TRIMP from the HR histogram (resting HR assumed 60 when unknown, and said so); summary average HR when there is no recording | no HR |
+| Training load | Banister TRIMP from the HR histogram, with the constants published for women or for men, as the athlete chose; the men's until they do (resting HR assumed 60 when unknown, and said so); summary average HR when there is no recording | no HR |
 | Fitness, fatigue, form | 42-day and 7-day exponential load averages | under 42 days of history (shown as "building") |
 | Race prediction | Riegel (exponent 1.06) from hard efforts of 10 minutes or more | no such effort, or no race distance |
 
@@ -173,6 +173,7 @@ Table layout and API shapes, batch sizes, module boundaries, card grid, type sca
 
 - Within full workout sharing, each member ticks what a group sees: Workouts, Mileage, LT1, LT2, VO2max, Race predictions, Heart rate, Fitness, Goal and blocks, Resting heart rate, HRV and sleep. Route maps keep their own switch.
 - Defaults: everything ticked except Resting heart rate and HRV and sleep. Existing members who already share health keep those ticked.
+- Which formulas an athlete uses (women's, men's or not set, in Settings → Goals) is not a category. Only they may read or change it, and it is never part of a profile. A group sees the load, fitness, fatigue and form it gives, when Fitness is ticked.
 - Editable in Settings at any time. New members see the list when they join; existing members see it once.
 - Hidden values still feed calculations, which use the athlete's real data. A derived value is shown if its own category is ticked, even if it allows the input to be worked out (accepted by the owner).
 - Enforced on the server for every response, not only hidden on screen.

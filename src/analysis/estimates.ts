@@ -1,5 +1,6 @@
 import type { Sport } from '../data'
 import { shift } from '../metrics'
+import { unsetFormulas, type Variants } from './formulas'
 import type { SportProfile } from './sports'
 import { bestWindows, type HrBin, type WorkoutAnalysis } from './workout'
 
@@ -127,15 +128,22 @@ export function zoneSeconds(bins: HrBin[], heart: Heart): number[] {
     return zones
 }
 
+interface LoadWeight { scale: number, rate: number }
+/** How steeply Banister's training impulse rises with heart rate. */
+export const trimpWeights: Variants<LoadWeight> = {
+    women: {scale: 0.86, rate: 1.67},
+    men: {scale: 0.64, rate: 1.92},
+}
+
 /** Banister's training impulse, or nothing when there is no heart rate to judge by. */
-export function trimp(row: Row, max: number, restHr: number): number | undefined {
+export function trimp(row: Row, max: number, restHr: number, {scale, rate}: LoadWeight = trimpWeights[unsetFormulas]): number | undefined {
     if (max <= restHr) return undefined
     const bins = row.analysis?.hr.length ? row.analysis.hr
         : row.avgHr === undefined ? [] : [[row.avgHr, row.durationSec]]
     if (!bins.length) return undefined
     return bins.reduce((sum, [bpm, seconds]) => {
         const reserve = Math.min(1, Math.max(0, (bpm - restHr) / (max - restHr)))
-        return sum + seconds / 60 * reserve * 0.64 * Math.exp(1.92 * reserve)
+        return sum + seconds / 60 * reserve * scale * Math.exp(rate * reserve)
     }, 0)
 }
 

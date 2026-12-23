@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { Block } from '../src/analysis/progress'
 import type { ContextEnv } from './app'
 import { bounded } from './files'
+import { formulasOf } from './formulas'
 import { maxHrOf } from './maxHr'
 import { cleanJpeg, maxPhoto } from './photo'
 import { guard } from './store'
@@ -46,6 +47,7 @@ accountReads.get('/account', async c => {
         goal:me.goal ? JSON.parse(me.goal) as Omit<Goal,'athleteId'> : null,
         blocks:await blocksOf(db,viewer),
         maxHr:await maxHrOf(db,viewer),
+        formulas:await formulasOf(db,viewer),
         groups:[...groups.values()],
         admin:c.var.admin,
         ...(c.var.admin ? await roster(db,viewer) : {}),

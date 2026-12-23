@@ -215,6 +215,28 @@ describe('sharing categories', () => {
         }
     })
 
+    it.each(['women','men'])('never says which formulas a member chose: %s', async formulas => {
+        await DB.prepare("UPDATE users SET formulas=? WHERE athlete_id='mia'").bind(formulas).run()
+        try {
+            for (const ticked of [categories, [], null]) {
+                await choose(ticked, {routes:true, health:true})
+                const {seen, text} = await crawl()
+                expect(seen.filter(path => /formula/i.test(path))).toEqual([])
+                expect(text).not.toContain('"'+formulas+'"')
+            }
+            for (const path of ['account','settings']) expect(await (await get(path)).text(), path).not.toContain('"'+formulas+'"')
+            // Someone who manages members sees no more.
+            await DB.prepare("UPDATE users SET role='admin' WHERE athlete_id='eli'").run()
+            const managed = await (await get('account')).text()
+            expect(managed).toContain('"people"')
+            expect(managed).not.toContain('"'+formulas+'"')
+            expect((await (await get('progress','mia')).json() as Progress).formulas).toBe(formulas)
+        } finally {
+            await DB.batch([DB.prepare("UPDATE users SET formulas=NULL WHERE athlete_id='mia'"),
+                DB.prepare("UPDATE users SET role='member' WHERE athlete_id='eli'")])
+        }
+    })
+
     // Not even to their owner: they are kept for indicators that do not exist yet.
     it('returns whole health records to no one', async () => {
         await choose(categories, {routes:true})

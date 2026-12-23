@@ -48,6 +48,8 @@ Running cadence read from recordings before this release is half the real value:
 
 `migrations/0009_max_hr.sql` adds a nullable `max_hr` column to `users`: the athlete's own max heart rate, or null for the estimate. Apply it **before** merging, with the migrations above. It is additive, so the previously deployed Worker keeps working. The new Worker cannot load trends or settings without it. No recording is analysed again. After the release, threshold pace, estimated VO2max and race predictions go blank for anyone without a hard run recorded with heart rate in the last 90 days, and Progress asks each athlete to confirm their max heart rate under Settings → Goals.
 
+`migrations/0010_formulas.sql` adds a nullable `formulas` column to `users`: whether training load uses the constants published for women or for men, or null when the athlete has not chosen. Apply it **before** merging, with the migrations above. It is additive, so the previously deployed Worker keeps working. The new Worker cannot load trends or settings without it. Not set keeps the constants used so far, so nobody's numbers change until they choose. No recording is analysed again.
+
 ## Route lines
 
 Recordings keep a time with each route point from this release on. It needs no migration. An older Worker reads the new recordings and ignores the times, so the dashboard can be rolled back. Deploy the dashboard before the Garmin personal Worker. In the other order nothing breaks, but routes are imported without times until the dashboard is deployed too.

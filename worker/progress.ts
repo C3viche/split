@@ -7,6 +7,7 @@ import { BlockInputSchema, GoalSchema, type DailyMetrics, type NormalizedActivit
 import { shift } from '../src/metrics'
 import { blocksOf } from './account'
 import type { ContextEnv } from './app'
+import { formulasOf } from './formulas'
 import { setMaxHr } from './maxHr'
 import { seesDay, shareProgress } from './privacy'
 import { roster } from './reads'
@@ -65,6 +66,7 @@ progressReads.get('/progress', async c => {
         goal:member.goal ? GoalSchema.omit({athleteId:true}).parse(JSON.parse(member.goal)) : null,
         blocks:await blocksOf(db,athlete),
         maxHr:await setMaxHr(db,athlete) ?? undefined,
+        formulas:await formulasOf(db,athlete) ?? undefined,
     })
     return c.json(ProgressSchema.parse(shareProgress(progress,member.access)))
 })

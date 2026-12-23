@@ -93,7 +93,7 @@ const dayRules: Rules<Day> = {
 }
 const progressRules: Rules<Progress> = {
     athleteId:'always', discipline:'always', today:'always', restingAssumed:'restingHr', earliest:'always',
-    hidden:'always', weeks:'always', days:'always', maxHr:'heartRate', maxHrSource:'never', building:'fitness', goal:'goal', blocks:'goal',
+    hidden:'always', weeks:'always', days:'always', maxHr:'heartRate', maxHrSource:'never', formulas:'never', building:'fitness', goal:'goal', blocks:'goal',
 }
 
 const allows = (gate: Gate, ticked: ReadonlySet<Category>, routes: boolean) =>

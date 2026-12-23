@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { CategorySchema, GoalSchema, type Goal } from '../data'
 import { monday, shift } from '../metrics'
-import { atReserve, criticalSpeed, hardEfforts, lt1, thresholdReserve, maxHr, parseTarget, predictSeconds, trimp, vo2maxEstimate, within, zoneSeconds, type Heart, type Row } from './estimates'
+import { atReserve, criticalSpeed, hardEfforts, lt1, thresholdReserve, maxHr, parseTarget, predictSeconds, trimp, trimpWeights, vo2maxEstimate, within, zoneSeconds, type Heart, type Row } from './estimates'
+import { FormulaSetSchema, unsetFormulas, type FormulaSet } from './formulas'
 import { disciplineOf, profiles, raceDistance, type Discipline, type SportProfile } from './sports'
 
 /** How far back the series reaches. Older rows still warm up the estimates. */
@@ -51,6 +52,8 @@ export const ProgressSchema = z.object({
     maxHr: value,
     /** Whether the athlete set the max themselves. The worker sends it only to them. */
     maxHrSource: z.enum(['SET', 'EST']).nullable(),
+    /** Which published constants the athlete chose, null when not set. The worker sends it only to them. */
+    formulas: FormulaSetSchema.nullable(),
     /** Null when the athlete does not share whether there are readings. */
     restingAssumed: z.boolean().nullable(),
     building: z.boolean().nullable(),
@@ -211,6 +214,8 @@ export function buildProgress(input: {
     blocks: Block[]
     /** The athlete's own max heart rate, used for the whole history in place of the estimate. */
     maxHr?: number
+    /** The athlete's own choice of constants, where a source gives one set for women and one for men. */
+    formulas?: FormulaSet
 }): Progress {
     const {athleteId, discipline, rows, goal, blocks} = input
     const profile = profiles[discipline]
@@ -230,9 +235,10 @@ export function buildProgress(input: {
     const resting = median([...health.values()].flatMap(h => h.restingHr ?? []))
     const rest = resting ?? assumedRestingHr
     const heart = max !== undefined && max > rest ? {max, rest} : undefined
+    const weight = trimpWeights[input.formulas ?? unsetFormulas]
     const loads = new Map<Row, number>()
     if (heart) for (const row of rows) {
-        const load = trimp(row, heart.max, rest)
+        const load = trimp(row, heart.max, rest, weight)
         if (load !== undefined) loads.set(row, load)
     }
 
@@ -256,6 +262,7 @@ export function buildProgress(input: {
         athleteId, discipline, today, earliest, blocks, weeks, days, hidden: [],
         maxHr: max ?? null,
         maxHrSource: input.maxHr !== undefined ? 'SET' : max !== undefined ? 'EST' : null,
+        formulas: input.formulas ?? null,
         restingAssumed: resting === null,
         building: first !== undefined && first > shift(today, -fitnessDays),
         goal: goal && {

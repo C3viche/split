@@ -318,3 +318,18 @@ test('weekly climbing is the discipline\'s elevation gain, unknown rather than z
     expect(climbed.weeks.at(-1)!.elevationM).toBe(200)
     expect(build({rows: [row(1, null)]}).weeks.at(-1)!.elevationM).toBeNull()
 })
+
+describe('formula set', () => {
+    const rows = [row(0, {hr: [[120, 3600, 0]]}), row(200, {hr: [[140, 3600, 0]]})]
+
+    test('changes training load over the whole history, and nothing else', () => {
+        const [unset, men, women] = [undefined, 'men', 'women'].map(formulas =>
+            build({rows, maxHr: 180, formulas: formulas as 'men' | 'women' | undefined}))
+        expect([unset, men, women].map(p => p.formulas)).toEqual([null, 'men', 'women'])
+        expect({...men, formulas: null}).toEqual(unset)
+        for (const ago of [0, 200]) expect(week(women, ago).load!).toBeGreaterThan(week(men, ago).load! * 1.1)
+        const without = (p: Progress) => ({...p, formulas: null, weeks: p.weeks.map(w => ({...w, load: 0})),
+            days: p.days.map(d => ({...d, fitness: 0, fatigue: 0, form: 0}))})
+        expect(without(women)).toEqual(without(men))
+    })
+})

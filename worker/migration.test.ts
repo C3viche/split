@@ -45,6 +45,16 @@ it('adds a max heart rate that stays automatic, and is only ever a plausible one
     for (const bad of [99, 221]) expect(() => db.exec("UPDATE users SET max_hr=" + bad)).toThrow(/CHECK/)
 })
 
+it('adds a formula set that starts unset, and is only ever one of the two', () => {
+    const db = upgraded()
+    for (const file of ['0006_trends', '0007_miles', '0009_max_hr', '0010_formulas']) db.exec(read('migrations/' + file + '.sql'))
+    // As the deployed Worker invites someone.
+    db.exec("INSERT INTO users(athlete_id,email,role) VALUES('new','new@example.com','member')")
+    expect(db.prepare('SELECT count(*) n FROM users WHERE formulas IS NOT NULL').get()).toEqual({n: 0})
+    for (const set of ['women', 'men']) db.exec(`UPDATE users SET formulas='${set}' WHERE athlete_id='new'`)
+    expect(() => db.exec("UPDATE users SET formulas='other'")).toThrow(/CHECK/)
+})
+
 /** Production as it is, with members in each state of health import and sharing, then the unreleased migrations. */
 function categorised(history = false) {
     const db = upgraded()
