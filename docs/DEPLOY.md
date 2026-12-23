@@ -42,6 +42,6 @@ Recordings stored before this release are analysed by the scheduled run, ten at 
 
 Deploy the Garmin personal Worker after the dashboard. It sends a treadmill flag that the previous dashboard rejects.
 
-Running cadence read from recordings before this release is half the real value: FIT counts strides, Split shows steps. After both Workers are deployed, choose **Recheck last 30 days** on each Garmin connection. The history import downloads older Garmin workouts again, which corrects them. Upload a FIT file again to correct it. COROS recordings are not downloaded again, so theirs stay halved.
+Running cadence read from recordings before this release is half the real value: FIT counts strides, Split shows steps. After both Workers are deployed, choose **Recheck last 30 days** on each Garmin connection. The history import downloads older Garmin workouts again, which corrects them. Upload a FIT file again to correct it. COROS recordings are not downloaded again. The scheduled backfill corrects them, and any other run saved before this release, the first time it analyses it: ten every 30 minutes.
 
 `migrations/0007_miles.sql` makes miles the default unit and switches every existing member to miles. Anyone who wants kilometres changes it under Settings → Preferences. Apply it together with `0006_trends.sql`.

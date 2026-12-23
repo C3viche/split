@@ -189,3 +189,38 @@ it('derives GPX speed from the track, except across segment breaks',async()=>{
     expect((await readObject(STREAMS,await key(id!))).streams).toEqual(item.streams)
 })
 
+
+it('doubles the single-leg cadence of runs saved before analysis existed, once',async()=>{
+    const old=streams.map(x=>({...x,cadence:86}))
+    const [saved]=await save(env,'mia','coros',[{...run,avgCadence:86,streams:old,
+        laps:[{distanceM:900,durationSec:300,avgCadence:85},{distanceM:900,durationSec:300}]}])
+    const id=saved.id!
+    const [ride]=await save(env,'mia','coros',[{...run,upstream:'ride',sport:'cycling',avgCadence:86,streams:old}])
+    const stored=async(activity:string)=>({
+        summary:JSON.parse((await DB.prepare('SELECT summary FROM activities WHERE id=?').bind(activity).first<string>('summary'))!) as {avgCadence:number},
+        laps:(await DB.prepare('SELECT data FROM laps WHERE activity=? ORDER BY position').bind(activity).all<{data:string}>())
+            .results.map(x=>(JSON.parse(x.data) as {avgCadence?:number}).avgCadence),
+        cadence:(await readObject(STREAMS,await key(activity))).streams[0].cadence,
+    })
+    const before=await key(id)
+    await forget()
+    expect(await backfill(env)).toBe(2)
+    expect(await stored(id)).toEqual({summary:expect.objectContaining({avgCadence:172}),laps:[170,undefined],cadence:172})
+    expect(await stored(ride.id!)).toMatchObject({summary:{avgCadence:86},cadence:86})
+    expect(await DB.prepare('SELECT key FROM cleanup WHERE key IN (?,?)').bind(before,await key(id)).all())
+        .toMatchObject({results:[{key:before}]})
+    // A later analysis version must not double it again, even below the threshold.
+    await DB.prepare("UPDATE activities SET summary=json_set(summary,'$.avgCadence',100) WHERE id=?").bind(id).run()
+    await DB.prepare('UPDATE analysis SET version=0').run()
+    await backfill(env)
+    expect((await stored(id)).summary.avgCadence).toBe(100)
+})
+
+it('leaves cadence that is already in steps per minute',async()=>{
+    const [saved]=await save(env,'mia','garmin',[{...run,avgCadence:172,streams:streams.map(x=>({...x,cadence:172}))}])
+    const id=saved.id!
+    const before=await key(id)
+    await forget()
+    await backfill(env)
+    expect(await key(id)).toBe(before)
+})
