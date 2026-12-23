@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ProgressSchema, type Progress } from './analysis/progress'
 import type { Discipline } from './analysis/sports'
+import { TargetStatusSchema } from './analysis/targets'
 import { deviceZone } from './metrics'
 import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, RoutePointSchema, SettingsSchema,
     StreamSampleSchema } from './data'
@@ -74,6 +75,15 @@ export async function workout(viewer:string,id:string,group?:string){
 export async function loadProgress(viewer:string,athlete?:string,group?:string,discipline?:Discipline):Promise<Progress>{
     const query=new URLSearchParams(Object.entries({athlete,group,discipline}).flatMap(([k,v])=>v?[[k,v]]:[])).toString()
     return ProgressSchema.parse(await request('progress'+(query?'?'+query:''),{headers:{'X-Split-Viewer':viewer}}))
+}
+const targets=z.object({targets:z.array(TargetStatusSchema),
+    /** Whether the viewer sees how far along they are. */
+    standing:z.boolean()})
+export type Targets=z.infer<typeof targets>
+/** Goals other than the race, of the viewer or of a group member who shares whole workouts. */
+export async function loadTargets(viewer:string,athlete?:string,group?:string):Promise<Targets>{
+    const query=new URLSearchParams(Object.entries({athlete,group}).flatMap(([k,v])=>v?[[k,v]]:[])).toString()
+    return targets.parse(await request('targets'+(query?'?'+query:''),{headers:{'X-Split-Viewer':viewer}}))
 }
 const recording=z.object({streams:z.array(StreamSampleSchema),
     /** The route, in pieces around what is hidden. Left out when the viewer may not see it. */

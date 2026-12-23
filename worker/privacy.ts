@@ -5,6 +5,7 @@
  */
 import { z } from 'zod'
 import type { Day, Progress, Week } from '../src/analysis/progress'
+import type { TargetStatus } from '../src/analysis/targets'
 import { categories, DashboardDataSchema, defaultCategories, PointSchema, type Category, type DailyMetrics,
     type DashboardData, type Lap, type NormalizedActivity, type RoutePoint, type Settings, type StreamSample } from '../src/data'
 import { localDay, monday, summarize, isRun } from '../src/metrics'
@@ -94,6 +95,11 @@ const dayRules: Rules<Day> = {
 const progressRules: Rules<Progress> = {
     athleteId:'always', discipline:'always', today:'always', restingAssumed:'restingHr', earliest:'always',
     hidden:'always', weeks:'always', days:'always', maxHr:'heartRate', maxHrSource:'never', formulas:'never', building:'fitness', goal:'goal', blocks:'goal',
+}
+/** What someone is after is a goal. How far along they are tells when they ran. */
+const targetRules: Rules<TargetStatus> = {
+    id:'goal', target:'goal', current:'workouts', week:'workouts', streak:'workouts', reached:'workouts',
+    checking:'never', seen:'never',
 }
 
 const allows = (gate: Gate, ticked: ReadonlySet<Category>, routes: boolean) =>
@@ -188,6 +194,12 @@ export function shareProgress(progress: Progress, access: Access): Progress {
         days,
         hidden: categories.filter(c => !ticked.has(c)),
     }
+}
+
+/** Another athlete's goals. Like trends, they wait until the athlete has chosen what to share. */
+export function shareTargets(list: TargetStatus[], access: Access): TargetStatus[] {
+    if (access.own) return list
+    return access.trends.has('goal') ? list.map(item => blanked(item, targetRules, access.trends)) : []
 }
 
 /** Daily totals, which say nothing about the workouts that make them up. */

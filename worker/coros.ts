@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Bindings } from './app'
 import {accessToken,enabled,issuer,Reconnect} from './oauth'
 import {backfill} from './analyze'
+import {recordTargets} from './targets'
 import {bounded,decodeFit,fitOffset,maxFile} from './files'
 import {leaseGuard,save,sweep} from './store'
 import {start,finish} from './sync'
@@ -328,6 +329,7 @@ export async function scheduled(env:Bindings){
     await sweep(env)
     // Stored recordings need no provider, and a failure here must not stop the imports.
     await backfill(env).catch(()=>console.count('backfill failed'))
+    await recordTargets(db).catch(()=>console.count('goals failed'))
     if(!enabled(env))return
     const {results}=await db.prepare(`SELECT id FROM connections WHERE source='coros' AND retry<=?
         AND state NOT IN ('confirm','reconnect') ORDER BY retry LIMIT 10`).bind(now).all<{id:string}>()

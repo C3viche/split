@@ -1,4 +1,5 @@
-import type { Measure, Target } from '../data'
+import { z } from 'zod'
+import { TargetSchema, type Measure, type Target } from '../data'
 import { distance, duration, monday, shift, type Unit } from '../metrics'
 
 /** What a goal needs to know of a run. Only runs that count at all are passed in, oldest first. */
@@ -115,3 +116,18 @@ export function targetTitle(target: Target, unit: Unit): string {
     const year = target.start.slice(0, 4)
     return target.start === year + '-01-01' && target.end === year + '-12-31' ? `${what} in ${year}` : what
 }
+
+/** Where a stored goal stands, as sent to a page. */
+export const TargetStatusSchema = z.object({
+    id: z.string(),
+    target: TargetSchema,
+    current: z.number().nullable(),
+    week: z.number().nullable(),
+    /** The most weeks in a row. */
+    streak: z.number().nullable(),
+    reached: z.object({day: z.iso.date(), value: z.number().nullable(), marked: z.boolean()}).nullable(),
+    /** Whether older runs have yet to be read for their fastest times. */
+    checking: z.boolean().nullable(),
+    seen: z.boolean().nullable(),
+})
+export type TargetStatus = z.infer<typeof TargetStatusSchema>

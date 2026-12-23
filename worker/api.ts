@@ -11,6 +11,7 @@ import { blockWrites, progressReads } from './progress'
 import { formulaWrites } from './formulas'
 import { mapReads } from './map'
 import { maxHrWrites } from './maxHr'
+import { targetReads, targetWrites } from './targets'
 import { SettingsSchema } from '../src/data'
 import { chosenCategories, healthSwitch } from './privacy'
 import { bounded, maxFile, parseFile } from './files'
@@ -37,6 +38,7 @@ api.route('/',reads)
 api.route('/',accountReads)
 api.route('/',progressReads)
 api.route('/',mapReads)
+api.route('/',targetReads)
 
 api.get('/coros/callback',callback)
 api.get('/connections',async c=>{
@@ -93,6 +95,7 @@ api.route('/',accountWrites)
 api.route('/',blockWrites)
 api.route('/',maxHrWrites)
 api.route('/',formulaWrites)
+api.route('/',targetWrites)
 
 function event(actor:string,action:typeof audit.$inferInsert.action) {
     return {actor,action,timestamp:Date.now()}
