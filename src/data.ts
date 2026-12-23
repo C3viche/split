@@ -59,6 +59,28 @@ export type Goal = z.infer<typeof GoalSchema>
 export const timedDistances = [400, 800, 1000, 1500, 1609.344, 3000, 3218.688, 5000, 8046.72, 10000, 15000, 16093.44,
     21097.5, 42195, 50000] as const
 
+/** What every goal but the race has. Runs count from the start, through the end when there is one. */
+const period = {name: z.string().trim().min(1).max(40).optional(), start: z.iso.date()}
+const bounded = {...period, end: z.iso.date().optional()}
+const meters = positive.max(50_000_000), seconds = positive.max(36_000_000), climb = positive.max(5_000_000)
+/** A goal that is not a race. In code it is a target, because `Goal` is the race. Metres and seconds throughout. */
+export const TargetSchema = z.union([
+    z.strictObject({kind: z.literal('habit'), measure: z.literal('distance'), amount: meters, weeks: z.int().min(2).max(52), ...period}),
+    z.strictObject({kind: z.literal('habit'), measure: z.literal('time'), amount: seconds, weeks: z.int().min(2).max(52), ...period}),
+    z.strictObject({kind: z.literal('habit'), measure: z.literal('runs'), amount: z.int().min(1).max(50), weeks: z.int().min(2).max(52), ...period}),
+    z.strictObject({kind: z.literal('milestone'), measure: z.literal('distance'), amount: meters, ...bounded}),
+    z.strictObject({kind: z.literal('milestone'), measure: z.literal('time'), amount: seconds, ...bounded}),
+    z.strictObject({kind: z.literal('milestone'), measure: z.literal('climb'), amount: climb, ...bounded}),
+    z.strictObject({kind: z.literal('milestone'), measure: z.literal('runs'), amount: z.int().min(1).max(10_000), ...bounded}),
+    z.strictObject({kind: z.literal('single'), measure: z.literal('distance'), amount: positive.max(500_000), ...bounded}),
+    z.strictObject({kind: z.literal('single'), measure: z.literal('time'), amount: positive.max(604_800), ...bounded}),
+    z.strictObject({kind: z.literal('single'), measure: z.literal('climb'), amount: positive.max(50_000), ...bounded}),
+    z.strictObject({kind: z.literal('speed'), distanceM: z.literal(timedDistances), seconds: z.int().min(30).max(360_000), ...bounded}),
+])
+export type Target = z.infer<typeof TargetSchema>
+export type Measure = Exclude<Target, {kind: 'speed'}>['measure']
+export const targetLimit = 10
+
 export const LapSchema = z.object({
     distanceM: measurement,
     durationSec: positive,
