@@ -1,7 +1,7 @@
 import {loadSimilar, loadRecording, workout} from './client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { SportSchema, type Athlete, type Lap, type NormalizedActivity, type Sport } from './data'
+import { needsDistance, SportSchema, type Athlete, type Lap, type NormalizedActivity, type Sport } from './data'
 import { distance, duration, isRun, localDay, type Unit } from './metrics'
 import { Avatar, formatDay, gain, lengthText, Modal, sportInfo, SportLabel } from './ui'
 import { paceScale } from './analysis/align'
@@ -14,9 +14,13 @@ const sources = { garmin: 'Garmin', coros: 'COROS', gpx_upload: 'GPX upload', fi
 
 const scaleFor = (sport: Sport, unit: Unit) => paceScale(profiles[disciplineOf[sport]].paceUnit, unit)
 
+/** Many sports are not about covering ground, and their watch records none or next to none. */
+const coversGround = (item: NormalizedActivity) => item.sport !== 'strength' && (needsDistance(item.sport) || !!item.distanceM)
+const cadenceUnit = (sport: Sport) => isRun(sport) ? ' spm' : sport === 'cycling' ? ' rpm' : null
+
 /** Pace or speed, as the sport is usually read. */
 function averagePace(item: NormalizedActivity, unit: Unit) {
-    if (item.sport === 'strength') return null
+    if (!coversGround(item)) return null
     const seconds = item.avgPaceSecPerKm ?? (item.distanceM ? item.durationSec * 1000 / item.distanceM : null)
     const scale = scaleFor(item.sport, unit)
     return seconds == null ? null : scale.format(scale.value(seconds)) + ' ' + scale.suffix
@@ -57,13 +61,13 @@ export function Workout({ item, person, unit, close, others, load, sameRoute }: 
     const time = new Date(Date.parse(item.startTimeUtc) + item.tzOffsetMinutes * 60_000).toISOString().slice(11, 16)
     const fields: [string, string | null][] = [
         ['Duration', duration(item.durationSec)],
-        ['Distance', item.distanceM == null || item.sport === 'strength' ? null : lengthText(item.distanceM, unit)],
+        ['Distance', item.distanceM == null || !coversGround(item) ? null : lengthText(item.distanceM, unit)],
         [`Average ${scaleFor(item.sport, unit).name.toLowerCase()}`, averagePace(item, unit)],
         ['Elevation gain', item.elevationGainM == null ? null : gain(item.elevationGainM, unit)],
         ['Elevation loss', item.elevationLossM == null ? null : gain(item.elevationLossM, unit)],
         ['Average heart rate', item.avgHr == null ? null : item.avgHr + ' bpm'],
         ['Max heart rate', item.maxHr == null ? null : item.maxHr + ' bpm'],
-        ['Cadence', item.avgCadence == null ? null : Math.round(item.avgCadence) + (isRun(item.sport) ? ' spm' : ' rpm')],
+        ['Cadence', item.avgCadence == null || !cadenceUnit(item.sport) ? null : Math.round(item.avgCadence) + cadenceUnit(item.sport)!],
     ]
     return <Modal title={sportInfo[item.sport][0]} close={close}>
         <div className="my-5 flex items-center gap-3">
@@ -119,6 +123,8 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
     const opener = useRef<HTMLButtonElement>(null)
     const body = useRef<HTMLTableSectionElement>(null)
     const roster = new Map(athletes.map(person => [person.id, person]))
+    // Only what is there to find, and the current choice even when a new range has none of it.
+    const sports = SportSchema.options.filter(key => key === sport || items.some(item => item.sport === key))
     const matches = items.filter(item => (!athlete || athlete === item.athleteId) && (!sport || sport === item.sport))
 
     function filters(nextAthlete: string, nextSport: string) {
@@ -150,7 +156,7 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
                 <select aria-label="Filter by sport" className="min-w-0 flex-1 sm:flex-none"
                     value={sport} onChange={e => filters(athlete, e.target.value)}>
                     <option value="">All sports</option>
-                    {SportSchema.options.map(key => <option key={key} value={key}>{sportInfo[key][0]}</option>)}
+                    {sports.map(key => <option key={key} value={key}>{sportInfo[key][0]}</option>)}
                 </select>
             </div>
         </div>
@@ -187,7 +193,7 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
                             </span>
                         </td>
                         <td className="hidden text-[var(--muted)] md:table-cell">{day}</td>
-                        <td className="col-span-2 md:text-right">{item.sport === 'strength' ? '—' : lengthText(item.distanceM, unit)}</td>
+                        <td className="col-span-2 md:text-right">{coversGround(item) ? lengthText(item.distanceM, unit) : '—'}</td>
                         <td className="col-span-2 text-center md:text-right">{duration(item.durationSec)}</td>
                         <td className="col-span-2 text-right">{averagePace(item, unit) ?? '—'}</td>
                         <td className="hidden w-9 text-[var(--muted)] md:table-cell"><ChevronRight size={16} className="ml-auto" /></td>

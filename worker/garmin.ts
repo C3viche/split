@@ -1,6 +1,7 @@
 import {Unzip,UnzipInflate} from 'fflate'
 import {z} from 'zod'
 import {bounded,decodeFit,maxFile,sportOf} from './files'
+import {firstSports,type Sport} from '../src/data'
 import {fingerprint,itemSchema,type Item} from './store'
 
 interface Personal {
@@ -10,9 +11,11 @@ interface Personal {
 }
 type Fetch=(url:string,init:RequestInit)=>Promise<Response>
 // An older Split sends no history, and then none is read. One that does not ask for records or point times gets none.
+// One that does not know the newer sports gets them as unknown.
 const begin=z.object({lease:z.uuid(),health:z.boolean(),checked:z.number().nullable(),cursor:z.string().nullable(),
     history:z.object({target:z.iso.date(),cursor:z.string().nullable(),done:z.boolean()}).optional(),
-    records:z.boolean().optional(),pointTimes:z.boolean().optional()})
+    records:z.boolean().optional(),pointTimes:z.boolean().optional(),
+    sports:z.boolean().optional()})
 const response=z.object({results:z.array(z.object({status:z.string()}))})
 const summary=z.object({
     activityId:z.string().regex(/^\d+$/),activityType:z.object({typeKey:z.string()}),
@@ -90,7 +93,8 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
     const publish=async(recorded:Item[],backfill:boolean)=>{
         // Split rejects fields it does not know. Only a dashboard that offers history knows the newer
         // ones, so either Worker can be deployed or rolled back first. JSON leaves undefined out.
-        const items=recorded.map(item=>({...item,...(run.history?{}:{treadmill:undefined}),
+        const known=(sport:Sport)=>run.sports||firstSports.some(first=>first===sport)?sport:'unknown'
+        const items=recorded.map(item=>({...item,sport:known(item.sport),...(run.history?{}:{treadmill:undefined}),
             ...(run.pointTimes?{}:{route:item.route?.map(({lat,lng})=>({lat,lng}))})}))
         if(encode(items).length<2000000)return post('activities',{items},backfill)
         if(items.length!==1||!items[0].streams?.length)return refuse('Recording too large',backfill)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DashboardDataSchema, NormalizedActivitySchema, SportSchema } from './data'
+import { DashboardDataSchema, NormalizedActivitySchema, firstSports } from './data'
 import { localDay, monday, summarize } from './metrics'
 import { MockAdapter, mockProgress, mockRoute, mockSimilar, mockStreams } from './mock'
 import { align } from './analysis/align'
@@ -39,10 +39,10 @@ describe('mock dashboard', () => {
         expect(new Set(activities.map(activity => activity.id)).size).toBe(activities.length)
     })
 
-    it('exercises every sport and both rich and sparse summaries within the first group', async () => {
+    it('exercises each of the first sports and both rich and sparse summaries within the first group', async () => {
         const data = await adapter.load(sunday)
         const activities = data.activities.filter(a => data.groups[0].athleteIds.includes(a.athleteId))
-        expect(new Set(activities.map(a => a.sport))).toEqual(new Set(SportSchema.options))
+        expect(new Set(activities.map(a => a.sport))).toEqual(new Set(firstSports))
         expect(activities.filter(a => a.sport === 'ocr')).toHaveLength(1)
         expect(activities.some(a => a.avgHr === undefined)).toBe(true)
         expect(activities.every(a => a.streams === undefined)).toBe(true)

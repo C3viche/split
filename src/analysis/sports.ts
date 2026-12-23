@@ -1,11 +1,11 @@
-import type { Sport } from '../data'
+import { SportSchema, type Sport } from '../data'
+import { isRun } from '../metrics'
 
 export type Discipline = 'run' | 'ride' | 'swim' | 'other'
 
-export const disciplineOf: Record<Sport, Discipline> = {
-    road_run: 'run', track_run: 'run', trail_run: 'run', ocr: 'run',
-    cycling: 'ride', swimming: 'swim', strength: 'other', hiking: 'other', unknown: 'other',
-}
+export const disciplineOf = Object.fromEntries(SportSchema.options.map(sport => [sport,
+    isRun(sport) ? 'run' : sport === 'cycling' ? 'ride' : sport === 'swimming' ? 'swim' : 'other',
+])) as Record<Sport, Discipline>
 
 export interface SportProfile {
     label: string
