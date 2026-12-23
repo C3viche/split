@@ -10,6 +10,7 @@ import { accountReads, accountWrites } from './account'
 import { blockWrites, progressReads } from './progress'
 import { maxHrWrites } from './maxHr'
 import { SettingsSchema } from '../src/data'
+import { chosenCategories, healthSwitch } from './privacy'
 import { bounded, maxFile, parseFile } from './files'
 import { resolveMatch,save } from './store'
 import { connections, pendingAuth, audit, settings, tokens } from './db'
@@ -47,9 +48,10 @@ api.get('/settings',async c=>{
     const [profile] = await db.select().from(settings).where(eq(settings.athleteId,athleteId))
     const list = await db.select(fields).from(tokens).where(eq(tokens.athleteId,athleteId))
     if (!profile) return c.json({error:'Unavailable'},503)
-    return c.json({athleteId,revision:profile.revision,settings:{
-        visibility:profile?.visibility ?? 'private',shareRoutes:profile?.shareRoutes ?? false,
-        shareHealthMetrics:profile?.shareHealthMetrics ?? false,privacyZoneRadiusM:profile?.privacyZoneRadiusM ?? 300,
+    return c.json({athleteId,revision:profile.revision,confirmed:profile.categories!==null,settings:{
+        visibility:profile.visibility,shareRoutes:profile.shareRoutes,
+        categories:chosenCategories(profile.categories,profile.shareHealthMetrics),
+        privacyZoneRadiusM:profile.privacyZoneRadiusM,
     },tokens:list})
 })
 
@@ -140,9 +142,11 @@ api.post('/settings',async c=>{
     const previous = c.req.header('X-Split-Revision')
     if (!previous) return c.json({error:'Missing revision'},400)
     const revision = crypto.randomUUID()
+    const {categories,...choice} = parsed.data
+    const stored = {...choice,categories:JSON.stringify(categories),shareHealthMetrics:healthSwitch(categories)}
     // Only a successful compare-and-swap can produce this revision and its audit row.
     const [changed] = await db.batch([
-        db.update(settings).set({...parsed.data,revision})
+        db.update(settings).set({...stored,revision})
             .where(and(eq(settings.athleteId,athleteId),eq(settings.revision,previous)))
             .returning({revision:settings.revision}),
         db.insert(audit).select(db.select({

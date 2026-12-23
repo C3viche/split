@@ -1,10 +1,23 @@
 import { z } from 'zod'
-import { DashboardDataSchema, PointSchema, type DashboardData, type Settings } from '../src/data'
+import { categories, DashboardDataSchema, defaultCategories, PointSchema, type Category, type DashboardData,
+    type Settings } from '../src/data'
 import { localDay, monday, summarize } from '../src/metrics'
 
 type Point = z.infer<typeof PointSchema>
 type Zone = Point & { radiusM: number }
-type Policy = Settings & { athleteId: string }
+type Policy = Pick<Settings,'visibility'|'shareRoutes'|'privacyZoneRadiusM'> & { athleteId: string, shareHealthMetrics: boolean }
+
+/** The stored choice, or what the list starts with for someone who has not made one. */
+export function chosenCategories(stored: string | null, sharedHealth: boolean): Category[] {
+    if (stored === null) return sharedHealth ? [...categories] : defaultCategories
+    const ticked = JSON.parse(stored) as string[]
+    return categories.filter(c => ticked.includes(c))
+}
+
+/** The one health switch of the deployed Worker, on only when everything it showed is ticked. */
+export function healthSwitch(ticked: Category[]) {
+    return (['restingHr','hrvSleep','vo2max'] as const).every(c => ticked.includes(c))
+}
 
 function inside(point: Point, center: Zone) {
     const rad = Math.PI / 180

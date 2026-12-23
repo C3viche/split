@@ -32,7 +32,7 @@ type Dashboard = {preferences:{unit:string,theme:string}, data:{athletes:{id:str
     goals:{athleteId:string,weeklyDistanceM:number,event?:string}[], groups:{id:string,athleteIds:string[]}[]}}
 const dashboard = async (who:string, group='club') => (await get('dashboard?group='+group, who)).json() as Promise<Dashboard>
 const visibleTo = async (who:string, group='club') => (await dashboard(who,group)).data.athletes.map(a=>a.id).sort()
-const settings = {visibility:'group', shareRoutes:false, shareHealthMetrics:false, privacyZoneRadiusM:300}
+const settings = {visibility:'group', shareRoutes:false, categories:['workouts','goal'], privacyZoneRadiusM:300}
 const share = async (who:string, visibility='group') => {
     const {revision} = await (await get('settings',who)).json() as {revision:string}
     expect((await post('settings',{...settings,visibility},who,{'x-split-revision':revision})).status).toBe(200)

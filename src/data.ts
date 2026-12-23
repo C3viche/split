@@ -77,10 +77,21 @@ export const PointSchema = z.object({
     lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
 })
 
+/**
+ * What a member can show or hide within full workout sharing. Route maps have their own switch.
+ * A new kind of data needs a category here, and a rule for each of its fields in worker/privacy.ts.
+ */
+export const categories = ['workouts','mileage','goal','lt1','lt2','vo2max','predictions','fitness','heartRate',
+    'restingHr','hrvSleep'] as const
+export const CategorySchema = z.enum(categories)
+export type Category = z.infer<typeof CategorySchema>
+/** Health readings stay private until ticked. */
+export const defaultCategories: Category[] = categories.filter(c => c !== 'restingHr' && c !== 'hrvSleep')
+
 export const SettingsSchema = z.strictObject({
     visibility: z.enum(['private','summary_only','group']),
     shareRoutes: z.boolean(),
-    shareHealthMetrics: z.boolean(),
+    categories: z.array(CategorySchema).max(50).transform(ticked => categories.filter(c => ticked.includes(c))),
     privacyZoneRadiusM: z.int().min(100).max(10000),
 })
 export type Settings = z.infer<typeof SettingsSchema>

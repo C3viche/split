@@ -24,7 +24,8 @@ export const loadDashboard = async (group?:string) => snapshot.parse(await reque
 const token = z.object({
     id:z.uuid(),label:z.string(),createdAt:z.int(),lastUsedAt:z.int().nullable(),revokedAt:z.int().nullable(),
 })
-const profile = z.object({athleteId:z.string(),revision:z.string(),settings:SettingsSchema,tokens:z.array(token)})
+const profile = z.object({athleteId:z.string(),revision:z.string(),confirmed:z.boolean(),settings:SettingsSchema,
+    tokens:z.array(token)})
 export type Profile = z.infer<typeof profile>
 
 export async function loadSettings(viewer:string) {
