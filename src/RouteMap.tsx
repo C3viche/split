@@ -1,10 +1,11 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { Maximize2, Minus, Plus } from 'lucide-react'
 import { fit, nearestOn, panBy, pointAt, ramp, smoothed, steps, strokes, toLocal, zoomBy, type Camera,
     type Track } from './analysis/routeView'
+import type { Basemap, View } from './Basemap'
 import { metric } from './chartTheme'
 import type { StreamSample } from './data'
-import { Segments } from './ui'
+import { Segments, useRemembered } from './ui'
 import type { Quantity } from './WorkoutDetail'
 
 /** How near the line, in pixels, a pointer has to be to read it. */
@@ -46,7 +47,21 @@ const Lines = memo(function Lines({ lines }: { lines: { d: string, color: string
     return lines.map(({ d, color }) => <path key={color} className="rt-line" d={d} style={tone(color)} />)
 })
 
-/** A workout's route as a line, from nothing but its own positions. */
+/** Keeps the line clear of whatever is under it. */
+const Casing = memo(function Casing({ lines }: { lines: { d: string }[] }) {
+    return lines.map(({ d }) => <path key="casing" className="rt-line casing" d={d} />)
+})
+
+/** The background is fetched only when it is wanted. Without it the route is drawn as ever. */
+function useBasemap(on: boolean) {
+    const [Layer, setLayer] = useState<typeof Basemap>()
+    useEffect(() => {
+        if (on) import('./Basemap').then(chunk => setLayer(() => chunk.Basemap), () => {})
+    }, [on])
+    return on ? Layer : undefined
+}
+
+/** A workout's route as a line, from nothing but its own positions, over a map where there is one. */
 export function RouteMap({ track, streams, quantities, maxSpeedMps, time, readout, inspect }: {
     track: Track
     streams: StreamSample[]
@@ -64,6 +79,11 @@ export function RouteMap({ track, streams, quantities, maxSpeedMps, time, readou
     // Only a step taken with a button or key is eased. A drag has to follow the hand.
     const [view, setView] = useState<{ camera: Camera, eased: boolean }>({ camera: fit, eased: false })
     const [dragging, setDragging] = useState(false)
+    const [mapOn, toggleMap] = useRemembered('split.map')
+    // Not known until the first answer. Someone who turned the map off gets the control before that, and keeps it.
+    const [mapped, setMapped] = useState<boolean>()
+    const [wasOff] = useState(!mapOn)
+    const [card, setCard] = useState<View>()
     const map = useRef<HTMLDivElement>(null)
     const drawing = useRef<SVGSVGElement>(null)
     const pointers = useRef(new Map<number, { x: number, y: number }>())
@@ -75,15 +95,33 @@ export function RouteMap({ track, streams, quantities, maxSpeedMps, time, readou
     const drawn = useMemo(() => colorable ? colored(track, streams, quantity, maxSpeedMps) : null,
         [colorable, track, streams, quantity, maxSpeedMps])
     const plain = useMemo(() => [...strokes(track).values()].map(d => ({ d, color: metric.pace })), [track])
+    const over = mapOn && !!mapped
     const dot = time === null ? undefined : pointAt(track, time)
 
     const offset = (clientX: number, clientY: number) => offsetIn(drawing.current!, track, clientX, clientY)
     const change = (next: (camera: Camera) => Camera, eased = false) =>
         setView(now => ({ camera: next(now.camera), eased }))
 
+    // As laid out, before any transform of a dialog that is still opening. What floats over the map comes and goes.
+    useLayoutEffect(() => {
+        const element = map.current!
+        function measure() {
+            const inner = getComputedStyle(drawing.current!)
+            const [left, top, across, down] = [inner.left, inner.top, inner.width, inner.height].map(parseFloat)
+            if (across > 0 && down > 0) setCard({ width: element.clientWidth, height: element.clientHeight,
+                x: left + across / 2, y: top + down / 2, scale: Math.min(across / width, down / height),
+                covers: [...element.parentElement!.querySelectorAll<HTMLElement>(':scope > .glass')].map(({ offsetLeft: left, offsetTop: top,
+                    offsetWidth, offsetHeight }) => ({ left, top, right: left + offsetWidth, bottom: top + offsetHeight })) })
+        }
+        const observer = new ResizeObserver(measure)
+        observer.observe(element)
+        measure()
+        return () => observer.disconnect()
+    }, [width, height, over, drawn])
+
     // React listens for these passively, so it cannot keep a pinch from zooming the page as well.
     useEffect(() => {
-        const element = map.current!
+        const element = map.current!.parentElement!
         function wheel(event: WheelEvent) {
             // A pinch on a trackpad arrives as a wheel with Ctrl held. A plain wheel scrolls the page.
             if (!event.ctrlKey) return
@@ -164,42 +202,56 @@ export function RouteMap({ track, streams, quantities, maxSpeedMps, time, readou
         { name: 'Zoom in', Icon: Plus, off: closest, act: (camera: Camera) => zoomBy(camera, zoomStep, track) },
         { name: 'Show whole route', Icon: Maximize2, off: whole, act: () => fit },
     ]
+    const Layer = useBasemap(mapOn)
+    const drawingBox = { viewBox: [-width / 2, -height / 2, width, height].join(' '), 'aria-hidden': true } as const
+    const placed = { className: view.eased ? 'eased' : undefined,
+        style: { transform: `scale(${camera.zoom}) translate(${-camera.x}px, ${-camera.y}px)` } }
     return <section className="wd rt" aria-labelledby={titleId}>
         <div className="wd-bar">
             <h3 id={titleId} className="micro">Route</h3>
             {colorable && <Segments label="Color route by" selected={key} select={setKey}
                 options={quantities.map(one => [one.key, one.label] as const)} />}
         </div>
-        <div ref={map} className="rt-map" role="application" tabIndex={0} aria-label="Route map" aria-describedby={helpId}
-            data-hold={dragging ? 'dragging' : whole ? undefined : 'ready'} onKeyDown={press}
-            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-            onPointerLeave={event => { if (event.pointerType === 'mouse') inspect(null) }}>
-            <svg ref={drawing} viewBox={[-width / 2, -height / 2, width, height].join(' ')} aria-hidden="true">
-                {/* A background would be drawn first in this group, placed by track.frame. It then moves with the line. */}
-                <g className={view.eased ? 'eased' : undefined}
-                    style={{ transform: `scale(${camera.zoom}) translate(${-camera.x}px, ${-camera.y}px)` }}>
-                    <Lines lines={drawn?.lines ?? plain} />
-                    {dot && <>
-                        <path className="rt-dot ring" d={`M${dot.x} ${dot.y}h0`} />
-                        <path className="rt-dot" d={`M${dot.x} ${dot.y}h0`} />
-                    </>}
-                </g>
-            </svg>
-        </div>
-        <p id={helpId} className="sr-only">Plus and minus zoom, the arrow keys move a zoomed route, and zero shows all of it.
-            {track.timed && ' The traces below read out the values along it.'}</p>
-        <div className="rt-foot">
-            {drawn ? <p className="rt-legend" aria-hidden="true">
+        <div className="rt-stage">
+            <div ref={map} className="rt-map" role="application" tabIndex={0} aria-label="Route map" aria-describedby={helpId}
+                data-hold={dragging ? 'dragging' : whole ? undefined : 'ready'} onKeyDown={press}
+                onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+                onPointerLeave={event => { if (event.pointerType === 'mouse') inspect(null) }}>
+                {/* Apart from the line, so that only the map fades out at the edges of the card. */}
+                <div className="rt-field">
+                    {Layer && card && <svg {...drawingBox}><g {...placed}>
+                        <Layer track={track} camera={camera} view={card} found={setMapped} />
+                    </g></svg>}
+                </div>
+                <svg ref={drawing} {...drawingBox}>
+                    <g {...placed}>
+                        {over && <Casing lines={plain} />}
+                        <Lines lines={drawn?.lines ?? plain} />
+                        {dot && <>
+                            <path className="rt-dot ring" d={`M${dot.x} ${dot.y}h0`} />
+                            <path className="rt-dot" d={`M${dot.x} ${dot.y}h0`} />
+                        </>}
+                    </g>
+                </svg>
+            </div>
+            <div role="group" aria-label="Map view" className="rt-tools glass">
+                {(!mapOn || (mapped ?? wasOff)) && <button className="rt-toggle" aria-pressed={mapOn} title={mapOn ? 'Hide map' : 'Show map'}
+                    onClick={toggleMap}>Map</button>}
+                {buttons.map(({ name, Icon, off, act }) => <button key={name} aria-label={name} title={name}
+                    aria-disabled={off} onClick={() => { if (!off) change(act, true) }}><Icon size={16} aria-hidden="true" /></button>)}
+            </div>
+            {drawn && <p className="rt-legend glass" aria-hidden="true">
                 <span>{quantity.format(drawn.ends[0])}</span>
                 <span className="rt-ramp">{Array.from({ length: steps }, (_, step) =>
                     <i key={step} style={tone(stepColor(quantity, step))} />)}</span>
                 <span>{quantity.format(drawn.ends[1])} {quantity.unit}</span>
-            </p> : <p className="wd-note">{colorable && quantity.empty}</p>}
-            <div role="group" aria-label="Zoom route" className="rt-zoom">
-                {buttons.map(({ name, Icon, off, act }) => <button key={name} aria-label={name} title={name}
-                    aria-disabled={off} onClick={() => { if (!off) change(act, true) }}><Icon size={16} aria-hidden="true" /></button>)}
-            </div>
+            </p>}
+            {over && <a className="rt-credit glass" href="https://www.openstreetmap.org/copyright" rel="noreferrer"
+                title="Map data © OpenStreetMap contributors, under the Open Database License. Map tiles made by Protomaps.">© OpenStreetMap</a>}
         </div>
+        <p id={helpId} className="sr-only">Plus and minus zoom, the arrow keys move a zoomed route, and zero shows all of it.
+            {track.timed && ' The traces below read out the values along it.'}</p>
+        {colorable && !drawn && <p className="wd-note">{quantity.empty}</p>}
         <p className="wd-note rt-note">{readout && dot ? <b>{readout}</b> : <>The start and end are hidden.
             <span className="rt-touch"> Two fingers zoom.</span></>}</p>
     </section>

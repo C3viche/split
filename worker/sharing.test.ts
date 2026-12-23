@@ -341,6 +341,8 @@ describe('sharing categories', () => {
             '/activities/:id/similar',
             // The viewer's own, and nothing of another member beyond their name and picture.
             '/account', '/coros/callback', '/connections', '/photos/:key', '/review', '/settings',
+            // The same public map for every member, and nothing of anyone's.
+            '/map/:z/:x/:y',
         ].sort())
     })
 })

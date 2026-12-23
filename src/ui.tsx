@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Bike, Dumbbell, Footprints, Mountain, PersonStanding, Route, Trees, Waves, X } from 'lucide-react'
 import type { Athlete, Sport } from './data'
 import { distance, type Unit } from './metrics'
@@ -75,4 +75,16 @@ export function Modal({ title, children, close }: { title: string, children: Rea
             {children}
         </div>
     </dialog>
+}
+
+/** A choice between on and off, on at first, remembered in this browser. */
+export function useRemembered(key: string) {
+    const [on, setOn] = useState(() => {
+        try { return localStorage.getItem(key) !== 'off' } catch { return true }
+    })
+    const toggle = () => {
+        setOn(!on)
+        try { localStorage.setItem(key, on ? 'off' : 'on') } catch { /* Private browsing: this visit only. */ }
+    }
+    return [on, toggle] as const
 }
