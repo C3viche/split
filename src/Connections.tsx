@@ -35,15 +35,15 @@ function reached({history}:Accounts['connections'][number]){
 }
 type ImporterToken={id:string,token:string}
 
-export function ProviderSections({accounts,health,action,secret,dismiss}:{
-    accounts:Accounts,health:boolean,action:(path:string,body:object)=>void,
+export function ProviderSections({accounts,action,secret,dismiss}:{
+    accounts:Accounts,action:(path:string,body:object)=>void,
     secret?:ImporterToken,dismiss:()=>void
 }){
     const coros=accounts.connections.find(link=>link.source==='coros')
     const garmin=accounts.connections.find(link=>link.source==='garmin')
     function controls(link:Accounts['connections'][number]){
         return <>
-            <p>{states[link.state]} · {link.health?'Workouts and daily health':'Workouts only'}</p>
+            <p>{states[link.state]}{link.source==='garmin'&&link.health?' · Workouts and daily health':''}</p>
             {link.checked&&<p>Last checked {new Date(link.checked).toLocaleString()}
                 {Date.now()-link.checked>48*3600000?' · No recent sync':''}</p>}
             {link.history&&<p>{reached(link)}</p>}
@@ -69,7 +69,7 @@ export function ProviderSections({accounts,health,action,secret,dismiss}:{
                     <p>Sign in with COROS to import workouts and FIT files. COROS may also grant write access. Split only reads your data.</p>:
                     <p id="coros-setup">Your Split administrator needs to enable COROS sign-in. For now, export a FIT file from COROS and use Upload files below.</p>}
                 <button className="primary" disabled={!accounts.coros} aria-describedby={accounts.coros?undefined:'coros-setup'}
-                    onClick={()=>action('coros/start',{health})}>Connect COROS</button>
+                    onClick={()=>action('coros/start',{})}>Connect COROS</button>
             </>}
         </section>
         <section>
@@ -84,7 +84,7 @@ export function ProviderSections({accounts,health,action,secret,dismiss}:{
                 </div>}
             </>:<>
                 <p>Store your Garmin API key and Split importer token in your personal Garmin Worker.</p>
-                {accounts.garmin?<button onClick={()=>action('tokens',{source:'garmin',label:'Personal Garmin importer',health})}>Create importer token</button>:
+                {accounts.garmin?<button onClick={()=>action('tokens',{source:'garmin',label:'Personal Garmin importer'})}>Create importer token</button>:
                     <small>Personal importer is disabled. You can upload files below.</small>}
             </>}
         </section>
@@ -99,7 +99,6 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
     const [busy,setBusy]=useState(false)
     const [secret,setSecret]=useState<ImporterToken>()
     const panelSession=useRef(0)
-    const [health,setHealth]=useState(false)
     const [zone,setZone]=useState(Intl.DateTimeFormat().resolvedOptions().timeZone)
     const [results,setResults]=useState<Outcome[]>([])
     const [selected,setSelected]=useState<NormalizedActivity>()
@@ -189,10 +188,10 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
         open&&<Modal title="Connected accounts" close={()=>{panelSession.current++;setSecret(undefined);setAccounts(undefined);setMessage('');setOpen(false)}}>
             <div className="privacy connections">
                 <p>Recent weeks are imported first. Up to 3 years of history then fills in over time, as far as the provider offers it. New workouts are checked every 30 minutes. Imports follow your current privacy settings.</p>
+                <p>Daily health from a Garmin watch (resting heart rate, HRV, sleep and VO2max) is imported too, and only shared with your groups if you tick it in Privacy settings. COROS daily health is not imported yet.</p>
                 <p role="status">{message}</p>
                 <fieldset disabled={busy}>
-                    {accounts&&<label><input type="checkbox" checked={health} onChange={e=>setHealth(e.target.checked)}/>Include available daily health data on new connections</label>}
-                    {accounts&&<ProviderSections accounts={accounts} health={health} action={action}
+                    {accounts&&<ProviderSections accounts={accounts} action={action}
                         secret={secret} dismiss={()=>setSecret(undefined)}/>}
                     <section onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void submit(e.dataTransfer.files)}}>
                         <h3>Upload files</h3>
