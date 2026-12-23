@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { shift } from '../metrics'
-import { buildProgress, ProgressSchema, type Progress } from './progress'
+import { buildProgress, ProgressSchema, type Progress, type Week } from './progress'
 import type { Row } from './estimates'
 import { thresholdSpeed, vdot } from './sports'
 import type { WorkoutAnalysis } from './workout'
@@ -29,13 +29,15 @@ function build(input: Partial<Parameters<typeof buildProgress>[0]> = {}): Progre
 const week = (progress: Progress, days = 0) => progress.weeks.find(w => w.week <= ago(days) && shift(w.week, 6) >= ago(days))!
 const day = (progress: Progress, days = 0) => progress.days.find(d => d.day === ago(days))!
 const best = {180: 4.6, 300: 4.5, 600: 4.3, 1200: 4.2, 1800: 4.1}
-const efforts = [row(3, {best: {180: best[180], 300: best[300]}, peakHr: 190}), row(10, {best: {600: best[600], 1200: best[1200], 1800: best[1800]}})]
+const efforts = [row(3, {best: {180: best[180], 300: best[300]}, peakHr: 190}), row(10, {best: {600: best[600], 1200: best[1200], 1800: best[1800]}, peakHr: 190})]
+/** An easy workout whose peak backs up another's, without adding load or efforts. */
+const backing = (days: number, peakHr: number) => row(days, {peakHr}, {sport: 'strength', distanceM: undefined, durationSec: 60})
 
 describe('empty and partial data', () => {
     test('no rows gives an empty series', () => {
         const progress = build()
         expect(progress).toMatchObject({
-            earliest: null, weeks: [], days: [], maxHr: null, restingAssumed: true, building: false, goal: null,
+            earliest: null, weeks: [], days: [], maxHr: null, maxHrSource: null, restingAssumed: true, building: false, goal: null,
         })
     })
 
@@ -54,7 +56,7 @@ describe('empty and partial data', () => {
     })
 
     test('a rest week is zero only after the first workout of the discipline', () => {
-        const progress = build({rows: [row(21, {hr: [[120, 600, 0]], peakHr: 180}, {sport: 'strength', distanceM: undefined}), row(14, {hr: [[120, 600, 0]]})]})
+        const progress = build({rows: [row(21, {hr: [[120, 600, 0]], peakHr: 180}, {sport: 'strength', distanceM: undefined}), backing(21, 180), row(14, {hr: [[120, 600, 0]]})]})
         expect(week(progress, 21).distanceM).toBeNull()
         expect(week(progress, 7)).toMatchObject({distanceM: 0, durationSec: 0, load: 0, unknownLoad: 0, zones: null})
     })
@@ -83,7 +85,7 @@ describe('weekly estimates', () => {
     })
 
     test('the first threshold comes from time near 70 percent of reserve, resting 60 when unknown', () => {
-        const progress = build({rows: [row(1, {peakHr: 190, hr: [[151, 900, 2700]]})]})
+        const progress = build({rows: [row(1, {peakHr: 190, hr: [[151, 900, 2700]]}), backing(1, 190)]})
         expect(week(progress)).toMatchObject({lt1: 3, lt1Hr: 151, thresholdHrLow: 160, thresholdHrHigh: 174})
         expect(progress.maxHr).toBe(190)
     })
@@ -120,6 +122,76 @@ describe('weekly estimates', () => {
     })
 })
 
+describe('max heart rate and hard running', () => {
+    const goal = {event: 'Marathon', target: '3:10:00', weeklyDistanceM: 50000}
+    const estimates = (w: Week) => ({threshold: w.threshold, vo2max: w.vo2max, predictionSec: w.predictionSec})
+    const blank = {threshold: null, vo2max: null, predictionSec: null}
+    /** Easy running, fastest at `speed`, with the heart rate it was run at. */
+    const easy = (days: number, bpm: number, peakHr: number, speed = 2.9) => row(days, {
+        best: {180: speed, 300: speed, 600: speed, 1200: speed, 1800: speed}, peakHr,
+        bestHr: {180: bpm, 300: bpm, 600: bpm, 1200: bpm, 1800: bpm}, hr: [[bpm, 3600, 3600 * speed]],
+    })
+    /** Two hard runs a week in the given weeks before today. */
+    const hardWeeks = (from: number, to: number) => Array.from({length: from - to + 1}, (_, i) => (to + i) * 7)
+        .flatMap(days => efforts.map(({analysis}, i) => row(days + 1 + i, {...analysis, hr: [[165, 1200, 5000]]})))
+
+    test('one false reading changes nothing', () => {
+        const rows = [...hardWeeks(30, 0), ...Array.from({length: 30}, (_, i) => easy(i * 7 + 4, 135, 150))]
+        const before = build({rows, goal})
+        const after = build({rows: [...rows, easy(20, 135, 215)], goal})
+        expect(after.maxHr).toBe(190)
+        expect(after.weeks.map(estimates)).toEqual(before.weeks.map(estimates))
+        expect(estimates(week(after)).threshold).not.toBeNull()
+        // The easy runs keep their zone.
+        expect(week(after).zones).toEqual(week(before).zones)
+    })
+
+    test('a set max keeps an easy-only runner’s jogging out of the estimates', () => {
+        const rows = Array.from({length: 40}, (_, i) => easy(i * 3, 140, 155))
+        // Heart rate alone cannot show that 155 is not their max, so the page asks.
+        expect(build({rows, goal})).toMatchObject({maxHr: 155, maxHrSource: 'EST'})
+        const set = build({rows, goal, maxHr: 190})
+        expect(set).toMatchObject({maxHr: 190, maxHrSource: 'SET'})
+        for (const w of set.weeks) expect(estimates(w)).toEqual(blank)
+    })
+
+    test('without a hard run in 90 days estimates are blank, not slower', () => {
+        // Hard weeks until 15 weeks ago, then only easy running.
+        const rows = [...hardWeeks(40, 15), ...Array.from({length: 35}, (_, i) => easy(i * 3, 138, 152))]
+        const progress = build({rows, goal})
+        expect(progress.maxHr).toBe(190)
+        expect(estimates(week(progress))).toEqual(blank)
+        expect(week(progress).vo2Source).toBeNull()
+        const fit = estimates(week(progress, 15 * 7 + 1))
+        // No week in between shows a slow number either.
+        for (const w of progress.weeks.slice(8)) {
+            if (w.vo2max !== null) expect(w.vo2max).toBeGreaterThan(fit.vo2max! - 1e-6)
+            if (w.predictionSec !== null) expect(w.predictionSec).toBeLessThan(fit.predictionSec! + 1e-6)
+        }
+        // A watch's own VO2max does not depend on hard running.
+        expect(week(build({rows, goal, health: [{day: ago(2), vo2Max: 52}]}))).toMatchObject({vo2max: 52, vo2Source: 'DEVICE'})
+    })
+
+    test('a set max applies to the whole history, whatever was recorded', () => {
+        const rows = [...hardWeeks(60, 0), row(400, {hr: [[165, 600, 0]]})]
+        const progress = build({rows, maxHr: 200})
+        // 77 to 88% of the way from 60 to 200.
+        for (const w of progress.weeks) expect(w).toMatchObject({thresholdHrLow: 168, thresholdHrHigh: 183})
+        expect(progress.weeks[0].zones).not.toBeNull()
+    })
+
+    test('no agreed max leaves everything that needs one blank', () => {
+        const progress = build({rows: [efforts[0], row(10, {...efforts[1].analysis, peakHr: 170, hr: [[150, 600, 0]]})], goal})
+        expect(progress).toMatchObject({maxHr: null, maxHrSource: null})
+        expect(week(progress)).toMatchObject({...blank, zones: null, load: null, lt1: null, thresholdHrLow: null})
+    })
+
+    test('athletes without heart rate have no estimates', () => {
+        const rows = efforts.map(({analysis}, i) => row(i + 1, {...analysis, bestHr: {}, peakHr: undefined}))
+        expect(estimates(week(build({rows, goal, maxHr: 190})))).toEqual(blank)
+    })
+})
+
 describe('cardiac cost', () => {
     // An hour over 10 km, so each beat a minute is 6 heartbeats a kilometre.
     const steady = (days: number, avgHr?: number, fields: Partial<Row> = {}) => row(days, {efficiency: 1.2}, {avgHr, ...fields})
@@ -145,7 +217,7 @@ describe('cardiac cost', () => {
 describe('disciplines', () => {
     const rides = [
         row(1, {best: {...best}, hr: [[150, 1800, 18000]], peakHr: 185, efficiency: 2}, {sport: 'cycling', distanceM: 30000}),
-        row(2, {best: {...best}, hr: [[120, 1800, 18000]]}, {sport: 'cycling', distanceM: 20000}),
+        row(2, {best: {...best}, hr: [[120, 1800, 18000]], peakHr: 183}, {sport: 'cycling', distanceM: 20000}),
         row(3, {hr: [[120, 600, 1800]]}),
     ]
 
@@ -168,7 +240,7 @@ describe('disciplines', () => {
 
 describe('daily series', () => {
     test('fitness and fatigue are exponential averages and form is yesterday', () => {
-        const progress = build({rows: [row(1, {hr: [[120, 3600, 0]], peakHr: 180})]})
+        const progress = build({rows: [row(1, {hr: [[120, 3600, 0]], peakHr: 180})], maxHr: 180})
         const load = 3600 / 60 * 0.5 * 0.64 * Math.exp(0.96)
         const slow = 1 - Math.exp(-1 / 42), fast = 1 - Math.exp(-1 / 7)
         expect(day(progress, 1).fitness).toBeCloseTo(load * slow)
@@ -181,15 +253,15 @@ describe('daily series', () => {
     })
 
     test('building ends 42 days after the first load', () => {
-        const rows = (days: number) => [row(days, {hr: [[120, 3600, 0]], peakHr: 180})]
-        expect(build({rows: rows(41)}).building).toBe(true)
-        expect(build({rows: rows(42)}).building).toBe(false)
+        const rows = (days: number) => [row(days, {hr: [[120, 3600, 0]]})]
+        expect(build({rows: rows(41), maxHr: 180}).building).toBe(true)
+        expect(build({rows: rows(42), maxHr: 180}).building).toBe(false)
     })
 
     test('load uses the resting heart rate when it is known', () => {
-        const rows = [row(0, {hr: [[120, 3600, 0]], peakHr: 180})]
-        const assumed = build({rows})
-        const measured = build({rows, health: [{day: ago(5), restingHr: 40}]})
+        const rows = [row(0, {hr: [[120, 3600, 0]]})]
+        const assumed = build({rows, maxHr: 180})
+        const measured = build({rows, maxHr: 180, health: [{day: ago(5), restingHr: 40}]})
         expect(assumed.restingAssumed).toBe(true)
         expect(measured.restingAssumed).toBe(false)
         expect(week(measured).load).toBeGreaterThan(week(assumed).load!)
@@ -219,7 +291,7 @@ describe('daily series', () => {
 
 describe('range', () => {
     test('older rows warm up the estimates without appearing', () => {
-        const progress = build({rows: [row(1200, {hr: [[120, 3600, 0]]}), row(1, {hr: [[120, 3600, 0]], peakHr: 180})]})
+        const progress = build({rows: [row(1200, {hr: [[120, 3600, 0]]}), row(1, {hr: [[120, 3600, 0]]})], maxHr: 180})
         expect(progress.earliest).toBe(ago(1095))
         expect(progress.days[0].day).toBe(ago(1095))
         expect(progress.days).toHaveLength(1096)

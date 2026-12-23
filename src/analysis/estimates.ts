@@ -37,24 +37,40 @@ function outdoor(rows: Row[], asOf: string, profile: SportProfile): Row[] {
     return within(rows, asOf, 90).filter(row => !row.treadmill && profile.effortSports.includes(row.sport))
 }
 
-function efforts(rows: Row[], windows: readonly number[]) {
-    return rows.flatMap((row, workout) => windows.flatMap(seconds => {
-        const speed = row.analysis?.best[seconds]
-        return speed ? [{workout, seconds, speed, hr: row.analysis?.bestHr?.[seconds]}] : []
+/** How close another workout's peak must come. A false reading rarely repeats. */
+const supportBpm = 5
+
+/** The highest peak of the past year that another workout supports. */
+export function maxHr(rows: {day: string, analysis?: Pick<WorkoutAnalysis, 'peakHr'>}[], asOf: string): number | undefined {
+    const peaks = within(rows, asOf, 365).flatMap(row => row.analysis?.peakHr ?? []).sort((a, b) => b - a)
+    return peaks.find((peak, i) => peak - peaks[i + 1] <= supportBpm)
+}
+
+declare const passed: unique symbol
+/** A workout's best speed over a window, run hard enough to show what the athlete can do. */
+export interface HardEffort {
+    workout: number
+    seconds: number
+    speed: number
+    /** Only `hardEfforts` makes these, so no estimate from speed can skip its rule. */
+    [passed]: true
+}
+
+/** The best efforts of the last 90 days whose own heart rate reached the threshold range. */
+export function hardEfforts(rows: Row[], asOf: string, profile: SportProfile, heart: Heart | undefined): HardEffort[] {
+    if (!heart) return []
+    const floor = atReserve(heart, thresholdReserve.low)
+    return outdoor(rows, asOf, profile).flatMap(({analysis}, workout) => bestWindows.flatMap(seconds => {
+        const speed = analysis?.best[seconds]
+        // Without a heart rate there is no telling an all-out effort from an easy one.
+        const hr = analysis?.bestHr?.[seconds]
+        return speed && hr !== undefined && hr >= floor ? [{workout, seconds, speed} as HardEffort] : []
     }))
 }
 
-export function maxHr(rows: Row[], asOf: string): number | undefined {
-    const peaks = within(rows, asOf, 365).flatMap(row => row.analysis?.peakHr ?? [])
-    return peaks.length ? Math.max(...peaks) : undefined
-}
-
-export function criticalSpeed(rows: Row[], asOf: string, profile: SportProfile, heart: Heart | undefined): number | undefined {
-    if (!profile.thresholdSpeed || !heart) return undefined
-    const floor = atReserve(heart, thresholdReserve.low)
-    // Without a heart rate there is no telling an all-out effort from an easy one.
-    const all = efforts(outdoor(rows, asOf, profile), bestWindows.filter(t => t >= 180 && t <= 1800))
-        .filter(e => e.hr !== undefined && e.hr >= floor)
+export function criticalSpeed(efforts: HardEffort[], profile: SportProfile): number | undefined {
+    if (!profile.thresholdSpeed) return undefined
+    const all = efforts.filter(e => e.seconds >= 180 && e.seconds <= 1800)
     const fastest = new Map<number, number>()
     for (const {seconds, speed} of all) fastest.set(seconds, Math.max(speed, fastest.get(seconds) ?? 0))
     if (fastest.size < 3 || new Set(all.map(e => e.workout)).size < 2) return undefined
@@ -68,11 +84,10 @@ export function criticalSpeed(rows: Row[], asOf: string, profile: SportProfile, 
     return slope > 0 && meanDistance - slope * meanTime > -1e-6 ? slope : undefined
 }
 
-export function vo2maxEstimate(rows: Row[], asOf: string, profile: SportProfile): number | undefined {
+export function vo2maxEstimate(efforts: HardEffort[], profile: SportProfile): number | undefined {
     const formula = profile.vo2max
     if (!formula) return undefined
-    const values = efforts(outdoor(rows, asOf, profile), bestWindows.filter(t => t >= 300))
-        .map(e => formula(e.speed, e.seconds))
+    const values = efforts.filter(e => e.seconds >= 300).map(e => formula(e.speed, e.seconds))
     return values.length ? Math.max(...values) : undefined
 }
 
@@ -114,10 +129,10 @@ export function trimp(row: Row, max: number, restHr: number): number | undefined
 }
 
 /** Riegel's extrapolation from the best long effort. */
-export function predictSeconds(rows: Row[], asOf: string, distanceM: number, profile: SportProfile): number | undefined {
+export function predictSeconds(efforts: HardEffort[], distanceM: number, profile: SportProfile): number | undefined {
     const exponent = profile.predictExponent
     if (!exponent) return undefined
-    const times = efforts(outdoor(rows, asOf, profile), bestWindows.filter(t => t >= 600))
+    const times = efforts.filter(e => e.seconds >= 600)
         .map(e => e.seconds * (distanceM / (e.speed * e.seconds)) ** exponent)
     return times.length ? Math.min(...times) : undefined
 }
