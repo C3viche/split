@@ -720,7 +720,7 @@ function FitnessCard({context}: {context: Context}) {
             : changeSentence(points, {name: 'Fitness', weeks: since, better: 'higher', format: whole}),
         now.form === null ? '' : `Form ${whole(now.form)}, fitness minus fatigue.`,
     ].filter(Boolean).join(progress.building ? ' ' : '. ').replace(/([^.])$/, '$1.')
-    const unknown = context.shownWeeks.reduce((sum, w) => sum + w.unknownLoad, 0)
+    const unknown = context.shownWeeks.reduce((sum, w) => sum + (w.unknownLoad ?? 0), 0)
 
     return <MetricCard label={label} badge="EST" value={whole(known.value) + ' fitness'} sentence={sentence}
         actions={<Segments label="Load chart" options={[['load', 'Load'], ['form', 'Form']] as const} selected={view} select={setView}/>}>

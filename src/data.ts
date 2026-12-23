@@ -20,10 +20,6 @@ export const AthleteSchema = z.object({
     colorIndex: z.int().nonnegative(),
     source: SourceSchema,
 })
-const DisplayAthleteSchema = AthleteSchema.pick({id:true,name:true,colorIndex:true})
-    .extend({photo: z.string().startsWith('/api/photos/').optional()}).strict()
-export type Athlete = z.infer<typeof DisplayAthleteSchema>
-
 export const GroupSchema = z.object({
     id,
     name: z.string().min(1),
@@ -87,6 +83,13 @@ export const CategorySchema = z.enum(categories)
 export type Category = z.infer<typeof CategorySchema>
 /** Health readings stay private until ticked. */
 export const defaultCategories: Category[] = categories.filter(c => c !== 'restingHr' && c !== 'hrvSleep')
+
+const DisplayAthleteSchema = AthleteSchema.pick({id:true,name:true,colorIndex:true}).extend({
+    photo: z.string().startsWith('/api/photos/').optional(),
+    /** What this member does not show the viewer. Left out when nothing is held back. */
+    hidden: z.array(CategorySchema).optional(),
+}).strict()
+export type Athlete = z.infer<typeof DisplayAthleteSchema>
 
 export const SettingsSchema = z.strictObject({
     visibility: z.enum(['private','summary_only','group']),
@@ -158,12 +161,18 @@ export const DashboardDataSchema = z.object({
         count: z.int().nonnegative(), elevationM: measurement.nullable(), partialElevation: z.boolean(),
         paceSecPerKm: positive.nullable(),
     })).optional(),
+    /** Daily totals of members who show their mileage and not their workouts. */
+    volume: z.array(z.strictObject({
+        athleteId: id, date: z.iso.date(), distanceM: measurement.nullable(), durationSec: measurement,
+        elevationM: measurement.nullable(), partialElevation: z.boolean(),
+    })).optional(),
 }).refine(data => {
     const roster = new Set(data.athletes.map(athlete => athlete.id))
     return roster.has(data.viewerId)
         && data.groups.every(group => group.athleteIds.every(member => roster.has(member)))
         && data.goals.every(goal => roster.has(goal.athleteId))
         && data.activities.every(activity => roster.has(activity.athleteId))
+        && (data.volume ?? []).every(day => roster.has(day.athleteId))
 }, 'Unknown athlete reference')
 export type DashboardData = z.infer<typeof DashboardDataSchema>
 

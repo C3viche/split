@@ -8,6 +8,7 @@ import { shift } from '../src/metrics'
 import { blocksOf } from './account'
 import type { ContextEnv } from './app'
 import { setMaxHr } from './maxHr'
+import { shareProgress } from './privacy'
 import { roster } from './reads'
 
 /** The three years shown, and one more to warm up the estimates. */
@@ -48,24 +49,22 @@ progressReads.get('/progress', async c => {
     const athlete = c.req.query('athlete') ?? viewer
     const scope = await roster(db,viewer,c.req.query('group'))
     const member = scope?.members.find(m => m.id === athlete)
-    const own = athlete === viewer
     // Trends are drawn from whole workouts, so a summary-only member has none to show.
-    if (!member || (!own && member.visibility !== 'group')) return c.json(missing,404)
+    if (!member || (!member.access.own && member.visibility !== 'group')) return c.json(missing,404)
 
     const today = new Date().toISOString().slice(0,10)
     // An athlete's local day can be a day ahead.
     const from = shift(today,-rowDays), to = shift(today,1)
+    const rows = await workouts(db,athlete,from,to)
+    // Estimates use all of the athlete's real data. What the viewer may not see is blanked afterwards.
     const progress = buildProgress({
-        athleteId:athlete, today, discipline:discipline as Discipline,
-        rows:await workouts(db,athlete,from,to),
-        // Hidden health is never read, so no estimate made from it can reveal it.
-        health:own || member.health ? await dailyHealth(db,athlete,from,to) : [],
+        athleteId:athlete, today, discipline:discipline as Discipline, rows,
+        health:await dailyHealth(db,athlete,from,to),
         goal:member.goal ? GoalSchema.omit({athleteId:true}).parse(JSON.parse(member.goal)) : null,
         blocks:await blocksOf(db,athlete),
         maxHr:await setMaxHr(db,athlete) ?? undefined,
     })
-    // Whether the max was set or estimated is only for its owner.
-    return c.json(ProgressSchema.parse(own ? progress : {...progress,maxHrSource:null}))
+    return c.json(ProgressSchema.parse(shareProgress(progress,member.access,rows.map(row => row.day).sort()[0])))
 })
 
 /** JSON changes, mounted behind the same Origin, viewer and content type checks as account changes. */

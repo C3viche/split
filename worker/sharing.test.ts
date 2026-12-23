@@ -1,0 +1,235 @@
+/**
+ * What another member receives, under every sharing choice. Every field that carries a value in any
+ * response is compared with the list below, so a new field fails here until it is given a category.
+ */
+import { beforeAll, describe, expect, it } from 'vitest'
+import { categories, type Category } from '../src/data'
+import type { Progress } from '../src/analysis/progress'
+import { shift } from '../src/metrics'
+import { api } from './api'
+import { createApp } from './app'
+import { allow, bucket, database, metadata } from './fixture'
+import { save } from './store'
+
+const origin = 'https://example.org'
+const DB = await database()
+const STREAMS = await bucket()
+const env = {...metadata, DB, STREAMS, AUTH_LIMIT:allow, INGEST_LIMIT:allow, GARMIN_ENABLED:'1'}
+// mia and eli share the club.
+const get = (path:string, who='eli') => createApp(metadata, async () => who+'@example.org')
+    .request(origin+'/api/'+path, {headers:{'x-split-viewer':who}}, env)
+
+const today = new Date().toISOString().slice(0,10)
+const ago = (days:number) => shift(today,-days)
+
+const choose = (ticked:readonly Category[]|null, {visibility='group', routes=false, health=false} = {}) =>
+    DB.prepare(`UPDATE athlete_settings SET categories=?,visibility=?,share_routes=?,share_health_metrics=?,
+        privacy_zone_radius_m=100 WHERE athlete_id='mia'`)
+        .bind(ticked && JSON.stringify(ticked), visibility, Number(routes), Number(health)).run()
+
+/** A recording with every channel. Steady enough for efficiency and decoupling. */
+const recording = (seconds:number, speed:number, hr:number) => Array.from({length:seconds+1}, (_,i) => ({
+    elapsedSec:i, speedMps:speed, hr, altitudeM:100+i%7, cadence:176, verticalOscillationMm:82, contactMs:231, powerW:301}))
+const workout = (upstream:string, days:number, seconds:number, speed:number, hr:number) => ({
+    upstream, sport:'road_run', durationSec:seconds, distanceM:seconds*speed, elapsedSec:seconds+31, treadmill:false,
+    startTimeUtc:ago(days)+'T12:00:00Z', tzOffsetMinutes:0, avgHr:hr, maxHr:hr+9, avgCadence:176,
+    avgPaceSecPerKm:1000/speed, elevationGainM:123, elevationLossM:119, trainingLoad:217,
+    laps:[{distanceM:1000, durationSec:250, avgHr:hr, avgCadence:176, offsetSec:1}],
+    route:Array.from({length:40}, (_,i) => ({lat:0, lng:i/1000})), streams:recording(seconds,speed,hr)})
+
+const goal = {event:'Secret Marathon', date:ago(-90), target:'3:11:00', raceDistanceM:42195, weeklyDistanceM:77000}
+
+beforeAll(async () => {
+    // Easy runs near the first threshold, hard ones at three lengths, over two weeks and more.
+    // One today, so that this week's totals have something in them.
+    const easy = [0,3,10,17].map((days,i) => workout('easy'+i, days, 3000, 3, 138))
+    const hard = [[5,600,4.4],[12,1200,4.1],[19,1800,3.9],[24,300,4.8]]
+        .map(([days,seconds,speed],i) => workout('hard'+i, days, seconds, speed, 178))
+    await save({DB,STREAMS}, 'mia', 'garmin', [...easy, ...hard])
+    await DB.batch([
+        ...Array.from({length:80}, (_,i) => DB.prepare('INSERT INTO daily VALUES(?,?,?,?)').bind('mia','garmin',ago(i),
+            JSON.stringify({athleteId:'mia',date:ago(i),restingHr:44,hrvMs:93,sleepSec:27123,vo2Max:61.7}))),
+        DB.prepare("UPDATE users SET goal=? WHERE athlete_id='mia'").bind(JSON.stringify(goal)),
+        DB.prepare("INSERT INTO blocks VALUES('b','mia','Secret base',?,?)").bind(ago(60), ago(1)),
+    ])
+}, 30000)
+
+type Json = null|boolean|number|string|Json[]|{[key:string]:Json}
+/** The path of every value that is not blank. */
+function paths(value:Json, at:string, into:Set<string>) {
+    if (value === null) return
+    if (Array.isArray(value)) for (const item of value) paths(item, at+'[]', into)
+    else if (typeof value === 'object') for (const [key,item] of Object.entries(value)) paths(item, at+'.'+key, into)
+    else into.add(at)
+}
+const about = (list:{athleteId?:string,id?:string}[]|undefined, key:'athleteId'|'id'='athleteId') =>
+    (list ?? []).filter(item => item[key] === 'mia') as unknown as Json
+
+/** Everything eli can read about mia. */
+async function crawl() {
+    const seen = new Set<string>()
+    let text = ''
+    const read = async (path:string) => {
+        const res = await get(path)
+        if (res.status !== 200) return undefined
+        const body = await res.text()
+        text += body
+        return JSON.parse(body)
+    }
+    const {data:dashboard} = await read('dashboard')
+    paths(about(dashboard.athletes,'id'), 'dashboard.athletes', seen)
+    for (const part of ['activities','goals','dailyMetrics','summaries','volume'] as const)
+        paths(about(dashboard[part]), 'dashboard.'+part, seen)
+    const list = await read('activities?athlete=mia')
+    paths(about(list?.items), 'list', seen)
+    const {results} = await DB.prepare("SELECT id FROM activities WHERE owner='mia'").all<{id:string}>()
+    for (const {id} of results) {
+        paths(await read('activities/'+id) ?? null, 'detail', seen)
+        paths(await read('activities/'+id+'/streams') ?? null, 'streams', seen)
+        expect((await get('activities/'+id+'/similar')).status).toBe(404)
+    }
+    paths(await read('progress?athlete=mia') ?? null, 'progress', seen)
+    return {seen:[...seen].sort(), text}
+}
+
+const under = (prefixes:string[], fields:string[]) => prefixes.flatMap(prefix => fields.map(field => prefix+'.'+field))
+const activities = ['dashboard.activities[]','list[]','detail']
+
+/** What a full sharing member who has chosen `ticked` shows. */
+function expected(ticked:ReadonlySet<Category>, {routes=false, confirmed=true, health=false} = {}) {
+    const has = (c:Category) => ticked.has(c)
+    const out = ['dashboard.athletes[].id','dashboard.athletes[].name','dashboard.athletes[].colorIndex',
+        'progress.athleteId','progress.discipline','progress.today','progress.restingAssumed']
+    if (categories.some(c => !has(c))) out.push('dashboard.athletes[].hidden[]')
+    // Trends are new, so none are shown until the member has chosen.
+    const trend = (c:Category) => confirmed && has(c)
+    if (categories.some(c => !trend(c))) out.push('progress.hidden[]')
+    if (has('workouts')) {
+        out.push(...under(activities, ['id','athleteId','source','sport','startTimeUtc','tzOffsetMinutes','durationSec',
+            'distanceM','elapsedSec','treadmill','avgCadence','avgPaceSecPerKm','elevationGainM','elevationLossM']))
+        out.push(...under(['detail.laps[]'], ['distanceM','durationSec','avgCadence','offsetSec']))
+        out.push(...under(['streams.streams[]'], ['elapsedSec','speedMps','altitudeM','cadence','verticalOscillationMm',
+            'contactMs','powerW']))
+        if (has('heartRate')) out.push(...under(activities, ['avgHr','maxHr']), 'detail.laps[].avgHr','streams.streams[].hr')
+        if (has('fitness')) out.push(...under(activities, ['trainingLoad']))
+        if (routes) out.push(...under(['streams.segments[][]'], ['lat','lng']))
+    } else if (has('mileage')) {
+        out.push(...under(['dashboard.volume[]'], ['athleteId','date','distanceM','durationSec','elevationM','partialElevation']))
+    }
+    if (has('goal')) out.push(...under(['dashboard.goals[]'], ['athleteId','event','date','target','raceDistanceM','weeklyDistanceM']))
+    if (trend('goal')) out.push(...under(['progress.goal'], ['event','date','target','raceDistanceM','weeklyDistanceM','targetSec']),
+        ...under(['progress.blocks[]'], ['id','name','start','end']))
+    const daily: [Category,string[]][] = [['restingHr',['restingHr']],['hrvSleep',['hrvMs','sleepSec']],['vo2max',['vo2Max']]]
+    const shared = daily.filter(([c]) => has(c)).flatMap(([,fields]) => fields)
+    // Before choosing, daily readings follow the old health switch.
+    if (shared.length && (confirmed || health)) out.push(...under(['dashboard.dailyMetrics[]'], ['athleteId','date',...shared]))
+    const weekly: Partial<Record<Category,string[]>> = {
+        mileage:['distanceM','elevationM','durationSec','split[]'], lt1:['lt1','lt1Hr'],
+        lt2:['threshold','thresholdLow','thresholdHigh','thresholdHrLow','thresholdHrHigh'], vo2max:['vo2max','vo2Source'],
+        predictions:['predictionSec'], fitness:['load','unknownLoad'],
+        heartRate:['zones[]','efficiency','decoupling','cardiacCost'],
+    }
+    const byDay: Partial<Record<Category,string[]>> = {
+        fitness:['fitness','fatigue','form'], restingHr:['restingHr','restingHr7'], hrvSleep:['hrv','hrv7','hrvLow','hrvHigh'],
+    }
+    const series = categories.filter(c => trend(c) && (weekly[c] || byDay[c]))
+    if (series.length) out.push('progress.earliest','progress.weeks[].week','progress.days[].day')
+    for (const c of series) out.push(...under(['progress.weeks[]'], weekly[c] ?? []), ...under(['progress.days[]'], byDay[c] ?? []))
+    if (trend('heartRate')) out.push('progress.maxHr')
+    if (trend('fitness')) out.push('progress.building')
+    return [...new Set(out)].sort()
+}
+
+const set = (...ticked:Category[]) => new Set(ticked)
+
+describe('sharing categories', () => {
+    it('gives nothing but the name when nothing is ticked', async () => {
+        await choose([])
+        const {seen, text} = await crawl()
+        expect(seen).toEqual(expected(set()))
+        expect(text).not.toMatch(/Secret|61\.7|27123|3:11|77000/)
+    })
+
+    it.each(categories)('%s alone shows only its own fields', async category => {
+        await choose([category])
+        expect((await crawl()).seen).toEqual(expected(set(category)))
+    })
+
+    it.each([
+        ['workouts','heartRate'], ['workouts','fitness'], ['workouts','mileage'], ['mileage','heartRate'],
+    ] as Category[][])('%s with %s shows both and what they unlock together', async (...ticked) => {
+        await choose(ticked)
+        expect((await crawl()).seen).toEqual(expected(new Set(ticked)))
+    })
+
+    it('shows everything when everything is ticked, and routes only by their switch', async () => {
+        await choose(categories, {routes:true})
+        expect((await crawl()).seen).toEqual(expected(new Set(categories), {routes:true}))
+        await choose(categories)
+        expect((await crawl()).seen).toEqual(expected(new Set(categories)))
+    })
+
+    it('shows a member who has not chosen only what was shown before', async () => {
+        const before = set('workouts','mileage','goal','heartRate','fitness')
+        await choose(null, {routes:true})
+        expect((await crawl()).seen).toEqual(expected(before, {routes:true, confirmed:false}))
+        // With the old health switch on, its daily readings stay.
+        await choose(null, {health:true})
+        expect((await crawl()).seen).toEqual(expected(set(...before,'restingHr','hrvSleep','vo2max'),
+            {confirmed:false, health:true}))
+    })
+
+    it('leaves summary and private sharing as they were, whatever is ticked', async () => {
+        for (const ticked of [[], categories, null] as const) {
+            await choose(ticked, {visibility:'summary_only', routes:true, health:true})
+            expect((await crawl()).seen.filter(path => !path.startsWith('dashboard.athletes'))).toEqual([
+                ...under(['dashboard.goals[]'], ['athleteId','date','event','raceDistanceM','target','weeklyDistanceM']),
+                ...under(['dashboard.summaries[]'], ['athleteId','count','distanceM','durationSec','elevationM',
+                    'paceSecPerKm','partialElevation']),
+            ].sort())
+            await choose(ticked, {visibility:'private', routes:true, health:true})
+            expect((await crawl()).seen).toEqual([])
+        }
+    })
+
+    it('computes from the real readings and shows only what is ticked', async () => {
+        await choose(categories)
+        const all = await (await get('progress?athlete=mia')).json() as Progress
+        await choose(['lt1','lt2','fitness','predictions'])
+        const some = await (await get('progress?athlete=mia')).json() as Progress
+        expect(some.restingAssumed).toBe(false)
+        const pick = (p:Progress) => p.weeks.slice(-4).map(w => [w.lt1Hr, w.thresholdHrLow, w.threshold, w.load, w.predictionSec])
+        expect(pick(some)).toEqual(pick(all))
+        expect(some.hidden).toEqual(categories.filter(c => !['lt1','lt2','fitness','predictions'].includes(c)))
+    })
+
+    it('does not date a member’s history by readings that are hidden', async () => {
+        // The daily readings begin long before the first workout.
+        await choose(['fitness'])
+        expect((await (await get('progress?athlete=mia')).json() as Progress).earliest).toBe(ago(24))
+        await choose(['fitness','restingHr'])
+        expect((await (await get('progress?athlete=mia')).json() as Progress).earliest).toBe(ago(79))
+    })
+
+    it('totals a day without telling its workouts apart', async () => {
+        await save({DB,STREAMS}, 'mia', 'fit_upload', [workout('second', 3, 900, 2.5, 120)])
+        await choose(['mileage'])
+        const {volume} = (await (await get('dashboard')).json() as {data:{volume:{date:string}[]}}).data
+        expect(volume.filter(day => day.date === ago(3))).toEqual([{athleteId:'mia', date:ago(3), distanceM:11250,
+            durationSec:3900, elevationM:246, partialElevation:false}])
+        await DB.prepare("DELETE FROM activities WHERE owner='mia' AND duration=900").run()
+    })
+
+    // A new read route must be considered here: does it carry another member's data?
+    it('knows every read route', () => {
+        const routes = [...new Set(api.routes.filter(r => r.method === 'GET').map(r => r.path))].sort()
+        expect(routes).toEqual([
+            // Another member's data, crawled above.
+            '/activities', '/activities/:id/:part?', '/dashboard', '/progress',
+            // The viewer's own, refusing anyone else.
+            '/activities/:id/similar',
+            // The viewer's own, and nothing of another member beyond their name and picture.
+            '/account', '/coros/callback', '/connections', '/photos/:key', '/review', '/settings',
+        ].sort())
+    })
+})
