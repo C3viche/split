@@ -15,6 +15,8 @@
 - Migrations are additive. No production migration or deploy without the owner's approval.
 - No new service. No GPL or AGPL code. Fonts and assets self-hosted (CSP `default-src 'self'`).
 - Every estimate is labelled `EST`; Garmin values `DEVICE`.
+- Light, dark and system themes all work on every screen. Colors are CSS variables defined in `theme.css`; no component hard-codes a color.
+- Sports are handled through the registry in `src/analysis/sports.ts`. No other analysis or chart code names a sport to choose a formula.
 - Missing data is `null` or absent and renders blank with one line saying what would fill it. Never 0.
 - History target: 1095 days, newest first.
 - Fictional users and synthetic recordings only.
@@ -47,7 +49,24 @@ Subagents in a wave edit only their listed files and do not commit; the main ses
 
 ### Task 1: Per-workout analysis
 
-**Files:** Create `src/analysis/workout.ts`, `src/analysis/workout.test.ts`
+**Files:** Create `src/analysis/sports.ts`, `src/analysis/workout.ts`, `src/analysis/workout.test.ts`
+
+**Sport registry (`sports.ts`) — Produces:**
+```ts
+export type Discipline = 'run'|'ride'|'swim'|'other'
+export const disciplineOf: Record<Sport, Discipline>   // exhaustive, so a new sport fails to compile until mapped
+export interface SportProfile {
+    label:string, paceUnit:'per_km'|'per_100m'|'speed',
+    effortSports:Sport[],          // whose speed and power count toward best efforts
+    maxSpeedMps:number,            // faster is a dropout
+    vo2max?:(speedMps:number, seconds:number)=>number,
+    thresholdSpeed?:(vo2max:number)=>number,
+    predictExponent?:number,
+    raceDistances:[RegExp, number][]
+}
+export const profiles: Record<Discipline, SportProfile>
+```
+`run` has `effortSports ['road_run','track_run']`, max 12 m/s, the Daniels formulas, exponent 1.06. `ride` (max 30), `swim` (max 3) and `other` (max 30) declare their effort sports and pace unit and leave the formulas undefined, so those values stay blank. Adding a formula to a profile is the only change needed to show it. Zones, peak HR and load work for every sport.
 
 **Interfaces — Produces:**
 ```ts
@@ -55,7 +74,7 @@ export const analysisVersion = 1
 export const bestWindows = [60,180,300,600,1200,1800,3600] as const
 export type HrBin = [bpm:number, seconds:number, meters:number]
 export interface WorkoutAnalysis {
-    version:number, best:Partial<Record<number,number>>, hr:HrBin[],
+    version:number, best:Partial<Record<number,number>>, bestPower:Partial<Record<number,number>>, hr:HrBin[],
     peakHr?:number, efficiency?:number, decoupling?:number, missing:('hr'|'speed'|'recording')[]
 }
 export function analyzeWorkout(input:{sport:Sport, treadmill?:boolean, streams:StreamSample[]}):WorkoutAnalysis
@@ -63,18 +82,18 @@ export function analyzeWorkout(input:{sport:Sport, treadmill?:boolean, streams:S
 
 Rules:
 - An interval between samples longer than 15 s is a gap: it adds no time and splits windows.
-- Interval distance is the later sample's `speedMps` × seconds. For runs, speed above 12 m/s is a dropout and splits windows.
-- `best` (m/s): only `road_run` and `track_run`, not treadmill.
-- `hr`: 1 bpm bins of rounded HR; meters only for run sports. HR above 220 is ignored.
+- Interval distance is the later sample's `speedMps` × seconds. Speed above the profile's `maxSpeedMps` is a dropout and splits windows.
+- `best` (m/s) and `bestPower` (W): any sport in its profile's `effortSports`, not treadmill. Stored for every discipline so later formulas need no reprocessing.
+- `hr`: 1 bpm bins of rounded HR; meters whenever the sample has speed. HR above 220 is ignored.
 - `peakHr`: highest mean over a contiguous 30 s.
-- `efficiency` = mean m/min ÷ mean HR, for runs of at least 1200 s, skipping the first 300 s, when the coefficient of variation of 30 s mean speed is at most 0.15.
-- `decoupling` = `100*(ef1-ef2)/ef1` over equal halves, for steady runs of at least 2700 s, skipping the first 600 s.
+- `efficiency` = mean m/min ÷ mean HR, for effort sports of at least 1200 s, skipping the first 300 s, when the coefficient of variation of 30 s mean speed is at most 0.15.
+- `decoupling` = `100*(ef1-ef2)/ef1` over equal halves, for steady efforts of at least 2700 s, skipping the first 600 s.
 
 - [ ] **Step 1: Write failing tests**, with a helper making 1 Hz samples:
   - `constant pace gives that speed for every window it covers`: 600 s at 4 m/s → `best[60]===4`, `best[600]===4`, `best[1200]` undefined.
   - `a stop splits the window`: two 400 s blocks at 4 m/s separated by 120 s → `best[600]` undefined.
   - `a GPS spike does not count`: one 30 m/s sample in a 3 m/s run → `best[60]` ≤ 3.
-  - `treadmill and trail runs give no best efforts`.
+  - `treadmill and trail runs give no best efforts`; `a ride with power stores bestPower`.
   - `no HR or no speed is reported, not zeroed`: `missing` contains it, `peakHr` undefined, `hr` is `[]`.
   - `a one-sample HR spike does not set the peak`: 150 bpm with one 250 → `peakHr===150`.
   - `efficiency and decoupling`: 3000 s at 3 m/s and 150 bpm → `efficiency` 1.2; HR 140 then 154 by half after 600 s → `decoupling` ≈ 9.09.
@@ -101,16 +120,18 @@ export function trimp(row:Row, max:number, restHr:number):number|undefined
 export function predictSeconds(rows:Row[], asOf:string, distanceM:number):number|undefined
 export function parseTarget(target:string, distanceM?:number):number|undefined
 export function raceDistance(event:string):number|undefined
-export function buildProgress(input:{athleteId:string, today:string, rows:Row[],
+export function buildProgress(input:{athleteId:string, today:string, discipline:Discipline, rows:Row[],
     health:{day:string,restingHr?:number,hrvMs?:number,vo2Max?:number}[],
     goal:Omit<Goal,'athleteId'>|null, blocks:Block[]}):Progress
 // Block and Progress are zod schemas plus inferred types, exported from progress.ts
 export const BlockSchema  // {id, name, start, end}
 export const ProgressSchema
 ```
-`Progress` = `{athleteId, today, earliest:string|null, maxHr:number|null, restingAssumed:boolean, building:boolean, goal:{…Goal, targetSec, raceDistanceM}|null, blocks:Block[], weeks:Week[], days:Day[]}`
+Estimate functions take the discipline's profile and return undefined when it lacks the formula. `vdot`, `thresholdSpeed` and `raceDistance` live in `sports.ts` as the run profile's formulas. Distance, efforts and estimates cover the selected discipline; zones, load, fitness and health cover all sports.
 
-- `Week` = `{week, distanceM, durationSec, load, unknownLoad:number, zones:number[]|null, threshold, thresholdLow, thresholdHigh, lt1, lt1Hr, vo2max, vo2Source:'DEVICE'|'EST'|null, predictionSec, efficiency, decoupling}`; everything nullable except `week`, `durationSec`, `unknownLoad`. Speeds are m/s. `distanceM` is running distance.
+`Progress` = `{athleteId, discipline, today, earliest:string|null, maxHr:number|null, restingAssumed:boolean, building:boolean, goal:{…Goal, targetSec, raceDistanceM}|null, blocks:Block[], weeks:Week[], days:Day[]}`
+
+- `Week` = `{week, distanceM, durationSec, load, unknownLoad:number, zones:number[]|null, threshold, thresholdLow, thresholdHigh, lt1, lt1Hr, vo2max, vo2Source:'DEVICE'|'EST'|null, predictionSec, efficiency, decoupling}`; everything nullable except `week`, `durationSec`, `unknownLoad`. Speeds are m/s. `distanceM` is the selected discipline's distance.
 - `Day` = `{day, restingHr, restingHr7, hrv, hrv7, hrvLow, hrvHigh, fitness, fatigue, form}`, nullable except `day`.
 
 Methods:
@@ -136,6 +157,7 @@ Methods:
   - `raceDistance('Spartan')` undefined.
   - `buildProgress` with no rows: `earliest` null, `weeks` `[]`, no throw.
   - `buildProgress` with summary-only rows without HR: distance present; `threshold`, `vo2max`, `zones`, `load` null; `unknownLoad` counts them; `JSON.stringify` has no `NaN`-derived value (`ProgressSchema.parse` succeeds).
+  - `discipline:'ride'` rows give distance and zones, and null threshold, VO2max and prediction.
   - device VO2max wins and sets `vo2Source` `'DEVICE'`.
   - a week 100 days after the last effort has `threshold` null.
 - [ ] **Step 2:** `npx vitest run src/analysis` → FAIL.
@@ -203,11 +225,11 @@ Behavior:
 **Files:** Create `worker/progress.ts`, `worker/progress.test.ts`. Modify `worker/reads.ts` (export `roster`), `worker/api.ts`, `worker/account.ts`, `src/data.ts` (goal field), `src/client.ts`.
 
 **Interfaces — Consumes:** `buildProgress`, `ProgressSchema`, `BlockSchema`, Task 3 tables. **Produces:**
-- `GET /api/progress?athlete=<id>&group=<id>` → `Progress`; athlete defaults to the viewer.
+- `GET /api/progress?athlete=<id>&group=<id>&discipline=<d>` → `Progress`; athlete defaults to the viewer, discipline to `run`, unknown disciplines are 400.
 - `POST /api/blocks` `{name,start,end}` → 201 `{id}`; `POST /api/blocks/:id` same body; `POST /api/blocks/:id/delete` `{}`. Name 1–40 characters, `start ≤ end`, at most 730 days and 50 blocks; overlap → 409.
 - `GoalInputSchema.race.raceDistanceM?` and `GoalSchema.raceDistanceM?` (positive, ≤ 500000).
 - `GET /api/account` adds `blocks:Block[]`; `GET /api/connections` adds `history:{reached:string|null,done:boolean}|null` per connection.
-- `client.ts`: `loadProgress(viewer:string, athlete?:string, group?:string):Promise<Progress>`, `loadStreams(viewer:string, id:string, group?:string):Promise<StreamSample[]>`.
+- `client.ts`: `loadProgress(viewer:string, athlete?:string, group?:string, discipline?:Discipline):Promise<Progress>`, `loadStreams(viewer:string, id:string, group?:string):Promise<StreamSample[]>`.
 
 - [ ] **Step 1: Write failing tests** in the style of `worker/account.test.ts`: `own progress includes every unreviewed-free workout once` (a `pending=1` row is excluded); `a stranger and a summary-only peer get 404`; `a peer without health sharing gets no restingHr, hrv or device VO2max and restingAssumed true`; `overlapping block is refused with 409`; `another member cannot edit or delete my block`; `a goal keeps its race distance`.
 - [ ] **Step 2:** `npx vitest run worker/progress.test.ts` → FAIL.
@@ -231,7 +253,7 @@ export const axis:object, grid:object
 ```
 CSS variables `--canvas --surface --line --line-hover --ink --muted --m-pace --m-hr --m-elev --m-ready --z1..--z6` in both themes. `.card-grid` is the responsive grid.
 
-- [ ] **Step 1: Load the build-polished-ui skill.** Write failing tests: `a card with no value shows its empty line and no chart`; `a card shows label, value and badge`; `range markers have text labels`.
+- [ ] **Step 1: Load the build-polished-ui skill.** Write failing tests: `no color literal outside theme.css` (scans `src/**/*.tsx` and `*.css`, and the failure names the variable to use); `a card with no value shows its empty line and no chart`; `a card shows label, value and badge`; `range markers have text labels`.
 - [ ] **Step 2:** `npx vitest run src/cards.test.tsx` → FAIL.
 - [ ] **Step 3:** Implement; add Inter; restyle the existing overview, dialogs and settings to the tokens.
 - [ ] **Step 4:** `npm test` → PASS. Check both themes at 390px and 1440px in a browser.
@@ -246,7 +268,7 @@ CSS variables `--canvas --surface --line --line-hover --ink --muted --m-pace --m
 export function changeSentence(points:{day:string,value:number|null}[], o:{name:string, weeks:number,
     better:'lower'|'higher', format:(delta:number)=>string}):string|undefined
 ```
-`Progress` page takes `{viewer, group, athletes, unit, demo}`; route `#progress`. Cards 1–9 of the spec in that order. Range control 1M/6M/1Y/3Y. "Blocks" toggle stored in `localStorage` key `split.blocks`; blocks render as tinted labelled bands on mileage.
+`Progress` page takes `{viewer, group, athletes, unit, demo}`; route `#progress`. Cards 1–9 of the spec in that order; labels and pace units come from the sport profile, and a sport picker appears only when the athlete has data in more than one discipline with formulas. Range control 1M/6M/1Y/3Y. "Blocks" toggle stored in `localStorage` key `split.blocks`; blocks render as tinted labelled bands on mileage.
 
 - [ ] **Step 1: Write failing tests:** `changeSentence` with falling pace → `'Threshold pace is 8 s/km faster than 12 weeks ago'`; either end null → undefined; page with an empty `Progress` renders nine cards with empty lines and no `NaN`; goal without distance shows no predicted time.
 - [ ] **Step 2:** `npx vitest run src/trends.test.ts src/Progress.test.tsx` → FAIL.

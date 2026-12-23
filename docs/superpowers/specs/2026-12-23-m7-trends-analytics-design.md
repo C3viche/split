@@ -25,6 +25,10 @@ Entering lab or lactate results, estimating lactate concentrations, DFA alpha1 (
 - Anyone seeing more of another athlete than their privacy settings allow today.
 - A decorative dashboard that does not answer "am I improving".
 
+## Activity types
+
+Running is the only sport with performance estimates in M7. Sports are described by one registry (formulas, effort eligibility, pace unit), so adding cycling or swimming means filling in its entry. Stored analysis keeps best speed and power for every sport, so later formulas need no reprocessing. Zones and load already work for any sport with heart rate.
+
 ## Constraints
 
 - Cloudflare Worker on the Paid plan, D1, private R2. Analysis runs on the server. Background work still runs in small resumable batches, to respect provider limits and survive interruptions.
