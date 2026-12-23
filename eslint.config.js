@@ -10,6 +10,12 @@ const oneOwner = [`Literal[value=${storedWrite}]`, `TemplateElement[value.raw=${
     message: 'Change stored workouts only in worker/store.ts: use save(), or replaceRecording() for a corrected recording.',
 }))
 
+// Workers refuse this before any request leaves. It has broken sign-in and the scheduled import.
+const workerRedirect = {
+    selector: "Property[key.name='redirect'][value.value='error']",
+    message: "Workers reject redirect:'error'. Use redirect:'manual' and treat a non-2xx reply as a failure.",
+}
+
 export default [
     js.configs.recommended,
     ...tseslint.configs.recommended,
@@ -24,7 +30,12 @@ export default [
     },
     {
         files: ['worker/**/*.ts'],
+        rules: { 'no-restricted-syntax': ['error', workerRedirect] },
+    },
+    // A later block replaces the rule, so this one repeats the redirect entry.
+    {
+        files: ['worker/**/*.ts'],
         ignores: ['worker/store.ts', 'worker/fixture.ts', 'worker/**/*.test.ts'],
-        rules: { 'no-restricted-syntax': ['error', ...oneOwner] },
+        rules: { 'no-restricted-syntax': ['error', workerRedirect, ...oneOwner] },
     },
 ]
