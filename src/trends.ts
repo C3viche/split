@@ -150,6 +150,11 @@ export function hoursMinutes(seconds: number): string {
     return Math.floor(minutes / 60) + 'h ' + String(minutes % 60).padStart(2, '0') + 'm'
 }
 
+/** An axis label in hours. A light week's ticks are fractions of one, which read as minutes. */
+export function hourTick(seconds: number): string {
+    return seconds % 3600 ? hoursMinutes(seconds) : seconds ? seconds / 3600 + 'h' : '0'
+}
+
 /** How far back every "than … ago" comparison looks. */
 export const since = 12
 

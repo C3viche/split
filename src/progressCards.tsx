@@ -10,7 +10,7 @@ import type { Athlete } from './data'
 import { distance, duration, shift, type Unit } from './metrics'
 import { color, formatDay, gain, lengthText, Segments } from './ui'
 import { peerDashes, PeerShape, shortName, Swatch } from './Group'
-import { blockSpans, change, changeSentence, dateTicks, hoursMinutes, inRange, metersIn, niceScale, paceScale,
+import { blockSpans, change, changeSentence, dateTicks, hoursMinutes, hourTick, inRange, metersIn, niceScale, paceScale,
     predictionChange, rollingAverage, since, thresholdChange, volumeChange, vo2Change, weekPoints, zoneNames,
     type Range, type Span, type TrendPoint } from './trends'
 
@@ -795,7 +795,7 @@ function IntensityCard({context}: {context: Context}) {
                         format: one(v => Math.round(v) + '%'),
                     }))}/>
                 : <TimeChart key="zones" label="Weekly time in each heart-rate zone" small {...weekChart(context)} time list
-                    tick={v => v ? v / 3600 + 'h' : '0'} missing={w => w.durationSec ? 'No heart rate' : 'No workouts'}
+                    tick={hourTick} missing={w => w.durationSec ? 'No heart rate' : 'No workouts'}
                     marks={zoneNames.map((name, zone) => ({
                         name, kind: 'bar' as const, stack: 'zones', color: metric.zones[zone],
                         value: (w: Week) => w.zones?.[zone] ?? null, format: one(hoursMinutes),

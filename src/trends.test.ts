@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Progress, Week } from './analysis/progress'
 import { profiles } from './analysis/sports'
 import { shift } from './metrics'
-import { blockSpans, change, changeSentence, dateTicks, groupChanges, hoursMinutes, inRange, niceScale, paceScale, rollingAverage } from './trends'
+import { blockSpans, change, changeSentence, dateTicks, groupChanges, hoursMinutes, inRange, niceScale, paceScale, rollingAverage, hourTick } from './trends'
 
 const pace = {name: 'Threshold pace', weeks: 12, better: 'lower' as const, format: (d: number) => Math.round(d) + ' s/km'}
 
@@ -187,4 +187,10 @@ describe('groupChanges', () => {
         const switched = series(i => ({vo2max: 50 + i, vo2Source: i < 6 ? 'EST' : 'DEVICE'}))
         expect(groupChanges(switched, 'km').vo2max).toBeNull()
     })
+})
+
+it('labels a light week’s zone axis in minutes, never as a fraction of an hour', () => {
+    const {ticks} = niceScale([0, 2400], {zero: true, time: true, steps: 2})
+    expect(ticks.map(hourTick)).toEqual(['0', '20m', '40m'])
+    expect([3600, 5400, 14400].map(hourTick)).toEqual(['1h', '1h 30m', '4h'])
 })
