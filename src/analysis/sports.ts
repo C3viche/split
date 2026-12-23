@@ -1,0 +1,64 @@
+import type { Sport } from '../data'
+
+export type Discipline = 'run' | 'ride' | 'swim' | 'other'
+
+export const disciplineOf: Record<Sport, Discipline> = {
+    road_run: 'run', track_run: 'run', trail_run: 'run', ocr: 'run',
+    cycling: 'ride', swimming: 'swim', strength: 'other', hiking: 'other', unknown: 'other',
+}
+
+export interface SportProfile {
+    label: string
+    paceUnit: 'per_km' | 'per_100m' | 'speed'
+    /** Whose speed and power count toward best efforts. */
+    effortSports: Sport[]
+    /** Faster is a dropout. */
+    maxSpeedMps: number
+    vo2max?: (speedMps: number, seconds: number) => number
+    thresholdSpeed?: (vo2max: number) => number
+    predictExponent?: number
+    raceDistances: [RegExp, number][]
+}
+
+// Daniels–Gilbert: oxygen cost of running at v m/min is a + b·v + c·v².
+const cost = {a: -4.60, b: 0.182258, c: 0.000104}
+
+/** VO2max implied by an all-out effort. */
+export function vdot(speedMps: number, seconds: number): number {
+    const v = speedMps * 60
+    const minutes = seconds / 60
+    const oxygen = cost.a + cost.b * v + cost.c * v * v
+    const fraction = 0.8 + 0.1894393 * Math.exp(-0.012778 * minutes) + 0.2989558 * Math.exp(-0.1932605 * minutes)
+    return oxygen / fraction
+}
+
+/** Speed in m/s whose oxygen cost is 88% of VO2max. */
+export function thresholdSpeed(vo2max: number): number {
+    const c = cost.a - 0.88 * vo2max
+    return (-cost.b + Math.sqrt(cost.b * cost.b - 4 * cost.c * c)) / (2 * cost.c) / 60
+}
+
+export const profiles: Record<Discipline, SportProfile> = {
+    run: {
+        label: 'Running', paceUnit: 'per_km', effortSports: ['road_run', 'track_run'], maxSpeedMps: 12,
+        vo2max: vdot, thresholdSpeed, predictExponent: 1.06,
+        // A number before "mile" or "5K" would make it another distance.
+        raceDistances: [
+            [/\bhalf[\s-]*marathon\b/i, 21097.5],
+            [/(?<!ultra[\s-]*)\bmarathon\b/i, 42195],
+            [/(?<![\d.,])10\s?(k|km|,?000\s?m)\b/i, 10000],
+            [/(?<![\d.,])5\s?(k|km|,?000\s?m)\b/i, 5000],
+            [/(?<![\d.,])1,?500\s?m(et(er|re)s?)?\b/i, 1500],
+            [/(?<!([02-9]|\d\d|half|quarter)[\s-]*)\bmile\b/i, 1609.344],
+        ],
+    },
+    ride: {label: 'Cycling', paceUnit: 'speed', effortSports: ['cycling'], maxSpeedMps: 30, raceDistances: []},
+    swim: {label: 'Swimming', paceUnit: 'per_100m', effortSports: ['swimming'], maxSpeedMps: 3, raceDistances: []},
+    other: {label: 'Other', paceUnit: 'speed', effortSports: ['hiking'], maxSpeedMps: 30, raceDistances: []},
+}
+
+/** The distance an event name stands for. Obstacle courses vary too much to have one. */
+export function raceDistance(event: string, discipline: Discipline = 'run'): number | undefined {
+    if (/spartan|obstacle|mudder|\bocr\b/i.test(event)) return undefined
+    return profiles[discipline].raceDistances.find(([name]) => name.test(event))?.[1]
+}
