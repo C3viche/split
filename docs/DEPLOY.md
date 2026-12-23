@@ -24,8 +24,8 @@ For a custom domain, first configure the dashboard and narrow ingest exception f
 
 `migrations/0005_profiles.sql` adds profile columns, a per-group sharing switch and two cleanup triggers. Apply it **before** merging, because merging deploys the dashboard and runs no migrations. The previously deployed Worker keeps working after the migration. The new Worker does not work without it.
 
-1. As the database operator, generate `wrangler.release.json` as in [Access and D1 setup](ACCESS_SETUP.md), then list pending migrations and confirm that only `0005_profiles.sql` is pending: `npx wrangler d1 migrations list DB --remote --env production --config wrangler.release.json`.
-2. Apply it: `npx wrangler d1 migrations apply DB --remote --env production --config wrangler.release.json`.
+1. As the database operator, signed in with `npx cf auth login`, list pending migrations and confirm that only `0005_profiles.sql` is pending. Run `cf` from a directory with no `cloudflare.config.ts`, which it would otherwise try to evaluate. Replace the three placeholders with your account ID, database ID and checkout path: `CLOUDFLARE_ACCOUNT_ID=ACCOUNT_ID CHECKOUT/node_modules/.bin/cf d1 migrations list DATABASE_ID --dir CHECKOUT/migrations`.
+2. Apply it with the same command, using `apply` instead of `list`.
 3. Merge to main, then check `/api/health` and sign in.
 
 Existing memberships keep sharing and existing goals move to the member. Every later membership, including one added by `scripts/group.mjs`, shares nothing until that member turns it on under Settings → Privacy.
