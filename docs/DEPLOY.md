@@ -60,6 +60,33 @@ A workout stored earlier shows its route as a plain line, without colors or a li
 - **COROS:** recordings are not downloaded again.
 - **Any source:** uploading the FIT or GPX file again adds the times, as long as the file holds everything the stored recording does.
 
+## Map
+
+A faint map under the route line is drawn from one file in the existing R2 bucket, `map/basemap.pmtiles`. It needs no migration, binding or setting. Without the file nothing changes: routes appear on a plain field and no map control is shown. No outside map service is contacted, so nobody else learns where members train.
+
+The file is an extract of the [Protomaps basemap](https://docs.protomaps.com/basemaps/downloads), made from OpenStreetMap data. An operator makes and uploads it once, by hand:
+
+1. Install the [`pmtiles` command](https://github.com/protomaps/go-pmtiles/releases) and pick a daily build from [maps.protomaps.com/builds](https://maps.protomaps.com/builds/). Builds are kept for about a week.
+2. Extract the region. For the continental US: `pmtiles extract https://build.protomaps.com/YYYYMMDD.pmtiles basemap.pmtiles --bbox=-125,24,-66.5,49.5 --maxzoom=13`. Add `--dry-run` first to see the size without downloading it.
+3. Check the file with `pmtiles verify basemap.pmtiles`.
+4. Upload it. The dashboard and `cf r2 objects put` take at most 300 MB and [Wrangler 315 MB](https://developers.cloudflare.com/r2/objects/upload-objects/), so use [rclone](https://developers.cloudflare.com/r2/examples/rclone/) with R2's S3 API. In the Cloudflare dashboard create an R2 API token with Object Read & Write for the production bucket only and a short expiry, because it can also change recordings. Set up a remote named `r2` with `type = s3`, `provider = Cloudflare`, the token's keys, `endpoint = https://ACCOUNT_ID.r2.cloudflarestorage.com` and `no_check_bucket = true`. Then run `rclone copyto basemap.pmtiles r2:split-streams-production/map/basemap.pmtiles --s3-upload-cutoff=100M --s3-chunk-size=100M --progress`. Check the destination before running it.
+5. Open a workout with a route. Revoke the token and delete the remote.
+
+| Region | Zoom 12 | Zoom 13 | Zoom 14 |
+|---|---|---|---|
+| Continental US | | 4.4 GB | 9.2 GB |
+| World | 18 GB | 36 GB | |
+
+Zoom 13 already holds every street and path. Closer views enlarge it, so zoom 14 adds little. At zoom 12 most paths are missing. Any of them works, because the file says how close it goes. [R2 includes 10 GB](https://developers.cloudflare.com/r2/pricing/) of storage each month, shared with recordings and pictures.
+
+To update the map, upload a newer extract to the same key. The Worker notices the new file on its next read. A browser keeps the tiles it already has for up to 30 days. To remove the map, run `rclone deletefile r2:split-streams-production/map/basemap.pmtiles`. Never add a lifecycle rule that expires objects under `map/`. The cleanup job deletes only keys queued in `cleanup`, which are random ids.
+
+Each tile is one Worker request, one read of a member's row in D1 and about one R2 read, or a few more in a fresh isolate. A workout asks for at most 12 tiles at a time, usually 2 to 6 of about 60 KB, and then keeps them in the browser. Tiles need a signed-in member and do not count against the sign-in or import limits. Their addresses show roughly where a workout was, and the Worker does not log them. If request logs are ever enabled in Cloudflare, they would contain these addresses.
+
+The map must keep its visible “© OpenStreetMap” link, as the [data license](https://www.openstreetmap.org/copyright) asks.
+
+For local development run `npm run map:local` after `npm run db:local`, with `pmtiles` on the PATH or its location in `PMTILES`. It stores about 3 MB around Chicago in the local bucket. For another area add its box, such as `npm run map:local -- -74.03,40.70,-73.90,40.82`.
+
 ## Sharing categories
 
 `migrations/0008_sharing_categories.sql` adds the sharing list and the `health_records` table, switches every connection to import health, and restarts the health half of each history import from today. Apply it **before** merging, with `0006` and `0007`. It is additive, so the previously deployed Worker keeps working, but that Worker starts reading health on its next run.
