@@ -6,6 +6,7 @@ import { disciplineOf, profiles } from './analysis/sports'
 import { metric } from './chartTheme'
 import type { Recording } from './client'
 import type { Athlete, NormalizedActivity } from './data'
+import { MethodLink } from './MethodLink'
 import { distance, duration, localDay, type Unit } from './metrics'
 import { RouteMap } from './RouteMap'
 import { color, formatDay, lengthText, Segments, sportInfo } from './ui'
@@ -288,6 +289,7 @@ function Form({ change, item, unit }: { change: FormChange, item: NormalizedActi
                     </tr>)}
                 </tbody>
             </table>}
+        <MethodLink id="form" about="form"/>
     </section>
 }
 
@@ -469,6 +471,7 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
                         {inspectable && <div className="wd-x" aria-hidden="true">
                             {axis.labels(max).map(label => <span key={label.text} style={placed(label.at)}>{label.text}</span>)}
                         </div>}
+                        <MethodLink id="alignment" about="traces"/>
                         {form && <Form change={form} item={item} unit={unit} />}
                     </>}
         </section>
