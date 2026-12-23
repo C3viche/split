@@ -1,6 +1,6 @@
 # Goals beyond the race
 
-Status: draft, waiting for approval.
+Status: approved on December 23, 2026.
 
 ## Intent
 
