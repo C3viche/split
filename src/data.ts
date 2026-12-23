@@ -72,6 +72,12 @@ export type DailyMetrics = z.infer<typeof DailyMetricsSchema>
 export const PointSchema = z.object({
     lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
 })
+/**
+ * A position of a route with its time, in seconds on the clock of `StreamSample.elapsedSec`. The key is
+ * short because a long route repeats it. Recordings stored before routes were drawn have no times.
+ */
+export const RoutePointSchema = PointSchema.extend({t: measurement.optional()})
+export type RoutePoint = z.infer<typeof RoutePointSchema>
 
 /**
  * What a member can show or hide within full workout sharing. Route maps have their own switch.
@@ -140,7 +146,7 @@ export const NormalizedActivitySchema = z.object({
     maxHr: positive.optional(),
     avgCadence: positive.optional(),
     avgPaceSecPerKm: positive.optional(),
-    route: z.array(PointSchema).optional(),
+    route: z.array(RoutePointSchema).optional(),
     laps: z.array(LapSchema).optional(),
     streams: z.array(StreamSampleSchema).optional(),
 }).refine(activity => activity.sport === 'strength' || activity.sport === 'unknown' || activity.distanceM !== undefined, {

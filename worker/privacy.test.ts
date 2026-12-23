@@ -28,7 +28,7 @@ describe('route privacy', () => {
 
 describe('server projection', () => {
     const sample = {...data, dailyMetrics:[{athleteId:'eli',date:today,restingHr:42,hrvMs:74,sleepSec:20000}],
-        activities:data.activities.map(a=>({...a,route:[0,.01,.02].map(point)}))}
+        activities:data.activities.map(a=>({...a,route:[0,.01,.02].map((lng,i)=>({...point(lng),t:i}))}))}
     const group = { ...base, athleteId:'eli', visibility:'group' as const }
     it('drops private and missing settings everywhere, while owner retains details', () => {
         const result = project(sample,'mia',[{...group,visibility:'private'}],today)

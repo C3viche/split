@@ -59,6 +59,8 @@ export function decodeFit(bytes:Uint8Array,upstream:string,zone:string|number):I
         mesgListener:()=>{if(++count>60000)throw RangeError()}})
     const sessions=messages.sessionMesgs??[]
     if(errors.length||!sessions.length||sessions.length>20||count>60000)throw Error('Invalid sessions')
+    // FIT positions are no finer than this, and the shorter text makes room for the time.
+    const degrees=(semicircles:number)=>Math.round(semicircles*180/2**31*1e7)/1e7
     return sessions.map((s,i)=>{
         const start=fitTime(s.startTime)
         const durationSec=s.totalTimerTime??s.totalElapsedTime
@@ -83,7 +85,7 @@ export function decodeFit(bytes:Uint8Array,upstream:string,zone:string|number):I
                 .map(l=>({offsetSec:(fitTime(l.startTime)-start)/1000,distanceM:l.totalDistance,durationSec:l.totalTimerTime,
                     avgHr:l.avgHeartRate||undefined,avgCadence:cadence(l.avgCadence,l.avgFractionalCadence)})),
             route:records.flatMap(r=>r.positionLat!=null&&r.positionLong!=null?
-                [{lat:r.positionLat*180/2**31,lng:r.positionLong*180/2**31}]:[]),
+                [{lat:degrees(r.positionLat),lng:degrees(r.positionLong),t:(fitTime(r.timestamp)-start)/1000}]:[]),
             streams:records.map(r=>({elapsedSec:(fitTime(r.timestamp)-start)/1000,hr:r.heartRate||undefined,
                 speedMps:r.enhancedSpeed??r.speed,altitudeM:r.enhancedAltitude??r.altitude,
                 cadence:cadence(r.cadence,r.fractionalCadence),
@@ -143,7 +145,7 @@ function gpx(bytes:Uint8Array,upstream:string,zone:string){
     const start=points[0].time
     return itemSchema.parse({upstream,sport:sportOf(type),startTimeUtc:new Date(start).toISOString(),
         tzOffsetMinutes:offset(start,zone),distanceM,durationSec:(points.at(-1)!.time-start)/1000,
-        route:segments===1?points.map(({lat,lng})=>({lat,lng})):undefined,
+        route:segments===1?points.map(({lat,lng,time})=>({lat,lng,t:(time-start)/1000})):undefined,
         streams:points.map(p=>({elapsedSec:(p.time-start)/1000,speedMps:p.speed,altitudeM:p.alt}))})
 }
 

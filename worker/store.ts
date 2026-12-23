@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { gzipSync,gunzipSync,strToU8,strFromU8 } from 'fflate'
-import { NormalizedActivitySchema,SourceSchema,PointSchema,StreamSampleSchema,type NormalizedActivity,
+import { NormalizedActivitySchema,SourceSchema,RoutePointSchema,StreamSampleSchema,type NormalizedActivity,
     type Sport } from '../src/data'
 import { routeCells } from '../src/analysis/route'
 import { analyzeWorkout } from '../src/analysis/workout'
@@ -17,7 +17,7 @@ export const itemSchema=z.strictObject({
 }).refine(x=>(x.distanceM!=null || ['strength','unknown'].includes(x.sport)) &&
     x.durationSec<=604800 && (x.route?.length??0)<=60000 && (x.streams?.length??0)<=60000 && (x.laps?.length??0)<=500)
 export type Item=z.infer<typeof itemSchema>
-const detail=z.object({segments:z.array(z.array(PointSchema)),streams:z.array(StreamSampleSchema)})
+const detail=z.object({segments:z.array(z.array(RoutePointSchema)),streams:z.array(StreamSampleSchema)})
 export function parseObject(bytes:ArrayBuffer){
     return detail.parse(JSON.parse(strFromU8(gunzipSync(new Uint8Array(bytes)))))
 }
@@ -86,6 +86,28 @@ export async function sweep({DB,STREAMS}:StorageEnv){
         await DB.prepare('DELETE FROM cleanup WHERE key=?').bind(key).run()
     }
 }
+type Recording=z.infer<typeof detail>
+/**
+ * Whether a recording gives the stored one the point times it lacks and loses nothing: about as many
+ * samples and positions, and every kind of reading. A missing or damaged one is never replaced for this.
+ */
+async function addsTimes(bucket:ObjectBucket,stored:{key:string,radius:number},next:Recording&{radius:number}){
+    const points=next.segments.flat()
+    if(!points.length||points.some(p=>p.t===undefined))return false
+    // Storage that cannot be reached throws, so the import is tried again.
+    const bytes=await (await bucket.get(stored.key))?.arrayBuffer()
+    if(!bytes)return false
+    let old:Recording
+    try{old=parseObject(bytes)}catch{return false}
+    const before=old.segments.flat()
+    const kinds=({streams}:Recording)=>new Set(streams.flatMap(sample=>
+        Object.entries(sample).flatMap(([kind,value])=>value===undefined?[]:[kind])))
+    const has=kinds(next)
+    const most=(now:unknown[],then:unknown[])=>now.length>=0.95*then.length
+    return before.some(p=>p.t===undefined)&&most(next.streams,old.streams)&&[...kinds(old)].every(kind=>has.has(kind))&&
+        // A larger hidden radius leaves fewer positions of the same route.
+        (next.radius>stored.radius||most(points,before))
+}
 type Snapshot={version:number,revision:string,radius:number}
 async function write(env:StorageEnv,owner:string,source:string,items:Item[],fence?:Fence):Promise<Result[]>{
     const {DB:db,STREAMS}=env
@@ -139,7 +161,9 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
         const quality=(streams.length?100:0)+(laps.length?50:0)+(cleaned.length?20:0)+Object.keys(measured).length
         const previous=old?NormalizedActivitySchema.parse(JSON.parse(old.summary)):undefined
         const replace=!old||quality>old.quality||(existing&&quality===old.quality)||
-            (retrim&&previous?.source===source)
+            (retrim&&previous?.source===source)||
+            (!!STREAMS&&!!old.object_key&&await addsTimes(STREAMS,{key:old.object_key,radius:old.radius},
+                {segments:cleaned,streams,radius:user.radius}))
         if(replace){
             const activity=NormalizedActivitySchema.parse({...previous,...measured,id,athleteId:owner,source})
             let key=null
@@ -155,7 +179,7 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
                 ON CONFLICT(id) DO UPDATE SET day=excluded.day,start=excluded.start,sport=excluded.sport,
                 duration=excluded.duration,summary=excluded.summary,object_key=excluded.object_key,
                 radius=excluded.radius,quality=excluded.quality`,id,owner,localDay(activity),start,item.sport,item.durationSec,
-                JSON.stringify(activity),key,user.radius,quality,pending))
+                JSON.stringify(activity),key,user.radius,Math.max(quality,old?.quality??0),pending))
             ops.push(key?analysisUpsert(db,id,key,activity.sport,activity.treadmill,{segments:cleaned,streams})
                 :sql('DELETE FROM analysis WHERE activity=?',id))
             if(laps.length)ops.push(sql('DELETE FROM laps WHERE activity=?',id),

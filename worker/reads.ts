@@ -5,7 +5,7 @@ import { disciplineOf } from '../src/analysis/sports'
 import { DashboardDataSchema,NormalizedActivitySchema,GoalSchema,type Sport } from '../src/data'
 import {shift} from '../src/metrics'
 import type {ContextEnv} from './app'
-import {accessOf,chosenCategories,project,shareActivity,shareStreams,type Policy} from './privacy'
+import {accessOf,chosenCategories,project,shareActivity,shareRoute,shareStreams,type Policy} from './privacy'
 import {photoUrl} from './account'
 import {readObject,candidates} from './store'
 
@@ -103,8 +103,7 @@ reads.get('/activities/:id/:part?',async c=>{
         if(!row.object_key)return c.json({streams:[]})
         if(!c.env.STREAMS)return c.json({error:'Unavailable'},503)
         const {streams,segments}=await readObject(c.env.STREAMS,row.object_key)
-        const {routes,radiusM}=member.access
-        return c.json({streams:shareStreams(streams,member.access),...(routes&&radiusM<=row.radius?{segments}:{})})
+        return c.json({streams:shareStreams(streams,member.access),segments:shareRoute(segments,member.access,row.radius)})
     }
     const laps=await c.env.DB.prepare('SELECT data FROM laps WHERE activity=? ORDER BY position').bind(id).all<{data:string}>()
     const activity=NormalizedActivitySchema.parse({...JSON.parse(row.summary),laps:laps.results.map(l=>JSON.parse(l.data))})
