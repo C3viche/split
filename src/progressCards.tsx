@@ -655,7 +655,7 @@ const ms = (v: number) => Math.round(v) + ' ms'
 
 function healthEmpty({own, name}: Context, what: string) {
     return own ? `Daily ${what} from a connected watch fills this after three readings in a week.`
-        : `No ${what} is shared for ${name}.`
+        : `There are not enough ${what} readings for ${name} yet.`
 }
 
 function RestingCard({context}: {context: Context}) {
@@ -856,7 +856,8 @@ function IntensityCard({context}: {context: Context}) {
     const most = sum(zones) ? zoneNames[zones.indexOf(Math.max(...zones))] : '—'
     const compared = context.peers.length > 0
     const assumed = context.peers.some(peer => peer.progress.restingAssumed)
-    const missing = (week: Week) => week.durationSec === 0 ? 'No workouts' : 'No heart rate'
+    // Whether there were workouts at all is shared with mileage.
+    const missing = (week: Week) => week.durationSec === null ? 'No time in zones' : week.durationSec === 0 ? 'No workouts' : 'No heart rate'
     const sentence = !levels ? 'Where most heart-rate time went in the last 4 weeks.'
         : split ? `Last 4 weeks of heart-rate time: ${split[1]}% moderate and ${split[2]}% hard.`
             : 'No heart rate in the last four weeks.'

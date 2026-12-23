@@ -507,6 +507,18 @@ describe('what a member does not share', () => {
         expect(html).toContain('No estimate in the last 90 days')
     })
 
+    it('gives no false reason for a shared reading that is missing, or for a week whose totals are hidden', () => {
+        const access = accessOf({athleteId: 'mia', visibility: 'group', shareRoutes: false, shareHealthMetrics: true,
+            privacyZoneRadiusM: 200, categories: ['restingHr', 'hrvSleep']}, 'eli')
+        const none = render(shareProgress(build({rows}), access), {own: false})
+        expect(card(none, 'Resting HR')).toContain('There are not enough resting heart rate readings for Mia Chen yet.')
+        expect(card(none, 'HRV')).toContain('There are not enough HRV readings')
+        // Whether that week had workouts is shared with mileage, so the zones do not say.
+        const zones = seen('heartRate')
+        const quiet = {...zones, weeks: zones.weeks.map((week, i) => i % 2 ? {...week, zones: null} : week)}
+        expect(card(render({...quiet, weeks: quiet.weeks.slice(0, -1)}, {own: false}), 'Intensity')).not.toMatch(/No workouts|No heart rate/)
+    })
+
     it('puts the goal above the group', () => {
         const html = renderToStaticMarkup(<ProgressCards progress={full()} unit="km" own name="Mia Chen" range="6M"
             blocksOn toggleBlocks={() => {}} group={<p>group goes here</p>}/>)
