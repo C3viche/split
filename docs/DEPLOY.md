@@ -48,6 +48,16 @@ Running cadence read from recordings before this release is half the real value:
 
 `migrations/0009_max_hr.sql` adds a nullable `max_hr` column to `users`: the athlete's own max heart rate, or null for the estimate. Apply it **before** merging, with the migrations above. It is additive, so the previously deployed Worker keeps working. The new Worker cannot load trends or settings without it. No recording is analysed again. After the release, threshold pace, estimated VO2max and race predictions go blank for anyone without a hard run recorded with heart rate in the last 90 days, and Progress asks each athlete to confirm their max heart rate under Settings → Goals.
 
+## Route lines
+
+Recordings keep a time with each route point from this release on. It needs no migration. An older Worker reads the new recordings and ignores the times, so the dashboard can be rolled back. Deploy the dashboard before the Garmin personal Worker. In the other order nothing breaks, but routes are imported without times until the dashboard is deployed too.
+
+A workout stored earlier shows its route as a plain line, without colors or a link to the traces, until it is imported again:
+
+- **Garmin:** the history import downloads each workout again and adds the times. Deploy both Workers before it runs. A connection whose history import has already finished gets them for the last 30 days with **Recheck last 30 days**.
+- **COROS:** recordings are not downloaded again.
+- **Any source:** uploading the FIT or GPX file again adds the times, as long as the file holds everything the stored recording does.
+
 ## Sharing categories
 
 `migrations/0008_sharing_categories.sql` adds the sharing list and the `health_records` table, switches every connection to import health, and restarts the health half of each history import from today. Apply it **before** merging, with `0006` and `0007`. It is additive, so the previously deployed Worker keeps working, but that Worker starts reading health on its next run.
