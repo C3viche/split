@@ -51,6 +51,8 @@ beforeAll(async () => {
             JSON.stringify({athleteId:'mia',date:ago(i),restingHr:44,hrvMs:93,sleepSec:27123,vo2Max:61.7}))),
         DB.prepare("UPDATE users SET goal=? WHERE athlete_id='mia'").bind(JSON.stringify(goal)),
         DB.prepare("INSERT INTO blocks VALUES('b','mia','Secret base',?,?)").bind(ago(60), ago(1)),
+        DB.prepare("INSERT INTO health_records VALUES('mia','garmin',?,'sleep',?)")
+            .bind(today, JSON.stringify({calendarDate:today, note:'Secret night'})),
     ])
 }, 30000)
 
@@ -190,6 +192,14 @@ describe('sharing categories', () => {
             await choose(ticked, {visibility:'private', routes:true, health:true})
             expect((await crawl()).seen).toEqual([])
         }
+    })
+
+    // Not even to their owner: they are kept for indicators that do not exist yet.
+    it('returns whole health records to no one', async () => {
+        await choose(categories, {routes:true})
+        expect((await crawl()).text).not.toContain('Secret night')
+        for (const path of ['dashboard','activities','progress','account','settings','connections','review'])
+            expect(await (await get(path, 'mia')).text(), path).not.toContain('Secret night')
     })
 
     it('computes from the real readings and shows only what is ticked', async () => {

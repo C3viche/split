@@ -21,9 +21,9 @@ afterEach(async()=>{
     await DB.prepare("DELETE FROM connections WHERE source='coros'").run()
 })
 
-async function begin(){
+async function begin(body:object={health:true}){
     const start=await app.request(origin+'/api/coros/start',{method:'POST',headers:{
-        origin,'x-split-viewer':'mia','content-type':'application/json'},body:'{"health":true}'},env)
+        origin,'x-split-viewer':'mia','content-type':'application/json'},body:JSON.stringify(body)},env)
     const params=new URL((await start.json() as {url:string}).url).searchParams
     const cookie=start.headers.get('set-cookie')!.split(';')[0]
     const callback=(query='code=synthetic')=>app.request(origin+'/api/coros/callback?state='+params.get('state')+'&'+query,
@@ -85,4 +85,12 @@ it('verifies a signed COROS identity and uses Workers-compatible redirects for e
     expect(form.get('redirect_uri')).toBe(params.get('redirect_uri'))
     const verifier=new TextEncoder().encode(form.get('code_verifier')!)
     expect(base64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256',verifier)))).toBe(params.get('code_challenge'))
+})
+
+it.each([{},{health:false}])('imports health on a new connection whatever the page sends (%j)',async body=>{
+    const {params,callback}=await begin(body)
+    vi.stubGlobal('fetch',async(url:string)=>url===issuer+'/oauth2/jwks'?keys()
+        :Response.json({access_token:'synthetic',id_token:await sign(params.get('nonce')!)}))
+    expect((await callback()).headers.get('location')).toBe('/?connection=confirm')
+    expect(await connection()).toMatchObject({health:1})
 })

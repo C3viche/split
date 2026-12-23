@@ -18,7 +18,9 @@ import type { ContextEnv } from './app'
 
 export const api = new Hono<ContextEnv>()
 const label = z.string().trim().min(1).max(64).regex(/^[\p{L}\p{N} ._()-]+$/u)
-const tokenInput = z.strictObject({label,source:z.literal('garmin').optional(),health:z.boolean().default(false)})
+/** Health is always imported. An older page may still send its choice, which is ignored. */
+const health = z.boolean().optional()
+const tokenInput = z.strictObject({label,source:z.literal('garmin').optional(),health})
 const empty = z.strictObject({})
 const confirmation = z.strictObject({confirm:z.literal('DELETE')})
 const fields = {id:tokens.id,label:tokens.label,createdAt:tokens.createdAt,
@@ -168,8 +170,7 @@ api.post('/tokens',async c=>{
     if(await store.prepare("SELECT id FROM connections WHERE owner=? AND source='garmin'").bind(athleteId).first())
         return c.json({error:'Already connected'},409)
     await store.batch([
-        store.prepare("INSERT INTO connections(id,owner,source,health) VALUES(?,?,'garmin',?)")
-            .bind(id,athleteId,Number(parsed.data.health)),
+        store.prepare("INSERT INTO connections(id,owner,source,health) VALUES(?,?,'garmin',1)").bind(id,athleteId),
         store.prepare("INSERT INTO ingest_tokens(id,athlete_id,hash,label,created_at) VALUES(?,?,?,?,?)")
             .bind(id,athleteId,await digest(token),parsed.data.label,Date.now()),
         store.prepare("INSERT INTO audit_log VALUES(?,'create',?)").bind(athleteId,Date.now()),

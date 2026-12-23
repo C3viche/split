@@ -27,7 +27,8 @@ type Garmin={
     history?:(url:URL)=>Response
     health?:(url:URL)=>Response|undefined
 }
-// History requests are the ones that end at or before the incremental window.
+// History lists end at or before the incremental window. Its health windows are every request but the
+// incremental ones, which start 29 days back on a first run and 2 days back after it.
 function garmin({incremental=[],history=()=>Response.json([]),health}:Garmin={}){
     const searches:URL[]=[],older:URL[]=[],windows:[string,string][]=[]
     const provider=async(address:string)=>{
@@ -42,8 +43,9 @@ function garmin({incremental=[],history=()=>Response.json([]),health}:Garmin={})
         }
         const [from,to]=url.searchParams.has('startDate')?
             [url.searchParams.get('startDate')!,url.searchParams.get('endDate')!]:path.split('/').slice(-2)
-        if(to<=boundary&&path.includes('dailysummaries'))windows.push([from,to])
-        const own=to<=boundary?health?.(url):undefined
+        const past=from!==boundary&&from!==ago(2)
+        if(past&&path.includes('dailysummaries'))windows.push([from,to])
+        const own=past?health?.(url):undefined
         if(own)return own
         if(path.includes('dailysummaries'))return Response.json({data:[]})
         if(path.includes('/hrv/'))return Response.json({hrvSummaries:[]})
@@ -78,7 +80,7 @@ it('history pages back from before the incremental window',async()=>{
     expect(fake.older.map(u=>Object.fromEntries(u.searchParams))).toEqual([
         {startDate:target,endDate:boundary,start:'0',limit:'20'}])
     expect(await stored()).toEqual({target,reached:ago(50),done:0,
-        cursor:{end:boundary,offset:20,healthEnd:ago(29+28)}})
+        cursor:{end:boundary,offset:20,healthEnd:ago(28)}})
     expect(await count('7001')).toBe(1)
     await sync(fake)
     expect(fake.older[1].searchParams.get('start')).toBe('20')
@@ -98,8 +100,8 @@ it('an empty health window moves on',async()=>{
         url.pathname.includes('Sleep')?new Response(''):undefined})
     await sync(fake)
     await sync(fake)
-    expect(fake.windows).toEqual([[ago(29+27),boundary],[ago(29+55),ago(29+28)]])
-    expect(await stored()).toMatchObject({cursor:{healthEnd:ago(29+56)}})
+    expect(fake.windows).toEqual([[ago(27),ago(0)],[ago(55),ago(28)]])
+    expect(await stored()).toMatchObject({cursor:{healthEnd:ago(56)}})
 })
 
 it('backfills daily health from the history window',async()=>{
@@ -125,10 +127,10 @@ it('a failed history request still finishes the incremental run and keeps the cu
 it('a failing health endpoint does not hold activity history back, nor the reverse',async()=>{
     const down=()=>new Response('',{status:500})
     await sync(garmin({health:down}))
-    expect(await stored()).toMatchObject({done:0,cursor:{end:null,healthEnd:boundary}})
+    expect(await stored()).toMatchObject({done:0,cursor:{end:null,healthEnd:ago(0)}})
     await DB.prepare('DELETE FROM history').run()
     await sync(garmin({history:down}))
-    expect(await stored()).toMatchObject({done:0,cursor:{end:boundary,offset:0,healthEnd:ago(29+28)}})
+    expect(await stored()).toMatchObject({done:0,cursor:{end:boundary,offset:0,healthEnd:ago(28)}})
 })
 
 it('keeps rate limit and reconnect handling for history requests',async()=>{
@@ -141,7 +143,7 @@ it('keeps rate limit and reconnect handling for history requests',async()=>{
     // A refusal in the health half keeps the activity page that already succeeded.
     await sync(garmin({health:()=>new Response('',{status:401})}))
     expect(await connection()).toMatchObject({state:'reconnect'})
-    expect(await stored()).toMatchObject({cursor:{end:null,healthEnd:boundary}})
+    expect(await stored()).toMatchObject({cursor:{end:null,healthEnd:ago(0)}})
 })
 
 it('done is reported on a short page at the target',async()=>{
@@ -218,4 +220,98 @@ it('sends a dashboard that does not offer history none of the newer fields, so e
     published.length=0
     await sync({target,cursor:null,done:true})
     expect(published[0]).toMatchObject({treadmill:true})
+})
+
+// An existing connection has checked recently, so its incremental pass reads only the last two days.
+it('reads health from today backwards, so a connection that declined it gets the last month too',async()=>{
+    await DB.prepare('UPDATE connections SET checked=? WHERE id=?').bind(Date.now(),id).run()
+    const asked:[string,string][]=[]
+    const fake=garmin()
+    const record=async(address:string)=>{
+        const url=new URL(address)
+        if(url.pathname.includes('dailysummaries'))
+            asked.push([url.searchParams.get('startDate')!,url.searchParams.get('endDate')!])
+        return fake.provider(address)
+    }
+    await sync({...fake,provider:record})
+    await sync({...fake,provider:record})
+    for(let day=0;day<=29;day++)
+        expect(asked.some(([from,to])=>from<=ago(day)&&ago(day)<=to),ago(day)).toBe(true)
+})
+
+// Full provider records, with fields Split does not read yet.
+const full=(url:URL)=>{
+    const calendarDate=ago(40)
+    if(url.pathname.includes('dailysummaries'))
+        return Response.json({data:[{calendarDate,heartRate:{restingValue:47},stress:{overall:31}}],total:1})
+    if(url.pathname.includes('/hrv/'))return Response.json({hrvSummaries:[{calendarDate,lastNightAvg:61,status:'BALANCED'}]})
+    if(url.pathname.includes('Sleep'))return Response.json([{calendarDate,sleepTimeSeconds:27000,deepSleepSeconds:5400}])
+    if(url.pathname.includes('maxmet'))return Response.json([{generic:{calendarDate,vo2MaxValue:55},heatAltitude:{acclimation:4}}])
+}
+const records=async()=>(await DB.prepare('SELECT owner,source,day,kind,data FROM health_records ORDER BY kind')
+    .all<{owner:string,source:string,day:string,kind:string,data:string}>()).results
+const paths=(app_:typeof personal.SPLIT,sent:string[])=>({fetch:async(req:Request)=>{
+    sent.push(new URL(req.url).pathname.split('/').at(-1)!)
+    return app_.fetch(req)
+}})
+
+it('keeps the provider’s whole daily records, apart from the readings Split shows',async()=>{
+    await DB.prepare('DELETE FROM health_records').run()
+    await sync(garmin({health:full}))
+    const kept=await records()
+    expect(kept.map(x=>[x.owner,x.source,x.day,x.kind])).toEqual(['hrv','sleep','summary','vo2max']
+        .map(kind=>['zoe','garmin',ago(40),kind]))
+    expect(kept.map(x=>JSON.parse(x.data))).toMatchObject([{status:'BALANCED'},{deepSleepSeconds:5400},
+        {stress:{overall:31}},{heatAltitude:{acclimation:4}}])
+    // Read again, a day is replaced rather than repeated.
+    await DB.prepare('UPDATE history SET cursor=NULL').run()
+    await sync(garmin({health:full}))
+    expect(await records()).toHaveLength(4)
+    // The account goes, and they go with it.
+    expect((await DB.prepare('PRAGMA foreign_key_list(health_records)').all<{table:string,on_delete:string}>()).results)
+        .toMatchObject([{table:'users',on_delete:'CASCADE'}])
+})
+
+// AGENTS.md: a new field or path waits until the dashboard says it understands it.
+it('sends a dashboard that does not ask for whole records none, so either Worker can deploy first',async()=>{
+    const sent:string[]=[]
+    const older={fetch:async(req:Request)=>{
+        const res=await app.request(req,{},env)
+        if(!new URL(req.url).pathname.endsWith('/start'))return res
+        const {records:_,...body}=await res.json() as Record<string,unknown>
+        return Response.json(body)
+    }}
+    await DB.prepare('DELETE FROM health_records').run()
+    await syncGarmin({...personal,SPLIT:paths(older,sent)},garmin({health:full}).provider)
+    expect(sent).toContain('daily-metrics')
+    expect(sent).not.toContain('health-records')
+    expect(await records()).toEqual([])
+    expect(await connection()).toMatchObject({state:'empty'})
+})
+
+it('leaves out a record too large to store, and keeps a run of large ones under the request limit',async()=>{
+    await DB.prepare('DELETE FROM health_records').run()
+    const sent:string[]=[]
+    const big=(url:URL)=>url.pathname.includes('Sleep')?Response.json(Array.from({length:12},(_,i)=>({
+        calendarDate:ago(40+i),levels:'x'.repeat(i?200000:900000)}))):undefined
+    await syncGarmin({...personal,SPLIT:paths(personal.SPLIT,sent)},garmin({health:big}).provider)
+    expect((await records()).map(x=>x.day)).not.toContain(ago(40))
+    expect(await records()).toHaveLength(11)
+    expect(sent.filter(path=>path==='health-records').length).toBeGreaterThan(1)
+    expect(await connection()).toMatchObject({state:'empty'})
+})
+
+it('takes records only from the lease holder, one kind and day each',async()=>{
+    await DB.prepare('DELETE FROM health_records').run()
+    const send=(path:string,body:object)=>app.request(origin+'/api/ingest/'+path,{method:'POST',
+        headers:{authorization:'Bearer '+created.token,'content-type':'application/json'},body:JSON.stringify(body)},env)
+    const {lease,records:offered}=await (await send('start',{})).json() as {lease:string,records:boolean}
+    expect(offered).toBe(true)
+    const item={date:ago(1),kind:'sleep',record:{a:1}}
+    expect((await send('health-records',{lease:crypto.randomUUID(),items:[item]})).status).toBe(409)
+    const res=await send('health-records',{lease,items:[item,{...item,kind:'diary'},{...item,date:'soon'},
+        {...item,owner:'mia'},{...item,record:[1]}]})
+    expect((await res.json() as {results:{status:string}[]}).results.map(r=>r.status))
+        .toEqual(['stored','rejected','rejected','rejected','rejected'])
+    expect(await records()).toMatchObject([{owner:'zoe',kind:'sleep',day:ago(1)}])
 })

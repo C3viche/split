@@ -9,9 +9,10 @@ interface Personal {
     SPLIT:{fetch(request:Request):Promise<Response>}
 }
 type Fetch=(url:string,init:RequestInit)=>Promise<Response>
-// An older Split sends no history, and then none is read.
+// An older Split sends no history, and then none is read. One that does not ask for records gets none.
 const begin=z.object({lease:z.uuid(),health:z.boolean(),checked:z.number().nullable(),cursor:z.string().nullable(),
-    history:z.object({target:z.iso.date(),cursor:z.string().nullable(),done:z.boolean()}).optional()})
+    history:z.object({target:z.iso.date(),cursor:z.string().nullable(),done:z.boolean()}).optional(),
+    records:z.boolean().optional()})
 const response=z.object({results:z.array(z.object({status:z.string()}))})
 const summary=z.object({
     activityId:z.string().regex(/^\d+$/),activityType:z.object({typeKey:z.string()}),
@@ -82,7 +83,9 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
     const refuse=(reason:string,backfill:boolean)=>{if(!backfill)throw Error(reason)}
     const post=async(path:string,body:object,backfill=false)=>{
         const result=await send(path,{lease,...body})
-        if(path!=='part'&&response.parse(result).results.some(r=>r.status==='rejected'))refuse('Rejected',backfill)
+        // A whole record Split refuses is only kept for later, so it fails nothing.
+        const stored=path==='part'||path==='health-records'
+        if(!stored&&response.parse(result).results.some(r=>r.status==='rejected'))refuse('Rejected',backfill)
     }
     const publish=async(recorded:Item[],backfill:boolean)=>{
         // Split rejects fields it does not know. Only a dashboard that offers history knows the newer
@@ -156,31 +159,62 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
             if(typeof day==='string'&&typeof value==='number'&&value>0)
                 readings.set(day,{...readings.get(day),[key]:value})
         }
-        const daily=z.object({data:z.array(z.object({calendarDate:z.string(),heartRate:z.object({restingValue:z.number().nullish()}).nullish()}))})
-            .parse(await json('/usersummary-service/v2/dailysummaries?'+range,backfill,{data:[]}))
-        for(const row of daily.data)add(row.calendarDate,'restingHr',row.heartRate?.restingValue)
-        const dates=startDate+'/'+endDate
-        const hrv=z.object({hrvSummaries:z.array(z.record(z.string(),z.unknown()))})
-            .parse(await json('/hrv-service/hrv/daily/'+dates,backfill,{hrvSummaries:[]}))
-        for(const row of hrv.hrvSummaries)add(row.calendarDate,'hrvMs',row.lastNightAvg)
         const records=z.array(z.record(z.string(),z.unknown()))
-        for(const row of records.parse(await json('/sleep-service/sleep/dailySleepSummariesByDate?'+range,backfill,[])))
+        const whole:{date:string,kind:string,record:unknown}[]=[]
+        const keep=(kind:string,day:unknown,record:unknown)=>{
+            if(typeof day==='string')whole.push({date:day,kind,record})
+        }
+        const summaryDay=z.object({calendarDate:z.string(),heartRate:z.object({restingValue:z.number().nullish()}).nullish()})
+        for(const row of z.object({data:records}).parse(
+            await json('/usersummary-service/v2/dailysummaries?'+range,backfill,{data:[]})).data){
+            const {calendarDate,heartRate}=summaryDay.parse(row)
+            add(calendarDate,'restingHr',heartRate?.restingValue)
+            keep('summary',calendarDate,row)
+        }
+        const dates=startDate+'/'+endDate
+        const hrv=z.object({hrvSummaries:records})
+            .parse(await json('/hrv-service/hrv/daily/'+dates,backfill,{hrvSummaries:[]}))
+        for(const row of hrv.hrvSummaries){
+            add(row.calendarDate,'hrvMs',row.lastNightAvg)
+            keep('hrv',row.calendarDate,row)
+        }
+        for(const row of records.parse(await json('/sleep-service/sleep/dailySleepSummariesByDate?'+range,backfill,[]))){
             add(row.calendarDate,'sleepSec',row.sleepTimeSeconds)
+            keep('sleep',row.calendarDate,row)
+        }
         for(const row of records.parse(await json('/metrics-service/metrics/maxmet/daily/'+dates,backfill,[]))){
             const v=z.record(z.string(),z.unknown()).safeParse(row.generic).data
             if(v)add(v.calendarDate??row.calendarDate,'vo2Max',v.vo2MaxPreciseValue??v.vo2MaxValue)
+            keep('vo2max',v?.calendarDate??row.calendarDate,row)
         }
         const days=[...readings].map(([date,values])=>({date,...values}))
         for(let i=0;i<days.length;i+=25)await post('daily-metrics',{items:days.slice(i,i+25)},backfill)
+        if(run?.records)await publishRecords(whole,backfill)
+    }
+    // As many records to a request as its size allows. One too large to store is left out.
+    async function publishRecords(whole:object[],backfill:boolean){
+        let items:object[]=[],size=0
+        for(const item of whole){
+            const length=encode(item).length
+            if(length>500000)continue
+            if(items.length===25||size+length>1500000){
+                await post('health-records',{items},backfill)
+                items=[]
+                size=0
+            }
+            items.push(item)
+            size+=length
+        }
+        if(items.length)await post('health-records',{items},backfill)
     }
     let progress:{cursor:string,reached:string|null,done:boolean}|undefined
     // Walks back one activity page and one health window. The two move separately,
     // so an endpoint that keeps failing for old dates does not stop the other.
     async function history({target,cursor,done}:NonNullable<z.infer<typeof begin>['history']>,consent:boolean,now:number){
         if(done)return
-        // Start where the first incremental window began.
-        const first=date(now-29*86400000)
-        const at=cursor?older.parse(JSON.parse(cursor)):{end:first,offset:0,healthEnd:first}
+        // Activities start where the first incremental window began. Health starts today: a connection
+        // that once declined it has nothing before the incremental pass's last days.
+        const at=cursor?older.parse(JSON.parse(cursor)):{end:date(now-29*86400000),offset:0,healthEnd:date(now)}
         let reached:string|null=null
         const save=()=>progress={cursor:JSON.stringify(at),reached,done:!at.end&&(!consent||!at.healthEnd)}
         const attempt=async(step:()=>Promise<void>)=>{

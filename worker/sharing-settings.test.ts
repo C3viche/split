@@ -59,3 +59,16 @@ describe('sharing choices', () => {
         expect((await stored())!.categories).toBeNull()
     })
 })
+
+describe('health import', () => {
+    it('is on for every new Garmin connection, whatever an older page asks for', async () => {
+        const post = (body:object) => createApp(metadata, async () => 'zoe@example.org').request(origin+'/api/tokens',
+            {method:'POST', headers:{origin,'x-split-viewer':'zoe','content-type':'application/json'},
+                body:JSON.stringify(body)}, {...env, GARMIN_ENABLED:'1'})
+        for (const body of [{label:'Watch', source:'garmin'}, {label:'Watch', source:'garmin', health:false}]) {
+            await DB.prepare('DELETE FROM connections').run()
+            expect((await post(body)).status).toBe(201)
+            expect(await DB.prepare('SELECT health FROM connections').first('health')).toBe(1)
+        }
+    })
+})
