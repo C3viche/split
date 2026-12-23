@@ -114,11 +114,11 @@ export function PreferencesPanel({account,run,saved}:{account:Account,run:Run,sa
 }
 
 export function GroupSharing({account,run}:{account:Account,run:Run}) {
-    return <section>
+    return <section aria-label="Group sharing">
         <h3>Groups you share with</h3>
         {account.groups.length === 0 ? <p>You are not in a group yet, so nobody else can see your training.</p> : <>
             <small>Being added to a group shares nothing until you switch it on here. “Who can see my training”
-                below decides what these groups see.</small>
+                above decides what these groups see.</small>
             {account.groups.map(group => <label className="row" key={group.id}>
                 <input type="checkbox" checked={group.shared} onChange={event => void run(
                     'groups/'+group.id+'/sharing',{shared:event.target.checked},
@@ -171,7 +171,7 @@ export function ManagePanel({account,run}:{account:Account,run:Run}) {
                         'admin/groups/'+group.id+'/members/remove',{athleteId:id},'Removed from '+group.name+'.')}>Remove</button>
                 </li>
             })}</ul>
-            {people.some(p => !group.members.includes(p.id)) && <form className="inline" onSubmit={submit(form =>
+            {people.some(p => !group.members.includes(p.id)) && <form className="inline" key={group.members.join()} onSubmit={submit(form =>
                 void run('admin/groups/'+group.id+'/members',{athleteId:field(form,'person')},'Added to '+group.name+'.'))}>
                 <label>Invited person<select name="person" required defaultValue="">
                     <option value="" disabled>Choose someone</option>
@@ -199,8 +199,10 @@ export function ManagePanel({account,run}:{account:Account,run:Run}) {
             <ul className="people">{people.map(p => <li key={p.id}>
                 <Avatar person={person(p.id,p.displayName,p.photo)}/>
                 <div><b>{p.displayName}</b><small>{p.email}{p.pending && ' · has not signed in'}</small></div>
-                {p.pending && <button onClick={()=>void run('admin/invite/cancel',{athleteId:p.id},
-                    'Invitation cancelled. Remove the email from Cloudflare Access too.')}>Cancel invitation</button>}
+                {p.pending && <button onClick={()=>{
+                    if (confirm('Cancel the invitation for '+p.email+'?')) void run('admin/invite/cancel',{athleteId:p.id},
+                        'Invitation cancelled. Remove the email from Cloudflare Access too.')
+                }}>Cancel invitation</button>}
             </li>)}</ul>
         </section>
     </>
@@ -256,7 +258,8 @@ export function Settings({viewer,tab,select,close,unit,saved}:{
                     <Privacy viewer={viewer.id} section="tokens"/>
                 </>}
                 {current === 'account' && <Privacy viewer={viewer.id} section="account"/>}
-                {account && <fieldset disabled={busy}>
+                {current === 'privacy' && <Privacy viewer={viewer.id} section="privacy"/>}
+                {account && <fieldset className="settings-form" disabled={busy}>
                     {current === 'profile' && <ProfilePanel key={account.profile.displayName+account.profile.fullName}
                         account={account} run={run} viewer={viewer.id}/>}
                     {current === 'goals' && <GoalPanel account={account} run={run}/>}
@@ -265,7 +268,6 @@ export function Settings({viewer,tab,select,close,unit,saved}:{
                     {current === 'groups' && <GroupsPanel account={account}/>}
                     {current === 'manage' && <ManagePanel account={account} run={run}/>}
                 </fieldset>}
-                {current === 'privacy' && <Privacy viewer={viewer.id} section="privacy"/>}
             </div>
         </div>
     </main>

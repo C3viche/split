@@ -77,7 +77,7 @@ export function Privacy({viewer,section}:{viewer:string,section:PrivacySection})
                 </form>}
                 {section==='tokens' && <section>
                     <h3>Importer tokens</h3>
-                    <small>Tokens for personal Garmin Workers. Create one under Manage connections.</small>
+                    <small>Tokens for personal Garmin Workers. Create one with the Connected accounts button.</small>
                     {profile.tokens.length===0 && <p className="token-empty">No importer tokens.</p>}
                     {profile.tokens.map(t=><div className="between token" key={t.id}>
                         <div className="token-details">
