@@ -11,6 +11,8 @@ export interface WorkoutAnalysis {
     version: number
     /** Window in seconds to mean speed in m/s. */
     best: Partial<Record<number, number>>
+    /** Window in seconds to the mean heart rate over the stretch that set the best speed. */
+    bestHr: Partial<Record<number, number>>
     /** Window in seconds to mean power in W. */
     bestPower: Partial<Record<number, number>>
     hr: HrBin[]
@@ -42,6 +44,13 @@ type Timeline = (Interval | null)[]
 interface Part {
     seconds: number
     value: number
+    hr?: number
+}
+
+interface Best {
+    value: number
+    /** Mean heart rate, when it covers at least half the window. */
+    hr?: number
 }
 
 interface Moving {
@@ -77,7 +86,7 @@ function timeline(streams: StreamSample[], maxSpeedMps: number): Timeline {
 }
 
 /** Contiguous stretches in which every interval has the value. */
-function segments<T extends {seconds: number}>(line: (T | null)[], value: (item: T) => number | undefined): Part[][] {
+function segments<T extends {seconds: number, hr?: number}>(line: (T | null)[], value: (item: T) => number | undefined): Part[][] {
     const result: Part[][] = []
     let current: Part[] = []
     for (const item of [...line, null]) {
@@ -86,7 +95,7 @@ function segments<T extends {seconds: number}>(line: (T | null)[], value: (item:
             if (current.length) result.push(current)
             current = []
         } else {
-            current.push({seconds: item.seconds, value: v})
+            current.push({seconds: item.seconds, value: v, hr: item.hr})
         }
     }
     return result
@@ -111,41 +120,58 @@ function withoutStops(line: Timeline): Timeline {
     return result
 }
 
+const higher = (a: Best, b: Best) => b.value > a.value || (b.value === a.value && (b.hr ?? 0) > (a.hr ?? 0)) ? b : a
+
 /** Highest mean over windows that end where an interval ends. */
-function meanEndingOnSample(parts: Part[], window: number): number {
-    let best = -Infinity
+function meanEndingOnSample(parts: Part[], window: number): Best {
+    let best: Best = {value: -Infinity}
     let first = 0
     let seconds = 0
     let total = 0
+    let beats = 0
+    let measured = 0
+    const add = (part: Part, sign: 1 | -1) => {
+        seconds += sign * part.seconds
+        total += sign * part.seconds * part.value
+        if (part.hr === undefined) return
+        beats += sign * part.seconds * part.hr
+        measured += sign * part.seconds
+    }
     for (const part of parts) {
-        seconds += part.seconds
-        total += part.seconds * part.value
-        while (seconds - parts[first].seconds >= window) {
-            seconds -= parts[first].seconds
-            total -= parts[first].seconds * parts[first].value
-            first++
-        }
-        if (seconds >= window) best = Math.max(best, (total - (seconds - window) * parts[first].value) / window)
+        add(part, 1)
+        while (seconds - parts[first].seconds >= window) add(parts[first++], -1)
+        if (seconds < window) continue
+        // The first interval may only partly fall inside the window.
+        const excess = seconds - window
+        const {value, hr} = parts[first]
+        const covered = measured - (hr === undefined ? 0 : excess)
+        best = higher(best, {
+            value: (total - excess * value) / window,
+            hr: covered >= window / 2 ? (beats - excess * (hr ?? 0)) / covered : undefined,
+        })
     }
     return best
 }
 
-function bestMean(stretches: Part[][], window: number): number | undefined {
-    let best = -Infinity
+function bestMean(stretches: Part[][], window: number): Best | undefined {
+    let best: Best = {value: -Infinity}
     for (const parts of stretches) {
         // With uneven sampling the best window may start on a sample and end between two.
-        best = Math.max(best, meanEndingOnSample(parts, window), meanEndingOnSample([...parts].reverse(), window))
+        best = higher(higher(best, meanEndingOnSample(parts, window)), meanEndingOnSample([...parts].reverse(), window))
     }
-    return best === -Infinity ? undefined : best
+    return best.value === -Infinity ? undefined : best
 }
 
-function efforts(stretches: Part[][]): Partial<Record<number, number>> {
-    const result: Partial<Record<number, number>> = {}
+function efforts(stretches: Part[][]) {
+    const values: Partial<Record<number, number>> = {}
+    const hr: Partial<Record<number, number>> = {}
     for (const window of bestWindows) {
         const best = bestMean(stretches, window)
-        if (best !== undefined) result[window] = best
+        if (best === undefined) continue
+        values[window] = best.value
+        if (best.hr !== undefined) hr[window] = Math.round(best.hr * 10) / 10
     }
-    return result
+    return {values, hr}
 }
 
 function histogram(line: Timeline): HrBin[] {
@@ -225,7 +251,7 @@ function aerobic(line: Timeline): Pick<WorkoutAnalysis, 'efficiency' | 'decoupli
 
 export function analyzeWorkout(input: {sport: Sport, treadmill?: boolean, streams: StreamSample[]}): WorkoutAnalysis {
     const {sport, treadmill, streams} = input
-    const empty: WorkoutAnalysis = {version: analysisVersion, best: {}, bestPower: {}, hr: [], missing: []}
+    const empty: WorkoutAnalysis = {version: analysisVersion, best: {}, bestHr: {}, bestPower: {}, hr: [], missing: []}
     if (!streams.length) return {...empty, missing: ['recording']}
 
     const profile = profiles[disciplineOf[sport]]
@@ -233,13 +259,15 @@ export function analyzeWorkout(input: {sport: Sport, treadmill?: boolean, stream
     const result: WorkoutAnalysis = {...empty, hr: histogram(line)}
     if (streams.every(sample => sample.hr === undefined || sample.hr > maxHrBpm)) result.missing.push('hr')
     if (streams.every(sample => sample.speedMps === undefined)) result.missing.push('speed')
-    const peak = bestMean(segments(line, item => item.hr), peakSec)
+    const peak = bestMean(segments(line, item => item.hr), peakSec)?.value
     if (peak !== undefined) result.peakHr = Math.round(peak)
 
     // Treadmill speed is usually a wrist estimate, so nothing is derived from it.
     if (treadmill || !profile.effortSports.includes(sport)) return result
     const continuous = withoutStops(line)
-    result.best = efforts(segments(continuous, item => item.speed))
-    result.bestPower = efforts(segments(continuous, item => item.power))
+    const speed = efforts(segments(continuous, item => item.speed))
+    result.best = speed.values
+    result.bestHr = speed.hr
+    result.bestPower = efforts(segments(continuous, item => item.power)).values
     return {...result, ...aerobic(line)}
 }

@@ -6,10 +6,14 @@ import type { WorkoutAnalysis } from './workout'
 const run = profiles.run
 const today = '2026-12-20'
 
+/** A heart rate well into the reserve for every effort given. */
+const hard = (best: WorkoutAnalysis['best'] = {}, bpm = 175) => Object.fromEntries(Object.keys(best).map(t => [t, bpm]))
+const heart = {max: 190, rest: 50}
+
 function row(analysis: Partial<WorkoutAnalysis> = {}, fields: Partial<Row> = {}): Row {
     return {
         day: today, sport: 'road_run', durationSec: 3600,
-        analysis: {version: 1, best: {}, bestPower: {}, hr: [], missing: [], ...analysis}, ...fields,
+        analysis: {version: 1, best: {}, bestPower: {}, bestHr: hard(analysis.best), hr: [], missing: [], ...analysis}, ...fields,
     }
 }
 
@@ -29,25 +33,38 @@ describe('max heart rate', () => {
 })
 
 describe('critical speed', () => {
+    test('one workout may hold every best when two were hard enough', () => {
+        const race = row(onLine(180, 600, 1200))
+        const tempo = row({best: {600: 4}})
+        expect(criticalSpeed([race, tempo], today, run, heart)).toBeCloseTo(4)
+    })
+    test('efforts below three quarters of the heart rate reserve do not count', () => {
+        // 0.75 of the way from 50 to 190 is 155.
+        const at = (bpm: number) => [180, 600, 1200].map(t => row({...onLine(t), bestHr: {[t]: bpm}}))
+        expect(criticalSpeed(at(155), today, run, heart)).toBeCloseTo(4)
+        expect(criticalSpeed(at(154), today, run, heart)).toBeUndefined()
+        expect(criticalSpeed([row({...onLine(180, 600, 1200), bestHr: {}}), row({best: {600: 4}, bestHr: {}})], today, run, heart))
+            .toBeUndefined()
+    })
     test('is the slope of distance over time', () => {
-        expect(criticalSpeed([row(onLine(180, 600)), row(onLine(1200))], today, run)).toBeCloseTo(4)
+        expect(criticalSpeed([row(onLine(180, 600)), row(onLine(1200))], today, run, heart)).toBeCloseTo(4)
     })
 
     test('needs two workouts and three durations', () => {
-        expect(criticalSpeed([row(onLine(180, 600, 1200))], today, run)).toBeUndefined()
-        expect(criticalSpeed([row(onLine(180)), row(onLine(600))], today, run)).toBeUndefined()
+        expect(criticalSpeed([row(onLine(180, 600, 1200))], today, run, heart)).toBeUndefined()
+        expect(criticalSpeed([row(onLine(180)), row(onLine(600))], today, run, heart)).toBeUndefined()
     })
 
     test('ignores windows outside three to thirty minutes', () => {
         const rows = [row({best: {60: 9, ...onLine(180, 600).best}}), row({best: {...onLine(1200).best, 3600: 1}})]
-        expect(criticalSpeed(rows, today, run)).toBeCloseTo(4)
+        expect(criticalSpeed(rows, today, run, heart)).toBeCloseTo(4)
     })
 
     test('accepts equal speeds and rejects a fit that rises with duration', () => {
         const equal = [row({best: {180: 3.3, 300: 3.3}}), row({best: {600: 3.3}})]
-        expect(criticalSpeed(equal, today, run)).toBeCloseTo(3.3)
+        expect(criticalSpeed(equal, today, run, heart)).toBeCloseTo(3.3)
         const rising = [row({best: {180: 2, 300: 3}}), row({best: {600: 4}})]
-        expect(criticalSpeed(rising, today, run)).toBeUndefined()
+        expect(criticalSpeed(rising, today, run, heart)).toBeUndefined()
     })
 
     test('uses only recent outdoor efforts of the discipline', () => {
@@ -57,13 +74,13 @@ describe('critical speed', () => {
             row(onLine(1200), {sport: 'trail_run'}),
             row(onLine(1200), {treadmill: true}),
             row(onLine(1200), {sport: 'cycling'}),
-        ]) expect(criticalSpeed([short, other], today, run)).toBeUndefined()
-        expect(criticalSpeed([short, row(onLine(1200), {day: '2026-09-22'})], today, run)).toBeCloseTo(4)
+        ]) expect(criticalSpeed([short, other], today, run, heart)).toBeUndefined()
+        expect(criticalSpeed([short, row(onLine(1200), {day: '2026-09-22'})], today, run, heart)).toBeCloseTo(4)
     })
 
     test('is blank for a discipline without a threshold formula', () => {
         const rides = [row(onLine(180, 600), {sport: 'cycling'}), row(onLine(1200), {sport: 'cycling'})]
-        expect(criticalSpeed(rides, today, profiles.ride)).toBeUndefined()
+        expect(criticalSpeed(rides, today, profiles.ride, heart)).toBeUndefined()
     })
 })
 

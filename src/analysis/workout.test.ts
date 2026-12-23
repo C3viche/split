@@ -17,6 +17,18 @@ function run(streams: StreamSample[]) {
     return analyzeWorkout({sport: 'road_run', streams})
 }
 
+test('each best effort carries the mean heart rate over that same stretch', () => {
+    const streams = Array.from({length: 1201}, (_, i) => ({
+        elapsedSec: i, speedMps: i <= 600 ? 3 : 4, hr: i <= 600 ? 130 : 170,
+    }))
+    expect(analyzeWorkout({sport: 'road_run', streams}).bestHr[600]).toBeCloseTo(170, 0)
+})
+
+test('effort heart rate is absent when it covers less than half the window', () => {
+    const streams = Array.from({length: 601}, (_, i) => ({elapsedSec: i, speedMps: 4, ...(i < 100 ? {hr: 170} : {})}))
+    expect(analyzeWorkout({sport: 'road_run', streams}).bestHr[600]).toBeUndefined()
+})
+
 describe('best efforts', () => {
     test('constant pace gives that speed for every window it covers', () => {
         const result = run(samples(600, {speedMps: 4}))
@@ -102,7 +114,7 @@ describe('heart rate', () => {
     })
 
     test('no samples is a missing recording', () => {
-        expect(run([])).toEqual({version: analysisVersion, best: {}, bestPower: {}, hr: [], missing: ['recording']})
+        expect(run([])).toEqual({version: analysisVersion, best: {}, bestHr: {}, bestPower: {}, hr: [], missing: ['recording']})
     })
 
     test('bins are rounded bpm with their seconds and meters', () => {

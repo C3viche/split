@@ -63,7 +63,7 @@ Distance within a recording comes from integrating speed. Gaps and stops split w
 | Value | Method | Blank when |
 |---|---|---|
 | Max HR | Highest sustained HR in the past year, spikes rejected | no HR data |
-| Threshold pace (LT2) | Critical speed fitted to best 3 to 30 minute efforts of the trailing 90 days; Daniels VDOT threshold pace as cross-check. Shown as a band between the two | fewer than 3 durations from at least 2 workouts |
+| Threshold pace (LT2) | Critical speed fitted to best 3 to 30 minute efforts of the trailing 90 days; Daniels VDOT threshold pace as cross-check. Shown as a band between the two | fewer than 3 durations, or fewer than 2 workouts, with efforts that averaged at least 75% of heart-rate reserve over that stretch |
 | LT1 | HR near 78% of max; pace is the athlete's typical steady pace at that HR. Marked "rough" | no HR, or too little time at that HR |
 | Six zones | % of max HR: <60, 60–70, 70–80, 80–87, 87–93, >93 | no max HR |
 | VO2max | Garmin's value when present (labelled `DEVICE`), otherwise Daniels–Gilbert from best efforts | neither |

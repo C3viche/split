@@ -12,7 +12,8 @@ const ago = (days: number) => shift(today, -days)
 function row(days: number, analysis: Partial<WorkoutAnalysis> | null = {}, fields: Partial<Row> = {}): Row {
     return {
         day: ago(days), sport: 'road_run', durationSec: 3600, distanceM: 10000,
-        ...(analysis ? {analysis: {version: 1, best: {}, bestPower: {}, hr: [], missing: [], ...analysis}} : {}),
+        ...(analysis ? {analysis: {version: 1, best: {}, bestPower: {}, hr: [], missing: [],
+            bestHr: Object.fromEntries(Object.keys(analysis.best ?? {}).map(t => [t, 180])), ...analysis}} : {}),
         ...fields,
     }
 }

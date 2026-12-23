@@ -75,11 +75,12 @@ interface Context {
     loads: Map<Row, number>
     profile: SportProfile
     max?: number
+    rest: number
     raceDistanceM: number | null
 }
 
 function weekOf(context: Context, week: string, today: string): Week {
-    const {rows, own, health, loads, profile, max, raceDistanceM} = context
+    const {rows, own, health, loads, profile, max, rest, raceDistanceM} = context
     const last = shift(week, 6)
     const asOf = last < today ? last : today
     const inWeek = (row: Row) => row.day >= week && row.day <= asOf
@@ -92,7 +93,7 @@ function weekOf(context: Context, week: string, today: string): Week {
     const known = all.flatMap(row => loads.get(row) ?? [])
     const bins = all.flatMap(row => row.analysis?.hr ?? [])
 
-    const speed = criticalSpeed(rows, asOf, profile)
+    const speed = criticalSpeed(rows, asOf, profile, max === undefined ? undefined : {max, rest})
     const estimate = vo2maxEstimate(rows, asOf, profile)
     const cross = speed === undefined || estimate === undefined ? speed : profile.thresholdSpeed?.(estimate)
     const first = max === undefined ? undefined : lt1(rows, asOf, max, profile)
@@ -190,15 +191,16 @@ export function buildProgress(input: {
 
     const max = maxHr(rows, today)
     const resting = median([...health.values()].flatMap(h => h.restingHr ?? []))
+    const rest = resting ?? assumedRestingHr
     const loads = new Map<Row, number>()
     if (max !== undefined) for (const row of rows) {
-        const load = trimp(row, max, resting ?? assumedRestingHr)
+        const load = trimp(row, max, rest)
         if (load !== undefined) loads.set(row, load)
     }
 
     const raceDistanceM = goal?.raceDistanceM ?? (goal?.event ? raceDistance(goal.event) : undefined) ?? null
     const context: Context = {
-        rows, health: [...health.values()], loads, profile, max, raceDistanceM,
+        rows, health: [...health.values()], loads, profile, max, rest, raceDistanceM,
         own: rows.filter(row => disciplineOf[row.sport] === discipline),
     }
     const {first, days: trained} = training(loads, today)

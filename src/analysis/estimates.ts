@@ -16,6 +16,10 @@ export interface Row {
 /** Lower bound of each heart-rate zone as a fraction of max. */
 const zoneBounds = [0, .6, .7, .8, .87, .93]
 const lt1Fraction = 0.78
+/** Share of the heart-rate reserve an effort must average to count toward the threshold. */
+const effortReserve = 0.75
+
+export interface Heart { max: number, rest: number }
 
 /** The `days` ending on `asOf`. */
 export function within<T extends {day: string}>(items: T[], asOf: string, days: number): T[] {
@@ -31,7 +35,7 @@ function outdoor(rows: Row[], asOf: string, profile: SportProfile): Row[] {
 function efforts(rows: Row[], windows: readonly number[]) {
     return rows.flatMap((row, workout) => windows.flatMap(seconds => {
         const speed = row.analysis?.best[seconds]
-        return speed ? [{workout, seconds, speed}] : []
+        return speed ? [{workout, seconds, speed, hr: row.analysis?.bestHr?.[seconds]}] : []
     }))
 }
 
@@ -40,13 +44,15 @@ export function maxHr(rows: Row[], asOf: string): number | undefined {
     return peaks.length ? Math.max(...peaks) : undefined
 }
 
-export function criticalSpeed(rows: Row[], asOf: string, profile: SportProfile): number | undefined {
-    if (!profile.thresholdSpeed) return undefined
+export function criticalSpeed(rows: Row[], asOf: string, profile: SportProfile, heart: Heart | undefined): number | undefined {
+    if (!profile.thresholdSpeed || !heart) return undefined
+    const floor = heart.rest + effortReserve * (heart.max - heart.rest)
+    // Without a heart rate there is no telling an all-out effort from an easy one.
     const all = efforts(outdoor(rows, asOf, profile), bestWindows.filter(t => t >= 180 && t <= 1800))
+        .filter(e => e.hr !== undefined && e.hr >= floor)
     const fastest = new Map<number, number>()
     for (const {seconds, speed} of all) fastest.set(seconds, Math.max(speed, fastest.get(seconds) ?? 0))
-    const winners = new Set(all.filter(e => e.speed === fastest.get(e.seconds)).map(e => e.workout))
-    if (fastest.size < 3 || winners.size < 2) return undefined
+    if (fastest.size < 3 || new Set(all.map(e => e.workout)).size < 2) return undefined
 
     const points = [...fastest].map(([time, speed]) => ({time, distance: speed * time}))
     const meanTime = points.reduce((sum, p) => sum + p.time, 0) / points.length
