@@ -1,6 +1,7 @@
-/** "How this is calculated": a link under a chart, and the dialog it opens. */
+/** "How this is calculated": an icon in the corner of a chart's card, and the dialog it opens. */
 import { createElement, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
+import { Info } from 'lucide-react'
 import { formulaSets, unsetFormulas } from './analysis/formulas'
 import { formulasLink } from './Formulas'
 import { methods, nobody, references, spoken, zoneBeats, zoneTable, type Method, type MethodId, type Reference, type Row, type Step,
@@ -136,7 +137,7 @@ export function MethodBody({id, subject}: {id: MethodId, subject: Subject}) {
     </div>
 }
 
-/** The link at the foot of a chart. `about` names the chart for a screen reader, which hears many of these. */
+/** The icon at the foot of a chart. `about` names the chart for a screen reader, which hears many of these. */
 export function MethodLink({id, about, subject = nobody}: {id: MethodId, about: string, subject?: Subject}) {
     const [open, setOpen] = useState(false)
     const link = useRef<HTMLButtonElement>(null)
@@ -145,8 +146,9 @@ export function MethodLink({id, about, subject = nobody}: {id: MethodId, about: 
         link.current?.focus()
     }
     return <>
-        <button ref={link} type="button" className="method-link" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-            How this is calculated<span className="sr-only">: {about}</span>
+        <button ref={link} type="button" className="method-link" aria-haspopup="dialog"
+            title="How this is calculated" onClick={() => setOpen(true)}>
+            <Info size={16} aria-hidden="true"/><span className="sr-only">How this is calculated: {about}</span>
         </button>
         {open && <Modal title={methods[id].title} close={close}><MethodBody id={id} subject={subject}/></Modal>}
     </>

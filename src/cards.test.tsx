@@ -59,7 +59,7 @@ it('range markers have text labels', () => {
 it('a card links to how its number is made, also while it is blank', () => {
     const show = (value: string | null, method: Explained) =>
         renderToStaticMarkup(<MetricCard label="HRV" value={value} method={method} />)
-    const link = 'How this is calculated<span class="sr-only">: HRV</span>'
+    const link = '<span class="sr-only">How this is calculated: HRV</span>'
     for (const value of ['60 ms', null]) {
         expect(show(value, {id: 'hrv', subject: nobody})).toContain(link)
         expect(show(value, null)).not.toContain('How this')

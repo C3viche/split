@@ -1,7 +1,11 @@
-/* "How this is calculated": the link under a chart and what its dialog holds. */
+/* "How this is calculated": the icon in a card's corner and what its dialog holds. */
 
-.method-link { align-self: flex-start; margin-top: 10px; padding: 4px 0; font-size: .8125rem; color: var(--muted); text-align: left; text-decoration: underline; text-decoration-color: var(--line-hover); text-underline-offset: 3px }
-.method-link:hover { color: var(--ink); text-decoration-color: currentColor }
+.method-link { display: grid; place-items: center; width: 32px; height: 32px; margin-left: auto; border-radius: 8px; color: var(--muted) }
+.method-link:hover { background: var(--soft); color: var(--ink) }
+:is(.card, .markers, .group):has(> .method-link) { position: relative }
+:is(.card, .markers, .group) > .method-link { position: absolute; right: 10px; bottom: 10px; margin: 0 }
+/* Beside a closed "Data" row there is room. Below anything wider the icon takes a row of its own. */
+.card:has(> .method-link):not(:has(details)), .card:has(> .method-link):has(details[open]) { padding-bottom: 48px }
 
 .card dialog { --surface: var(--sheet) }
 .method { margin-top: 12px; font-size: .9rem; line-height: 1.5; overflow-wrap: break-word }
@@ -32,5 +36,9 @@
 .method-zones td { min-width: 9ch }
 
 @media (pointer: coarse) {
-    .method-link { min-height: 44px; padding: 12px 0 }
+    .method-link { width: 44px; height: 44px }
+    :is(.card, .markers, .group) > .method-link { right: 4px; bottom: 4px }
+}
+@media (max-width: 640px) {
+    .group:has(> .method-link) { padding-bottom: 48px }
 }

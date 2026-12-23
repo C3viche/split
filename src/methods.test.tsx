@@ -165,7 +165,7 @@ describe('dialog', () => {
     it('names what each link explains', () => {
         const html = renderToStaticMarkup(<MethodLink id="hrv" about="HRV"/>)
         expect(html).toContain('aria-haspopup="dialog"')
-        expect(words(html)).toContain('How this is calculated : HRV')
+        expect(words(html)).toContain('How this is calculated: HRV')
         expect(html).not.toContain('<dialog')
     })
 })

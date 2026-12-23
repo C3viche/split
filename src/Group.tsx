@@ -106,7 +106,6 @@ export function GroupSection({members, unit, slots, toggle, retry}: {
         </table>
         <p className="group-foot">Race time is each person’s predicted finish for their own goal. Estimates come
             from hard runs only, so weeks of easy running leave them out rather than lower them.</p>
-        <MethodLink id="change" about="group change"/>
         <div role="status">{failed.length > 0 && <p className="group-failed">
             Couldn’t load {failed.length === 1 ? failed[0] + '’s trends.' : 'trends for ' + listed.format(failed) + '.'}{' '}
             <button type="button" className="text-btn" onClick={retry}>Try again</button>
@@ -129,5 +128,6 @@ export function GroupSection({members, unit, slots, toggle, retry}: {
                 ? 'Three chosen, the most the charts can carry. Turn one off to add another.'
                 : 'Draws them beside you on mileage, climbing, threshold, VO2max and intensity below.'}</p>
         </div>}
+        <MethodLink id="change" about="group change"/>
     </section>
 }

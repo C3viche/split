@@ -27,7 +27,7 @@
 .settings-form legend { font-weight: 650 }
 .settings-form input:not([type=checkbox]):not([type=file]), .settings-form select {
     display: block; width: 100%; margin-top: 6px; padding: 10px; font-size: 1rem; font-weight: 400;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 8px; background-color: var(--surface); color: var(--ink);
 }
 .settings-form input[type=checkbox] { accent-color: var(--mark); margin-right: 8px }
 .settings-form label.row { font-weight: 500 }
