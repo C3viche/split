@@ -37,6 +37,7 @@ export function color(person: Athlete) {
 }
 
 export function Avatar({ person }: { person: Athlete }) {
+    if ('photo' in person && person.photo) return <img alt="" className="avatar photo" src={person.photo}/>
     const i = person.colorIndex
     return i < 6
         ? <span aria-hidden="true" className="avatar" style={{ backgroundPosition: (i % 3 * 50) + '% ' + Math.floor(i / 3) * 100 + '%' }} />

@@ -36,7 +36,7 @@ const policy = [
 
 export type ContextEnv = {
     Bindings: Bindings
-    Variables: {db: ReturnType<typeof connect>, athleteId:string, input:unknown}
+    Variables: {db: ReturnType<typeof connect>, athleteId:string, admin:boolean, input:unknown}
 }
 type Identity = (req:Request, env:Bindings)=>Promise<string>
 
@@ -94,13 +94,16 @@ export function createApp(env: unknown, identify:Identity = access) {
         const email = await identify(request,c.env).catch(()=>null)
         if(!email) return denied()
         const db = connect(c.env.DB)
-        const [user] = await db.select({athleteId:users.athleteId}).from(users).where(eq(users.email,email))
+        const [user] = await db.select({athleteId:users.athleteId,role:users.role,joined:users.joined}).from(users).where(eq(users.email,email))
         if(!user) return denied()
         const viewer=request.headers.get('X-Split-Viewer')
         if((viewer!==null||url.pathname==='/api/connections'||url.pathname==='/api/review')&&viewer!==user.athleteId)
             return denied()
         c.set('db',db)
         c.set('athleteId',user.athleteId)
+        c.set('admin',user.role==='admin')
+        // The first sign-in ends the window in which an invitation can be cancelled.
+        if(!user.joined) await db.update(users).set({joined:true}).where(eq(users.athleteId,user.athleteId))
         await next()
     })
     app.get('/api/health', c => {

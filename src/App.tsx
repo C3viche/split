@@ -52,12 +52,12 @@ type Week = ReturnType<typeof weekly>
 function Race({ row, today, unit }: {row: Week, today: string, unit: Unit}) {
     const { person, goal, now } = row
     const progress = goal && now.distanceM != null ? Math.round(100 * now.distanceM / goal.weeklyDistanceM) : null
-    const days = goal ? (Date.parse(goal.date) - Date.parse(today)) / 86400000 : null
+    const days = goal?.date ? (Date.parse(goal.date) - Date.parse(today)) / 86400000 : null
     const countdown = days == null ? '' : days === 0 ? 'Today' : days < 0 ? 'Completed' : days + (days === 1 ? ' day' : ' days')
     return <div className="race">
         <div className="race-title"><Avatar person={person} />
             <div><b>{person.name}</b>
-                <small>{goal ? <>{goal.event} · <span className="countdown">{countdown}</span></> : 'No upcoming race'}</small>
+                <small>{goal?.event ? <>{goal.event} · <span className="countdown">{countdown}</span></> : 'No upcoming race'}</small>
             </div>
         </div>
         {goal && <div className="target">
@@ -69,7 +69,7 @@ function Race({ row, today, unit }: {row: Week, today: string, unit: Unit}) {
                 </svg>
                 <span aria-label="Weekly progress">{progress == null ? '—' : progress+'%'}</span>
             </div>
-            <div><small>Target <b>{goal.target}</b></small>
+            <div>{goal.target && <small>Target <b>{goal.target}</b></small>}
                 <small>Weekly <b>{distance(goal.weeklyDistanceM,unit).toLocaleString('en-US',{maximumFractionDigits:1})} {unit}</b></small>
             </div>
         </div>}

@@ -4,20 +4,21 @@ import { DashboardDataSchema,NormalizedActivitySchema,GoalSchema } from '../src/
 import {shift} from '../src/metrics'
 import type {ContextEnv} from './app'
 import {project} from './privacy'
+import {photoUrl} from './account'
 import {readObject,candidates} from './store'
 
 export const reads=new Hono<ContextEnv>()
-type Member={id:string,name:string,goal:string|null,visibility:'private'|'summary_only'|'group',routes:number,health:number,radius:number}
+type Member={id:string,name:string,photo:string|null,goal:string|null,visibility:'private'|'summary_only'|'group',routes:number,health:number,radius:number}
 const missing={error:'Not found'}
 async function roster(db:D1Database,viewer:string,group?:string) {
     const {results:groups}=await db.prepare(`SELECT id,name FROM training_groups JOIN members ON id=group_id
         WHERE owner=? ORDER BY id`).bind(viewer).all<{id:string,name:string}>()
     const selected=group??groups[0]?.id??''
     if(selected&&!groups.some(g=>g.id===selected)) return null
-    const {results:members}=await db.prepare(`SELECT u.athlete_id id,display_name name,m.goal,s.visibility,share_routes routes,
+    const {results:members}=await db.prepare(`SELECT u.athlete_id id,display_name name,photo_key photo,u.goal,s.visibility,share_routes routes,
         share_health_metrics health,privacy_zone_radius_m radius FROM users u JOIN athlete_settings s USING(athlete_id)
         LEFT JOIN members m ON u.athlete_id=m.owner AND m.group_id=?
-        WHERE u.athlete_id=? OR (m.owner IS NOT NULL AND s.visibility!='private'
+        WHERE u.athlete_id=? OR (m.shared=1 AND s.visibility!='private'
         AND EXISTS(SELECT 1 FROM members WHERE owner=? AND group_id=?)) ORDER BY id`).bind(selected,viewer,viewer,selected).all<Member>()
     if(!members.some(x=>x.id===viewer))return null
     return {members,groups:groups.map(g=>({...g,athleteIds:g.id===selected?members.map(x=>x.id):[viewer]}))}
@@ -36,13 +37,15 @@ reads.get('/dashboard',async c=>{
     if(results.length>2000)return c.json({error:'Window too large'},413)
     const daily=await db.prepare('SELECT data FROM daily WHERE '+clause).bind(...args).all<{data:string}>()
     const data=DashboardDataSchema.parse({
-        viewerId:viewer,groups,athletes:members.map(({id,name},colorIndex)=>({id,name,colorIndex:colorIndex+6})),
+        viewerId:viewer,groups,athletes:members.map(({id,name,photo},colorIndex)=>({id,name,colorIndex:colorIndex+6,
+            ...(photo?{photo:photoUrl(photo)}:{})})),
         goals:members.flatMap(m=>m.goal?[GoalSchema.parse({...JSON.parse(m.goal),athleteId:m.id})]:[]),
         activities:results.map(a=>JSON.parse(a.summary)),dailyMetrics:daily.results.map(d=>JSON.parse(d.data)),
     })
     const policies=members.map(m=>({athleteId:m.id,visibility:m.visibility,shareRoutes:!!m.routes,
         shareHealthMetrics:!!m.health,privacyZoneRadiusM:m.radius}))
-    return c.json({today,demo:false,data:project(data,viewer,policies,today)})
+    const preferences=await db.prepare('SELECT unit,theme FROM users WHERE athlete_id=?').bind(viewer).first()
+    return c.json({today,demo:false,preferences,data:project(data,viewer,policies,today)})
 })
 reads.get('/activities',async c=>{
     const scope=await roster(c.env.DB,c.var.athleteId,c.req.query('group'))
