@@ -309,8 +309,8 @@ export async function syncCoros(env:Bindings,id:string){
             }
         }
         const {cursor,recent}=await remember(db,run,plan)
-        // Waiting history does not make the check for new workouts incomplete.
-        const partial=recent||plan.from!=null||plan.health
+        // Neither waiting history nor the health probe makes the check for new workouts incomplete.
+        const partial=recent||plan.from!=null
         await finish(db,run,partial?'partial':page.rows.length||run.cursor&&!recheck?'current':'empty',cursor)
     }catch(e){
         const reason=e instanceof Throttled?'rate_limit':word(e,stage)

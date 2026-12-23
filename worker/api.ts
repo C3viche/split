@@ -10,6 +10,7 @@ import { accountReads, accountWrites } from './account'
 import { blockWrites, progressReads } from './progress'
 import { maxHrWrites } from './maxHr'
 import { SettingsSchema } from '../src/data'
+import { chosenCategories, healthSwitch } from './privacy'
 import { bounded, maxFile, parseFile } from './files'
 import { resolveMatch,save } from './store'
 import { connections, pendingAuth, audit, settings, tokens } from './db'
@@ -17,7 +18,9 @@ import type { ContextEnv } from './app'
 
 export const api = new Hono<ContextEnv>()
 const label = z.string().trim().min(1).max(64).regex(/^[\p{L}\p{N} ._()-]+$/u)
-const tokenInput = z.strictObject({label,source:z.literal('garmin').optional(),health:z.boolean().default(false)})
+/** Health is always imported. An older page may still send its choice, which is ignored. */
+const health = z.boolean().optional()
+const tokenInput = z.strictObject({label,source:z.literal('garmin').optional(),health})
 const empty = z.strictObject({})
 const confirmation = z.strictObject({confirm:z.literal('DELETE')})
 const fields = {id:tokens.id,label:tokens.label,createdAt:tokens.createdAt,
@@ -47,9 +50,10 @@ api.get('/settings',async c=>{
     const [profile] = await db.select().from(settings).where(eq(settings.athleteId,athleteId))
     const list = await db.select(fields).from(tokens).where(eq(tokens.athleteId,athleteId))
     if (!profile) return c.json({error:'Unavailable'},503)
-    return c.json({athleteId,revision:profile.revision,settings:{
-        visibility:profile?.visibility ?? 'private',shareRoutes:profile?.shareRoutes ?? false,
-        shareHealthMetrics:profile?.shareHealthMetrics ?? false,privacyZoneRadiusM:profile?.privacyZoneRadiusM ?? 300,
+    return c.json({athleteId,revision:profile.revision,confirmed:profile.categories!==null,settings:{
+        visibility:profile.visibility,shareRoutes:profile.shareRoutes,
+        categories:chosenCategories(profile.categories,profile.shareHealthMetrics),
+        privacyZoneRadiusM:profile.privacyZoneRadiusM,
     },tokens:list})
 })
 
@@ -140,9 +144,11 @@ api.post('/settings',async c=>{
     const previous = c.req.header('X-Split-Revision')
     if (!previous) return c.json({error:'Missing revision'},400)
     const revision = crypto.randomUUID()
+    const {categories,...choice} = parsed.data
+    const stored = {...choice,categories:JSON.stringify(categories),shareHealthMetrics:healthSwitch(categories)}
     // Only a successful compare-and-swap can produce this revision and its audit row.
     const [changed] = await db.batch([
-        db.update(settings).set({...parsed.data,revision})
+        db.update(settings).set({...stored,revision})
             .where(and(eq(settings.athleteId,athleteId),eq(settings.revision,previous)))
             .returning({revision:settings.revision}),
         db.insert(audit).select(db.select({
@@ -164,8 +170,7 @@ api.post('/tokens',async c=>{
     if(await store.prepare("SELECT id FROM connections WHERE owner=? AND source='garmin'").bind(athleteId).first())
         return c.json({error:'Already connected'},409)
     await store.batch([
-        store.prepare("INSERT INTO connections(id,owner,source,health) VALUES(?,?,'garmin',?)")
-            .bind(id,athleteId,Number(parsed.data.health)),
+        store.prepare("INSERT INTO connections(id,owner,source,health) VALUES(?,?,'garmin',1)").bind(id,athleteId),
         store.prepare("INSERT INTO ingest_tokens(id,athlete_id,hash,label,created_at) VALUES(?,?,?,?,?)")
             .bind(id,athleteId,await digest(token),parsed.data.label,Date.now()),
         store.prepare("INSERT INTO audit_log VALUES(?,'create',?)").bind(athleteId,Date.now()),

@@ -91,7 +91,8 @@
 .primary-grid .card-value { font-size: 2.75rem; letter-spacing: -.035em }
 .primary-grid .micro { font-size: .75rem; color: var(--ink) }
 .primary-grid .plot-box { min-height: 250px }
-.primary-grid .card:first-child .card-value { font-size: 3.5rem }
+.card-grid.goal-grid { margin-bottom: 16px }
+.goal-grid .card .card-value { font-size: 3.5rem }
 
 /* What the estimates below rest on, until the athlete confirms it. */
 .max-note { margin: 0 0 12px; font-size: .8125rem; color: var(--muted); text-wrap: pretty }
@@ -233,7 +234,7 @@
     .progress-scope .segments button { flex: 1 }
     .primary-grid .card { padding: 16px }
     .primary-grid .card-value { font-size: 2.25rem }
-    .primary-grid .card:first-child .card-value { font-size: 2.75rem }
+    .goal-grid .card .card-value { font-size: 2.75rem }
     .primary-grid .plot-box { min-height: 210px }
     .markers { padding: 14px 16px }
     .markers ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px }

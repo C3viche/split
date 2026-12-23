@@ -54,13 +54,14 @@ async function subject(jwt:string,env:Secrets,nonce?:string){
 type C=Context<ContextEnv>
 export async function authorize(c:C){
     if(!enabled(c.env)||new URL(c.req.url).origin!==c.env.SPLIT_ORIGIN)return c.json({error:'Unavailable'},503)
-    const input=z.strictObject({health:z.boolean()}).safeParse(c.var.input)
+    // Health is always imported. An older page may still send its choice, which is ignored.
+    const input=z.strictObject({health:z.boolean().optional()}).safeParse(c.var.input)
     if(!input.success)return c.json({error:'Invalid request'},400)
     const owner=c.var.athleteId,db=c.env.DB
     if(await db.prepare("SELECT id FROM connections WHERE source='coros' AND owner=?").bind(owner).first())
         return c.json({error:'Disconnect first'},409)
     const state=random(),browser=random(),verifier=random(),nonce=random()
-    const secret=await seal(c.env,owner,state,JSON.stringify({verifier,nonce,health:input.data.health}))
+    const secret=await seal(c.env,owner,state,JSON.stringify({verifier,nonce}))
     await db.prepare('INSERT OR REPLACE INTO pending_auth VALUES(?,?,?,?,?)')
         .bind(state,owner,await fingerprint(encode(browser)),secret,Date.now()+600000).run()
     setCookie(c,cookie,browser,{httpOnly:true,secure:true,sameSite:'Lax',path:'/',maxAge:600})
@@ -85,7 +86,7 @@ export async function callback(c:C){
     try{
         if(error==='access_denied')return c.redirect('/?connection=cancelled')
         if(error||!code)return c.redirect('/?connection=failed')
-        const {verifier,nonce,health}=JSON.parse(await openSecret(c.env,owner,state,pending))
+        const {verifier,nonce}=JSON.parse(await openSecret(c.env,owner,state,pending))
         failure='exchange'
         const data=await exchange(c.env,{code,grant_type:'authorization_code',redirect_uri:redirect(c.env),code_verifier:verifier})
         failure='identity'
@@ -95,9 +96,9 @@ export async function callback(c:C){
         const id=crypto.randomUUID()
         const credential=await seal(c.env,owner,id,JSON.stringify(data))
         const inserted=await db.prepare(`INSERT INTO connections(id,owner,source,external_id,credential,health,state,expires)
-            SELECT ?,owner,'coros',?,?,?,'confirm',? FROM pending_auth
+            SELECT ?,owner,'coros',?,?,1,'confirm',? FROM pending_auth
             WHERE state=? AND owner=? AND browser=? AND expires>?`)
-            .bind(id,external,credential,Number(health),Date.now()+600000,state,owner,claim,Date.now()).run()
+            .bind(id,external,credential,Date.now()+600000,state,owner,claim,Date.now()).run()
         if(inserted.meta.changes===1)return c.redirect('/?connection=confirm')
         const revoked=await revokeToken(c.env,data)
         return c.redirect(revoked?'/?connection=cancelled':'/?connection=remove')

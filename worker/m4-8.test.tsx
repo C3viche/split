@@ -15,7 +15,7 @@ it('keeps provider positions stable and confines the one-time token to its Garmi
     const coros={...garmin,id:'c1',source:'coros' as const,state:'current'}
     function sections(connections:(typeof garmin|typeof coros)[],enabled=false){
         const html=renderToStaticMarkup(<ProviderSections accounts={{connections,garmin:true,coros:enabled,review:[]}}
-            health={false} action={()=>{}} secret={{id:'g1',token:'synthetic'}} dismiss={()=>{}}/>)
+            action={()=>{}} secret={{id:'g1',token:'synthetic'}} dismiss={()=>{}}/>)
         expect([...html.matchAll(/<h3>(.*?)<\/h3>/g)].map(match=>match[1])).toEqual(['COROS','Garmin'])
         return html.split('</section>')
     }

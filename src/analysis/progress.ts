@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { GoalSchema, type Goal } from '../data'
+import { CategorySchema, GoalSchema, type Goal } from '../data'
 import { monday, shift } from '../metrics'
 import { atReserve, criticalSpeed, hardEfforts, lt1, thresholdReserve, maxHr, parseTarget, predictSeconds, trimp, vo2maxEstimate, within, zoneSeconds, type Heart, type Row } from './estimates'
 import { disciplineOf, profiles, raceDistance, type Discipline, type SportProfile } from './sports'
@@ -17,8 +17,10 @@ export type Block = z.infer<typeof BlockSchema>
 
 /** Speeds are m/s. `distanceM` covers the discipline; duration, load and zones cover every sport. */
 const WeekSchema = z.object({
-    week: z.iso.date(), distanceM: value, elevationM: value, durationSec: z.number(), load: value, unknownLoad: z.int(),
-    zones: z.array(z.number()).length(6).nullable(), threshold: value, thresholdLow: value, thresholdHigh: value,
+    week: z.iso.date(), distanceM: value, elevationM: value, durationSec: value, load: value, unknownLoad: z.int().nullable(),
+    zones: z.array(z.number()).length(6).nullable(),
+    /** Easy, moderate and hard seconds: the six zones in pairs, shared with mileage rather than heart rate. */
+    split: z.array(z.number()).length(3).nullable(), threshold: value, thresholdLow: value, thresholdHigh: value,
     thresholdHrLow: value, thresholdHrHigh: value, lt1: value, lt1Hr: value, vo2max: value, vo2Source: z.enum(['DEVICE', 'EST']).nullable(),
     predictionSec: value, efficiency: value, decoupling: value,
     /** Heartbeats per km, lower being fitter. */
@@ -40,12 +42,15 @@ export const ProgressSchema = z.object({
     maxHr: value,
     /** Whether the athlete set the max themselves. The worker sends it only to them. */
     maxHrSource: z.enum(['SET', 'EST']).nullable(),
-    restingAssumed: z.boolean(),
-    building: z.boolean(),
+    /** Null when the athlete does not share whether there are readings. */
+    restingAssumed: z.boolean().nullable(),
+    building: z.boolean().nullable(),
     goal: GoalSchema.omit({athleteId: true}).extend({targetSec: value, raceDistanceM: value}).nullable(),
     blocks: z.array(BlockSchema),
     weeks: z.array(WeekSchema),
     days: z.array(DaySchema),
+    /** What another athlete does not show the viewer, whose series here are blank. */
+    hidden: z.array(CategorySchema),
 })
 export type Progress = z.infer<typeof ProgressSchema>
 
@@ -114,6 +119,7 @@ function weekOf(context: Context, week: string, today: string): Week {
     const device = profile.vo2max ? within(health, asOf, 90).filter(h => h.vo2Max !== undefined)
         .reduce<Health | undefined>((latest, h) => latest && latest.day > h.day ? latest : h, undefined)?.vo2Max : undefined
     const steady = within(own, asOf, 42)
+    const zones = heart && bins.length ? zoneSeconds(bins, heart) : null
 
     return {
         week,
@@ -123,7 +129,8 @@ function weekOf(context: Context, week: string, today: string): Week {
         durationSec: sum(all.map(row => row.durationSec)),
         load: known.length ? sum(known) : !all.length && started(loads.keys()) ? 0 : null,
         unknownLoad: all.length - known.length,
-        zones: heart && bins.length ? zoneSeconds(bins, heart) : null,
+        zones,
+        split: zones && [zones[0] + zones[1], zones[2] + zones[3], zones[4] + zones[5]],
         threshold: speed ?? null,
         thresholdLow: speed === undefined ? null : Math.min(speed, cross ?? speed),
         thresholdHigh: speed === undefined ? null : Math.max(speed, cross ?? speed),
@@ -237,7 +244,7 @@ export function buildProgress(input: {
     }
 
     return {
-        athleteId, discipline, today, earliest, blocks, weeks, days,
+        athleteId, discipline, today, earliest, blocks, weeks, days, hidden: [],
         maxHr: max ?? null,
         maxHrSource: input.maxHr !== undefined ? 'SET' : max !== undefined ? 'EST' : null,
         restingAssumed: resting === null,

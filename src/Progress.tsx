@@ -68,16 +68,19 @@ function useSeries(load: Loader | undefined, viewer: string, athlete: string, gr
 
 /** The sports this athlete has distance in, when there is more than one worth choosing between. */
 function useSports(load: Loader | undefined, viewer: string, athlete: string, group: string | undefined): Discipline[] {
-    const [found, setFound] = useState<{athlete: string, sports: Discipline[]}>()
+    const [found, setFound] = useState<{key: string, sports: Discipline[]}>()
+    const key = JSON.stringify([viewer, athlete, group])
     useEffect(() => {
         if (!load || estimated.length < 2) return
         let active = true
         void Promise.all(estimated.map(sport => load(viewer, athlete, group, sport).then(
-            progress => progress.weeks.some(week => week.distanceM) ? [sport] : [], () => [],
-        ))).then(sports => { if (active) setFound({athlete, sports: sports.flat()}) })
+            // A member may hold mileage back and still have estimates for a sport.
+            progress => progress.weeks.some(week => week.distanceM || week.threshold || week.lt1 || week.predictionSec)
+                ? [sport] : [], () => [],
+        ))).then(sports => { if (active) setFound({key, sports: sports.flat()}) })
         return () => { active = false }
-    }, [load, viewer, athlete, group])
-    return found?.athlete === athlete && found.sports.length > 1 ? found.sports : []
+    }, [load, viewer, athlete, group, key])
+    return found?.key === key && found.sports.length > 1 ? found.sports : []
 }
 
 function Loading() {
@@ -160,7 +163,8 @@ export function Progress({viewer, group, athletes, unit, demo, loader}: {
                     : <>
                         {progress.earliest === null && <p className="progress-message">
                             {own ? 'No workouts yet. Connect a watch or upload a file from the overview, and your trends start here.'
-                                : `${firstName} has no workouts yet.`}
+                                : progress.hidden.length ? `No trends from ${firstName} to show yet.`
+                                    : `${firstName} has no workouts yet.`}
                         </p>}
                         <ProgressCards key={athleteId + sport} progress={progress} unit={unit} own={own}
                             name={athlete?.name ?? 'This athlete'} range={range} blocksOn={blocksOn} toggleBlocks={toggleBlocks}

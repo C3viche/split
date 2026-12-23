@@ -5,23 +5,31 @@ import { disciplineOf } from '../src/analysis/sports'
 import { DashboardDataSchema,NormalizedActivitySchema,GoalSchema,type Sport } from '../src/data'
 import {shift} from '../src/metrics'
 import type {ContextEnv} from './app'
-import {project} from './privacy'
+import {accessOf,chosenCategories,project,shareActivity,shareStreams,type Policy} from './privacy'
 import {photoUrl} from './account'
 import {readObject,candidates} from './store'
 
 export const reads=new Hono<ContextEnv>()
-type Member={id:string,name:string,photo:string|null,goal:string|null,visibility:'private'|'summary_only'|'group',routes:number,health:number,radius:number}
+type Row={id:string,name:string,photo:string|null,goal:string|null,visibility:Policy['visibility'],routes:number,
+    health:number,radius:number,categories:string|null}
 const missing={error:'Not found'}
+/** The viewer and the members of one group who share with it, each with what the viewer may see of them. */
 export async function roster(db:D1Database,viewer:string,group?:string) {
     const {results:groups}=await db.prepare(`SELECT id,name FROM training_groups JOIN members ON id=group_id
         WHERE owner=? ORDER BY members.rowid`).bind(viewer).all<{id:string,name:string}>()
     const selected=group??groups[0]?.id??''
     if(selected&&!groups.some(g=>g.id===selected)) return null
-    const {results:members}=await db.prepare(`SELECT u.athlete_id id,display_name name,photo_key photo,u.goal,s.visibility,share_routes routes,
-        share_health_metrics health,privacy_zone_radius_m radius FROM users u JOIN athlete_settings s USING(athlete_id)
+    const {results}=await db.prepare(`SELECT u.athlete_id id,display_name name,photo_key photo,u.goal,s.visibility,
+        share_routes routes,share_health_metrics health,privacy_zone_radius_m radius,s.categories
+        FROM users u JOIN athlete_settings s USING(athlete_id)
         LEFT JOIN members m ON u.athlete_id=m.owner AND m.group_id=?
         WHERE u.athlete_id=? OR (m.shared=1 AND s.visibility!='private'
-        AND EXISTS(SELECT 1 FROM members WHERE owner=? AND group_id=?)) ORDER BY id`).bind(selected,viewer,viewer,selected).all<Member>()
+        AND EXISTS(SELECT 1 FROM members WHERE owner=? AND group_id=?)) ORDER BY id`).bind(selected,viewer,viewer,selected).all<Row>()
+    const members=results.map(({id,name,photo,goal,visibility,routes,health,radius,categories})=>{
+        const policy:Policy={athleteId:id,visibility,shareRoutes:!!routes,shareHealthMetrics:!!health,
+            privacyZoneRadiusM:radius,categories:categories===null?null:chosenCategories(categories,!!health)}
+        return {id,name,photo,goal,visibility,policy,access:accessOf(policy,viewer)}
+    })
     if(!members.some(x=>x.id===viewer))return null
     return {members,groups:groups.map(g=>({...g,athleteIds:g.id===selected?members.map(x=>x.id):[viewer]}))}
 }
@@ -44,10 +52,8 @@ reads.get('/dashboard',async c=>{
         goals:members.flatMap(m=>m.goal?[GoalSchema.parse({...JSON.parse(m.goal),athleteId:m.id})]:[]),
         activities:results.map(a=>JSON.parse(a.summary)),dailyMetrics:daily.results.map(d=>JSON.parse(d.data)),
     })
-    const policies=members.map(m=>({athleteId:m.id,visibility:m.visibility,shareRoutes:!!m.routes,
-        shareHealthMetrics:!!m.health,privacyZoneRadiusM:m.radius}))
     const preferences=await db.prepare('SELECT unit,theme FROM users WHERE athlete_id=?').bind(viewer).first()
-    return c.json({today,demo:false,preferences,data:project(data,viewer,policies,today)})
+    return c.json({today,demo:false,preferences,data:project(data,viewer,members.map(m=>m.policy),today)})
 })
 reads.get('/activities',async c=>{
     const scope=await roster(c.env.DB,c.var.athleteId,c.req.query('group'))
@@ -55,11 +61,16 @@ reads.get('/activities',async c=>{
     const {from='1970-01-01',to='9999-12-31',sport='',athlete='',offset='0'}=c.req.query()
     if(!z.iso.date().safeParse(from).success||!z.iso.date().safeParse(to).success||from>to||!/^\d{1,6}$/.test(offset))
         return c.json({error:'Invalid range'},400)
-    const ids=scope.members.filter(m=>(m.id===c.var.athleteId||m.visibility==='group')&&(!athlete||athlete===m.id)).map(m=>m.id)
+    const listed=new Map(scope.members.filter(m=>(m.access.own||m.access.shown.has('workouts'))&&(!athlete||athlete===m.id))
+        .map(m=>[m.id,m.access]))
     const {results}=await c.env.DB.prepare(`SELECT summary FROM activities WHERE pending=0 AND owner IN (SELECT value FROM json_each(?))
         AND day BETWEEN ? AND ? AND (?='' OR sport=?) ORDER BY start DESC,id LIMIT 51 OFFSET ?`)
-        .bind(JSON.stringify(ids),from,to,sport,sport,Number(offset)).all<{summary:string}>()
-    return c.json({items:results.slice(0,50).map(x=>JSON.parse(x.summary)),next:results.length>50?Number(offset)+50:null})
+        .bind(JSON.stringify([...listed.keys()]),from,to,sport,sport,Number(offset)).all<{summary:string}>()
+    const items=results.slice(0,50).flatMap(x=>{
+        const activity=NormalizedActivitySchema.parse(JSON.parse(x.summary))
+        return shareActivity(activity,listed.get(activity.athleteId)!)??[]
+    })
+    return c.json({items,next:results.length>50?Number(offset)+50:null})
 })
 // How many other workouts are compared, and how many of those on the same route are listed.
 const compared=500,listed=20
@@ -86,16 +97,18 @@ reads.get('/activities/:id/:part?',async c=>{
     const row=await c.env.DB.prepare('SELECT * FROM activities WHERE id=? AND pending=0').bind(id)
         .first<{owner:string,summary:string,object_key:string|null,radius:number}>()
     const member=scope?.members.find(m=>m.id===row?.owner)
-    if(!row||!member||(member.id!==c.var.athleteId&&member.visibility!=='group'))return c.json(missing,404)
+    if(!row||!member||!(member.access.own||member.access.shown.has('workouts')))return c.json(missing,404)
     if(part){
         if(part!=='streams')return c.json(missing,404)
         if(!row.object_key)return c.json({streams:[]})
         if(!c.env.STREAMS)return c.json({error:'Unavailable'},503)
         const {streams,segments}=await readObject(c.env.STREAMS,row.object_key)
-        return c.json({streams,...((member.id===c.var.athleteId||member.routes)&&member.radius<=row.radius?{segments}:{})})
+        const {routes,radiusM}=member.access
+        return c.json({streams:shareStreams(streams,member.access),...(routes&&radiusM<=row.radius?{segments}:{})})
     }
     const laps=await c.env.DB.prepare('SELECT data FROM laps WHERE activity=? ORDER BY position').bind(id).all<{data:string}>()
-    return c.json(NormalizedActivitySchema.parse({...JSON.parse(row.summary),laps:laps.results.map(l=>JSON.parse(l.data))}))
+    const activity=NormalizedActivitySchema.parse({...JSON.parse(row.summary),laps:laps.results.map(l=>JSON.parse(l.data))})
+    return c.json(shareActivity(activity,member.access))
 })
 reads.get('/review',async c=>{
     const {results}=await c.env.DB.prepare('SELECT summary FROM activities WHERE pending=1 AND owner=? LIMIT 10')

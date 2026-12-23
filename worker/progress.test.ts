@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Block, Progress } from '../src/analysis/progress'
-import { shift } from '../src/metrics'
+import { categories, defaultCategories } from '../src/data'
+import { monday, shift } from '../src/metrics'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
 import { save } from './store'
@@ -25,9 +26,10 @@ async function progress(query='', who='mia') {
     expect(res.status).toBe(200)
     return res.json() as Promise<Progress>
 }
+/** A member who has chosen, with the daily readings ticked only when `health` is. */
 const share = (who:string, visibility='group', health=false) =>
-    DB.prepare('UPDATE athlete_settings SET visibility=?,share_health_metrics=? WHERE athlete_id=?')
-        .bind(visibility,Number(health),who).run()
+    DB.prepare('UPDATE athlete_settings SET visibility=?,categories=?,share_health_metrics=? WHERE athlete_id=?')
+        .bind(visibility,JSON.stringify(health ? categories : defaultCategories),Number(health),who).run()
 
 // Ten minutes of running at 3 m/s.
 const recording = (hr:number) => Array.from({length:601},(_,i)=>({elapsedSec:i,speedMps:3,hr}))
@@ -40,13 +42,13 @@ const daily = (day:string, values:object, source='garmin', owner='mia') =>
         .bind(owner,source,day,JSON.stringify({athleteId:owner,source,date:day,...values})).run()
 
 const distance = (p:Progress) => p.weeks.reduce((sum,week)=>sum+(week.distanceM??0),0)
-const seconds = (p:Progress) => p.weeks.reduce((sum,week)=>sum+week.durationSec,0)
+const seconds = (p:Progress) => p.weeks.reduce((sum,week)=>sum+(week.durationSec??0),0)
 const load = (p:Progress) => p.weeks.reduce((sum,week)=>sum+(week.load??0),0)
 
 beforeEach(async () => {
     await DB.batch([
         ...['activities','daily','blocks','connections'].map(table => DB.prepare('DELETE FROM '+table)),
-        DB.prepare("UPDATE athlete_settings SET visibility='private',share_health_metrics=0"),
+        DB.prepare("UPDATE athlete_settings SET visibility='private',share_health_metrics=0,categories=NULL"),
         DB.prepare('UPDATE users SET goal=NULL,max_hr=NULL'),
         DB.prepare('UPDATE members SET shared=1'),
     ])
@@ -77,7 +79,7 @@ describe('progress', () => {
         expect(own.maxHr).toBe(150)
         expect(own.weeks.reduce((sum,week)=>sum+(week.zones?.reduce((a,b)=>a+b,0)??0),0)).toBe(1200)
         expect(load(own)).toBeGreaterThan(0)
-        expect(own.weeks.reduce((sum,week)=>sum+week.unknownLoad,0)).toBe(1)
+        expect(own.weeks.reduce((sum,week)=>sum+(week.unknownLoad??0),0)).toBe(1)
     })
 
     it('takes no estimate from a treadmill run', async () => {
@@ -168,7 +170,7 @@ describe('progress privacy', () => {
         await hidden('mia','?athlete=zoe')
     })
 
-    it('holds back health from a peer without health sharing', async () => {
+    it('works from the real readings and holds back the ones not ticked', async () => {
         await add('hard', ago(20), {streams:recording(180)})
         await add('second', ago(20), {startTimeUtc:ago(20)+'T18:00:00Z', streams:recording(178)})
         await add('easy', ago(3), {streams:recording(130)})
@@ -177,27 +179,26 @@ describe('progress privacy', () => {
         for (let i = 1; i <= 30; i++) await daily(ago(i), {restingHr:41, hrvMs:93, sleepSec:27123, vo2Max:61.7})
         await share('mia')
         const own = await progress()
-        expect(own).toMatchObject({restingAssumed:false, earliest:ago(200)})
+        expect(own).toMatchObject({restingAssumed:false, earliest:ago(200), hidden:[]})
         expect(own.weeks.at(-1)).toMatchObject({vo2max:61.7, vo2Source:'DEVICE'})
 
         const seen = await progress('?athlete=mia','eli')
-        expect(seen.restingAssumed).toBe(true)
-        expect(seen.earliest).toBe(ago(20))
+        expect(seen.restingAssumed).toBeNull()
+        // The week of the first VO2max reading, which is ticked. Not the resting reading long before it.
+        expect(seen.earliest).toBe(monday(ago(30)))
         for (const day of seen.days) expect(day).toMatchObject(
             {restingHr:null, restingHr7:null, hrv:null, hrv7:null, hrvLow:null, hrvHigh:null})
-        for (const week of seen.weeks) {
-            expect(week.vo2Source).not.toBe('DEVICE')
-            expect(week.vo2max).not.toBe(61.7)
-        }
-        expect(JSON.stringify(seen)).not.toMatch(/61\.7|27123|sleep/i)
-        // Load is worked out with the assumed resting rate instead.
-        expect(load(seen)).toBeLessThan(load(own))
+        expect(seen.hidden).toEqual(['restingHr','hrvSleep'])
+        expect(JSON.stringify(seen)).not.toMatch(/27123|sleepSec/)
+        // Load and the estimates are the athlete's own, resting heart rate and all.
+        expect(load(seen)).toBeCloseTo(load(own))
+        // VO2max is ticked, so the watch's reading is shown.
+        expect(seen.weeks.at(-1)).toMatchObject({vo2max:61.7, vo2Source:'DEVICE'})
 
         await share('mia','group',true)
         const shared = await progress('?athlete=mia','eli')
-        expect(shared.restingAssumed).toBe(false)
+        expect(shared.hidden).toEqual([])
         expect(shared.days.at(-2)).toMatchObject({restingHr:41, hrv:93})
-        expect(load(shared)).toBeCloseTo(load(own))
     })
 })
 

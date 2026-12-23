@@ -8,5 +8,5 @@ Each rule exists because the mistake happened. `npm run lint`, `npm test` and `n
 | A connection's cursor changes only when it is written. Never advance it in memory ahead of a write that may fail. | Types (`readonly cursor` in `worker/sync.ts`), `worker/coros-import.test.ts` |
 | Stored workouts (`activities`, `analysis` and their recording objects) are changed only in `worker/store.ts`. | `no-restricted-syntax` in `eslint.config.js`, `worker/analyze.test.ts` |
 | Worker code never fetches with `redirect:'error'`. | `no-restricted-syntax` in `eslint.config.js` |
-| A new field sent by the Garmin Worker waits until the dashboard shows it understands it, because ingest rejects unknown fields and the two deploy separately. | `worker/history-garmin.test.ts` (covers `treadmill`; a new field needs its own case) |
+| A new field sent by the Garmin Worker waits until the dashboard shows it understands it, because ingest rejects unknown fields and the two deploy separately. | `worker/history-garmin.test.ts` (covers `treadmill` and whole health records; a new field needs its own case) |
 | A page about another athlete never says "your". Say "the" or use their name. | `src/Progress.test.tsx` |

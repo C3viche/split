@@ -44,3 +44,54 @@ it('adds a max heart rate that stays automatic, and is only ever a plausible one
     db.exec("UPDATE users SET max_hr=187 WHERE athlete_id='new'")
     for (const bad of [99, 221]) expect(() => db.exec("UPDATE users SET max_hr=" + bad)).toThrow(/CHECK/)
 })
+
+/** Production as it is, with members in each state of health import and sharing, then the unreleased migrations. */
+function categorised(history = false) {
+    const db = upgraded()
+    db.exec(`INSERT INTO users(athlete_id,email,role) VALUES('zoe','zoe@example.com','member'),('dev','dev@example.com','member'),
+        ('ann','ann@example.com','member'),('bo','bo@example.com','member');
+        INSERT INTO athlete_settings(athlete_id,visibility,share_health_metrics) VALUES
+            ('mia','group',1),('eli','group',1),('zoe','group',1),('dev','group',1),('ann','group',1),('bo','group',0);
+        INSERT INTO connections(id,owner,source,health) VALUES('mia-g','mia','garmin',1),('zoe-g','zoe','garmin',0),
+            ('ann-c','ann','coros',1),('bo-g','bo','garmin',0);
+        INSERT INTO daily VALUES('zoe','garmin','2026-01-01','{}'),('dev','garmin','2026-01-01','{}')`)
+    for (const file of ['0006_trends', '0007_miles']) db.exec(read('migrations/' + file + '.sql'))
+    if (history) db.exec(`INSERT INTO history VALUES('bo-g','2023-12-24','2025-01-01','{"end":null,"offset":0,"healthEnd":null}',1),
+        ('mia-g','2023-12-24',NULL,NULL,0)`)
+    db.exec(read('migrations/0008_sharing_categories.sql'))
+    return db
+}
+const settingsOf = (db: DatabaseSync) => Object.fromEntries(db.prepare(`SELECT athlete_id id,share_health_metrics health,
+    categories,revision FROM athlete_settings`).all().map(row => [String(row.id), row]))
+
+it('leaves every member unconfirmed and starts no health sharing that was not already happening', () => {
+    const now = settingsOf(categorised())
+    expect(Object.values(now).map(row => row.categories)).toEqual(Array(6).fill(null))
+    // Imported health, on a live connection or one since removed, stays shared.
+    expect([now.mia.health, now.dev.health]).toEqual([1, 1])
+    // A switch with nothing behind it, or with Garmin import declined, would share what arrives now.
+    expect([now.eli.health, now.zoe.health, now.ann.health, now.bo.health]).toEqual([0, 0, 0, 0])
+    // A settings form left open cannot switch it back on unseen.
+    expect([now.eli.revision, now.zoe.revision, now.ann.revision].every(x => x !== 'initial')).toBe(true)
+    expect([now.mia.revision, now.dev.revision, now.bo.revision]).toEqual(['initial', 'initial', 'initial'])
+})
+
+it('imports health for every connection and reads it again from today', () => {
+    const db = categorised(true)
+    expect(db.prepare('SELECT count(*) n FROM connections WHERE health=0').get()).toEqual({n: 0})
+    const today = new Date().toISOString().slice(0, 10)
+    expect(db.prepare("SELECT cursor,done FROM history WHERE connection='bo-g'").get())
+        .toEqual({cursor: JSON.stringify({end: null, offset: 0, healthEnd: today}), done: 0})
+    expect(db.prepare("SELECT cursor,done FROM history WHERE connection='mia-g'").get()).toEqual({cursor: null, done: 0})
+})
+
+it('keeps the deployed Worker’s statements working and deletes health records with the account', () => {
+    const db = categorised()
+    db.exec(`INSERT INTO users (athlete_id,email,role) VALUES ('new','new@example.com','member');
+        INSERT INTO athlete_settings(athlete_id,visibility,share_routes,share_health_metrics) VALUES ('new','private',0,0);
+        INSERT INTO connections(id,owner,source,health) VALUES('new-g','new','garmin',0);
+        INSERT INTO health_records VALUES('new','garmin','2026-01-01','sleep','{}')`)
+    expect(db.prepare("SELECT categories FROM athlete_settings WHERE athlete_id='new'").get()).toEqual({categories: null})
+    db.exec("DELETE FROM users WHERE athlete_id='new'")
+    expect(db.prepare('SELECT count(*) n FROM health_records').get()).toEqual({n: 0})
+})

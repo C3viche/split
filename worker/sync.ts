@@ -40,3 +40,20 @@ export async function daily(db:D1Database,run:Connection&Fence,items:unknown[]){
     }
     return results
 }
+
+/** Whole records of a day, as the provider sends them. */
+const healthRecord=z.strictObject({date:z.iso.date(),kind:z.enum(['summary','hrv','sleep','vo2max']),
+    record:z.record(z.string(),z.unknown())})
+/** Stored for indicators Split does not have yet. Nothing reads them back, for their owner or anyone else. */
+export async function healthRecords(db:D1Database,run:Connection&Fence,items:unknown[]){
+    if(!run.health)throw Error('No consent')
+    const rows=items.map(item=>{
+        const parsed=healthRecord.safeParse(item).data
+        const data=parsed&&JSON.stringify(parsed.record)
+        return parsed&&data!.length<=500000?{...parsed,data:data!}:undefined
+    })
+    await db.batch([leaseGuard(db,run.owner,run),...rows.flatMap(row=>row?[db.prepare(`INSERT INTO health_records
+        VALUES(?,?,?,?,?) ON CONFLICT(owner,source,day,kind) DO UPDATE SET data=excluded.data`)
+        .bind(run.owner,run.source,row.date,row.kind,row.data)]:[]),db.prepare('DELETE FROM guards')])
+    return rows.map(row=>({status:row?'stored':'rejected'}))
+}

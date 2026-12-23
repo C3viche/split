@@ -308,6 +308,14 @@ body:has(dialog[open]) { overflow: hidden }
 .privacy .danger { color: var(--danger) }
 .privacy section { margin: 18px 0; border-top: 1px solid var(--line); padding-top: 16px }
 .privacy h3 { font-weight: 650; font-size: 1.1rem }
+.choices { margin: 16px 0 }
+.choices fieldset { margin: 16px 0 0; min-width: 0 }
+.choices legend { font-weight: 650 }
+.choices .choice, .privacy .choices .choice { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 0; cursor: pointer }
+.choices .choice input { flex: none; margin: 4px 0 0 }
+.choices .choice b { display: block; font-weight: 600 }
+.choices .choice small, .choices > small { display: block; color: var(--muted); font-weight: 400; font-size: .83rem }
+.choices > small { margin-top: 14px }
 .privacy .token { padding: 12px 0; border-bottom: 1px solid var(--line); gap: 12px }
 .privacy .token-details { display: grid; gap: 4px; min-width: 0 }
 .privacy .token-details small, .privacy .token-empty { color: var(--muted) }
@@ -330,6 +338,7 @@ body:has(dialog[open]) { overflow: hidden }
 .connections .token button { margin-left:8px }
 
 /* Surfaces: one hairline, no shadows. Hover brightens the border of metric cards. */
+.wrap > section[aria-labelledby=activities-title] { margin-top: 16px }
 .card, .races, .wrap > .comparison, .wrap > .weekly, .wrap > section[aria-labelledby=activities-title] {
     background: var(--surface);
     border: 1px solid var(--line);

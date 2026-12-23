@@ -1,10 +1,196 @@
+/**
+ * The one place that decides what a member sees of another. Every response carrying another member's
+ * data is built through here, and each shape below lists a category for every one of its fields, so
+ * a new field does not compile until it has one.
+ */
 import { z } from 'zod'
-import { DashboardDataSchema, PointSchema, type DashboardData, type Settings } from '../src/data'
-import { localDay, monday, summarize } from '../src/metrics'
+import type { Day, Progress, Week } from '../src/analysis/progress'
+import { categories, DashboardDataSchema, defaultCategories, PointSchema, type Category, type DailyMetrics,
+    type DashboardData, type Lap, type NormalizedActivity, type Settings, type StreamSample } from '../src/data'
+import { localDay, monday, summarize, isRun } from '../src/metrics'
 
 type Point = z.infer<typeof PointSchema>
 type Zone = Point & { radiusM: number }
-type Policy = Settings & { athleteId: string }
+export type Policy = Pick<Settings,'visibility'|'shareRoutes'|'privacyZoneRadiusM'> & {
+    athleteId: string
+    shareHealthMetrics: boolean
+    /** Null until the member chooses. */
+    categories?: Category[] | null
+}
+
+/** The stored choice, or what the list starts with for someone who has not made one. */
+export function chosenCategories(stored: string | null, sharedHealth: boolean): Category[] {
+    if (stored === null) return sharedHealth ? [...categories] : defaultCategories
+    const list = JSON.parse(stored) as string[]
+    const ticked = categories.filter(c => list.includes(c))
+    // Every save sets the two together. A switch that is off beside a full list was turned off by the
+    // older Worker during a rollback, and is the later choice.
+    return healthSwitch(ticked) && !sharedHealth ? ticked.filter(c => defaultCategories.includes(c)) : ticked
+}
+
+/** The one health switch of the deployed Worker, on only when everything it showed is ticked. */
+export function healthSwitch(ticked: Category[]) {
+    return (['restingHr','hrvSleep','vo2max'] as const).every(c => ticked.includes(c))
+}
+
+/** What one member may see of another, or of themselves. */
+export interface Access {
+    own: boolean
+    /** Of workouts, goals, weekly totals and daily readings. */
+    shown: ReadonlySet<Category>
+    /** Of trends and blocks. They are new, so they wait until their athlete has chosen. */
+    trends: ReadonlySet<Category>
+    routes: boolean
+    radiusM: number
+}
+
+/** What full sharing showed before there were categories, kept until the member chooses. */
+const before: Category[] = ['workouts','mileage','goal','fitness','heartRate']
+const beforeWithHealth: Category[] = ['vo2max','restingHr','hrvSleep']
+
+export function accessOf(policy: Policy, viewerId: string): Access {
+    const radiusM = policy.privacyZoneRadiusM
+    const all = new Set<Category>(categories)
+    if (policy.athleteId === viewerId) return {own:true, shown:all, trends:all, routes:true, radiusM}
+    const full = policy.visibility === 'group'
+    const chosen = policy.categories ?? null
+    const shown = new Set(!full ? [] : chosen ?? [...before, ...policy.shareHealthMetrics ? beforeWithHealth : []])
+    return {own:false, shown, trends:chosen ? shown : new Set(), routes:policy.shareRoutes && shown.has('workouts'), radiusM}
+}
+
+/** A field's category. `always` identifies a record that is being sent anyway. `never` is only for its owner. */
+type Gate = Category | 'always' | 'routes' | 'never'
+type Rules<T> = { [K in keyof Required<T>]: Gate }
+
+const activityRules: Rules<NormalizedActivity> = {
+    id:'workouts', athleteId:'workouts', source:'workouts', sport:'workouts', treadmill:'workouts',
+    startTimeUtc:'workouts', tzOffsetMinutes:'workouts', durationSec:'workouts', distanceM:'workouts',
+    elapsedSec:'workouts', elevationGainM:'workouts', elevationLossM:'workouts', avgCadence:'workouts',
+    avgPaceSecPerKm:'workouts', trainingLoad:'fitness', avgHr:'heartRate', maxHr:'heartRate', route:'routes',
+    laps:'workouts', streams:'workouts',
+}
+const lapRules: Rules<Lap> = {
+    distanceM:'workouts', durationSec:'workouts', avgCadence:'workouts', offsetSec:'workouts', avgHr:'heartRate',
+}
+const streamRules: Rules<StreamSample> = {
+    elapsedSec:'workouts', speedMps:'workouts', altitudeM:'workouts', cadence:'workouts',
+    verticalOscillationMm:'workouts', contactMs:'workouts', powerW:'workouts', hr:'heartRate',
+}
+const dailyRules: Rules<DailyMetrics> = {
+    athleteId:'always', date:'always', restingHr:'restingHr', hrvMs:'hrvSleep', sleepSec:'hrvSleep', vo2Max:'vo2max',
+}
+const weekRules: Rules<Week> = {
+    week:'always', distanceM:'mileage', elevationM:'mileage', durationSec:'mileage', split:'mileage',
+    load:'fitness', unknownLoad:'fitness', zones:'heartRate', efficiency:'heartRate', decoupling:'heartRate',
+    cardiacCost:'heartRate', lt1:'lt1', lt1Hr:'lt1', threshold:'lt2', thresholdLow:'lt2', thresholdHigh:'lt2',
+    thresholdHrLow:'lt2', thresholdHrHigh:'lt2', vo2max:'vo2max', vo2Source:'vo2max', predictionSec:'predictions',
+}
+const dayRules: Rules<Day> = {
+    day:'always', restingHr:'restingHr', restingHr7:'restingHr', hrv:'hrvSleep', hrv7:'hrvSleep',
+    hrvLow:'hrvSleep', hrvHigh:'hrvSleep', fitness:'fitness', fatigue:'fitness', form:'fitness',
+}
+const progressRules: Rules<Progress> = {
+    athleteId:'always', discipline:'always', today:'always', restingAssumed:'restingHr', earliest:'always',
+    hidden:'always', weeks:'always', days:'always', maxHr:'heartRate', maxHrSource:'never', building:'fitness', goal:'goal', blocks:'goal',
+}
+
+const allows = (gate: Gate, ticked: ReadonlySet<Category>, routes: boolean) =>
+    gate === 'always' || gate !== 'never' && (gate === 'routes' ? routes : ticked.has(gate))
+
+/** Only the listed fields whose category is ticked. Anything unlisted is dropped. */
+function only<T extends object>(value: T, rules: Rules<T>, ticked: ReadonlySet<Category>, routes = false): T {
+    const gates = rules as Record<string, Gate>
+    return Object.fromEntries(Object.entries(value)
+        .filter(([key]) => Object.hasOwn(gates, key) && allows(gates[key], ticked, routes))) as T
+}
+
+/** For a series, whose fields are all present: those not ticked are left blank. */
+function blanked<T extends object>(value: T, rules: Rules<T>, ticked: ReadonlySet<Category>): T {
+    return Object.fromEntries(Object.entries(rules as Record<string, Gate>)
+        .map(([key, gate]) => [key, allows(gate, ticked, false) ? (value as Record<string, unknown>)[key] : null])) as T
+}
+
+/** Nothing at all of a workout the viewer may not see. */
+export function shareActivity(activity: NormalizedActivity, access: Access): NormalizedActivity | null {
+    if (access.own) return activity
+    if (!access.shown.has('workouts')) return null
+    const {laps, streams, route, ...shared} = only(activity, activityRules, access.shown, access.routes)
+    return {
+        ...shared,
+        ...(laps && {laps: laps.map(lap => only(lap, lapRules, access.shown))}),
+        ...(streams && {streams: shareStreams(streams, access)}),
+        ...(route && {route: trimRoute(route, [], access.radiusM)}),
+    }
+}
+
+export function shareStreams(streams: StreamSample[], access: Access): StreamSample[] {
+    if (access.own) return streams
+    if (!access.shown.has('workouts')) return []
+    // A time on its own would still say that something was recorded then.
+    return streams.map(sample => only(sample, streamRules, access.shown))
+        .filter(sample => Object.keys(sample).length > 1)
+}
+
+function shareDaily(day: DailyMetrics, access: Access): DailyMetrics | null {
+    if (access.own) return day
+    const shared = only(day, dailyRules, access.shown)
+    // A date on its own would still say that there is a reading.
+    return Object.keys(shared).some(key => dailyRules[key as keyof DailyMetrics] !== 'always') ? shared : null
+}
+
+/**
+ * Whether the viewer may see something dated `day`. An athlete ahead of UTC has records from tomorrow,
+ * which move the end of every series, so without this the date alone would tell of a hidden one.
+ */
+export function seesDay(access: Access, day: string, workouts: {day: string}[], readings: {day: string}[]) {
+    const ticked = access.trends
+    const totals = (['workouts','mileage','fitness'] as const).some(c => ticked.has(c))
+    return access.own || totals && workouts.some(workout => workout.day === day)
+        || readings.some(reading => reading.day === day && Object.keys(reading).some(key =>
+            Object.hasOwn(dailyRules,key) && allows(dailyRules[key as keyof DailyMetrics],ticked,false)))
+}
+
+/** In every item whatever its date: the date itself, and the band drawn from the resting and max heart rates. */
+const undated = ['day','week','thresholdHrLow','thresholdHrHigh']
+
+/** From the first item with something in it. Before that a total is zero, and the rest is blank. */
+function begun<T extends object>(series: T[]): T[] {
+    const first = series.findIndex(item => Object.entries(item)
+        .some(([key, value]) => !undated.includes(key) && value !== null && value !== 0))
+    return first < 0 ? [] : series.slice(first)
+}
+
+/**
+ * Another athlete's trends, worked out from all their real data and then blanked. Each series starts
+ * where the viewer has something to see, so that no date tells of data that is hidden.
+ */
+export function shareProgress(progress: Progress, access: Access): Progress {
+    if (access.own) return progress
+    const ticked = access.trends
+    const weeks = begun(progress.weeks.map(week => blanked(week, weekRules, ticked)))
+    const days = begun(progress.days.map(day => blanked(day, dayRules, ticked)))
+    const week = weeks.at(0)?.week, day = days.at(0)?.day
+    return {
+        ...blanked(progress, progressRules, ticked),
+        blocks: ticked.has('goal') ? progress.blocks : [],
+        // The day is the more exact of the two when both start in the same week.
+        earliest: day && !(week && week < monday(day)) ? day : week ?? null,
+        weeks,
+        days,
+        hidden: categories.filter(c => !ticked.has(c)),
+    }
+}
+
+/** Daily totals, which say nothing about the workouts that make them up. */
+function volumeOf(athleteId: string, activities: NormalizedActivity[]) {
+    const days = new Map<string, NormalizedActivity[]>()
+    for (const activity of activities) days.set(localDay(activity), [...days.get(localDay(activity)) ?? [], activity])
+    return [...days].map(([date, items]) => {
+        const {distanceM, durationSec, elevationM} = summarize(items)
+        const partialElevation = items.some(item => isRun(item.sport) && item.elevationGainM == null)
+        return {athleteId, date, distanceM, durationSec, elevationM, partialElevation}
+    })
+}
 
 function inside(point: Point, center: Zone) {
     const rad = Math.PI / 180
@@ -29,27 +215,37 @@ export function project(input: DashboardData, viewerId: string, policies: Policy
     const peers = new Set(memberships.flatMap(g => g.athleteIds))
     const visible = policies.filter(p => peers.has(p.athleteId) && p.athleteId !== viewerId && p.visibility !== 'private')
     const ids = new Set([viewerId,...visible.map(p => p.athleteId)])
-    const detailed = new Map(visible.filter(p => p.visibility === 'group').map(p => [p.athleteId,p]))
-    const summaries = visible.filter(p => p.visibility === 'summary_only').map(({athleteId}) => ({
+    const full = new Map(visible.filter(p => p.visibility === 'group').map(p => [p.athleteId,accessOf(p,viewerId)]))
+    // Summary sharing is not divided into categories: weekly totals and goals, as it always was.
+    const summaryOnly = new Set(visible.filter(p => p.visibility === 'summary_only').map(p => p.athleteId))
+    const summaries = [...summaryOnly].map(athleteId => ({
         athleteId, ...summarize(data.activities.filter(a => a.athleteId === athleteId &&
             localDay(a) >= monday(today) && localDay(a) <= today)),
     }))
     const activities = data.activities.flatMap(a => {
         if (a.athleteId === viewerId) return [a]
-        const policy = detailed.get(a.athleteId)
-        if (!policy) return []
-        const {route,...activity} = a
-        return route && policy.shareRoutes
-            ? [{...activity,route:trimRoute(route,[],policy.privacyZoneRadiusM)}] : [activity]
+        const access = full.get(a.athleteId)
+        return access && shareActivity(a,access) || []
     })
+    const volume = [...full].flatMap(([athleteId,{shown}]) => shown.has('workouts') || !shown.has('mileage') ? []
+        : volumeOf(athleteId,data.activities.filter(a => a.athleteId === athleteId)))
     return DashboardDataSchema.parse({
-        viewerId, activities, summaries,
+        viewerId, activities, summaries, volume,
         groups: memberships.map(g => ({...g,athleteIds:g.athleteIds.filter(id => ids.has(id))})),
-        athletes: data.athletes.filter(a => ids.has(a.id)).map(a =>
-            a.id === viewerId || detailed.has(a.id) ? a
-                : {id:a.id,name:a.name,colorIndex:a.colorIndex,...('photo' in a ? {photo:a.photo} : {})}),
-        goals: data.goals.filter(g => ids.has(g.athleteId)),
-        dailyMetrics: data.dailyMetrics?.filter(d => d.athleteId === viewerId || detailed.get(d.athleteId)?.shareHealthMetrics),
+        athletes: data.athletes.filter(a => ids.has(a.id)).map(a => {
+            if (a.id === viewerId) return a
+            const access = full.get(a.id)
+            if (!access) return {id:a.id,name:a.name,colorIndex:a.colorIndex,...('photo' in a ? {photo:a.photo} : {})}
+            const hidden = categories.filter(c => !access.shown.has(c))
+            return hidden.length ? {...a,hidden} : a
+        }),
+        goals: data.goals.filter(g => g.athleteId === viewerId || summaryOnly.has(g.athleteId)
+            || full.get(g.athleteId)?.shown.has('goal')),
+        dailyMetrics: data.dailyMetrics?.flatMap(d => {
+            if (d.athleteId === viewerId) return [d]
+            const access = full.get(d.athleteId)
+            return access && shareDaily(d,access) || []
+        }),
     })
 }
 

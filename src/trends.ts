@@ -212,14 +212,24 @@ function moved(points: TrendPoint[], o: Parameters<typeof changeSentence>[1], mi
 export const noHardRun = 'No hard run in the last 90 days'
 const fewHardRuns = 'Not enough hard running in the last 90 days'
 
-/** Why the latest week has no threshold. A VO2max estimate shows that there was some hard running. */
-export const noThreshold = ({weeks}: Progress) => weeks.at(-1)?.vo2Source ? fewHardRuns : noHardRun
+/** Without the max heart rate a viewer cannot tell a missing one from too little hard running. */
+const unexplained = 'No estimate in the last 90 days'
+
+/** Whether there is no max heart rate, rather than one the member does not share. */
+export const lacksMax = ({maxHr, hidden}: Progress) => maxHr === null && !hidden.includes('heartRate')
+
+/** Why the latest week has no estimate from hard running, as far as the viewer may know. */
+export const noEstimate = ({hidden}: Progress) => hidden.includes('heartRate') ? unexplained : noHardRun
+
+/** As above for the threshold. A VO2max estimate shows that there was some hard running. */
+export const noThreshold = (progress: Progress) => progress.hidden.includes('heartRate') ? unexplained
+    : progress.weeks.at(-1)?.vo2Source || progress.hidden.includes('vo2max') ? fewHardRuns : noHardRun
 
 /** Why an estimate from hard running has no change to show. */
-function blankEstimate({discipline, maxHr}: Progress, estimated: boolean, now: number | null | undefined, blank = noHardRun) {
-    return !estimated ? `Not estimated for ${profiles[discipline].label.toLowerCase()}`
+function blankEstimate(progress: Progress, estimated: boolean, now: number | null | undefined, blank = noEstimate(progress)) {
+    return !estimated ? `Not estimated for ${profiles[progress.discipline].label.toLowerCase()}`
         : now != null ? `No estimate from ${since} weeks ago`
-            : maxHr === null ? 'No max heart rate' : blank
+            : lacksMax(progress) ? 'No max heart rate' : blank
 }
 
 /** How one athlete moved against their own past, or what is missing to say so. */
@@ -240,7 +250,9 @@ export function groupChanges(progress: Progress, unit: Unit) {
             : blankEstimate(progress, !!profile.vo2max, progress.weeks.at(-1)?.vo2max)),
         race: moved(percent, {name: 'Race time', weeks: since, better: 'lower',
             format: d => d.toFixed(1) + '%', words: ['faster', 'slower']},
-        !progress.goal?.event ? 'No race goal' : progress.goal.raceDistanceM === null ? 'No race distance'
+        // A race that is not shared may be the reason, and is not the viewer's to know.
+        progress.hidden.includes('goal') ? blankEstimate(progress, !!profile.predictExponent, last?.value, unexplained)
+            : !progress.goal?.event ? 'No race goal' : progress.goal.raceDistanceM === null ? 'No race distance'
             : blankEstimate(progress, !!profile.predictExponent, last?.value)),
         // More distance is not by itself better.
         volume: moved(volume.points, volume.o, 'Not enough weeks with distance', false),

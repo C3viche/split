@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { loadSettings, SettingsConflict, update, type Profile } from './client'
 import { SettingsSchema } from './data'
+import { chosen, SharingChoices } from './Sharing'
 
 export type PrivacySection = 'privacy'|'tokens'|'account'
 
@@ -53,8 +54,7 @@ export function Privacy({viewer,section}:{viewer:string,section:PrivacySection})
                     e.preventDefault()
                     const values = new FormData(e.currentTarget)
                     const input = SettingsSchema.parse({
-                        visibility:values.get('visibility'),shareRoutes:values.has('routes'),
-                        shareHealthMetrics:values.has('health'),privacyZoneRadiusM:Number(values.get('radius')),
+                        visibility:values.get('visibility'),...chosen(values),privacyZoneRadiusM:Number(values.get('radius')),
                     })
                     void save('settings',input)
                 }}>
@@ -65,10 +65,9 @@ export function Privacy({viewer,section}:{viewer:string,section:PrivacySection})
                             <option value="group">My groups · full workouts</option>
                         </select>
                     </label>
-                    <small>These options apply across all your groups. Full workouts include workout heart rate.
-                        The two options below apply only when sharing full workouts.</small>
-                    <label><input type="checkbox" name="routes" defaultChecked={profile.settings.shareRoutes}/> Share trimmed routes</label>
-                    <label><input type="checkbox" name="health" defaultChecked={profile.settings.shareHealthMetrics}/> Share daily health and sleep</label>
+                    <small>These options apply across all your groups. The list below chooses what full workouts
+                        include, and does nothing under the other two levels.</small>
+                    <SharingChoices ticked={profile.settings.categories} routes={profile.settings.shareRoutes}/>
                     <label>Hide route starts and ends within (metres)
                         <input type="number" name="radius" min="100" max="10000" required
                             defaultValue={profile.settings.privacyZoneRadiusM}/>

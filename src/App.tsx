@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, Check, ChevronDown, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
-import type { Athlete, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
+import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { parseTab, Settings, type Tab } from './Settings'
-import { distance, duration, localDay, monday, pace, series, shift, summarize, type Unit } from './metrics'
+import { distance, duration, localDay, monday, pace, series, shift, summarize, totalDays, volumeSeries,
+    type DayTotal, type Unit } from './metrics'
 import { Avatar, color, formatDay, gain, lengthText, Modal, sportInfo } from './ui'
 import { Connections } from './Connections'
 import { Activities } from './Activities'
 import { Comparison, type ChartSettings } from './Chart'
 import { Progress } from './Progress'
+import { SharingPrompt } from './Sharing'
 
 function GroupPicker({ groups, current, choose }: {
     groups: Group[], current?: Group, choose: (id: string) => void
@@ -38,14 +40,33 @@ function GroupPicker({ groups, current, choose }: {
     </>
 }
 
-function weekly(person: Athlete, sessions: NormalizedActivity[], today: string, goal?: Goal, totals?: NonNullable<DashboardData['summaries']>[number]) {
+const hides = (person: Athlete, category: Category) => person.hidden?.includes(category) ?? false
+
+/** One athlete's week. What they do not share is null, which is drawn as blank and never as zero. */
+function weekly(person: Athlete, sessions: NormalizedActivity[], today: string, goal?: Goal,
+    totals?: NonNullable<DashboardData['summaries']>[number], volume: DayTotal[] = []) {
     const items = sessions.filter(item => item.athleteId === person.id)
+    const logged = !hides(person,'workouts'), measured = !hides(person,'mileage')
+    const days = volume.filter(day => day.athleteId === person.id && day.date <= today)
+    // Without the workouts, their daily totals stand in for them.
+    const between = (from: string, to: string) => logged
+        ? summarize(items.filter(item => localDay(item) >= from && localDay(item) <= to))
+        : totalDays(days.filter(day => day.date >= from && day.date <= to))
     const start = monday(today)
-    const now = totals ?? summarize(items.filter(item => localDay(item) >= start))
-    const previous = summarize(items.filter(item =>
-        localDay(item) >= shift(start,-7) && localDay(item) <= shift(today,-7)))
+    const sum = totals ?? between(start,today)
+    const previous = between(shift(start,-7), shift(today,-7))
+    const now = {
+        count: logged || totals ? sum.count : null,
+        distanceM: measured ? sum.distanceM : null,
+        durationSec: measured ? sum.durationSec : null,
+        paceSecPerKm: logged ? sum.paceSecPerKm : null,
+        elevationM: measured ? sum.elevationM : null,
+        partialElevation: measured && sum.partialElevation,
+    }
     const change = totals || now.distanceM == null || previous.distanceM == null ? null : now.distanceM - previous.distanceM
-    return { person, goal, now, change, summaryOnly: !!totals, latest: totals ? undefined : items[0], trend: series(items,today,14,false) }
+    const trend = totals || !measured ? undefined
+        : (logged ? series(items,today,14,false) : volumeSeries(days,today,14,false)).map(point => point.daily.distanceM)
+    return { person, goal, now, change, trend, summaryOnly: !!totals, latest: totals || !logged ? undefined : items[0] }
 }
 
 type Week = ReturnType<typeof weekly>
@@ -58,7 +79,8 @@ function Race({ row, today, unit }: {row: Week, today: string, unit: Unit}) {
     return <div className="race">
         <div className="race-title"><Avatar person={person} />
             <div><b>{person.name}</b>
-                <small>{goal?.event ? <>{goal.event} · <span className="countdown">{countdown}</span></> : 'No upcoming race'}</small>
+                <small>{goal?.event ? <>{goal.event} · <span className="countdown">{countdown}</span></>
+                    : hides(person,'goal') ? 'Goal not shared' : 'No upcoming race'}</small>
             </div>
         </div>
         {goal && <div className="target">
@@ -77,8 +99,7 @@ function Race({ row, today, unit }: {row: Week, today: string, unit: Unit}) {
     </div>
 }
 
-function Trend({row}: {row: Week}) {
-    const values = row.trend.map(point => point.daily.distanceM)
+function Trend({person, values}: {person: Athlete, values: (number | null)[]}) {
     const max = Math.max(1,...values.map(value => value ?? 0))
     const path = values.map((value,i) => {
         if (value == null) return ''
@@ -86,7 +107,7 @@ function Trend({row}: {row: Week}) {
         return command + i * 6 + ' ' + (25 - 22 * value / max)
     }).join(' ')
     return <svg viewBox="0 0 78 28" className="trend" aria-label="Running distance, last 14 days" role="img">
-        <path d={path} fill="none" stroke={color(row.person)} strokeWidth="1.9" strokeLinejoin="round"/>
+        <path d={path} fill="none" stroke={color(person)} strokeWidth="1.9" strokeLinejoin="round"/>
     </svg>
 }
 
@@ -105,14 +126,14 @@ function SummaryTable({ rows, today, unit }: { rows: Week[], today: string, unit
                     <td data-title="Run distance"><b>{lengthText(now.distanceM,unit)}</b></td>
                     <td data-title="vs. last week">{delta == null ? '—' :
                         (delta > 0 ? '+' : '') + delta.toFixed(2) + ' ' + unit}</td>
-                    <td data-title="Training time">{duration(now.durationSec)}</td>
+                    <td data-title="Training time">{now.durationSec == null ? '—' : duration(now.durationSec)}</td>
                     <td data-title="Run pace">{now.paceSecPerKm == null ? '—' : pace(now.paceSecPerKm,unit)+' /'+unit}</td>
                     <td data-title="Run gain">{now.elevationM == null ? '—' : gain(now.elevationM,unit)}
                         {now.partialElevation && <small> partial</small>}</td>
-                    <td data-title="Workouts">{now.count}</td>
+                    <td data-title="Workouts">{now.count ?? '—'}</td>
                     <td data-title="Last activity">{latest ? sportInfo[latest.sport][0] : '—'}
                         {latest && <small>{formatDay(localDay(latest))}</small>}</td>
-                    <td>{row.summaryOnly ? '—' : <Trend row={row}/>}</td>
+                    <td>{row.trend ? <Trend person={person} values={row.trend}/> : '—'}</td>
                 </tr>
             })}</tbody>
         </table>
@@ -184,14 +205,17 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
     const items = data.activities.filter(item => ids.includes(item.athleteId) && localDay(item) <= today)
         .sort((a,b) => Date.parse(b.startTimeUtc) - Date.parse(a.startTimeUtc))
     const weeks = athletes.map(person => weekly(person,items,today,data.goals.find(goal => goal.athleteId === person.id),
-        data.summaries?.find(s => s.athleteId === person.id)))
+        data.summaries?.find(s => s.athleteId === person.id), data.volume))
     const detailed = weeks.filter(w => !w.summaryOnly).map(w => w.person)
     const viewer = data.athletes.find(person => person.id === data.viewerId)!
     // Trends are drawn from whole workouts, so summary-only members are not offered.
     const trendAthletes = [viewer, ...data.athletes.filter(person => person.id !== viewer.id
         && group?.athleteIds.includes(person.id) && !data.summaries?.some(s => s.athleteId === person.id))]
+    const charted = detailed.filter(person => !hides(person,'mileage'))
+    const uncharted = detailed.filter(person => hides(person,'mileage')).map(person => person.name.split(' ')[0])
+    const logged = detailed.filter(person => !hides(person,'workouts'))
     // Drop open details and chart filters when a peer withdraws access.
-    const scope = JSON.stringify([personal, group?.id, detailed.map(person => person.id)])
+    const scope = JSON.stringify([personal, group?.id, detailed.map(person => [person.id, person.hidden])])
     return <div className="dashboard" data-theme={dark ? 'dark' : 'light'}>
         <header>
             <nav className="between wrap" aria-label="Training views">
@@ -215,6 +239,7 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                 </div>
             </nav>
         </header>
+        {!demo && !tab && <SharingPrompt viewer={viewer.id}/>}
         {tab ? <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)}
             unit={unit} saved={setChosen}/> : progress ? <main className="wrap">
             <button type="button" className="progress-back" onClick={() => open(null)}>
@@ -243,12 +268,14 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                 <section aria-label="Race and weekly goals" className="races">
                     {weeks.map(row => <Race key={row.person.id} row={row} today={today} unit={unit}/>)}
                 </section>
-                <Comparison key={scope} athletes={detailed} items={items} today={today} unit={unit}
-                    settings={chart} update={setChart}/>
-                <SummaryTable rows={weeks} today={today} unit={unit}/>
-                <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={detailed}
+                <Comparison key={scope} athletes={charted} items={items} volume={data.volume} today={today}
+                    unit={unit} settings={chart} update={setChart}/>
+                {uncharted.length > 0 && <p className="subnote">Not charted: {new Intl.ListFormat('en-US').format(uncharted)} {
+                    uncharted.length === 1 ? 'does' : 'do'} not share mileage.</p>}
+                <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={logged}
                     streamLoader={loaders?.streams} similarLoader={loaders?.similar}
                     items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
+                <SummaryTable rows={weeks} today={today} unit={unit}/>
             </> : <div className="empty">No athletes in this view.</div>}
             <footer>Last 28 days</footer>
         </main>}

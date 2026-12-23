@@ -28,9 +28,24 @@ it('shows how far back each connection has reached',()=>{
     const link={source:'garmin' as const,state:'current',checked:null,id:'g',health:0}
     const shown=(history:{reached:string|null,done:boolean}|null)=>renderToStaticMarkup(<ProviderSections
         accounts={{garmin:true,coros:true,review:[],connections:[{...link,history}]}}
-        health={false} action={()=>{}} dismiss={()=>{}}/>)
+        action={()=>{}} dismiss={()=>{}}/>)
     expect(shown({reached:'2025-03-09',done:false})).toContain('History back to Mar 9, 2025')
     expect(shown({reached:'2023-12-24',done:true})).toContain('History complete')
     expect(shown({reached:null,done:false})).toContain('Older history not imported yet')
     expect(shown(null)).not.toMatch(/history/i)
+})
+
+it('says that health is imported and only shared when ticked, in place of asking',()=>{
+    const panel=renderReturn('confirm')
+    expect(panel).toContain('only shared with your groups if you tick it in Privacy settings')
+    expect(panel).toContain('COROS daily health is not imported yet')
+    expect(panel).not.toContain('type="checkbox"')
+})
+
+it('does not claim daily health for a connection that imports none',()=>{
+    const link={state:'current',checked:null,id:'c',health:1,history:null}
+    const shown=(source:'garmin'|'coros')=>renderToStaticMarkup(<ProviderSections
+        accounts={{garmin:true,coros:true,review:[],connections:[{...link,source}]}} action={()=>{}} dismiss={()=>{}}/>)
+    expect(shown('garmin')).toContain('Workouts and daily health')
+    expect(shown('coros')).not.toMatch(/daily health|Workouts only/i)
 })

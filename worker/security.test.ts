@@ -27,7 +27,7 @@ it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',
     expect((await get('dashboard','unknown')).status).toBe(403)
     const dashboard = async (who:string) => (await get('dashboard?athleteId=mia',who)).text()
     expect(await dashboard('eli')).not.toContain('"mia"')
-    const settings = {visibility:'group',shareRoutes:false,shareHealthMetrics:false,privacyZoneRadiusM:300}
+    const settings = {visibility:'group',shareRoutes:false,categories:['workouts'],privacyZoneRadiusM:300}
     for(const invalid of [{origin:''},{origin:'https://evil.org'},{'x-split-viewer':'eli'},{'content-type':'text/plain'}]) {
         const res = await send('settings',settings,'mia',invalid)
         expect(res.status).toBe(403)

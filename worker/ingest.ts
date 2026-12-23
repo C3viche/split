@@ -1,6 +1,6 @@
 import {z} from 'zod'
 import {bounded} from './files'
-import {start,finish,daily,type Connection} from './sync'
+import {start,finish,daily,healthRecords,type Connection} from './sync'
 import {fingerprint,save,type StorageEnv,type Fence} from './store'
 import {StreamSampleSchema} from '../src/data'
 
@@ -30,7 +30,7 @@ export async function ingest(env:StorageEnv,request:Request,id:string){
         const history=(await DB.prepare('SELECT target,cursor,done FROM history WHERE connection=?')
             .bind(id).first<{target:string,cursor:string|null,done:number}>())!
         return Response.json({lease:run.lease,health:!!run.health,cursor:run.cursor,checked:run.checked,
-            history:{...history,done:!!history.done}})
+            history:{...history,done:!!history.done},records:true})
     }
     const lease=z.object({lease:z.uuid()}).safeParse(body).data?.lease
     if(!lease)return fail(400)
@@ -75,5 +75,6 @@ export async function ingest(env:StorageEnv,request:Request,id:string){
     if(!data)return fail(400)
     if(path==='activities')return Response.json({results:await save(env,run.owner,'garmin',data.items,run)})
     if(path==='daily-metrics')return run.health?Response.json({results:await daily(DB,run,data.items)}):fail(403)
+    if(path==='health-records')return run.health?Response.json({results:await healthRecords(DB,run,data.items)}):fail(403)
     return fail(404)
 }

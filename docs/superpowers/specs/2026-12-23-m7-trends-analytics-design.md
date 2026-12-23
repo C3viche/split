@@ -128,7 +128,7 @@ Load from strength sessions and other sports without HR is unknown, not zero. Ga
 ## Privacy
 
 - Group members with full workout sharing may see workout-derived trends and blocks. "Summary only" members show what they show today, nothing more.
-- Resting HR, HRV, sleep and device VO2max require health sharing, as today. Load, zones, threshold and LT1 use resting HR, so peers without health access see them computed with the default value.
+- What a full-sharing member shows is chosen by category (see Sharing categories below). Estimates use the athlete's real data, and what is not ticked is blanked afterwards.
 - Deleting a workout or account removes its analysis rows.
 
 ## Demo data
@@ -171,4 +171,14 @@ Table layout and API shapes, batch sizes, module boundaries, card grid, type sca
 - Enforced on the server for every response, not only hidden on screen.
 - Health is always imported, and private unless ticked. Existing connections are switched to import health; the Connect screen says so instead of offering a checkbox. The history pass must cover health from today backwards, including the last 29 days.
 - COROS daily health is still not saved (format unconfirmed).
-- Import everything (owner): keep the provider's full daily health records, owner-only and never returned to a group, so later indicators such as sleep ones need no re-import. They are deleted with the account or connection data. A sleep card is deferred.
+- Import everything (owner): keep the provider's full daily health records, owner-only and never returned to a group, so later indicators such as sleep ones need no re-import. They are deleted with the account. Like daily readings, they stay after a connection is disconnected. A sleep card is deferred.
+
+### As built
+
+- `athlete_settings.categories` holds the ticked list. NULL means the member has not chosen: others see only what they showed before (workouts, mileage, heart rate, goal, fitness, and health if they shared it) and no trends or blocks.
+- `worker/privacy.ts` is the only place that decides. Each shared shape lists a category for every field, so a new field does not compile without one. `worker/sharing.test.ts` reads every endpoint as a group member and compares each non-blank field with the ticks.
+- Dates and flags count as data. Another member's series start at the first thing the viewer may see, end tomorrow (for an athlete ahead of UTC) only if something they may see is dated then, and whether resting heart rate is assumed goes with Resting heart rate. A recording that held only heart rate looks empty without it.
+- Mileage covers totals: weekly and daily distance, training time, climbing and the easy/moderate/hard split. It does not hide the distance of single workouts while Workouts is ticked. With Workouts hidden, a member's daily totals are sent without their workouts.
+- Heart rate covers heart rate in workouts and traces, the six zones, cardiac cost, efficiency, decoupling and maximum heart rate.
+- "Summary only" and private are unchanged and not divided into categories.
+- Migration 0008 turns the old health switch off for members who had no health import, so that turning import on exposes nothing.

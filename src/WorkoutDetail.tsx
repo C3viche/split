@@ -72,7 +72,8 @@ interface Quantity {
     summary: (item: NormalizedActivity) => string | null
 }
 
-function quantities(item: NormalizedActivity, unit: Unit): Quantity[] {
+/** The traces of a workout, and what each says when there is nothing to draw. */
+export function quantities(item: NormalizedActivity, unit: Unit, person?: Athlete): Quantity[] {
     const scale = paceScale(profiles[disciplineOf[item.sport]].paceUnit, unit)
     const metersPerHeight = unit === 'mi' ? 0.3048 : 1
     const height = unit === 'mi' ? 'ft' : 'm'
@@ -100,7 +101,8 @@ function quantities(item: NormalizedActivity, unit: Unit): Quantity[] {
         format: value => String(Math.round(value)),
         span: 30,
         steps: [5, 10, 20, 40],
-        empty: 'No heart rate recorded. A chest strap or optical sensor fills this.',
+        empty: person?.hidden?.includes('heartRate') ? `${person.name} does not share heart rate.`
+            : 'No heart rate recorded. A chest strap or optical sensor fills this.',
         summary: workout => workout.avgHr === undefined ? null : 'avg ' + Math.round(workout.avgHr),
     }, {
         label: 'Elevation',
@@ -341,7 +343,7 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
     ]
     const max = by === 'percent' ? 100 : Math.max(0, ...series.map(line => line.points.at(-1)?.x ?? 0))
     const form = useMemo(() => first.streams && formChange(first.streams, profile), [first.streams, profile])
-    const list = quantities(item, unit)
+    const list = quantities(item, unit, person)
     const drawings = list.map(quantity => chart(quantity, series, max))
     const inspectable = drawings.some(Boolean)
     const axis = axisText(by, profile.paceUnit === 'per_100m', unit)

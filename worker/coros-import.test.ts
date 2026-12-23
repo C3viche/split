@@ -275,7 +275,8 @@ it('reports the health reply once without saving it or slowing workouts',async()
     for(const probes of [1,0]){
         await sync()
         expect(calls.filter(x=>x.name==='queryDailyHealthData')).toHaveLength(probes)
-        expect(await link()).toMatchObject({state:'partial',failures:0,checked:now,retry:now+30000})
+        // Every connection imports health, so the probe must not leave all of them looking unfinished.
+        expect(await link()).toMatchObject({state:'current',failures:0,checked:now,retry:now+30000})
         expect(await why()).toEqual(['health_text'])
     }
     expect(await saved()).toHaveLength(2)
