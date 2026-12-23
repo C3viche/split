@@ -44,7 +44,8 @@ Entering lab or lactate results, estimating lactate concentrations, DFA alpha1 (
 One pure module, no I/O, used by import and backfill.
 
 **Stored per workout** (with an analysis version number):
-- Best mean speed over 1, 3, 5, 10, 20, 30 and 60 minutes of contiguous recorded time (road and track runs only).
+- Best mean speed over 1, 3, 5, 10, 20, 30 and 60 minutes of contiguous recorded time (road and track runs only). Treadmill runs are excluded, because their speed is usually a wrist estimate; the flag is kept from import onward. Already stored workouts that cannot be identified as treadmill are counted until re-imported.
+- Highest sustained heart rate (needs time order, so it cannot come from the histogram).
 - A heart-rate histogram: seconds per bpm bucket, and distance covered in each bucket for runs.
 - Efficiency factor (speed per heartbeat) for steady runs of 20 minutes or more, and aerobic decoupling for steady runs of 45 minutes or more.
 - Flags for what was missing (no HR, no speed).
@@ -75,7 +76,7 @@ Load from strength sessions and other sports without HR is unknown, not zero. Ga
 - Target 3 years back, newest first, so recent trends appear first. It runs in the background alongside the normal incremental sync, which keeps working.
 - Applies to existing connections as well as new ones. Settings shows how far back each source has reached and whether history is complete.
 - **Garmin:** the separate personal Worker pages backwards and records progress. Its deploy is a separate operator step.
-- **COROS:** walks calendar windows backwards within the existing 48 recordings per day. The pending queue must no longer live in the connection cursor or drop entries after 35 days. About 1 week for 1 year of a regular runner, about 3 weeks for 3.
+- **COROS:** walks calendar windows backwards within the existing 48 recordings per day. New workouts are fetched before history and keep a reserved share of that budget. The pending queue must no longer live in the connection cursor or drop entries after 35 days. About 1 week for 1 year of a regular runner, about 3 weeks for 3.
 - **Daily health:** Garmin resting HR, HRV, sleep and VO2max are backfilled over the same range in provider-sized windows. COROS daily health has no confirmed format and stays unsaved.
 - **Uploads:** unchanged; older files can be uploaded one at a time.
 - If a provider holds or returns less, Split shows the earliest date reached. How far each provider really goes back is unverified.
@@ -133,7 +134,7 @@ Analysis math is test-driven with hand-checked values. Import, backfill, history
 
 ## Rollout
 
-Additive migration first, then merge (which deploys the dashboard), then the Garmin personal Worker. Each production step needs the owner's approval.
+Apply `0005_profiles.sql` (M6, not yet applied) and then the M7 migration, update the pending-migration check in `docs/DEPLOY.md`, then merge (which deploys the dashboard), then the Garmin personal Worker. Each production step needs the owner's approval.
 
 ## Left to the builder
 
