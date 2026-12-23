@@ -168,3 +168,4 @@ Table layout and API shapes, batch sizes, module boundaries, card grid, type sca
 - Enforced on the server for every response, not only hidden on screen.
 - Health is always imported, and private unless ticked. Existing connections are switched to import health; the Connect screen says so instead of offering a checkbox. The history pass must cover health from today backwards, including the last 29 days.
 - COROS daily health is still not saved (format unconfirmed).
+- Import everything (owner): keep the provider's full daily health records, owner-only and never returned to a group, so later indicators such as sleep ones need no re-import. They are deleted with the account or connection data. A sleep card is deferred.
