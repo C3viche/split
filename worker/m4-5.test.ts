@@ -17,7 +17,8 @@ it('revocation fences an active run and stale cursor',async()=>{
     const workout={sport:'strength',upstream:'123',startTimeUtc:new Date().toISOString(),durationSec:300,tzOffsetMinutes:0}
     const post=(items:unknown[])=>send('ingest/activities',{lease,items},token)
     expect(await (await post([workout,{...workout,owner:'eli'}])).json()).toMatchObject({results:[{status:'created'},{status:'rejected'}]})
-    expect((await send('ingest/daily-metrics',{lease,items:[{}]},token)).status).toBe(403)
+    // Health is imported whatever an older page asks, and a reading with nothing in it is still refused.
+    expect(await (await send('ingest/daily-metrics',{lease,items:[{}]},token)).json()).toEqual({results:[{status:'rejected'}]})
     await send('tokens/'+id+'/revoke',{})
     expect((await post([workout])).status).toBe(401)
     expect(await DB.prepare('SELECT cursor FROM connections').first()).toBeNull()

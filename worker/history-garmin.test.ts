@@ -70,7 +70,7 @@ const count=(upstream:string)=>DB.prepare('SELECT count(*) n FROM aliases WHERE 
 
 beforeEach(async()=>{
     await DB.batch([DB.prepare('DELETE FROM history'),
-        DB.prepare("UPDATE connections SET cursor=NULL,checked=NULL,retry=0,failures=0,state='ready' WHERE id=?").bind(id)])
+        DB.prepare("UPDATE connections SET cursor=NULL,checked=NULL,retry=0,failures=0,state='ready',lease=NULL,expires=NULL WHERE id=?").bind(id)])
 })
 
 it('history pages back from before the incremental window',async()=>{
@@ -314,4 +314,34 @@ it('takes records only from the lease holder, one kind and day each',async()=>{
     expect((await res.json() as {results:{status:string}[]}).results.map(r=>r.status))
         .toEqual(['stored','rejected','rejected','rejected','rejected'])
     expect(await records()).toMatchObject([{owner:'zoe',kind:'sleep',day:ago(1)}])
+})
+
+// Every connection reads health now, including ones that never asked for it, so it must not be able
+// to stop their workouts.
+const failing=(reply:()=>Response,incremental:unknown[]=[activity(ago(1),'7100')])=>{
+    const fake=garmin({incremental})
+    return {...fake,provider:async(address:string)=>
+        /usersummary|hrv-service|sleep-service|maxmet/.test(address)?reply():fake.provider(address)}
+}
+
+it('keeps workouts current and history moving when the daily health cannot be read',async()=>{
+    await sync(failing(()=>new Response('',{status:500})))
+    expect(await connection()).toMatchObject({state:'partial',cursor:'',checked:expect.any(Number)})
+    expect(await stored()).toMatchObject({cursor:{end:null,healthEnd:ago(0)}})
+    expect(await count('7100')).toBe(1)
+})
+
+it('takes a missing or empty health reply to mean there is nothing',async()=>{
+    for(const reply of [()=>new Response('',{status:404}),()=>new Response(null,{status:204}),()=>new Response('')]){
+        await DB.prepare('DELETE FROM history').run()
+        await DB.prepare("UPDATE connections SET cursor=NULL,checked=NULL,state='ready' WHERE id=?").bind(id).run()
+        await sync(failing(reply,[]))
+        expect((await connection())?.state).not.toMatch(/partial|delayed/)
+        expect(await stored()).toMatchObject({cursor:{healthEnd:ago(28)}})
+    }
+})
+
+it('still stops for a refused key or a rate limit on a health request',async()=>{
+    await sync(failing(()=>new Response('',{status:401})))
+    expect((await connection())?.state).toBe('reconnect')
 })

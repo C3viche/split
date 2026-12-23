@@ -177,6 +177,10 @@ it('a synthetic Garmin binding publishes one workout after two scheduled checks'
     const provider=async(url:string)=>{
         if(url.endsWith('/token'))return new Response('temporary')
         if(url.includes('/download'))return new Response(new Uint8Array(archive))
+        // Daily health is read on every connection, and this account has none.
+        if(url.includes('dailysummaries'))return Response.json({data:[]})
+        if(url.includes('/hrv/'))return Response.json({hrvSummaries:[]})
+        if(url.includes('sleep-service')||url.includes('maxmet'))return Response.json([])
         return Response.json([{activityId:'123',activityType:{typeKey:'running'},startTimeGMT:startStamp,
             startTimeLocal:startStamp,duration:60,distance:195,averageHR:149}])
     }

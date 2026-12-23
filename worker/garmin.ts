@@ -115,12 +115,12 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
         if(!res.ok&&res.status!==404)throw Error('Provider unavailable')
         return res
     }
-    // A history window with nothing in it may come back as 404 or with no body.
-    const json=async(path:string,backfill=false,empty?:unknown)=>{
+    // A history window or a day's health with nothing in it may come back as 404 or with no body.
+    const json=async(path:string,empty?:unknown)=>{
         const res=await get(path)
-        if(backfill&&(res.status===404||!res.body)){await res.body?.cancel();return empty}
+        if(empty!==undefined&&(res.status===404||!res.body)){await res.body?.cancel();return empty}
         const bytes=await bounded(res,4194304)
-        if(backfill&&!bytes.byteLength)return empty
+        if(empty!==undefined&&!bytes.byteLength)return empty
         // Preserve provider integer IDs beyond Number.MAX_SAFE_INTEGER.
         return JSON.parse(new TextDecoder().decode(bytes).replace(/("activityId"\s*:\s*)(\d+)(?=\s*[,}])/g,'$1"$2"')) as unknown
     }
@@ -128,7 +128,8 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
     async function activities(startDate:string,endDate:string,offset:number,backfill=false){
         const range=new URLSearchParams({startDate,endDate}).toString()
         const rows=z.array(z.unknown()).max(20).parse(
-            await json('/activitylist-service/activities/search/activities?'+range+'&start='+offset+'&limit=20',backfill,[]))
+            await json('/activitylist-service/activities/search/activities?'+range+'&start='+offset+'&limit=20',
+                backfill?[]:undefined))
         const items=rows.map(normalize).filter(item=>item!==undefined)
         let missing=items.length<rows.length
         if(items.length)await publish(items,backfill)
@@ -165,31 +166,50 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
             if(typeof day==='string')whole.push({date:day,kind,record})
         }
         const summaryDay=z.object({calendarDate:z.string(),heartRate:z.object({restingValue:z.number().nullish()}).nullish()})
-        for(const row of z.object({data:records}).parse(
-            await json('/usersummary-service/v2/dailysummaries?'+range,backfill,{data:[]})).data){
-            const {calendarDate,heartRate}=summaryDay.parse(row)
-            add(calendarDate,'restingHr',heartRate?.restingValue)
-            keep('summary',calendarDate,row)
-        }
         const dates=startDate+'/'+endDate
-        const hrv=z.object({hrvSummaries:records})
-            .parse(await json('/hrv-service/hrv/daily/'+dates,backfill,{hrvSummaries:[]}))
-        for(const row of hrv.hrvSummaries){
-            add(row.calendarDate,'hrvMs',row.lastNightAvg)
-            keep('hrv',row.calendarDate,row)
+        // Every connection reads health, so an endpoint that fails costs only its own readings. The
+        // failure is passed on once the others are stored. A refused key or a rate limit ends the run.
+        let failure:unknown
+        const read=async(step:()=>Promise<void>)=>{
+            try{await step()}
+            catch(error){
+                if(failed==='reconnect'||retryMs)throw error
+                failure??=error
+            }
         }
-        for(const row of records.parse(await json('/sleep-service/sleep/dailySleepSummariesByDate?'+range,backfill,[]))){
-            add(row.calendarDate,'sleepSec',row.sleepTimeSeconds)
-            keep('sleep',row.calendarDate,row)
-        }
-        for(const row of records.parse(await json('/metrics-service/metrics/maxmet/daily/'+dates,backfill,[]))){
-            const v=z.record(z.string(),z.unknown()).safeParse(row.generic).data
-            if(v)add(v.calendarDate??row.calendarDate,'vo2Max',v.vo2MaxPreciseValue??v.vo2MaxValue)
-            keep('vo2max',v?.calendarDate??row.calendarDate,row)
-        }
+        await read(async()=>{
+            for(const row of z.object({data:records}).parse(
+                await json('/usersummary-service/v2/dailysummaries?'+range,{data:[]})).data){
+                const {calendarDate,heartRate}=summaryDay.parse(row)
+                add(calendarDate,'restingHr',heartRate?.restingValue)
+                keep('summary',calendarDate,row)
+            }
+        })
+        await read(async()=>{
+            const hrv=z.object({hrvSummaries:records})
+                .parse(await json('/hrv-service/hrv/daily/'+dates,{hrvSummaries:[]}))
+            for(const row of hrv.hrvSummaries){
+                add(row.calendarDate,'hrvMs',row.lastNightAvg)
+                keep('hrv',row.calendarDate,row)
+            }
+        })
+        await read(async()=>{
+            for(const row of records.parse(await json('/sleep-service/sleep/dailySleepSummariesByDate?'+range,[]))){
+                add(row.calendarDate,'sleepSec',row.sleepTimeSeconds)
+                keep('sleep',row.calendarDate,row)
+            }
+        })
+        await read(async()=>{
+            for(const row of records.parse(await json('/metrics-service/metrics/maxmet/daily/'+dates,[]))){
+                const v=z.record(z.string(),z.unknown()).safeParse(row.generic).data
+                if(v)add(v.calendarDate??row.calendarDate,'vo2Max',v.vo2MaxPreciseValue??v.vo2MaxValue)
+                keep('vo2max',v?.calendarDate??row.calendarDate,row)
+            }
+        })
         const days=[...readings].map(([date,values])=>({date,...values}))
         for(let i=0;i<days.length;i+=25)await post('daily-metrics',{items:days.slice(i,i+25)},backfill)
         if(run?.records)await publishRecords(whole,backfill)
+        if(failure)throw failure
     }
     // As many records to a request as its size allows. One too large to store is left out.
     async function publishRecords(whole:object[],backfill:boolean){
@@ -250,8 +270,12 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
         const {startDate,endDate,offset,incomplete}=run.cursor&&!recheck?page.parse(JSON.parse(run.cursor)):{
             startDate:date(run.checked&&!recheck?run.checked-48*3600000:now-29*86400000),endDate:date(now),offset:0,incomplete:false}
         const {rows,items,missing}=await activities(startDate,endDate,offset)
-        const missingDetails=incomplete||missing
-        if(run.health&&!offset)await health(startDate,endDate)
+        let missingDetails=incomplete||missing
+        // Health that cannot be read leaves the check incomplete. It does not undo the workouts.
+        if(run.health&&!offset)try{await health(startDate,endDate)}catch(error){
+            if(failed==='reconnect'||retryMs)throw error
+            missingDetails=true
+        }
         const more=rows.length===20
         if(!more&&run.history)await history(run.history,run.health,now)
         await send('finish',{lease,state:more||missingDetails?'partial':items||offset?'current':'empty',
