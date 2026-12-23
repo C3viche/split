@@ -408,7 +408,11 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
             : first.failed ? <p className="wd-empty" role="alert">Traces could not be loaded.
                 <button className="text-btn" onClick={first.retry}>Try again</button>
             </p>
-                : !aligned ? <p className="wd-loading" role="status">Loading traces…</p> : <>
+                : !aligned ? <p className="wd-loading" role="status">Loading traces…</p>
+                    // The watch's summary can still report pace and heart rate, so this is not "none recorded".
+                    : !first.streams?.length ? <p className="wd-empty">
+                        Only a summary is stored for this workout. A synced or uploaded recording fills the traces.
+                    </p> : <>
                     {other && <ul className="wd-legend">
                         {[{ person, item }, other].map((entry, i) => <li key={entry.item.id}>
                             <Swatch dashed={i === 1}
