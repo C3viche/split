@@ -6,7 +6,9 @@ import {StreamSampleSchema} from '../src/data'
 
 const batch=z.strictObject({lease:z.uuid(),items:z.array(z.unknown()).min(1).max(25)})
 const complete=z.strictObject({lease:z.uuid(),state:z.enum(['current','empty','partial','delayed','reconnect']),
-    cursor:z.string().max(500).optional(),retryMs:z.int().nonnegative().max(604800000).optional()})
+    cursor:z.string().max(500).optional(),retryMs:z.int().nonnegative().max(604800000).optional(),
+    history:z.strictObject({cursor:z.string().max(500),reached:z.iso.date().nullable(),done:z.boolean()}).optional()})
+const historyDays=1095
 const chunk=z.strictObject({lease:z.uuid(),transfer:z.uuid(),part:z.int().min(0).max(29),hash:z.string().regex(/^[a-f0-9]{64}$/),
     samples:z.array(StreamSampleSchema.strict()).min(1).max(2000)})
 const publish=z.strictObject({lease:z.uuid(),transfer:z.uuid(),total:z.int().min(1).max(30),item:z.record(z.string(),z.unknown())})
@@ -21,7 +23,14 @@ export async function ingest(env:StorageEnv,request:Request,id:string){
     const path=new URL(request.url).pathname.slice('/api/ingest/'.length)
     if(path==='start'&&z.strictObject({}).safeParse(body).success){
         const run=await start(DB,id)
-        return run?Response.json({lease:run.lease,health:!!run.health,cursor:run.cursor,checked:run.checked}):fail(409)
+        if(!run)return fail(409)
+        // The target is fixed when history is first asked for.
+        await DB.prepare('INSERT OR IGNORE INTO history(connection,target) VALUES(?,?)')
+            .bind(id,new Date(Date.now()-historyDays*86400000).toISOString().slice(0,10)).run()
+        const history=(await DB.prepare('SELECT target,cursor,done FROM history WHERE connection=?')
+            .bind(id).first<{target:string,cursor:string|null,done:number}>())!
+        return Response.json({lease:run.lease,health:!!run.health,cursor:run.cursor,checked:run.checked,
+            history:{...history,done:!!history.done}})
     }
     const lease=z.object({lease:z.uuid()}).safeParse(body).data?.lease
     if(!lease)return fail(400)
@@ -31,6 +40,13 @@ export async function ingest(env:StorageEnv,request:Request,id:string){
     if(path==='finish'){
         const data=complete.safeParse(body).data
         if(!data)return fail(400)
+        // Written while this run still holds the lease, which finish releases.
+        if(data.history){
+            const {cursor,reached,done}=data.history
+            await DB.prepare(`UPDATE history SET cursor=?,reached=coalesce(?,reached),done=? WHERE connection=?
+                AND EXISTS(SELECT 1 FROM connections WHERE id=? AND lease=? AND expires>?)`)
+                .bind(cursor,reached,Number(done),id,id,lease,Date.now()).run()
+        }
         const result=await finish(DB,run,data.state,data.cursor,data.retryMs)
         return result.meta.changes?Response.json({ok:true}):fail(409)
     }
