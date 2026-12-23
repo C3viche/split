@@ -804,19 +804,16 @@ const intensities = [
 
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0)
 
-/** A week's easy, moderate and hard seconds: from its zones, or as shared without them. */
-const levels = (week: Week) => week.zones ? intensities.map(group => sum(group.zones.map(z => week.zones![z]))) : week.split
-
 /** Each level's share of some seconds, in percent. */
 function shares(seconds: number[]) {
     const total = sum(seconds)
     return total ? seconds.map(value => 100 * value / total) : null
 }
 
-/** Levels over the last four weeks. All zero without heart rate. */
-function recentLevels(weeks: Week[]) {
-    const recent = weeks.slice(-4).flatMap(week => { const found = levels(week); return found ? [found] : [] })
-    return intensities.map((_, level) => sum(recent.map(found => found[level])))
+/** Easy, moderate and hard seconds, or each zone's, over the last four weeks. All zero without any. */
+function recent(weeks: Week[], of: 'split' | 'zones') {
+    const found = weeks.slice(-4).flatMap(week => week[of] ? [week[of]] : [])
+    return (of === 'split' ? intensities : zoneNames).map((_, i) => sum(found.map(seconds => seconds[i])))
 }
 
 /** Everyone's split, the viewer first. The column heads are the color key. */
@@ -832,8 +829,8 @@ function SplitTable({context}: {context: Context}) {
             </th>)}
         </tr></thead>
         <tbody>{rows.map(row => {
-            const split = shares(recentLevels(row.progress.weeks))
-            const unshared = ['mileage', 'heartRate'].every(c => row.progress.hidden.includes(c as Category))
+            const split = shares(recent(row.progress.weeks, 'split'))
+            const unshared = row.progress.hidden.includes('mileage')
             return <tr key={row.key}>
                 <th scope="row"><span>{row.swatch}{row.name}</span></th>
                 {split ? split.map((share, i) => <td key={intensities[i].name}>{Math.round(share)}%</td>)
@@ -848,20 +845,31 @@ function IntensityCard({context}: {context: Context}) {
     const [detail, setDetail] = useState(false)
     const {progress, weeks} = context
     const label = 'Intensity'
-    if (hides(context, 'mileage') && hides(context, 'heartRate'))
-        return <Unshared context={context} label={label} what="training intensity"/>
-    if (!weeks.some(levels)) return <MetricCard label={label} value={null}
+    // Three levels are shared with mileage and six zones with heart rate, so neither is made from the other.
+    const levels = !hides(context, 'mileage'), zoned = !hides(context, 'heartRate')
+    if (!levels && !zoned) return <Unshared context={context} label={label} what="training intensity"/>
+    if (!weeks.some(w => levels ? w.split : w.zones)) return <MetricCard label={label} value={null}
         empty={'Workouts recorded with heart rate are split into easy, moderate and hard time here' + untilMax(progress)}/>
 
-    const split = shares(recentLevels(weeks))?.map(Math.round)
-    const sixZones = !hides(context, 'heartRate')
+    const split = levels ? shares(recent(weeks, 'split'))?.map(Math.round) : undefined
+    const zones = recent(weeks, 'zones')
+    const most = sum(zones) ? zoneNames[zones.indexOf(Math.max(...zones))] : '—'
     const compared = context.peers.length > 0
     const assumed = context.peers.some(peer => peer.progress.restingAssumed)
     const missing = (week: Week) => week.durationSec === 0 ? 'No workouts' : 'No heart rate'
+    const sentence = !levels ? 'Where most heart-rate time went in the last 4 weeks.'
+        : split ? `Last 4 weeks of heart-rate time: ${split[1]}% moderate and ${split[2]}% hard.`
+            : 'No heart rate in the last four weeks.'
 
-    return <MetricCard label={label} badge="EST" value={split ? split[0] + '% easy' : '—'}
-        sentence={split ? `Last 4 weeks of heart-rate time: ${split[1]}% moderate and ${split[2]}% hard.`
-            : 'No heart rate in the last four weeks.'}>
+    const zoneChart = <TimeChart label="Weekly time in each heart-rate zone" small {...weekChart(context)} time list
+        tick={hourTick} missing={missing}
+        marks={zoneNames.map((name, zone) => ({
+            name, kind: 'bar' as const, stack: 'zones', color: metric.zones[zone],
+            value: (w: Week) => w.zones?.[zone] ?? null, format: one(hoursMinutes),
+        }))}/>
+
+    return <MetricCard label={label} badge="EST" value={!levels ? most : split ? split[0] + '% easy' : '—'}
+        sentence={sentence}>
         <div className="card-body">
             {split && <>
                 <div className="zone-split" aria-hidden="true">
@@ -875,29 +883,24 @@ function IntensityCard({context}: {context: Context}) {
                 </ul>}
             </>}
             {compared && <SplitTable context={context}/>}
-            <TimeChart label="Weekly share of easy, moderate and hard time" small {...weekChart(context)} list
+            {levels ? <TimeChart label="Weekly share of easy, moderate and hard time" small {...weekChart(context)} list
                 tick={v => v + '%'} missing={missing}
                 marks={intensities.map((group, i) => ({
                     name: group.name, kind: 'bar' as const, stack: 'intensity', color: group.color,
-                    value: (w: Week) => { const found = levels(w); return found && (shares(found)?.[i] ?? null) },
+                    value: (w: Week) => w.split ? shares(w.split)?.[i] ?? null : null,
                     format: one(v => Math.round(v) + '%'),
-                }))}/>
+                }))}/> : zoneChart}
             <p className="card-note">
-                All sports, by heart-rate reserve: easy is under 70%, moderate 70–77%, hard 77% and up. The training plan
-                decides which runs should be which.
+                {levels ? 'All sports, by heart-rate reserve: easy is under 70%, moderate 70–77%, hard 77% and up. The training plan decides which runs should be which.'
+                    : 'All sports, by heart-rate reserve.'}
                 {progress.maxHr !== null && ` Max heart rate ${progress.maxHr} bpm.`}
                 {progress.restingAssumed && ' Resting heart rate is assumed to be 60 bpm.'}
                 {compared && assumed && ' Where a member has no resting heart rate readings, 60 bpm is assumed.'}
             </p>
-            {sixZones && <details className="zone-detail" onToggle={event => { if (event.target === event.currentTarget) setDetail(event.currentTarget.open) }}>
+            {levels && zoned && <details className="zone-detail" onToggle={event => { if (event.target === event.currentTarget) setDetail(event.currentTarget.open) }}>
                 <summary>6 zones in detail</summary>
                 {detail && <>
-                    <TimeChart label="Weekly time in each heart-rate zone" small {...weekChart(context)} time list
-                        tick={hourTick} missing={missing}
-                        marks={zoneNames.map((name, zone) => ({
-                            name, kind: 'bar' as const, stack: 'zones', color: metric.zones[zone],
-                            value: (w: Week) => w.zones?.[zone] ?? null, format: one(hoursMinutes),
-                        }))}/>
+                    {zoneChart}
                     <p className="card-note">The long run and marathon zones are only a few beats wide, so a small error
                         in heart rate moves time between them.</p>
                 </>}

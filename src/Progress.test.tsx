@@ -173,7 +173,8 @@ describe('cards', () => {
     it('groups heart-rate time into easy, moderate and hard without judging runs', () => {
         // Zones 1 to 6 as 1 to 6 hours: 3 easy, 7 moderate, 11 hard of 21.
         const progress = full()
-        const weeks = progress.weeks.map(week => ({...week, zones: [3600, 7200, 10800, 14400, 18000, 21600]}))
+        const weeks = progress.weeks.map(week => ({...week, zones: [3600, 7200, 10800, 14400, 18000, 21600],
+            split: [10800, 25200, 39600]}))
         const intensity = card(render({...progress, weeks}), 'Intensity')
         expect(intensity).toContain('14% easy')
         expect(intensity).toContain('33% moderate and 52% hard')
@@ -475,7 +476,9 @@ describe('what a member does not share', () => {
         expect(mileage).not.toContain('6 zones')
         expect(mileage).not.toContain('Max heart rate')
         const heart = card(peerView('heartRate'), 'Intensity')
-        expect(heart).toContain('6 zones')
+        expect(heart).toContain('Weekly time in each heart-rate zone')
+        // The split is shared with mileage, so it is not rebuilt from the zones.
+        expect(heart).not.toMatch(/% easy|3 levels|moderate and|Weekly share of easy/)
         expect(card(peerView('heartRate'), 'Mileage history')).toContain('does not share mileage')
     })
 
@@ -510,4 +513,11 @@ describe('what a member does not share', () => {
         expect(html.indexOf('>Goal</h3>')).toBeLessThan(html.indexOf('group goes here'))
         expect(html.indexOf('group goes here')).toBeLessThan(html.indexOf('>Mileage history</h3>'))
     })
+})
+
+it('splits each week into easy, moderate and hard from its six zones', () => {
+    const weeks = full().weeks.filter(week => week.zones)
+    expect(weeks.length).toBeGreaterThan(30)
+    for (const {zones, split} of weeks)
+        expect(split).toEqual([zones![0] + zones![1], zones![2] + zones![3], zones![4] + zones![5]])
 })
