@@ -181,6 +181,8 @@ export async function syncCoros(env:Bindings,id:string){
     const began=Date.now(),today=midnight(began)
     // Only fixed stage names can enter the retry state, never provider content.
     let stage='queue',plan:Plan|undefined
+    // The cursor this run has stored, which changes only once a write of it has succeeded.
+    let stored=run.cursor
     try{
         const recheck=run.cursor==='history'
         const next=planSchema.parse(run.cursor&&!recheck?JSON.parse(run.cursor):{})
@@ -189,11 +191,12 @@ export async function syncCoros(env:Bindings,id:string){
         if(next.waiting){
             const moved=next.waiting.map(x=>({...x,since:x.since>began-newDays*day?x.since:began}))
             delete next.waiting
-            run.cursor=JSON.stringify(next)
+            const emptied=JSON.stringify(next)
             await guarded(db,run,[db.prepare(`INSERT OR IGNORE INTO waiting(connection,upstream,sport,since,tries,due,why)
                 SELECT ?,value->>'id',value->>'sport',value->>'since',value->>'tries',value->>'due',value->>'why'
                 FROM json_each(?)`).bind(id,JSON.stringify(moved)),
-                db.prepare('UPDATE connections SET cursor=? WHERE id=?').bind(run.cursor,id)])
+                db.prepare('UPDATE connections SET cursor=? WHERE id=?').bind(emptied,id)])
+            stored=emptied
         }
         stage='token'
         const token=await accessToken(env,run)
@@ -312,7 +315,7 @@ export async function syncCoros(env:Bindings,id:string){
     }catch(e){
         const reason=e instanceof Throttled?'rate_limit':word(e,stage)
         await finish(db,run,e instanceof Reconnect?'reconnect':'delayed:'+reason,
-            plan&&(await remember(db,run,plan)).cursor,e instanceof Throttled?e.wait:0)
+            plan?(await remember(db,run,plan)).cursor:stored??undefined,e instanceof Throttled?e.wait:0)
     }
     return true
 }

@@ -5,3 +5,4 @@ Each rule exists because the mistake happened. `npm run lint`, `npm test` and `n
 | Rule | Enforced by |
 |---|---|
 | Only a stored recording that was actually read may be rewritten. A missing or damaged one is never replaced. | Types (`Recording\|undefined` in `worker/analyze.ts`), `worker/analyze.test.ts` |
+| A connection's cursor changes only when it is written. Never advance it in memory ahead of a write that may fail. | Types (`readonly cursor` in `worker/sync.ts`), `worker/coros-import.test.ts` |

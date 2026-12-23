@@ -312,6 +312,26 @@ it('moves the queue in an old cursor to the table without losing an entry, even 
     expect(await queue()).toEqual(moved)
 })
 
+it('keeps the old cursor queue when moving it to the table fails',async()=>{
+    const old=[{id:ids[0],sport:100,since:now-2*hour,tries:2,due:now+24*hour,why:'fit_text'}]
+    const cursor=JSON.stringify({waiting:old,hold:now+hour})
+    await DB.prepare("UPDATE connections SET state='partial',checked=?,cursor=? WHERE id=?").bind(now-hour,cursor,id).run()
+    // The database fails once, on the move, which is this run's first batch.
+    let failed=false
+    const flaky=new Proxy(DB,{get:(db,key)=>{
+        if(key==='batch'&&!failed)return async()=>{failed=true;throw Error('D1 unavailable')}
+        const value=Reflect.get(db,key) as unknown
+        return typeof value==='function'?value.bind(db):value
+    }})
+    await syncCoros({...env,DB:flaky},id)
+    expect(await link()).toMatchObject({state:'delayed:queue',cursor,lease:null})
+    expect(await queue()).toEqual([])
+
+    provide(split(none))
+    await sync()
+    expect(await queue()).toMatchObject([{id:ids[0],tries:2,why:'fit_text'}])
+})
+
 it('downloads new workouts before queued history, then fewest tries and newest first',async()=>{
     const month=30*24*hour
     await enqueue([{upstream:'11',since:now-2*month},{upstream:'12',since:now-month},
