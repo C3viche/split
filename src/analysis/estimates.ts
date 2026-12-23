@@ -15,13 +15,13 @@ export interface Row {
     analysis?: WorkoutAnalysis
 }
 
-// Shares of heart-rate reserve, after Pfitzinger's training intensities. His ranges overlap, so where one
+// Shares of heart-rate reserve, after Pfitzinger's training intensities. Those ranges overlap, so where one
 // ends and the next begins is Split's own cut. src/methods.ts sets the two side by side.
 /** Recovery, general aerobic, long run, marathon pace, lactate threshold, VO2max: each zone's lower bound. */
 export const zoneBounds = [0, .62, .70, .73, .77, .88]
-/** His lactate threshold range. */
+/** Pfitzinger's lactate threshold range. */
 export const thresholdReserve = {low: .77, high: .88} as const
-/** He names no first threshold. This is where his recovery range ends. */
+/** Pfitzinger names no first threshold. This is where the recovery range ends. */
 export const lt1Reserve = 0.70
 /** How near that heart rate counts, and how much time there is enough. */
 export const lt1Band = {bpm: 3, minSec: 600} as const

@@ -2,6 +2,7 @@
 import { useId } from 'react'
 import { profiles } from './analysis/sports'
 import type { Athlete } from './data'
+import { MethodLink } from './MethodLink'
 import type { Unit } from './metrics'
 import { compareLimit, type PeerEntry } from './peers'
 import { groupChanges, paceScale, since, type Missing, type Moved } from './trends'
@@ -105,6 +106,7 @@ export function GroupSection({members, unit, slots, toggle, retry}: {
         </table>
         <p className="group-foot">Race time is each person’s predicted finish for their own goal. Estimates come
             from hard runs only, so weeks of easy running leave them out rather than lower them.</p>
+        <MethodLink id="change" about="group change"/>
         <div role="status">{failed.length > 0 && <p className="group-failed">
             Couldn’t load {failed.length === 1 ? failed[0] + '’s trends.' : 'trends for ' + listed.format(failed) + '.'}{' '}
             <button type="button" className="text-btn" onClick={retry}>Try again</button>

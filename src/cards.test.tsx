@@ -3,6 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { MetricCard, RangeStrip } from './cards'
+import type { Explained } from './MethodLink'
+import { nobody } from './methods'
 
 const source = new URL('./', import.meta.url)
 const read = (file: string) => readFileSync(new URL(file, source), 'utf8')
@@ -28,7 +30,7 @@ it('no color literal outside theme.css', () => {
 })
 
 it('a card with no value shows its empty line and no chart', () => {
-    const html = renderToStaticMarkup(<MetricCard label="Resting HR" value={null} badge="DEVICE"
+    const html = renderToStaticMarkup(<MetricCard label="Resting HR" method={null} value={null} badge="DEVICE"
         sentence="Falling" empty="Connect a watch to fill this."><svg data-chart="" /></MetricCard>)
     expect(html).toContain('Connect a watch to fill this.')
     expect(html).not.toContain('data-chart')
@@ -36,7 +38,7 @@ it('a card with no value shows its empty line and no chart', () => {
 })
 
 it('a card shows label, value and badge', () => {
-    const html = renderToStaticMarkup(<MetricCard label="Threshold pace" value="4:12 /km" badge="EST"
+    const html = renderToStaticMarkup(<MetricCard method={null} label="Threshold pace" value="4:12 /km" badge="EST"
         sentence="3 s faster than last month"><svg data-chart="" /></MetricCard>)
     for (const text of ['Threshold pace', '4:12 /km', 'EST', '3 s faster than last month', 'data-chart']) {
         expect(html).toContain(text)
@@ -52,4 +54,14 @@ it('range markers have text labels', () => {
     // A marker outside the range stays on the strip.
     expect(html).toContain('left:100%')
     expect(html).not.toContain('NaN')
+})
+
+it('a card links to how its number is made, also while it is blank', () => {
+    const show = (value: string | null, method: Explained) =>
+        renderToStaticMarkup(<MetricCard label="HRV" value={value} method={method} />)
+    const link = 'How this is calculated<span class="sr-only">: HRV</span>'
+    for (const value of ['60 ms', null]) {
+        expect(show(value, {id: 'hrv', subject: nobody})).toContain(link)
+        expect(show(value, null)).not.toContain('How this')
+    }
 })

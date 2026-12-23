@@ -190,3 +190,11 @@ Table layout and API shapes, batch sizes, module boundaries, card grid, type sca
 - Heart rate covers heart rate in workouts and traces, the six zones, cardiac cost, efficiency, decoupling and maximum heart rate.
 - "Summary only" and private are unchanged and not divided into categories.
 - Migration 0008 turns the old health switch off for members who had no health import, so that turning import on exposes nothing.
+
+## How each number is made (owner; transparency)
+
+- Every card, chart and table with a calculation ends in a quiet "How this is calculated" link, also while it is blank. A card that says something is not shared has none. The link opens a dialog with the equations, every symbol with its unit, the data used, the limits, where Split differs from its sources, and the sources themselves.
+- `src/methods.ts` is the only place this text lives. It imports its numbers from `src/analysis/`, and `src/methods.test.tsx` works the VO2max, threshold, prediction and training load equations out and compares them with the code. `MetricCard` does not compile without a `method`, and a sport's estimate has to have an entry of its own.
+- A source is listed only once its record was found at the publisher, PubMed or Crossref. Where the paper itself was not read, the dialog says so. Anything Split decided for itself is marked "Split's own rule".
+- The dialog shows the athlete's own numbers only when the response already holds them. The resting heart rate used is not sent, so it is shown only when the shared readings give the shared threshold.
+- Only training load has separate published constants for women and men among the methods used. The athlete sees the version in use. Anyone else sees both, with nothing on which applies. Someone who is shown load and full heart rates could still work it out.

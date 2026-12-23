@@ -56,6 +56,8 @@
     --athlete-5: #88701b;
     --swim: #007893;
     --hike: #64802c;
+    /* The same surface, for a dialog inside a card that has changed its own. */
+    --sheet: var(--surface);
 }
 /* The second selector lets the page, scrollbars and dialog backdrop follow the chosen theme. */
 .dashboard[data-theme=dark], :root:has(.dashboard[data-theme=dark]) {

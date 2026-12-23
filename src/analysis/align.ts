@@ -13,7 +13,7 @@ export interface TracePoint {
     altitudeM: number | null
 }
 
-const most = 600
+export const most = 600
 /** As in workout analysis: a longer interval is a recording gap, and a slower speed is a standstill. */
 const gapSec = 15
 const stoppedMps = 0.5

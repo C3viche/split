@@ -18,6 +18,7 @@
 .settings-panel h3 { font-weight: 650; font-size: 1.08rem; margin: 20px 0 10px }
 /* Scoped to our own forms, so the connected accounts dialog keeps its styles. */
 .settings-form small { display: block; color: var(--muted); margin: 6px 0 }
+.settings-form small + .segments { margin-block: 4px }
 .settings-form p:not(:empty) { margin-bottom: 10px }
 .settings-form section { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 4px }
 .settings-form > section:first-child:not([aria-label]) { border-top: 0; margin-top: 0 }
