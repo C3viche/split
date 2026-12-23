@@ -27,7 +27,7 @@ Entering lab or lactate results, estimating lactate concentrations, DFA alpha1 (
 
 ## Constraints
 
-- Cloudflare Worker, D1, private R2; written to stay within Workers Free limits per invocation (CPU time, subrequests, D1 queries), so background work runs in small resumable batches.
+- Cloudflare Worker on the Paid plan, D1, private R2. Analysis runs on the server. Background work still runs in small resumable batches, to respect provider limits and survive interruptions.
 - Existing stack: React 19, Recharts, Tailwind 4, Hono, zod, Vitest. No new service. No GPL or AGPL code.
 - Migrations are additive so the deployed Worker keeps running.
 - The page's content security policy applies: fonts and assets are self-hosted.
@@ -134,7 +134,7 @@ Analysis math is test-driven with hand-checked values. Import, backfill, history
 
 ## Rollout
 
-Apply `0005_profiles.sql` (M6, not yet applied) and then the M7 migration, update the pending-migration check in `docs/DEPLOY.md`, then merge (which deploys the dashboard), then the Garmin personal Worker. Each production step needs the owner's approval.
+`0005_profiles.sql` (M6) is already applied in production. Apply the M7 migration, then merge (which deploys the dashboard), then the Garmin personal Worker. Each production step needs the owner's approval.
 
 ## Left to the builder
 
