@@ -224,3 +224,15 @@ it('leaves cadence that is already in steps per minute',async()=>{
     await backfill(env)
     expect(await key(id)).toBe(before)
 })
+
+it('never rewrites a recording it could not read, so the original is kept',async()=>{
+    const [{id}]=await save(env,'mia','coros',[{...run,avgCadence:86,streams}])
+    const before=await key(id!)
+    await STREAMS.put(before,strToU8('not a recording'))
+    await forget()
+    await DB.prepare('DELETE FROM cleanup').run()
+    expect(await backfill(env)).toBe(1)
+    expect(await key(id!)).toBe(before)
+    expect((await DB.prepare('SELECT key FROM cleanup').all()).results).toEqual([])
+    expect(await rows()).toMatchObject([{data:{missing:['recording']}}])
+})

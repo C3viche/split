@@ -46,14 +46,16 @@ export async function backfill({DB,STREAMS}:StorageEnv,limit=10):Promise<number>
         const {id,sport,key,summary,version}=row
         try{
             const bytes=await (await STREAMS.get(key))?.arrayBuffer()
-            // A missing or damaged recording will not improve, so it is recorded as such.
-            let recording:Recording={segments:[],streams:[]}
+            // A missing or damaged recording will not improve, so it is recorded as such. It stays
+            // unset rather than blank, because rewriting a blank one would delete the original.
+            let recording:Recording|undefined
             if(bytes)try{recording=parseObject(bytes)}catch{console.count('unreadable recording')}
-            if(version===null&&disciplineOf[sport]==='run'&&await doubleCadence(DB,STREAMS,row,recording)){
+            if(recording&&version===null&&disciplineOf[sport]==='run'&&await doubleCadence(DB,STREAMS,row,recording)){
                 count++
                 continue
             }
-            const written=await analysisUpsert(DB,id,key,sport,JSON.parse(summary).treadmill,recording).run()
+            const written=await analysisUpsert(DB,id,key,sport,JSON.parse(summary).treadmill,
+                recording??{segments:[],streams:[]}).run()
             count+=written.meta.changes
         }catch{
             // Storage may be back by the next run.
