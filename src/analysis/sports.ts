@@ -28,27 +28,35 @@ const beatsPerKm = (avgHr: number, durationSec: number, distanceM: number) =>
     avgHr * durationSec / 60 / (distanceM / 1000)
 
 // Daniels–Gilbert: oxygen cost of running at v m/min is a + b·v + c·v².
-const cost = {a: -4.60, b: 0.182258, c: 0.000104}
+export const cost = {a: -4.60, b: 0.182258, c: 0.000104}
+/** The share of VO2max that can be held for t minutes: base + Σ scale·e^(−rate·t). */
+export const sustained = {base: 0.8, slow: {scale: 0.1894393, rate: 0.012778}, fast: {scale: 0.2989558, rate: 0.1932605}}
+/** The top of Daniels' threshold range, 83 to 88% of VO2max. */
+export const thresholdShare = 0.88
+/** Riegel's exponent. */
+export const enduranceExponent = 1.06
+export const formMinSec = 2700
 
 /** VO2max implied by an all-out effort. */
 export function vdot(speedMps: number, seconds: number): number {
     const v = speedMps * 60
     const minutes = seconds / 60
     const oxygen = cost.a + cost.b * v + cost.c * v * v
-    const fraction = 0.8 + 0.1894393 * Math.exp(-0.012778 * minutes) + 0.2989558 * Math.exp(-0.1932605 * minutes)
+    const {base, slow, fast} = sustained
+    const fraction = base + slow.scale * Math.exp(-slow.rate * minutes) + fast.scale * Math.exp(-fast.rate * minutes)
     return oxygen / fraction
 }
 
 /** Speed in m/s whose oxygen cost is 88% of VO2max. */
 export function thresholdSpeed(vo2max: number): number {
-    const c = cost.a - 0.88 * vo2max
+    const c = cost.a - thresholdShare * vo2max
     return (-cost.b + Math.sqrt(cost.b * cost.b - 4 * cost.c * c)) / (2 * cost.c) / 60
 }
 
 export const profiles: Record<Discipline, SportProfile> = {
     run: {
         label: 'Running', paceUnit: 'per_km', effortSports: ['road_run', 'track_run'], maxSpeedMps: 12,
-        vo2max: vdot, thresholdSpeed, predictExponent: 1.06, formMinSec: 2700,
+        vo2max: vdot, thresholdSpeed, predictExponent: enduranceExponent, formMinSec,
         cardiacCost: beatsPerKm,
         // A number before "mile" or "5K" would make it another distance.
         raceDistances: [

@@ -14,13 +14,24 @@ export interface Row {
     analysis?: WorkoutAnalysis
 }
 
-// Shares of heart-rate reserve from the training table in Pfitzinger's Advanced Marathoning.
+// Shares of heart-rate reserve, after Pfitzinger's training intensities. His ranges overlap, so where one
+// ends and the next begins is Split's own cut. src/methods.ts sets the two side by side.
 /** Recovery, general aerobic, long run, marathon pace, lactate threshold, VO2max: each zone's lower bound. */
-const zoneBounds = [0, .62, .70, .73, .77, .88]
-/** The lactate threshold range. */
+export const zoneBounds = [0, .62, .70, .73, .77, .88]
+/** His lactate threshold range. */
 export const thresholdReserve = {low: .77, high: .88} as const
-/** The table has no first threshold. This is where its recovery range ends. */
-const lt1Reserve = 0.70
+/** He names no first threshold. This is where his recovery range ends. */
+export const lt1Reserve = 0.70
+/** How near that heart rate counts, and how much time there is enough. */
+export const lt1Band = {bpm: 3, minSec: 600} as const
+
+/** How far back the estimates from speed look, and the max heart rate. */
+export const effortDays = 90
+export const maxHrDays = 365
+/** The efforts critical speed is fitted to, and the fewest that make a line. */
+export const criticalFit = {fromSec: 180, toSec: 1800, lengths: 3, workouts: 2} as const
+export const vo2maxMinSec = 300
+export const predictMinSec = 600
 
 export interface Heart { max: number, rest: number }
 
@@ -34,15 +45,15 @@ export function within<T extends {day: string}>(items: T[], asOf: string, days: 
 
 /** Recent workouts whose speed counts toward the discipline's estimates. */
 function outdoor(rows: Row[], asOf: string, profile: SportProfile): Row[] {
-    return within(rows, asOf, 90).filter(row => !row.treadmill && profile.effortSports.includes(row.sport))
+    return within(rows, asOf, effortDays).filter(row => !row.treadmill && profile.effortSports.includes(row.sport))
 }
 
 /** How close another workout's peak must come. A false reading rarely repeats. */
-const supportBpm = 5
+export const supportBpm = 5
 
 /** The highest peak of the past year that another workout supports. */
 export function maxHr(rows: {day: string, analysis?: Pick<WorkoutAnalysis, 'peakHr'>}[], asOf: string): number | undefined {
-    const peaks = within(rows, asOf, 365).flatMap(row => row.analysis?.peakHr ?? []).sort((a, b) => b - a)
+    const peaks = within(rows, asOf, maxHrDays).flatMap(row => row.analysis?.peakHr ?? []).sort((a, b) => b - a)
     return peaks.find((peak, i) => peak - peaks[i + 1] <= supportBpm)
 }
 
@@ -70,10 +81,10 @@ export function hardEfforts(rows: Row[], asOf: string, profile: SportProfile, he
 
 export function criticalSpeed(efforts: HardEffort[], profile: SportProfile): number | undefined {
     if (!profile.thresholdSpeed) return undefined
-    const all = efforts.filter(e => e.seconds >= 180 && e.seconds <= 1800)
+    const all = efforts.filter(e => e.seconds >= criticalFit.fromSec && e.seconds <= criticalFit.toSec)
     const fastest = new Map<number, number>()
     for (const {seconds, speed} of all) fastest.set(seconds, Math.max(speed, fastest.get(seconds) ?? 0))
-    if (fastest.size < 3 || new Set(all.map(e => e.workout)).size < 2) return undefined
+    if (fastest.size < criticalFit.lengths || new Set(all.map(e => e.workout)).size < criticalFit.workouts) return undefined
 
     const points = [...fastest].map(([time, speed]) => ({time, distance: speed * time}))
     const meanTime = points.reduce((sum, p) => sum + p.time, 0) / points.length
@@ -87,7 +98,7 @@ export function criticalSpeed(efforts: HardEffort[], profile: SportProfile): num
 export function vo2maxEstimate(efforts: HardEffort[], profile: SportProfile): number | undefined {
     const formula = profile.vo2max
     if (!formula) return undefined
-    const values = efforts.filter(e => e.seconds >= 300).map(e => formula(e.speed, e.seconds))
+    const values = efforts.filter(e => e.seconds >= vo2maxMinSec).map(e => formula(e.speed, e.seconds))
     return values.length ? Math.max(...values) : undefined
 }
 
@@ -100,12 +111,12 @@ export function lt1(rows: Row[], asOf: string, heart: Heart, profile: SportProfi
     for (const row of outdoor(rows, asOf, profile)) {
         for (const [bpm, time, distance] of row.analysis?.hr ?? []) {
             // A bin without distance is standing or had no speed.
-            if (Math.abs(bpm - hr) > 3 || !distance) continue
+            if (Math.abs(bpm - hr) > lt1Band.bpm || !distance) continue
             seconds += time
             meters += distance
         }
     }
-    return seconds >= 600 ? {speed: meters / seconds, hr} : undefined
+    return seconds >= lt1Band.minSec ? {speed: meters / seconds, hr} : undefined
 }
 
 export function zoneSeconds(bins: HrBin[], heart: Heart): number[] {
@@ -132,7 +143,7 @@ export function trimp(row: Row, max: number, restHr: number): number | undefined
 export function predictSeconds(efforts: HardEffort[], distanceM: number, profile: SportProfile): number | undefined {
     const exponent = profile.predictExponent
     if (!exponent) return undefined
-    const times = efforts.filter(e => e.seconds >= 600)
+    const times = efforts.filter(e => e.seconds >= predictMinSec)
         .map(e => e.seconds * (distanceM / (e.speed * e.seconds)) ** exponent)
     return times.length ? Math.min(...times) : undefined
 }

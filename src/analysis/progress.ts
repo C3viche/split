@@ -6,7 +6,16 @@ import { disciplineOf, profiles, raceDistance, type Discipline, type SportProfil
 
 /** How far back the series reaches. Older rows still warm up the estimates. */
 const historyDays = 1095
-const assumedRestingHr = 60
+export const assumedRestingHr = 60
+/** Weekly efficiency, decoupling and cardiac cost are medians of the steady workouts this far back. */
+export const steadyDays = 42
+/** Time constants of the load averages. */
+export const fitnessDays = 42
+export const fatigueDays = 7
+/** Resting heart rate and HRV: the days averaged, and the fewest with a reading. */
+export const averaged = {days: 7, least: 3} as const
+/** The days before those that HRV is held against, and the fewest with a reading. */
+export const baseline = {days: 60, least: 14} as const
 
 const value = z.number().nullable()
 
@@ -118,7 +127,7 @@ function weekOf(context: Context, week: string, today: string): Week {
     const first = heart && lt1(rows, asOf, heart, profile)
     const device = profile.vo2max ? within(health, asOf, 90).filter(h => h.vo2Max !== undefined)
         .reduce<Health | undefined>((latest, h) => latest && latest.day > h.day ? latest : h, undefined)?.vo2Max : undefined
-    const steady = within(own, asOf, 42)
+    const steady = within(own, asOf, steadyDays)
     const zones = heart && bins.length ? zoneSeconds(bins, heart) : null
 
     return {
@@ -153,8 +162,8 @@ function training(loads: Map<Row, number>, today: string) {
     for (const [row, load] of loads) daily.set(row.day, (daily.get(row.day) ?? 0) + load)
     const first = [...daily.keys()].sort()[0]
     const days = new Map<string, {fitness: number, fatigue: number, form: number | null}>()
-    const slow = 1 - Math.exp(-1 / 42)
-    const fast = 1 - Math.exp(-1 / 7)
+    const slow = 1 - Math.exp(-1 / fitnessDays)
+    const fast = 1 - Math.exp(-1 / fatigueDays)
     let fitness = 0
     let fatigue = 0
     for (let day = first; day !== undefined && day <= today; day = shift(day, 1)) {
@@ -169,13 +178,13 @@ function training(loads: Map<Row, number>, today: string) {
 
 function dayOf(health: Map<string, Health>, day: string): Omit<Day, 'fitness' | 'fatigue' | 'form'> {
     const average = (key: Reading) => {
-        const values = readings(health, key, day, 7)
-        return values.length >= 3 ? mean(values) : null
+        const values = readings(health, key, day, averaged.days)
+        return values.length >= averaged.least ? mean(values) : null
     }
-    const before = readings(health, 'hrvMs', shift(day, -7), 60)
+    const before = readings(health, 'hrvMs', shift(day, -averaged.days), baseline.days)
     let hrvLow: number | null = null
     let hrvHigh: number | null = null
-    if (before.length >= 14) {
+    if (before.length >= baseline.least) {
         const middle = mean(before)
         const deviation = Math.sqrt(sum(before.map(v => (v - middle) ** 2)) / (before.length - 1))
         hrvLow = middle - deviation
@@ -248,7 +257,7 @@ export function buildProgress(input: {
         maxHr: max ?? null,
         maxHrSource: input.maxHr !== undefined ? 'SET' : max !== undefined ? 'EST' : null,
         restingAssumed: resting === null,
-        building: first !== undefined && first > shift(today, -42),
+        building: first !== undefined && first > shift(today, -fitnessDays),
         goal: goal && {
             ...goal,
             raceDistanceM,
