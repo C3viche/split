@@ -34,3 +34,13 @@ it('keeps the currently deployed statements working', () => {
     db.exec("UPDATE users SET photo_key='photo' WHERE athlete_id='new'; DELETE FROM users WHERE athlete_id='new'")
     expect(db.prepare('SELECT key FROM cleanup').all()).toEqual([{key:'photo'}])
 })
+
+it('adds a max heart rate that stays automatic, and is only ever a plausible one', () => {
+    const db = upgraded()
+    for (const file of ['0006_trends', '0007_miles', '0009_max_hr']) db.exec(read('migrations/' + file + '.sql'))
+    // As the deployed Worker invites someone.
+    db.exec("INSERT INTO users(athlete_id,email,role) VALUES('new','new@example.com','member')")
+    expect(db.prepare('SELECT count(*) n FROM users WHERE max_hr IS NOT NULL').get()).toEqual({n: 0})
+    db.exec("UPDATE users SET max_hr=187 WHERE athlete_id='new'")
+    for (const bad of [99, 221]) expect(() => db.exec("UPDATE users SET max_hr=" + bad)).toThrow(/CHECK/)
+})

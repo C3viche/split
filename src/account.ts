@@ -10,6 +10,7 @@ const account = z.object({
     goal:z.object({weeklyDistanceM:z.number(),event:z.string().optional(),date:z.string().optional(),
         target:z.string().optional(),raceDistanceM:z.number().optional()}).nullable(),
     blocks:z.array(BlockSchema),
+    maxHr:z.object({set:z.number().nullable(),estimate:z.number().nullable()}),
     groups:z.array(z.object({id:z.string(),name:z.string(),shared:z.boolean(),members:z.array(member)})),
     admin:z.boolean(),
     people:z.array(z.object({id:z.string(),displayName:z.string(),email:z.string(),pending:z.boolean(),
