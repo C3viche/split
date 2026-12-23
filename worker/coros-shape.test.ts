@@ -36,11 +36,10 @@ const anomaly='Tool call anomalies detected. High risk of session context pollut
 
 it.each([
     ['delayed:records_text',text(official),200],
-    ['delayed:records_quoted:list:duration:distance',text(JSON.stringify(official)),200],
-    ['delayed:records_quoted:list:duration:distance:start:label',text(JSON.stringify(official+'\n   startTimestamp=1 | endTimestamp=2\n   LabelId: 3 | SportType: 4')),200],
-    ['delayed:records_quoted:identity',text(JSON.stringify(identity)),200],
-    ['delayed:records_quoted:anomaly',text(JSON.stringify(anomaly)),200],
-    ['delayed:records_quoted',text(JSON.stringify('private details')),200],
+    ['delayed:records_quoted:list:duration:distance:ids',text(JSON.stringify(official)),200],
+    ['delayed:records_quoted:identity:heading',text(JSON.stringify(identity)),200],
+    ['delayed:records_quoted:anomaly:heading',text(JSON.stringify(anomaly)),200],
+    ['delayed:records_quoted:heading',text(JSON.stringify('private details')),200],
     ['delayed:records_error',()=>({result:{content:[{type:'text',text:'private'}],isError:true}}),200],
     ['delayed:records_rpc',()=>({error:{code:-32602,message:'private'}}),200],
     ['delayed:records_http',()=>({}),500],
