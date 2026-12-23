@@ -165,7 +165,9 @@ it('marks Garmin treadmill summaries',async()=>{
         const path=new URL(req.url).pathname.split('/').at(-1)!
         const body=await req.json() as {items?:Record<string,unknown>[]}
         if(path==='activities')sent.push(...body.items!)
-        return Response.json(path==='start'?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null}:{results:[{status:'created'}]})
+        const history={target:'2023-12-24',cursor:null,done:true}
+        return Response.json(path==='start'?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null,history}
+            :{results:[{status:'created'}]})
     }}},async url=>{
         if(url.endsWith('/token'))return new Response('temporary')
         if(url.includes('/download'))return new Response('',{status:404})

@@ -84,7 +84,10 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
         const result=await send(path,{lease,...body})
         if(path!=='part'&&response.parse(result).results.some(r=>r.status==='rejected'))refuse('Rejected',backfill)
     }
-    const publish=async(items:Item[],backfill:boolean)=>{
+    const publish=async(recorded:Item[],backfill:boolean)=>{
+        // Split rejects fields it does not know. Only a dashboard that offers history knows the newer
+        // ones, so either Worker can be deployed or rolled back first. JSON leaves undefined out.
+        const items=run.history?recorded:recorded.map(item=>({...item,treadmill:undefined}))
         if(encode(items).length<2000000)return post('activities',{items},backfill)
         if(items.length!==1||!items[0].streams?.length)return refuse('Recording too large',backfill)
         const {streams,...item}=items[0]

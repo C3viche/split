@@ -40,7 +40,7 @@ Profile pictures live in the same private R2 bucket as workout detail. Replaced,
 
 Recordings stored before this release are analysed by the scheduled run, ten at a time, newest first. Older GPX uploads have no speed and stay blank for pace analysis until the file is uploaded again.
 
-Deploy the Garmin personal Worker after the dashboard. It sends a treadmill flag that the previous dashboard rejects.
+Deploy the Garmin personal Worker after the dashboard. It reads no older history, and leaves out the treadmill flag, until the dashboard offers history, so the order only affects when those start.
 
 Running cadence read from recordings before this release is half the real value: FIT counts strides, Split shows steps. After both Workers are deployed, choose **Recheck last 30 days** on each Garmin connection. The history import downloads older Garmin workouts again, which corrects them. Upload a FIT file again to correct it. COROS recordings are not downloaded again. The scheduled backfill corrects them, and any other run saved before this release, the first time it analyses it: ten every 30 minutes.
 

@@ -200,3 +200,22 @@ it('a start response without history still syncs',async()=>{
     expect(sent.at(-1)).toMatchObject({path:'finish',body:{state:'partial',cursor:''}})
     expect(sent.at(-1)!.body).not.toHaveProperty('history')
 })
+
+it('sends a dashboard that does not offer history none of the newer fields, so either Worker can deploy first',async()=>{
+    const published:Record<string,unknown>[]=[]
+    const fake=garmin({incremental:[{...activity(ago(1)),activityType:{typeKey:'treadmill_running'}}]})
+    const sync=(history?:object)=>syncGarmin({...personal,SPLIT:{fetch:async(req:Request)=>{
+        const path=new URL(req.url).pathname.split('/').at(-1)!
+        const body=await req.json() as {items?:Record<string,unknown>[]}
+        if(path==='activities')published.push(...body.items!)
+        return Response.json(path==='start'
+            ?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null,history}
+            :{results:[{status:'created'}]})
+    }}},fake.provider)
+    await sync()
+    expect(published).toHaveLength(1)
+    expect(published[0]).not.toHaveProperty('treadmill')
+    published.length=0
+    await sync({target,cursor:null,done:true})
+    expect(published[0]).toMatchObject({treadmill:true})
+})
