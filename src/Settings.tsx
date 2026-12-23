@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { downscale, loadAccount, uploadPhoto, type Account } from './account'
+import { raceDistance } from './analysis/sports'
+import { Blocks } from './Blocks'
 import { SettingsConflict, update } from './client'
 import { Connections } from './Connections'
 import type { Athlete, Preferences } from './data'
@@ -28,6 +30,13 @@ const person = (id:string,name:string,photo?:string|null):Athlete => ({id,name,c
 const field = (form:HTMLFormElement,name:string) => String(new FormData(form).get(name) ?? '').trim()
 function submit(action:(form:HTMLFormElement)=>void) {
     return (event:FormEvent<HTMLFormElement>) => { event.preventDefault(); action(event.currentTarget) }
+}
+
+/** What to say when a change is refused. A conflict means something different for each kind. */
+export function failureMessage(change:unknown,error:unknown,failed:string) {
+    if (!(error instanceof SettingsConflict) || typeof change !== 'string') return failed
+    if (change === 'admin/invite/cancel') return 'That person has already signed in.'
+    return /^blocks(\/|$)/.test(change) ? 'Blocks cannot overlap. Change the dates.' : failed
 }
 
 export function SettingsTabs({tab,admin,select}:{tab:Tab,admin:boolean,select:(tab:Tab)=>void}) {
@@ -69,26 +78,53 @@ export function ProfilePanel({account,run,viewer}:{account:Account,run:Run,viewe
     </>
 }
 
+const shownDistance = (meters:number,unit:Unit) => String(Math.round(distance(meters,unit)*10)/10)
+const namedDistance = (event:string) => String(raceDistance(event) ?? '')
+
+/** The distance field after the race name changes. A distance typed by hand is kept. */
+export function prefillDistance(event:string,current:string,previous:string) {
+    return current === '' || current === namedDistance(previous) ? namedDistance(event) : current
+}
+
+type GoalFields = Record<'weekly'|'event'|'date'|'target'|'distance',string>
+
+/** The goal as the server takes it. Saving replaces the whole goal, so every stored part is sent. */
+export function goalBody({weekly,event,date,target,distance:length}:GoalFields,goal:Account['goal'],unit:Unit) {
+    // Keep the exact stored distance unless the number was edited.
+    const weeklyDistanceM = goal && weekly === shownDistance(goal.weeklyDistanceM,unit)
+        ? goal.weeklyDistanceM : Number(weekly) / distance(1,unit)
+    const race = event || date || target || length
+        ? {event,date,target,...(length ? {raceDistanceM:Number(length)} : {})} : undefined
+    return {weeklyDistanceM,race}
+}
+
 export function GoalPanel({account,run}:{account:Account,run:Run}) {
     const {goal} = account
     const unit = account.preferences.unit
-    const shown = goal ? String(Math.round(distance(goal.weeklyDistanceM,unit)*10)/10) : ''
+    const length = goal?.raceDistanceM ?? (goal?.event ? raceDistance(goal.event) : undefined)
     function save(form:HTMLFormElement) {
-        const weekly = field(form,'weekly')
-        // Keep the exact stored distance unless the number was edited.
-        const weeklyDistanceM = goal && weekly === shown ? goal.weeklyDistanceM : Number(weekly) / distance(1,unit)
-        const event = field(form,'event'), date = field(form,'date'), target = field(form,'target')
-        const race = event || date || target ? {event,date,target} : undefined
-        void run('goal',{goal:{weeklyDistanceM,race}},'Goal saved.','A race needs a name, a date and a target.')
+        const [weekly,event,date,target,meters] = ['weekly','event','date','target','distance'].map(name => field(form,name))
+        void run('goal',{goal:goalBody({weekly,event,date,target,distance:meters},goal,unit)},
+            'Goal saved.','A race needs a name, a date and a target.')
+    }
+    function named(input:HTMLInputElement) {
+        const meters = input.form!.elements.namedItem('distance') as HTMLInputElement
+        meters.value = prefillDistance(input.value,meters.value,input.dataset.previous ?? goal?.event ?? '')
+        input.dataset.previous = input.value
     }
     return <form key={JSON.stringify(goal)+unit} onSubmit={submit(save)}>
         <label>Weekly running distance ({unit})
-            <input name="weekly" type="number" min="0.1" max="600" step="0.1" required defaultValue={shown}/></label>
+            <input name="weekly" type="number" min="0.1" max="600" step="0.1" required
+                defaultValue={goal ? shownDistance(goal.weeklyDistanceM,unit) : ''}/></label>
         <fieldset>
             <legend>Next race (optional)</legend>
-            <label>Race<input name="event" maxLength={60} defaultValue={goal?.event ?? ''}/></label>
+            <label>Race<input name="event" maxLength={60} defaultValue={goal?.event ?? ''}
+                onChange={event => named(event.target)}/></label>
             <label>Date<input name="date" type="date" defaultValue={goal?.date ?? ''}/></label>
             <label>Target<input name="target" maxLength={30} placeholder="Finish time or place" defaultValue={goal?.target ?? ''}/></label>
+            <label>Race distance in metres<input name="distance" type="number" min="1" max="500000" step="any"
+                defaultValue={length ?? ''}/></label>
+            <small>Used to predict your finish time. Filled in for common race names; leave it blank for obstacle races.</small>
         </fieldset>
         <small>People you share training with can see your goal.</small>
         <button className="primary">Save goal</button>
@@ -234,8 +270,7 @@ export function Settings({viewer,tab,select,close,unit,saved}:{
             setMessage(done)
         } catch (error) {
             ok = false
-            setMessage(error instanceof SettingsConflict && change === 'admin/invite/cancel'
-                ? 'That person has already signed in.' : failed)
+            setMessage(failureMessage(change,error,failed))
         }
         await reload().catch(() => setAccount(undefined))
         window.dispatchEvent(new Event('split-refresh'))
@@ -262,7 +297,10 @@ export function Settings({viewer,tab,select,close,unit,saved}:{
                 {account && <fieldset className="settings-form" disabled={busy}>
                     {current === 'profile' && <ProfilePanel key={account.profile.displayName+account.profile.fullName}
                         account={account} run={run} viewer={viewer.id}/>}
-                    {current === 'goals' && <GoalPanel account={account} run={run}/>}
+                    {current === 'goals' && <>
+                        <GoalPanel account={account} run={run}/>
+                        <Blocks account={account} run={run}/>
+                    </>}
                     {current === 'privacy' && <GroupSharing account={account} run={run}/>}
                     {current === 'preferences' && <PreferencesPanel account={account} run={run} saved={saved}/>}
                     {current === 'groups' && <GroupsPanel account={account}/>}

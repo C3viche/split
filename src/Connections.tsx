@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {FileUp,Watch} from 'lucide-react'
 import {z} from 'zod'
 import {loadConnections,update,upload,workout} from './client'
-import {Modal,sportInfo} from './ui'
+import {formatDay,Modal,sportInfo} from './ui'
 import {Workout} from './Activities'
 import {duration,localDay,type Unit} from './metrics'
 import type {Athlete,NormalizedActivity} from './data'
@@ -27,6 +27,12 @@ function describe(a:NormalizedActivity){
 }
 
 type Accounts=Awaited<ReturnType<typeof loadConnections>>
+function reached({history}:Accounts['connections'][number]){
+    if(!history)return null
+    if(history.done)return 'History complete'
+    return history.reached?'History back to '+formatDay(history.reached,{month:'short',day:'numeric',year:'numeric'})
+        :'Older history not imported yet'
+}
 type ImporterToken={id:string,token:string}
 
 export function ProviderSections({accounts,health,action,secret,dismiss}:{
@@ -40,6 +46,7 @@ export function ProviderSections({accounts,health,action,secret,dismiss}:{
             <p>{states[link.state]} · {link.health?'Workouts and daily health':'Workouts only'}</p>
             {link.checked&&<p>Last checked {new Date(link.checked).toLocaleString()}
                 {Date.now()-link.checked>48*3600000?' · No recent sync':''}</p>}
+            {link.history&&<p>{reached(link)}</p>}
             {link.source==='coros'&&link.state==='confirm'&&<p>Confirm that you signed in to your own COROS account to start importing.</p>}
             {link.source==='coros'&&link.state!=='reconnect'&&
                 <button disabled={link.state==='checking'} onClick={()=>action(link.state==='confirm'?'coros/confirm':'coros/sync',{id:link.id})}>
@@ -181,7 +188,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
         {selected?<Workout item={selected} unit={unit} person={viewer} close={()=>setSelected(undefined)}/>:
         open&&<Modal title="Connected accounts" close={()=>{panelSession.current++;setSecret(undefined);setAccounts(undefined);setMessage('');setOpen(false)}}>
             <div className="privacy connections">
-                <p>Import up to 30 days of workouts, then check every 30 minutes. Imports follow your current privacy settings.</p>
+                <p>Recent weeks are imported first. Up to 3 years of history then fills in over time, as far as the provider offers it. New workouts are checked every 30 minutes. Imports follow your current privacy settings.</p>
                 <p role="status">{message}</p>
                 <fieldset disabled={busy}>
                     {accounts&&<label><input type="checkbox" checked={health} onChange={e=>setHealth(e.target.checked)}/>Include available daily health data on new connections</label>}

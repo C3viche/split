@@ -48,6 +48,16 @@
 .people b { display: block; font-weight: 600 }
 .people small { margin: 0 }
 .settings-form .people button:not(.segments button) { margin: 0 }
+.block-offer { margin-top: 16px; padding: 4px 16px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface) }
+.block-offer p { margin-top: 12px }
+.settings-form summary { cursor: pointer; font-weight: 600; width: fit-content; padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px }
+.settings-form summary:hover { border-color: var(--line-hover) }
+.settings-form summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.settings-form details[open] > summary { border-color: var(--line-hover) }
+.block-list { margin-top: 12px }
+.block-list li { flex-wrap: wrap }
+.block-list details[open] { order: 1; flex-basis: 100% }
+.block-add { margin-top: 16px }
 .settings .connect-link { margin: 12px 0 0 }
 .settings .connect-link button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px }
 .settings .sign-out { margin-top: 24px }
