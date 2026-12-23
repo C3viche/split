@@ -24,8 +24,8 @@ For a custom domain, first configure the dashboard and narrow ingest exception f
 
 `migrations/0005_profiles.sql` adds profile columns, a per-group sharing switch and two cleanup triggers. Apply it **before** merging, because merging deploys the dashboard and runs no migrations. The previously deployed Worker keeps working after the migration. The new Worker does not work without it.
 
-1. With the database operator's credentials, list the pending migrations and confirm that only `0005_profiles.sql` is pending: `npx wrangler d1 migrations list DB --env production --remote`, using the production database ID in the configuration as in [Access and D1 setup](ACCESS_SETUP.md).
-2. Apply it with `npx wrangler d1 migrations apply DB --env production --remote`.
+1. As the database operator, generate `wrangler.release.json` as in [Access and D1 setup](ACCESS_SETUP.md), then list pending migrations and confirm that only `0005_profiles.sql` is pending: `npx wrangler d1 migrations list DB --remote --env production --config wrangler.release.json`.
+2. Apply it: `npx wrangler d1 migrations apply DB --remote --env production --config wrangler.release.json`.
 3. Merge to main, then check `/api/health` and sign in.
 
 Existing memberships keep sharing and existing goals move to the member. Every later membership, including one added by `scripts/group.mjs`, shares nothing until that member turns it on under Settings → Privacy.
