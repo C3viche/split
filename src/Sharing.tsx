@@ -1,5 +1,6 @@
 /** What a member's groups see: the list in Settings, and the once-only confirmation of it. */
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { loadAccount, type Account } from './account'
 import { loadSettings, SettingsConflict, update, type Profile } from './client'
 import { categories, type Category } from './data'
 import { Modal } from './ui'
@@ -50,64 +51,86 @@ export function chosen(form: FormData) {
     return {categories: form.getAll('category') as Category[], shareRoutes: form.has('routes')}
 }
 
-const levels = {
-    private: 'Right now only you can see your training. These ticks apply once you share full workouts.',
-    summary_only: 'Right now your groups see weekly totals and goals. These ticks apply once you share full workouts.',
-    group: 'Your groups see your full workouts. Choose what that includes.',
-}
+type Groups = Account['groups']
+export interface Decision extends ReturnType<typeof chosen> { share: boolean }
 
-export function SharingForm({profile, busy, save, later}: {
-    profile: Profile, busy: boolean, save: (choice: ReturnType<typeof chosen>) => void, later: () => void
+const listOf = (names: string[]) => names.length > 3 ? `my ${names.length} groups` : new Intl.ListFormat('en-US').format(names)
+
+/** What to share and whether to, together: neither does anything without the other. */
+export function SharingForm({profile, groups, busy, save, later}: {
+    profile: Profile, groups: Groups, busy: boolean, save: (decision: Decision) => void, later: () => void
 }) {
+    const {visibility} = profile.settings
+    // The groups that sharing would newly reach. At "Only me" that is all of them.
+    const names = groups.filter(group => visibility === 'private' || !group.shared).map(group => group.name)
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        save(chosen(new FormData(event.currentTarget)))
+        const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
+        save({...chosen(new FormData(event.currentTarget)), share: button?.value === 'share'})
     }
+    const level = visibility === 'summary_only' ? 'your weekly totals and goals' : 'your full workouts, with what is ticked below'
     return <form onSubmit={submit}>
-        <p>{levels[profile.settings.visibility]} Until you confirm, your groups see nothing new. You can change
-            this any time under Settings, Privacy.</p>
+        <p>{!groups.length ? 'You are not in a group yet, so only you can see your training. These ticks apply once you share with one.'
+            : names.length ? `${listOf(names).replace(/^my/,'Your')} cannot see your training yet. Sharing shows ${level}.`
+                : `Your groups see ${level}.`} You can change this any time under Settings, Privacy.</p>
         <fieldset disabled={busy}>
             <SharingChoices ticked={profile.settings.categories} routes={profile.settings.shareRoutes}/>
-            <button className="primary">Confirm</button>
-            <button type="button" onClick={later}>Not now</button>
+            <div className="answers">
+                {names.length ? <>
+                    <button className="primary" value="share">Share with {listOf(names)}</button>
+                    <button value="keep">{names.length < groups.length ? 'Leave as it is' : 'Keep private'}</button>
+                </> : <button className="primary" value="keep">Confirm</button>}
+                <button type="button" onClick={later}>Not now</button>
+            </div>
         </fieldset>
     </form>
 }
 
-/** Asks a member who has never chosen, once. Closing it asks again on their next visit. */
-export function SharingPrompt({viewer}: {viewer: string}) {
-    const [profile, setProfile] = useState<Profile>()
+/** Asks a member who has never chosen, once, and whoever asks for it. Closing it unanswered asks again on their next visit. */
+export function SharingPrompt({viewer, asked = false, done}: {viewer: string, asked?: boolean, done?: () => void}) {
+    const [loaded, setLoaded] = useState<{profile: Profile, groups: Groups}>()
     const [closed, setClosed] = useState(false)
     const [busy, setBusy] = useState(false)
     const [message, setMessage] = useState('')
+    const load = useCallback(async () => {
+        const [profile, {groups}] = await Promise.all([loadSettings(viewer), loadAccount(viewer)])
+        return {profile, groups}
+    }, [viewer])
     useEffect(() => {
         let active = true
-        // Settings offers the same list, so a failure here is left quiet.
-        loadSettings(viewer).then(loaded => { if (active) setProfile(loaded) }, () => {})
+        // Settings offers the same choices, so a failure here is left quiet.
+        load().then(result => { if (active) setLoaded(result) }, () => {})
         return () => { active = false }
-    }, [viewer])
-    if (closed || !profile || profile.confirmed) return null
-    const later = () => setClosed(true)
+    }, [load, asked])
+    if (!loaded || (!asked && (closed || loaded.profile.confirmed))) return null
+    const {profile, groups} = loaded
+    const later = () => { setClosed(true); setMessage(''); done?.() }
 
-    async function save(choice: ReturnType<typeof chosen>) {
+    async function save({share, ...choice}: Decision) {
         setBusy(true)
         setMessage('')
         try {
-            await update(viewer, 'settings', {...profile!.settings, ...choice}, profile!.revision)
-            setClosed(true)
-            window.dispatchEvent(new Event('split-refresh'))
+            const visibility = share && profile.settings.visibility === 'private' ? 'group' : profile.settings.visibility
+            // What is hidden is stored before anyone new can look.
+            await update(viewer, 'settings', {...profile.settings, ...choice, visibility}, profile.revision)
+            if (share) for (const group of groups) if (!group.shared)
+                await update(viewer, 'groups/' + group.id + '/sharing', {shared: true})
+            later()
         } catch (error) {
             setMessage(error instanceof SettingsConflict ? 'Privacy changed in another tab. Review the choices again.'
-                : 'Could not save your choices. Try again.')
-            if (error instanceof SettingsConflict) await loadSettings(viewer).then(setProfile, later)
+                : 'Could not save all of your choices. Try again.')
+            // Part of it may have been stored.
+            await load().then(setLoaded, later)
         }
+        window.dispatchEvent(new Event('split-refresh'))
         setBusy(false)
     }
 
     return <Modal title="Choose what your groups see" close={later}>
         <div className="privacy">
             <p role="status">{message}</p>
-            <SharingForm key={profile.revision} profile={profile} busy={busy} save={choice => void save(choice)} later={later}/>
+            <SharingForm key={profile.revision} profile={profile} groups={groups} busy={busy}
+                save={decision => void save(decision)} later={later}/>
         </div>
     </Modal>
 }

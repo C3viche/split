@@ -6,7 +6,7 @@ import { chosen, SharingChoices } from './Sharing'
 export type PrivacySection = 'privacy'|'tokens'|'account'
 
 /** Sharing choices, importer tokens and account removal, each shown in its own Settings tab. */
-export function Privacy({viewer,section}:{viewer:string,section:PrivacySection}) {
+export function Privacy({viewer,section,saved}:{viewer:string,section:PrivacySection,saved?:(visibility?:Profile['settings']['visibility'])=>Promise<void>}) {
     const [profile,setProfile] = useState<Profile>()
     const [busy,setBusy] = useState(false)
     const [message,setMessage] = useState('')
@@ -31,6 +31,8 @@ export function Privacy({viewer,section}:{viewer:string,section:PrivacySection})
             }
             setConfirm(undefined)
             setProfile(await loadSettings(viewer))
+            // The choice is stored by now, so a failure to show it elsewhere is not a failure to save.
+            await saved?.(path==='settings' ? SettingsSchema.parse(body).visibility : undefined).catch(()=>{})
             window.dispatchEvent(new Event('split-refresh'))
             setMessage(path==='settings' ? 'Privacy saved.' :
                 path==='tokens/clear-revoked' ? 'Revoked tokens cleared.' : 'Token list updated.')

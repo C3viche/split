@@ -4,7 +4,7 @@ import type { Row } from '../src/analysis/estimates'
 import { buildProgress, ProgressSchema } from '../src/analysis/progress'
 import { profiles, type Discipline } from '../src/analysis/sports'
 import { BlockInputSchema, GoalSchema, type DailyMetrics, type NormalizedActivity, type Sport } from '../src/data'
-import { shift } from '../src/metrics'
+import { shift, todayIn } from '../src/metrics'
 import { blocksOf } from './account'
 import type { ContextEnv } from './app'
 import { formulasOf } from './formulas'
@@ -53,7 +53,7 @@ progressReads.get('/progress', async c => {
     // Trends are drawn from whole workouts, so a summary-only member has none to show.
     if (!member || (!member.access.own && member.visibility !== 'group')) return c.json(missing,404)
 
-    const today = new Date().toISOString().slice(0,10)
+    const today = todayIn(c.req.header('X-Split-Zone'))
     // An athlete's local day can be a day ahead.
     const from = shift(today,-rowDays), to = shift(today,1)
     const rows = await workouts(db,athlete,from,to), readings = await dailyHealth(db,athlete,from,to)

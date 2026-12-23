@@ -24,17 +24,20 @@ export const GroupSchema = z.object({
     id,
     name: z.string().min(1),
     athleteIds: z.array(id),
+    /** Of the open group: whether the viewer shares with it, and how many of the others do not. */
+    sharing: z.boolean().optional(),
+    quiet: z.int().nonnegative().optional(),
 })
 export type Group = z.infer<typeof GroupSchema>
 
 export const GoalSchema = z.object({
     athleteId: id,
-    // A weekly distance can stand alone. The three race fields are set together.
+    // A weekly distance or a race can stand alone. Of a race only the name is certain.
     event: z.string().min(1).optional(),
     date: z.iso.date().optional(),
     target: z.string().min(1).optional(),
     raceDistanceM: positive.max(500_000).optional(),
-    weeklyDistanceM: positive,
+    weeklyDistanceM: positive.optional(),
 })
 export type Goal = z.infer<typeof GoalSchema>
 
@@ -113,10 +116,10 @@ export const EmailSchema = z.string().trim().toLowerCase().pipe(
     z.email().max(254).refine(email => !email.endsWith('@example.org')),
 )
 export const GoalInputSchema = z.strictObject({
-    weeklyDistanceM: positive.max(1_000_000),
-    race: z.strictObject({event: text(60).min(1), date: z.iso.date(), target: text(30).min(1),
+    weeklyDistanceM: positive.max(1_000_000).optional(),
+    race: z.strictObject({event: text(60).min(1), date: z.iso.date().optional(), target: text(30).min(1).optional(),
         raceDistanceM: positive.max(500_000).optional()}).optional(),
-})
+}).refine(goal => goal.weeklyDistanceM !== undefined || goal.race !== undefined)
 /** Heart rates a person can reach. Recordings above the top are already treated as sensor errors. */
 export const maxHrRange = {min: 100, max: 220} as const
 /** Null goes back to the estimate. */

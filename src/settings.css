@@ -41,6 +41,10 @@
 .settings-form .picture { display: flex; gap: 20px; align-items: flex-start }
 .settings-form .picture > .avatar { width: 96px; font-size: 2.2rem }
 .settings-form .picture label.button { margin-top: 0 }
+/* A number and its unit on one line. */
+.measured { display: flex; align-items: flex-end; gap: 10px }
+.measured label { flex: 1 }
+.settings-form .measured select { flex: none; width: auto }
 .settings-form form.inline { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap }
 .settings-form form.inline label { flex: 1 1 200px }
 .settings-form form.inline button { margin: 0; min-height: 44px }

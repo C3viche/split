@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, Check, ChevronDown, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { parseTab, Settings, type Tab } from './Settings'
-import { distance, duration, localDay, monday, pace, series, shift, summarize, totalDays, volumeSeries,
+import { deviceZone, distance, duration, localDay, monday, pace, series, shift, summarize, totalDays, volumeSeries,
     type DayTotal, type Unit } from './metrics'
-import { Avatar, color, formatDay, gain, lengthText, Modal, sportInfo } from './ui'
+import { Avatar, color, formatDay, gain, lengthText, Modal, sportInfo, unnamed } from './ui'
 import { Connections } from './Connections'
 import { Activities } from './Activities'
 import { Comparison, type ChartSettings } from './Chart'
@@ -40,6 +40,13 @@ function GroupPicker({ groups, current, choose }: {
     </>
 }
 
+/** The device's time zone in words, such as "Eastern Time", or its identifier where there are none. */
+function zoneName() {
+    const zone = deviceZone()
+    return new Intl.DateTimeFormat('en-US',{timeZone:zone,timeZoneName:'longGeneric'}).formatToParts(new Date())
+        .find(part => part.type === 'timeZoneName')?.value ?? zone
+}
+
 const hides = (person: Athlete, category: Category) => person.hidden?.includes(category) ?? false
 
 /** One athlete's week. What they do not share is null, which is drawn as blank and never as zero. */
@@ -73,7 +80,7 @@ type Week = ReturnType<typeof weekly>
 
 function Race({ row, today, unit }: {row: Week, today: string, unit: Unit}) {
     const { person, goal, now } = row
-    const progress = goal && now.distanceM != null ? Math.round(100 * now.distanceM / goal.weeklyDistanceM) : null
+    const progress = goal?.weeklyDistanceM && now.distanceM != null ? Math.round(100 * now.distanceM / goal.weeklyDistanceM) : null
     const days = goal?.date ? (Date.parse(goal.date) - Date.parse(today)) / 86400000 : null
     const countdown = days == null ? '' : days === 0 ? 'Today' : days < 0 ? 'Completed' : days + (days === 1 ? ' day' : ' days')
     return <div className="race">
@@ -83,17 +90,17 @@ function Race({ row, today, unit }: {row: Week, today: string, unit: Unit}) {
                     : hides(person,'goal') ? 'Goal not shared' : 'No upcoming race'}</small>
             </div>
         </div>
-        {goal && <div className="target">
-            <div className="goal-progress" style={{color:color(person)}} title={'Weekly running distance · ' + lengthText(now.distanceM,unit)}>
+        {goal && (goal.weeklyDistanceM || goal.target) && <div className="target">
+            {!!goal.weeklyDistanceM && <div className="goal-progress" style={{color:color(person)}} title={'Weekly running distance · ' + lengthText(now.distanceM,unit)}>
                 <svg viewBox="0 0 40 40" aria-hidden="true">
                     <circle cx="20" cy="20" r="17" stroke="var(--line)" />
                     <circle cx="20" cy="20" r="17" stroke="currentColor" pathLength="100"
                         strokeDasharray={Math.min(100,progress ?? 0) + ' 100'} />
                 </svg>
                 <span aria-label="Weekly progress">{progress == null ? '—' : progress+'%'}</span>
-            </div>
+            </div>}
             <div>{goal.target && <small>Target <b>{goal.target}</b></small>}
-                <small>Weekly <b>{distance(goal.weeklyDistanceM,unit).toLocaleString('en-US',{maximumFractionDigits:1})} {unit}</b></small>
+                {!!goal.weeklyDistanceM && <small>Weekly <b>{distance(goal.weeklyDistanceM,unit).toLocaleString('en-US',{maximumFractionDigits:1})} {unit}</b></small>}
             </div>
         </div>}
     </div>
@@ -197,6 +204,7 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
     const systemDark = useSyncExternalStore(watchScheme, () => matchMedia(darkQuery).matches, () => false)
     const dark = theme === 'dark' || (theme === 'system' && systemDark)
     const [tab, progress, open] = useRoute()
+    const [asking, setAsking] = useState(false)
     const loaders = useMemo(() => demo ? demoLoaders(today) : undefined, [demo, today])
     const [chart, setChart] = useState<ChartSettings>({days:14, metric:'distance', mode:'weekly'})
     // A group can be deleted or left while the page is open.
@@ -242,7 +250,7 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                 </div>
             </nav>
         </header>
-        {!demo && !tab && <SharingPrompt viewer={viewer.id}/>}
+        {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)}/>}
         {tab ? <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)}
             unit={unit} saved={setChosen}/> : progress ? <main className="wrap">
             <button type="button" className="progress-back" onClick={() => open(null)}>
@@ -260,10 +268,14 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                 <span className="date">{formatDay(today,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</span>
             </div>
             <div className="between privacy-link">
-                <small>{viewer.name} · UTC</small>
+                <small>{viewer.name} · {zoneName()}</small>
                 <button onClick={()=>open('privacy')}>Privacy settings</button>
             </div>
-            {!demo && viewer.name === 'Athlete' && <p className="profile-prompt">
+            {!personal && group?.sharing === false && <p className="profile-prompt">
+                You are not sharing with {group.name}, so its members cannot see your training. <button
+                    onClick={()=>setAsking(true)}>Share my training</button>
+            </p>}
+            {!demo && viewer.name === unnamed && <p className="profile-prompt">
                 Your friends see you as “Athlete”. <button onClick={()=>open('profile')}>Set up your profile</button>
             </p>}
             {!demo&&<Connections viewer={viewer} unit={unit} first={!data.activities.some(a=>a.athleteId===viewer.id)}/>}
@@ -271,6 +283,10 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                 <section aria-label="Race and weekly goals" className="races">
                     {weeks.map(row => <Race key={row.person.id} row={row} today={today} unit={unit}/>)}
                 </section>
+                {!personal && !!group?.quiet && <p className="subnote quiet-note">
+                    {group.quiet === 1 ? '1 member is' : group.quiet + ' members are'} not sharing with {group.name} yet.
+                    <button className="text-btn" onClick={()=>open('groups')}>See members</button>
+                </p>}
                 <Comparison key={scope} athletes={charted} items={items} volume={data.volume} today={today}
                     unit={unit} settings={chart} update={setChart}/>
                 {uncharted.length > 0 && <p className="subnote">Not charted: {new Intl.ListFormat('en-US').format(uncharted)} {

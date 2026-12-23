@@ -30,6 +30,8 @@ accountReads.get('/account', async c => {
         FROM users WHERE athlete_id=?`).bind(viewer)
         .first<{displayName:string,fullName:string|null,photo:string|null,goal:string|null,unit:string,theme:string}>()
     if (!me) return c.json({error:'Unavailable'},503)
+    const settings = await db.prepare('SELECT visibility FROM athlete_settings WHERE athlete_id=?').bind(viewer)
+        .first<{visibility:string}>()
     const {results:rows} = await db.prepare(`SELECT g.id groupId,g.name,mine.shared,u.athlete_id id,
         u.display_name displayName,u.full_name fullName,u.photo_key photo
         FROM members mine JOIN training_groups g ON g.id=mine.group_id JOIN members m ON m.group_id=g.id
@@ -48,6 +50,7 @@ accountReads.get('/account', async c => {
         blocks:await blocksOf(db,viewer),
         maxHr:await maxHrOf(db,viewer),
         formulas:await formulasOf(db,viewer),
+        visibility:settings?.visibility ?? 'private',
         groups:[...groups.values()],
         admin:c.var.admin,
         ...(c.var.admin ? await roster(db,viewer) : {}),
@@ -60,7 +63,8 @@ async function roster(db:D1Database, viewer:string) {
         db.prepare(`SELECT athlete_id id,display_name displayName,email,joined,full_name fullName,photo_key photo,
             (athlete_id=? OR ${together}) near FROM users u ORDER BY display_name,email`).bind(viewer,viewer),
         db.prepare('SELECT id,name FROM training_groups ORDER BY name,id'),
-        db.prepare('SELECT group_id groupId,owner FROM members'),
+        db.prepare(`SELECT group_id groupId,owner,shared=0 OR visibility='private' quiet FROM members
+            JOIN athlete_settings ON athlete_id=owner`),
     ])
     return {
         people:people.results.map(p => ({
@@ -69,6 +73,7 @@ async function roster(db:D1Database, viewer:string) {
         })),
         allGroups:groups.results.map(g => ({
             id:g.id, name:g.name, members:members.results.filter(m => m.groupId === g.id).map(m => m.owner),
+            quiet:members.results.filter(m => m.groupId === g.id && m.quiet).map(m => m.owner),
         })),
     }
 }
@@ -162,7 +167,11 @@ accountWrites.post('/admin/groups', admin, async c => {
     const body = named.safeParse(c.var.input)
     if (!body.success) return c.json(invalid,400)
     const id = crypto.randomUUID()
-    await c.env.DB.prepare('INSERT INTO training_groups VALUES(?,?)').bind(id,body.data.name).run()
+    // Whoever makes a group is in it. Like everyone else, they share nothing until they choose to.
+    await c.env.DB.batch([
+        c.env.DB.prepare('INSERT INTO training_groups VALUES(?,?)').bind(id,body.data.name),
+        c.env.DB.prepare('INSERT INTO members(group_id,owner) VALUES(?,?)').bind(id,c.var.athleteId),
+    ])
     return c.json({id},201)
 })
 

@@ -1,7 +1,7 @@
 import type { FormEvent } from 'react'
 import type { Account } from './account'
 import type { Block } from './analysis/progress'
-import { shift } from './metrics'
+import { deviceZone, shift, todayIn } from './metrics'
 import type { Run } from './Settings'
 import { formatDay } from './ui'
 
@@ -37,7 +37,7 @@ function BlockForm({block,action,primary,save}:{
     </form>
 }
 
-export function Blocks({account,run,today=new Date().toISOString().slice(0,10)}:{
+export function Blocks({account,run,today=todayIn(deviceZone())}:{
     account:Account,run:Run,today?:string
 }) {
     const {blocks,goal} = account

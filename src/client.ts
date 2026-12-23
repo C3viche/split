@@ -1,14 +1,17 @@
 import { z } from 'zod'
 import { ProgressSchema, type Progress } from './analysis/progress'
 import type { Discipline } from './analysis/sports'
+import { deviceZone } from './metrics'
 import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, RoutePointSchema, SettingsSchema,
     StreamSampleSchema } from './data'
 
 export class SettingsConflict extends Error {}
 
 async function request(path:string, init:RequestInit = {}):Promise<unknown> {
+    // The server works out which day it is where the viewer is. The zone is used for the answer and not stored.
+    const headers = {...init.headers as Record<string,string>,'X-Split-Zone':deviceZone()}
     const res = await fetch('/api/'+path, {
-        ...init, cache:'no-store', credentials:'same-origin', mode:'same-origin', redirect:'error',
+        ...init, headers, cache:'no-store', credentials:'same-origin', mode:'same-origin', redirect:'error',
         // WebKit sends Origin: null on same-origin POSTs under the page's no-referrer policy.
         referrerPolicy: init.method === 'POST' ? 'strict-origin' : 'no-referrer',
     })

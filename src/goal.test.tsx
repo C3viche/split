@@ -20,3 +20,10 @@ it('counts down to a race', () => {
     expect(html).toContain('10 days')
     expect(html).toContain('3:05')
 })
+
+it('shows a race without a weekly distance, a date or a target', () => {
+    const html = view({event:'Spartan',weeklyDistanceM:undefined})
+    expect(html).toContain('Spartan')
+    expect(html).not.toMatch(/Weekly progress|Target|NaN|undefined/)
+    expect(view({event:'Spartan',target:'1:45:00',weeklyDistanceM:undefined})).toContain('Target')
+})
