@@ -2,14 +2,17 @@ import {useEffect,useRef,useState} from 'react'
 import {FileUp,Watch} from 'lucide-react'
 import {z} from 'zod'
 import {loadConnections,update,upload,workout} from './client'
+import {importAll,recordings,summarize,type Outcome} from './importFiles'
 import {formatDay,Modal,sportInfo} from './ui'
 import {Workout} from './Activities'
 import {deviceZone,duration,localDay,type Unit} from './metrics'
 import type {Athlete,NormalizedActivity} from './data'
 
-type Outcome={file:string,label:string,id?:string}
 const labels:Record<string,string>={created:'Imported',updated:'Updated',duplicate:'Already imported',
-    review:'Needs review',rejected:'Check workout format and timing'}
+    review:'Needs review',rejected:'Check workout format and timing',
+    large:'Over 10 MiB',unreadable:'Could not open this ZIP file',
+    invalid:'Check file format, timestamps and time zone',failed:'Could not reach Split. Try this file again'}
+const settled=new Set(['created','updated','duplicate'])
 const states:Record<string,string>={checking:'Checking…',partial:'Some details pending',delayed:'Delayed',
     reconnect:'Reconnect required',ready:'Waiting for first check',current:'Connected',empty:'No workouts found',confirm:'Confirm account'}
 const corosMessages = new Map([
@@ -47,6 +50,7 @@ export function ProviderSections({accounts,action,secret,dismiss}:{
             {link.checked&&<p>Last checked {new Date(link.checked).toLocaleString()}
                 {Date.now()-link.checked>48*3600000?' · No recent sync':''}</p>}
             {link.history&&<p>{reached(link)}</p>}
+            {link.source==='coros'&&link.history&&!link.history.done&&<p>COROS allows 50 recordings a day. To add the rest at once, open COROS Training Hub on a computer, choose Activity List, then Export Data, and pick FIT. Upload the files COROS emails you below. Workouts already in Split are not added twice.</p>}
             {link.source==='coros'&&link.state==='confirm'&&<p>Confirm that you signed in to your own COROS account to start importing.</p>}
             {link.source==='coros'&&link.state!=='reconnect'&&
                 <button disabled={link.state==='checking'} onClick={()=>action(link.state==='confirm'?'coros/confirm':'coros/sync',{id:link.id})}>
@@ -102,6 +106,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
     const [zone,setZone]=useState(deviceZone)
     const [results,setResults]=useState<Outcome[]>([])
     const [selected,setSelected]=useState<NormalizedActivity>()
+    const [progress,setProgress]=useState('')
     const [message,setMessage]=useState(initialMessage??'')
     const files=useRef<HTMLInputElement>(null)
     const [revision,setRevision]=useState(0)
@@ -159,22 +164,21 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
         finally{setBusy(false)}
     }
     async function submit(input:FileList){
-        const list=Array.from(input)
-        if(!list.length||busy)return
-        if(list.length>10){setMessage('Choose up to 10 files at a time.');return}
+        const chosen=Array.from(input)
+        if(!chosen.length||busy)return
         setBusy(true)
         setResults([])
-        for(const [i,file] of list.entries()){
-            setMessage('Importing '+(i+1)+' of '+list.length+'…')
-            try{
-                if(file.size>10*1024*1024)throw Error()
-                const response=await upload(viewer.id,file,zone)
-                setResults(old=>[...old,...response.results.map(r=>({file:file.name,label:labels[r.status],id:r.status==='review'?undefined:r.id}))])
-            }catch{
-                setResults(old=>[...old,{file:file.name,label:file.size>10485760?'Over 10 MiB':'Check file format, timestamps and time zone. Retry after signing in.'}])
-            }
-        }
-        setMessage('Import finished')
+        setProgress('Opening files…')
+        const {entries,skipped,unreadable}=await recordings(chosen)
+        const outcomes:Outcome[]=unreadable.map(file=>({file,status:'unreadable'}))
+        const {stopped}=await importAll(entries,async file=>(await upload(viewer.id,file,zone)).results,(done,added)=>{
+            outcomes.push(...added)
+            setProgress(`Importing ${done} of ${entries.length}…`+(entries.length>10?' Keep this tab open.':''))
+        })
+        // A long import lists only what needs a look.
+        setResults(entries.length>10?outcomes.filter(x=>!settled.has(x.status)):outcomes)
+        setProgress((stopped?'Import stopped because Split could not be reached. Sign in again and choose the same files to continue. So far: ':
+            'Import finished: ')+summarize(outcomes,skipped)+'.')
         setBusy(false)
         changed()
     }
@@ -195,14 +199,15 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
                         secret={secret} dismiss={()=>setSecret(undefined)}/>}
                     <section onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void submit(e.dataTransfer.files)}}>
                         <h3>Upload files</h3>
-                        <label>Time zone at recording<input value={zone} onChange={e=>setZone(e.target.value)}/></label>
-                        <label className="drop">Drop FIT or timed GPX files here · 10 files, 10 MiB each
-                            <input type="file" ref={files} multiple accept=".fit,.gpx" onChange={e=>{
+                        <label>Time zone, for files that do not state one<input value={zone} onChange={e=>setZone(e.target.value)}/></label>
+                        <label className="drop">Drop FIT files, timed GPX files or a ZIP of them here · 10 MiB per recording
+                            <input type="file" ref={files} multiple accept=".fit,.gpx,.zip" onChange={e=>{
                                 if(e.target.files)void submit(e.target.files)
                                 e.target.value=''
                             }}/></label>
-                        {results.map((r,i)=><div className="token" key={i}>{r.file} · {r.label}
-                            {r.id&&<button onClick={()=>workout(viewer.id,r.id!).then(setSelected).catch(()=>setMessage('Workout unavailable'))}>View workout</button>}
+                        <p role="status">{progress}</p>
+                        {results.map((r,i)=><div className="token" key={i}>{r.file} · {labels[r.status]??labels.failed}
+                            {r.id&&r.status!=='review'&&<button onClick={()=>workout(viewer.id,r.id!).then(setSelected).catch(()=>setMessage('Workout unavailable'))}>View workout</button>}
                         </div>)}
                     </section>
                     {accounts?.review.map(({activity,matches})=><section key={activity.id}>
