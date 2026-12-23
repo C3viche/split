@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import { update } from './client'
+import { buildProgress } from './analysis/progress'
+import { loadProgress, loadStreams, update } from './client'
 
 it('starts COROS with an explicit origin-only referrer policy under the dashboard no-referrer policy', async () => {
     const fetch = vi.fn(async () => Response.json({ url: 'https://mcpus.coros.com/oauth2/authorize' }))
@@ -14,6 +15,39 @@ it('starts COROS with an explicit origin-only referrer policy under the dashboar
             referrerPolicy: 'strict-origin',
             headers: expect.objectContaining({ 'X-Split-Viewer': 'eli' }),
         }))
+    } finally {
+        vi.unstubAllGlobals()
+    }
+})
+
+const stub = (body: unknown) => {
+    const fetch = vi.fn(async () => Response.json(body))
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+}
+const asEli = expect.objectContaining({ headers: { 'X-Split-Viewer': 'eli' } })
+
+it('asks for progress with only the choices made', async () => {
+    const progress = buildProgress({athleteId: 'eli', today: '2030-03-04', discipline: 'run', rows: [],
+        health: [], goal: null, blocks: []})
+    const fetch = stub(progress)
+    try {
+        expect(await loadProgress('eli')).toEqual(progress)
+        expect(fetch).toHaveBeenLastCalledWith('/api/progress', asEli)
+        await loadProgress('eli', 'mia', 'club & co', 'ride')
+        expect(fetch).toHaveBeenLastCalledWith('/api/progress?athlete=mia&group=club+%26+co&discipline=ride', asEli)
+    } finally {
+        vi.unstubAllGlobals()
+    }
+})
+
+it('loads the samples of a recording, without its route', async () => {
+    const fetch = stub({streams: [{elapsedSec: 0, hr: 150}], segments: []})
+    try {
+        expect(await loadStreams('eli', 'a/b')).toEqual([{elapsedSec: 0, hr: 150}])
+        expect(fetch).toHaveBeenLastCalledWith('/api/activities/a%2Fb/streams', asEli)
+        await loadStreams('eli', 'id', 'club')
+        expect(fetch).toHaveBeenLastCalledWith('/api/activities/id/streams?group=club', asEli)
     } finally {
         vi.unstubAllGlobals()
     }

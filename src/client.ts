@@ -1,5 +1,8 @@
 import { z } from 'zod'
-import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, SettingsSchema } from './data'
+import { ProgressSchema, type Progress } from './analysis/progress'
+import type { Discipline } from './analysis/sports'
+import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, SettingsSchema, StreamSampleSchema,
+    type StreamSample } from './data'
 
 export class SettingsConflict extends Error {}
 
@@ -47,6 +50,7 @@ export async function upload(viewer:string,file:File,zone:string){
 }
 const accounts=z.object({garmin:z.boolean(),coros:z.boolean(),connections:z.array(z.object({
     source:z.enum(['garmin','coros']),state:z.string(),checked:z.number().nullable(),id:z.string(),health:z.number(),
+    history:z.object({reached:z.iso.date().nullable(),done:z.boolean()}).nullable(),
 }))})
 export async function loadConnections(viewer:string){
     const init={headers:{'X-Split-Viewer':viewer}}
@@ -58,4 +62,13 @@ export async function loadConnections(viewer:string){
 export async function workout(viewer:string,id:string,group?:string){
     return NormalizedActivitySchema.parse(await request('activities/'+encodeURIComponent(id)+
         (group?'?group='+encodeURIComponent(group):''),{headers:{'X-Split-Viewer':viewer}}))
+}
+/** Trends for the viewer, or for a group member who shares whole workouts. */
+export async function loadProgress(viewer:string,athlete?:string,group?:string,discipline?:Discipline):Promise<Progress>{
+    const query=new URLSearchParams(Object.entries({athlete,group,discipline}).flatMap(([k,v])=>v?[[k,v]]:[])).toString()
+    return ProgressSchema.parse(await request('progress'+(query?'?'+query:''),{headers:{'X-Split-Viewer':viewer}}))
+}
+export async function loadStreams(viewer:string,id:string,group?:string):Promise<StreamSample[]>{
+    return z.object({streams:z.array(StreamSampleSchema)}).parse(await request('activities/'+encodeURIComponent(id)+
+        '/streams'+(group?'?group='+encodeURIComponent(group):''),{headers:{'X-Split-Viewer':viewer}})).streams
 }

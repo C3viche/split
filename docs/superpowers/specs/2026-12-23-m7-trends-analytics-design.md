@@ -125,7 +125,7 @@ Load from strength sessions and other sports without HR is unknown, not zero. Ga
 ## Privacy
 
 - Group members with full workout sharing may see workout-derived trends and blocks. "Summary only" members show what they show today, nothing more.
-- Resting HR, HRV, sleep and device VO2max require health sharing, as today. Because load uses resting HR, peers without health access see load computed with the default value.
+- Resting HR, HRV, sleep and device VO2max require health sharing, as today. Load, zones, threshold and LT1 use resting HR, so peers without health access see them computed with the default value.
 - Deleting a workout or account removes its analysis rows.
 
 ## Demo data

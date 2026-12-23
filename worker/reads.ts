@@ -10,7 +10,7 @@ import {readObject,candidates} from './store'
 export const reads=new Hono<ContextEnv>()
 type Member={id:string,name:string,photo:string|null,goal:string|null,visibility:'private'|'summary_only'|'group',routes:number,health:number,radius:number}
 const missing={error:'Not found'}
-async function roster(db:D1Database,viewer:string,group?:string) {
+export async function roster(db:D1Database,viewer:string,group?:string) {
     const {results:groups}=await db.prepare(`SELECT id,name FROM training_groups JOIN members ON id=group_id
         WHERE owner=? ORDER BY members.rowid`).bind(viewer).all<{id:string,name:string}>()
     const selected=group??groups[0]?.id??''

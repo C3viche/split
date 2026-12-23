@@ -7,6 +7,7 @@ import {syncCoros} from './coros'
 import type {Connection} from './sync'
 import { reads } from './reads'
 import { accountReads, accountWrites } from './account'
+import { blockWrites, progressReads } from './progress'
 import { SettingsSchema } from '../src/data'
 import { bounded, maxFile, parseFile } from './files'
 import { resolveMatch,save } from './store'
@@ -28,13 +29,16 @@ export async function digest(secret:string) {
 
 api.route('/',reads)
 api.route('/',accountReads)
+api.route('/',progressReads)
 
 api.get('/coros/callback',callback)
 api.get('/connections',async c=>{
     const {results}=await c.env.DB.prepare(`SELECT id,source,
-        CASE WHEN state LIKE 'delayed:%' THEN 'delayed' ELSE state END AS state,checked,health
-        FROM connections WHERE owner=?`).bind(c.var.athleteId).all()
-    return c.json({coros:enabled(c.env),garmin:c.env.GARMIN_ENABLED==='1',connections:results})
+        CASE WHEN state LIKE 'delayed:%' THEN 'delayed' ELSE state END AS state,checked,health,
+        history.connection AS tracked,reached,done
+        FROM connections LEFT JOIN history ON history.connection=connections.id WHERE owner=?`).bind(c.var.athleteId).all()
+    const links=results.map(({tracked,reached,done,...link})=>({...link,history:tracked?{reached,done:!!done}:null}))
+    return c.json({coros:enabled(c.env),garmin:c.env.GARMIN_ENABLED==='1',connections:links})
 })
 
 api.get('/settings',async c=>{
@@ -78,6 +82,7 @@ api.use('*',async(c,next)=>{
     await next()
 })
 api.route('/',accountWrites)
+api.route('/',blockWrites)
 
 function event(actor:string,action:typeof audit.$inferInsert.action) {
     return {actor,action,timestamp:Date.now()}
