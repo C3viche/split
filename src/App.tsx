@@ -1,10 +1,11 @@
-import { useState } from 'react'
-import { Check, ChevronDown, Moon, Search, Sun, Users } from 'lucide-react'
-import type { Athlete, DashboardData, Goal, Group, NormalizedActivity } from './data'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Check, ChevronDown, Search, Settings as Gear, Users } from 'lucide-react'
+import type { Athlete, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
+import { update } from './client'
+import { parseTab, Settings, type Tab } from './Settings'
 import { distance, duration, localDay, monday, pace, series, shift, summarize, type Unit } from './metrics'
 import { Avatar, color, formatDay, gain, lengthText, Modal, Segments, sportInfo } from './ui'
 import { Connections } from './Connections'
-import { Privacy } from './Privacy'
 import { Activities } from './Activities'
 import { Comparison, type ChartSettings } from './Chart'
 
@@ -119,15 +120,48 @@ function SummaryTable({ rows, today, unit }: { rows: Week[], today: string, unit
     </section>
 }
 
-export function Dashboard({name,data,today,demo,chooseGroup}: {chooseGroup?:(id:string)=>void,demo: boolean, name: string, data: DashboardData, today: string}) {
+const darkQuery = '(prefers-color-scheme: dark)'
+function watchScheme(changed: () => void) {
+    const media = matchMedia(darkQuery)
+    media.addEventListener('change',changed)
+    return () => media.removeEventListener('change',changed)
+}
+
+/** The open settings tab lives in the address, so reload and Back keep their meaning. */
+function useSettingsTab() {
+    const read = () => typeof location === 'undefined' ? null : parseTab(location.hash)
+    const [tab,setTab] = useState<Tab|null>(read)
+    useEffect(() => {
+        const changed = () => setTab(parseTab(location.hash))
+        window.addEventListener('popstate',changed)
+        window.addEventListener('hashchange',changed)
+        return () => {
+            window.removeEventListener('popstate',changed)
+            window.removeEventListener('hashchange',changed)
+        }
+    },[])
+    function open(next: Tab|null) {
+        history.pushState(null,'',next ? '#settings/' + next : location.pathname)
+        setTab(next)
+        window.scrollTo(0,0)
+    }
+    return [tab,open] as const
+}
+
+export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {chooseGroup?:(id:string)=>void,demo: boolean, name: string, data: DashboardData, today: string, preferences?: Preferences}) {
     const groups = data.groups.filter(group => group.athleteIds.includes(data.viewerId))
     const [groupId, setGroupId] = useState(groups[0]?.id)
     const [personal, setPersonal] = useState(!groups.length)
-    const [unit, setUnit] = useState<Unit>('km')
-    const [privacy,setPrivacy] = useState(false)
-    const [dark, setDark] = useState(false)
+    const [chosen, setChosen] = useState<Preferences>()
+    const { unit, theme } = chosen ?? preferences ?? { unit: 'km' as const, theme: 'system' as const }
+    const systemDark = useSyncExternalStore(watchScheme, () => matchMedia(darkQuery).matches, () => false)
+    const dark = theme === 'dark' || (theme === 'system' && systemDark)
+    const [tab, openTab] = useSettingsTab()
     const [chart, setChart] = useState<ChartSettings>({days:14, metric:'distance', mode:'weekly'})
-    const group = groups.find(group => group.id === groupId)
+    // A group can be deleted or left while the page is open.
+    const group = groups.find(group => group.id === groupId) ?? groups[0]
+    const currentId = personal ? undefined : group?.id
+    useEffect(() => { if (currentId) chooseGroup?.(currentId) }, [currentId, chooseGroup])
     const ids = personal ? [data.viewerId] : group?.athleteIds ?? []
     const athletes = data.athletes.filter(person => ids.includes(person.id))
     const items = data.activities.filter(item => ids.includes(item.athleteId) && localDay(item) <= today)
@@ -137,7 +171,11 @@ export function Dashboard({name,data,today,demo,chooseGroup}: {chooseGroup?:(id:
     const detailed = weeks.filter(w => !w.summaryOnly).map(w => w.person)
     const viewer = data.athletes.find(person => person.id === data.viewerId)!
     // Drop open details and chart filters when a peer withdraws access.
-    const scope = JSON.stringify([personal, groupId, detailed.map(person => person.id)])
+    const scope = JSON.stringify([personal, group?.id, detailed.map(person => person.id)])
+    function selectUnit(next: Unit) {
+        setChosen({ unit: next, theme })
+        if (!demo) void update(data.viewerId, 'preferences', { unit: next, theme }).catch(() => {})
+    }
     return <div className="dashboard" data-theme={dark ? 'dark' : 'light'}>
         <header>
             <nav className="between wrap" aria-label="Training views">
@@ -148,19 +186,20 @@ export function Dashboard({name,data,today,demo,chooseGroup}: {chooseGroup?:(id:
                         </svg>{name}
                     </div>
                     <GroupPicker groups={groups} current={personal ? undefined : group}
-                        choose={id => { setGroupId(id); setPersonal(false); chooseGroup?.(id) }}/>
+                        choose={id => { setGroupId(id); setPersonal(false); if (tab) openTab(null) }}/>
                 </div>
                 <div className="flex items-center gap-3 preferences">
-                    <Segments label="Distance units" options={[[ 'km','km'],['mi','mi']] as const} selected={unit} select={setUnit}/>
-                    <button className="icon" aria-label={dark ? 'Light theme' : 'Dark theme'} onClick={() => setDark(!dark)}>
-                        {dark ? <Sun size={19}/> : <Moon size={19}/>}
+                    <Segments label="Distance units" options={[[ 'km','km'],['mi','mi']] as const} selected={unit} select={selectUnit}/>
+                    <button className="icon" aria-label="Settings" aria-pressed={!!tab} onClick={() => openTab(tab ? null : 'profile')}>
+                        <Gear size={19}/>
                     </button>
-                    <button className="personal" aria-label="My training" aria-pressed={personal}
-                        onClick={() => setPersonal(!personal || !group)}><Avatar person={viewer}/><span>My training</span></button>
+                    <button className="personal" aria-label="My training" aria-pressed={personal && !tab}
+                        onClick={() => { setPersonal(!!tab || !personal || !group); if (tab) openTab(null) }}><Avatar person={viewer}/><span>My training</span></button>
                 </div>
             </nav>
         </header>
-        <main className="wrap">
+        {tab ? <Settings viewer={viewer} tab={tab} select={openTab} close={() => openTab(null)}
+            unit={unit} saved={setChosen}/> : <main className="wrap">
             <div className="between page-title">
                 <div className="flex items-center gap-3">
                     <h1>{personal ? 'My training' : 'Training overview'}</h1>
@@ -170,10 +209,12 @@ export function Dashboard({name,data,today,demo,chooseGroup}: {chooseGroup?:(id:
             </div>
             <div className="between privacy-link">
                 <small>{viewer.name} · UTC</small>
-                <button onClick={()=>setPrivacy(true)}>Privacy settings</button>
+                <button onClick={()=>openTab('privacy')}>Privacy settings</button>
             </div>
+            {!demo && viewer.name === 'Athlete' && <p className="profile-prompt">
+                Your friends see you as “Athlete”. <button onClick={()=>openTab('profile')}>Set up your profile</button>
+            </p>}
             {!demo&&<Connections viewer={viewer} unit={unit} first={!data.activities.some(a=>a.athleteId===viewer.id)}/>}
-            {privacy && <Privacy viewer={viewer.id} close={()=>setPrivacy(false)}/>}
             {athletes.length ? <>
                 <section aria-label="Race and weekly goals" className="races">
                     {weeks.map(row => <Race key={row.person.id} row={row} today={today} unit={unit}/>)}
@@ -185,6 +226,6 @@ export function Dashboard({name,data,today,demo,chooseGroup}: {chooseGroup?:(id:
                     items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
             </> : <div className="empty">No athletes in this view.</div>}
             <footer>Last 28 days</footer>
-        </main>
+        </main>}
     </div>
 }

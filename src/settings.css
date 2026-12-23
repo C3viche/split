@@ -1,0 +1,59 @@
+.avatar.photo { object-fit: cover; background: var(--soft) }
+.icon[aria-pressed=true] { background: var(--tint); color: var(--accent) }
+.profile-prompt { margin: 0 0 16px; padding: 12px 16px; background: var(--tint); border-radius: 10px; font-size: .9rem }
+.profile-prompt button { color: var(--accent); font-weight: 650; text-decoration: underline }
+
+.settings { padding-bottom: 56px }
+.settings .back { display: inline-flex; gap: 6px; align-items: center; margin: 24px 0 8px; color: var(--accent); font-weight: 600; font-size: .9rem }
+.settings h1:focus { outline: none }
+.settings-layout { display: grid; grid-template-columns: 200px minmax(0,560px); gap: 48px; margin-top: 24px; align-items: start }
+.settings-tabs { display: grid; gap: 2px }
+.settings-tabs button { text-align: left; padding: 9px 12px; border-radius: 8px; color: var(--muted); font-weight: 570; white-space: nowrap }
+.settings-tabs button:hover { background: var(--soft); color: var(--ink) }
+.settings-tabs button[aria-current=page] { background: var(--tint); color: var(--accent) }
+.settings-panel { min-width: 0; overflow-wrap: anywhere; font-size: .94rem }
+.settings-panel fieldset { min-width: 0 }
+.settings-panel [role=status]:not(:empty) { margin: 12px 0; font-weight: 600; color: var(--accent) }
+.settings-panel h2 + [role=status] + * { margin-top: 16px }
+.settings-panel h3 { font-weight: 650; font-size: 1.08rem; margin: 20px 0 10px }
+.settings-panel small { display: block; color: var(--muted); margin: 6px 0 }
+.settings-panel p:not(:empty) { margin-bottom: 10px }
+.settings-panel section { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 4px }
+.settings-panel label { display: block; margin-top: 16px; font-weight: 600 }
+.settings-panel legend { font-weight: 650; margin-top: 24px }
+.settings-panel input:not([type=checkbox]):not([type=file]), .settings-panel select {
+    display: block; width: 100%; margin-top: 6px; padding: 10px; font-size: 1rem; font-weight: 400;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink);
+}
+.settings-panel input[type=checkbox] { accent-color: var(--mark); margin-right: 8px }
+.settings-panel label.row { font-weight: 500 }
+.settings-panel button:not(.segments button), .settings-panel .button {
+    display: inline-block; margin: 12px 8px 0 0; padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; cursor: pointer;
+}
+.settings-panel button:disabled { opacity: .6 }
+.settings-panel button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface) }
+.settings-panel .danger { color: #b02930 }
+[data-theme=dark] .settings-panel .danger { color: #ff9797 }
+.settings-panel .button:focus-within { outline: 3px solid var(--athlete-3); outline-offset: 3px }
+.settings-panel .picture { display: flex; gap: 20px; align-items: flex-start }
+.settings-panel .picture > .avatar { width: 96px; font-size: 2.2rem }
+.settings-panel .picture label.button { margin-top: 0 }
+.settings-panel form.inline { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap }
+.settings-panel form.inline label { flex: 1 1 200px }
+.settings-panel form.inline button { margin: 0; min-height: 44px }
+.people li { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.people li > div { flex: 1; min-width: 0 }
+.people b { display: block; font-weight: 600 }
+.people small { margin: 0 }
+.settings-panel .people button { margin: 0 }
+.settings .connect-link { margin: 12px 0 0 }
+.settings .connect-link button { margin-top: 0 }
+.settings-panel .privacy label { font-weight: 600 }
+.settings-panel .sign-out { margin-top: 24px }
+
+@media (max-width: 720px) {
+    .settings-layout { grid-template-columns: minmax(0,1fr); gap: 16px }
+    .settings-tabs { display: flex; flex-wrap: wrap; gap: 4px }
+    .settings-tabs button { padding: 7px 11px; font-size: .86rem; border: 1px solid var(--line); border-radius: 20px }
+    .settings-panel .picture > .avatar { width: 72px; font-size: 1.7rem }
+}

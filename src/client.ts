@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { NormalizedActivitySchema, DashboardDataSchema, SettingsSchema } from './data'
+import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, SettingsSchema } from './data'
 
 export class SettingsConflict extends Error {}
 
@@ -14,7 +14,8 @@ async function request(path:string, init:RequestInit = {}):Promise<unknown> {
     return res.json()
 }
 
-export const snapshot = z.object({data:DashboardDataSchema, demo:z.boolean(), today:z.iso.date()})
+export const snapshot = z.object({data:DashboardDataSchema, demo:z.boolean(), today:z.iso.date(),
+    preferences:PreferencesSchema.optional()})
 export const loadDashboard = async (group?:string) => snapshot.parse(await request('dashboard'+(group?'?group='+encodeURIComponent(group):'')))
 
 const token = z.object({
