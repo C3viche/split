@@ -19,3 +19,17 @@ After deployment, sign in and visit `/api/health` to verify the deployed SHA and
 For a rollback, confirm the account with `npx wrangler whoami`. Run `npx wrangler deployments list --env production` and select a known protected revision compatible with the database. Use `npx wrangler rollback VERSION_ID --env production` and repeat all access checks. If none exists, block traffic and repair the deployment. Do not restore public M2 while relying on M3 authorization.
 
 For a custom domain, first configure the dashboard and narrow ingest exception for the new hostname using the same Access application and AUD. Have a trusted operator provision the route with the [necessary permissions](https://developers.cloudflare.com/workers/authorization/workers/). Check the DNS and TLS settings, verify Access on each route, and disable unused hostnames. Reassess the deployment token scope before changing managed routes.
+
+## Profiles, groups and settings
+
+`migrations/0005_profiles.sql` adds profile columns, a per-group sharing switch and two cleanup triggers. Apply it **before** merging, because merging deploys the dashboard and runs no migrations. The previously deployed Worker keeps working after the migration. The new Worker does not work without it.
+
+1. With the database operator's credentials, list the pending migrations and confirm that only `0005_profiles.sql` is pending: `npx wrangler d1 migrations list DB --env production --remote`, using the production database ID in the configuration as in [Access and D1 setup](ACCESS_SETUP.md).
+2. Apply it with `npx wrangler d1 migrations apply DB --env production --remote`.
+3. Merge to main, then check `/api/health` and sign in.
+
+Existing memberships keep sharing and existing goals move to the member. Every later membership, including one added by `scripts/group.mjs`, shares nothing until that member turns it on under Settings → Privacy.
+
+Inviting from Settings → Manage members creates the Split profile only. Add the address to the Access policy by hand. After removing someone or cancelling an invitation, remove the address there too.
+
+Profile pictures live in the same private R2 bucket as workout detail. Replaced, removed and deleted-account pictures are queued in `cleanup` and removed by the scheduled run.
