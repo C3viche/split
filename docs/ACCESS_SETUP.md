@@ -6,7 +6,7 @@ Complete this before merging M3. The currently deployed M2 Worker serves public 
 
 1. Open Cloudflare → Zero Trust. On first use, complete organization setup and record your team domain. Under **Integrations → Identity providers**, choose **Add new identity provider → One-time PIN** and save. [Email PIN setup](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
 2. Under **Access controls → Applications**, choose **Create new application → Self-hosted and private**. Name it **Split dashboard** and choose a short session such as 8 hours. Add the public hostname `split-dashboard.cembleto.workers.dev`, leaving the path empty. If an existing application already covers exactly this hostname, edit it and review all its policies instead of adding a duplicate.
-3. Select **One-time PIN** as the only login method. Disable accepting every identity provider. Add an **Allow** policy named **Invited athletes**. Choose **Include → Emails** and enter each exact invited address. Remove other policies that grant access. Avoid domain-wide rules, Everyone, and broad Bypass policies. Enable the HTTP-only application cookie and leave CORS preflight bypass off. Save the application.
+3. Select **One-time PIN**, and **Google** once it is set up as below, as the only login methods. Disable accepting every identity provider. Add an **Allow** policy named **Invited athletes**. Choose **Include → Emails** and enter each exact invited address. Remove other policies that grant access. Avoid domain-wide rules, Everyone, and broad Bypass policies. Enable the HTTP-only application cookie and leave CORS preflight bypass off. Save the application.
 4. Open that application → **Edit → Additional settings**. Copy **Application Audience (AUD) Tag**. Use the organization issuer in the form `https://TEAM.cloudflareaccess.com` without a trailing slash. The Worker validates RS256 against the team's rotating keys, issuer, audience, expiration and identity, then looks up the email in D1. [JWT verification](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
 5. Check all hostnames under **Workers & Pages → split-dashboard → Settings → Domains & Routes**. Remove unintended routes or cover them with the same Access application. Disable unused preview and version URLs. M3 disables CI preview publishing. Review any older previews separately. Hostname and path rules take precedence over broader Worker rules. [Worker Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
 
@@ -70,3 +70,22 @@ Enter the same email at the prompt. The script checks that GitHub's production d
 `npm run dev` applies the local migration, seeds synthetic accounts and runs the local-only entry point over loopback HTTP. Override DEV_EMAIL in ignored `.dev.vars` with one of the four fictional IDs followed by `@example.org`, then restart. Never tunnel this server. Local seeding restores a deleted demo membership on restart. Production imports only `worker/index.ts` and has no local identity switch.
 
 If an authentication check fails, keep Access on and stop rollout. Fix the policy, bindings or membership first. Restore only a known protected Worker revision. Rolling back to M2 would remove in-app verification and bearer enforcement. A Worker rollback does not roll back a D1 migration. Preserve minimal audit entries under the operator's retention policy. Disconnect deletes importer credentials. Delete removes the D1 membership, settings and tokens while retaining pseudonymous audit events. Access policies, provider accounts and database backups require separate administrative handling.
+
+## Signing in less often
+
+1. Under **Access controls → Access settings**, set the global session duration to one month. It decides how often someone signs in again.
+2. Keep the application's session duration at 24 hours. When it ends, Access checks the person against the policy again without asking them to sign in, so a removed address stops working within a day. [Session management](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)
+
+## Signing in with Google
+
+1. In Google Cloud Console, create a project and configure the consent screen with the **External** audience. Create an OAuth client of the type **Web application**. Its origin is `https://TEAM.cloudflareaccess.com`, and its redirect URI is `https://TEAM.cloudflareaccess.com/cdn-cgi/access/callback`.
+2. In Zero Trust, choose **Integrations → Identity providers → Add new identity provider → Google**. Enter the client ID and secret there, save, and run its test. [Google setup](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/)
+3. Allow Google in the Split application beside One-time PIN. Try it with one member first.
+
+Split knows a member by their email address, so the Google address has to be the invited one. Anyone else keeps using the emailed code.
+
+## Removing someone
+
+1. Take them out of the group in Split. This hides everyone's training from them at once.
+2. Remove their address from the **Invited athletes** policy.
+3. Under **Team & Resources → Users**, revoke their sessions. Until then an open session can last up to a day.
