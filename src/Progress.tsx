@@ -4,6 +4,7 @@ import { profiles, type Discipline } from './analysis/sports'
 import { loadProgress } from './client'
 import type { Athlete } from './data'
 import { GroupSection, type Member } from './Group'
+import { MemberGoals } from './Goals'
 import type { Unit } from './metrics'
 import { compareLimit, toggleSlot, usePeers } from './peers'
 import { ProgressCards, type Peer } from './progressCards'
@@ -153,6 +154,8 @@ export function Progress({viewer, group, athletes, unit, demo, loader}: {
                                 : progress.hidden.length ? `No trends from ${firstName} to show yet.`
                                     : `${firstName} has no workouts yet.`}
                         </p>}
+                        {!own && !demo && <MemberGoals viewer={viewer} athlete={athleteId} name={firstName ?? 'This athlete'}
+                            group={group} unit={unit} today={progress.today}/>}
                         <ProgressCards key={athleteId + sport} progress={progress} unit={unit} own={own}
                             name={athlete?.name ?? 'This athlete'} range={range} blocksOn={blocksOn} toggleBlocks={toggleBlocks}
                             peers={peers} group={own && <GroupSection members={members} unit={unit} slots={slots}

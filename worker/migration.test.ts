@@ -55,6 +55,20 @@ it('adds a formula set that starts unset, and is only ever one of the two', () =
     expect(() => db.exec("UPDATE users SET formulas='other'")).toThrow(/CHECK/)
 })
 
+it('adds goals that belong to one member or one group, and leaves everything else as it was', () => {
+    const db = upgraded()
+    for (const file of ['0006_trends', '0007_miles', '0008_sharing_categories', '0009_max_hr', '0010_formulas']) db.exec(read('migrations/' + file + '.sql'))
+    const before = db.prepare('SELECT * FROM users').all()
+    db.exec(read('migrations/0011_targets.sql'))
+    expect(db.prepare('SELECT * FROM users').all()).toEqual(before)
+    // As the deployed Worker saves the race.
+    db.exec(`UPDATE users SET goal='{"event":"Race"}' WHERE athlete_id='eli'`)
+    db.exec(`INSERT INTO targets(id,owner,data,created) VALUES('a','mia','{}',0);
+        INSERT INTO targets(id,group_id,mode,data,created) VALUES('b','club','together','{}',0)`)
+    for (const values of ["NULL,NULL,NULL", "'mia','club','together'", "NULL,'club',NULL", "'mia',NULL,'together'", "NULL,'club','other'"])
+        expect(() => db.exec(`INSERT INTO targets(id,owner,group_id,mode,data,created) VALUES('c',${values},'{}',0)`)).toThrow(/CHECK/)
+})
+
 /** Production as it is, with members in each state of health import and sharing, then the unreleased migrations. */
 function categorised(history = false) {
     const db = upgraded()

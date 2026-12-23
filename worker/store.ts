@@ -35,6 +35,11 @@ export function analysisUpsert(db:D1Database,id:string,key:string,sport:Sport,tr
         ON CONFLICT(activity) DO UPDATE SET version=excluded.version,data=excluded.data,route=excluded.route`)
         .bind(id,result.version,JSON.stringify(result),route?JSON.stringify(route):null,key)
 }
+/** Leaves a result as it is, and counts it as current. For a recording that can no longer be read. */
+export function keepAnalysis(db:D1Database,id:string,key:string,version:number){
+    return db.prepare(`UPDATE analysis SET version=?3 WHERE activity=?1
+        AND EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?2)`).bind(id,key,version)
+}
 /**
  * Stores a corrected copy of a workout's recording. Nothing is written if the workout has
  * changed since it was read. The owner's version rises, so a save that read the old row

@@ -8,6 +8,7 @@ import { Avatar, color, formatDay, gain, lengthText, Modal, sportInfo, unnamed }
 import { Connections } from './Connections'
 import { Activities } from './Activities'
 import { Comparison, type ChartSettings } from './Chart'
+import { Goals } from './Goals'
 import { Progress } from './Progress'
 import { SharingPrompt } from './Sharing'
 
@@ -287,6 +288,7 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                     {group.quiet === 1 ? '1 member is' : group.quiet + ' members are'} not sharing with {group.name} yet.
                     <button className="text-btn" onClick={()=>open('groups')}>See members</button>
                 </p>}
+                {!demo && <Goals viewer={viewer.id} unit={unit} today={today}/>}
                 <Comparison key={scope} athletes={charted} items={items} volume={data.volume} today={today}
                     unit={unit} settings={chart} update={setChart}/>
                 {uncharted.length > 0 && <p className="subnote">Not charted: {new Intl.ListFormat('en-US').format(uncharted)} {

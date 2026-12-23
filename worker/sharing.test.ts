@@ -53,6 +53,9 @@ beforeAll(async () => {
             JSON.stringify({athleteId:'mia',date:ago(i),restingHr:44,hrvMs:93,sleepSec:27123,vo2Max:61.7}))),
         DB.prepare("UPDATE users SET goal=? WHERE athlete_id='mia'").bind(JSON.stringify(goal)),
         DB.prepare("INSERT INTO blocks VALUES('b','mia','Secret base',?,?)").bind(ago(60), ago(1)),
+        ...[{kind:'habit',measure:'runs',amount:1,weeks:2,start:ago(40),name:'Secret habit'},
+            {kind:'speed',distanceM:1000,seconds:240,start:ago(40),end:ago(-9)}].map((target,i) => DB.prepare(`INSERT INTO
+            targets(id,owner,data,created) VALUES(?,'mia',?,0)`).bind('t'+i, JSON.stringify(target))),
         DB.prepare("INSERT INTO health_records VALUES('mia','garmin',?,'sleep',?)")
             .bind(today, JSON.stringify({calendarDate:today, note:'Secret night'})),
     ])
@@ -93,6 +96,7 @@ async function crawl() {
         expect((await get('activities/'+id+'/similar')).status).toBe(404)
     }
     paths(await read('progress?athlete=mia') ?? null, 'progress', seen)
+    paths((await read('targets?athlete=mia'))?.targets ?? null, 'targets', seen)
     return {seen:[...seen].sort(), text}
 }
 
@@ -123,6 +127,11 @@ function expected(ticked:ReadonlySet<Category>, {routes=false, confirmed=true, h
     if (has('goal')) out.push(...under(['dashboard.goals[]'], ['athleteId','event','date','target','raceDistanceM','weeklyDistanceM']))
     if (trend('goal')) out.push(...under(['progress.goal'], ['event','date','target','raceDistanceM','weeklyDistanceM','targetSec']),
         ...under(['progress.blocks[]'], ['id','name','start','end']))
+    if (trend('goal')) out.push('targets[].id', ...under(['targets[].target'],
+        ['kind','measure','amount','weeks','start','name','distanceM','seconds','end']))
+    // How far along a goal is tells when they ran.
+    if (trend('goal') && has('workouts')) out.push(...under(['targets[]'], ['current','week','streak']),
+        ...under(['targets[].reached'], ['day','value','marked']))
     const daily: [Category,string[]][] = [['restingHr',['restingHr']],['hrvSleep',['hrvMs','sleepSec']],['vo2max',['vo2Max']]]
     const shared = daily.filter(([c]) => has(c)).flatMap(([,fields]) => fields)
     // Before choosing, daily readings follow the old health switch.
@@ -336,7 +345,7 @@ describe('sharing categories', () => {
         const routes = [...new Set(api.routes.filter(r => r.method === 'GET').map(r => r.path))].sort()
         expect(routes).toEqual([
             // Another member's data, crawled above.
-            '/activities', '/activities/:id/:part?', '/dashboard', '/progress',
+            '/activities', '/activities/:id/:part?', '/dashboard', '/progress', '/targets',
             // The viewer's own, refusing anyone else.
             '/activities/:id/similar',
             // The viewer's own, and nothing of another member beyond their name and picture.

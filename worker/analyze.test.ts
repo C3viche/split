@@ -23,7 +23,7 @@ afterEach(async()=>{ await DB.prepare('DELETE FROM activities').run() })
 
 it('analyses a recording when it is saved, once',async()=>{
     const [{id}]=await save(env,'mia','garmin',[{...run,streams}])
-    expect(await rows()).toMatchObject([{activity:id,version:1,data:{best:{600:3},missing:[]}}])
+    expect(await rows()).toMatchObject([{activity:id,version:2,data:{best:{600:3},missing:[]}}])
     expect((await save(env,'mia','garmin',[{...run,streams}]))[0].status).toBe('duplicate')
     await save(env,'mia','coros',[{...run,streams:streams.slice(0,100)}])
     await save(env,'mia','garmin',[{...run,streams:streams.map(x=>({...x,speedMps:4}))}])
@@ -62,11 +62,44 @@ it('backfills stored recordings, and again after the analysis changes',async()=>
     await save(env,'mia','garmin',[{...run,streams}])
     await forget()
     expect(await backfill(env)).toBe(1)
-    expect(await rows()).toMatchObject([{version:1,data:{best:{600:3}}}])
+    expect(await rows()).toMatchObject([{version:2,data:{best:{600:3}}}])
     expect(await backfill(env)).toBe(0)
     await DB.prepare("UPDATE analysis SET version=0,data='{}'").run()
     expect(await backfill(env)).toBe(1)
-    expect(await rows()).toMatchObject([{version:1,data:{best:{600:3}}}])
+    expect(await rows()).toMatchObject([{version:2,data:{best:{600:3}}}])
+})
+
+it('reads version 1 results again and keeps cadence as it is',async()=>{
+    const low=streams.map(x=>({...x,cadence:100}))
+    const [{id}]=await save(env,'mia','garmin',[{...run,avgCadence:100,streams:low}])
+    await DB.prepare("UPDATE analysis SET version=1,data=json_remove(data,'$.bestTimes')").run()
+    expect(await backfill(env)).toBe(1)
+    expect(await rows()).toMatchObject([{version:2,data:{bestTimes:{400:133.4}}}])
+    const summary=await DB.prepare('SELECT summary FROM activities WHERE id=?').bind(id).first<string>('summary')
+    expect(JSON.parse(summary!)).toMatchObject({avgCadence:100})
+    expect((await readObject(STREAMS,await key(id!))).streams[5].cadence).toBe(100)
+})
+
+it('keeps an older result when its recording can no longer be read',async()=>{
+    const [{id}]=await save(env,'mia','garmin',[{...run,streams}])
+    await DB.prepare('UPDATE analysis SET version=1').run()
+    await STREAMS.delete(await key(id!))
+    expect(await backfill(env)).toBe(1)
+    expect(await rows()).toMatchObject([{version:2,data:{best:{600:3},missing:[]}}])
+    expect(await backfill(env)).toBe(0)
+})
+
+it('reads runs again before other sports, and new recordings before either',async()=>{
+    const [old]=await save(env,'mia','garmin',[{...run,streams}])
+    await save(env,'mia','garmin',[{...run,upstream:'ride',sport:'cycling',startTimeUtc:'2026-12-20T12:00:00Z',streams}])
+    await DB.prepare('UPDATE analysis SET version=1').run()
+    const [fresh]=await save(env,'mia','garmin',[{...run,upstream:'new',startTimeUtc:'2026-12-01T12:00:00Z',streams}])
+    await DB.prepare('DELETE FROM analysis WHERE activity=?').bind(fresh.id).run()
+    const current=async()=>(await rows()).filter(x=>x.version===2).map(x=>x.activity)
+    await backfill(env,1)
+    expect(await current()).toEqual([fresh.id])
+    await backfill(env,1)
+    expect((await current()).sort()).toEqual([fresh.id,old.id].sort())
 })
 
 it('backfills the newest recordings first, within the limit',async()=>{

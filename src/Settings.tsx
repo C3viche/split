@@ -7,8 +7,9 @@ import { SettingsConflict, update } from './client'
 import { Connections } from './Connections'
 import type { Athlete, Preferences } from './data'
 import { Formulas } from './Formulas'
+import { Goals } from './Goals'
 import { MaxHr } from './MaxHr'
-import { distance, type Unit } from './metrics'
+import { deviceZone, distance, todayIn, type Unit } from './metrics'
 import { Privacy } from './Privacy'
 import { Avatar, Segments, unnamed } from './ui'
 import './settings.css'
@@ -353,6 +354,8 @@ export function Settings({viewer,tab,select,close,unit,saved}:{
                         account={account} run={run} viewer={viewer.id}/>}
                     {current === 'goals' && <>
                         <GoalPanel account={account} run={run}/>
+                        <Goals viewer={viewer.id} unit={account.preferences.unit} today={todayIn(deviceZone())}
+                            title="Other goals"/>
                         <MaxHr account={account} run={run}/>
                         <Formulas account={account} run={run}/>
                         <Blocks account={account} run={run}/>

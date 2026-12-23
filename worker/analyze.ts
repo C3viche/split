@@ -1,7 +1,8 @@
 import {disciplineOf} from '../src/analysis/sports'
 import {analysisVersion} from '../src/analysis/workout'
-import type {Sport} from '../src/data'
-import {analysisUpsert,parseObject,replaceRecording,type StorageEnv} from './store'
+import {SportSchema,type Sport} from '../src/data'
+import {isRun} from '../src/metrics'
+import {analysisUpsert,keepAnalysis,parseObject,replaceRecording,type StorageEnv} from './store'
 
 type Stored={id:string,sport:Sport,key:string,summary:string,version:number|null}
 type Recording=ReturnType<typeof parseObject>
@@ -23,12 +24,13 @@ async function doubleCadence(env:Required<StorageEnv>,{id,sport,key,summary}:Sto
     return true
 }
 
-/** Analyses stored recordings that have no current result, newest first. */
+/** Analyses stored recordings that have no current result: those with none at all, then runs, then the rest. Newest first. */
 export async function backfill({DB,STREAMS}:StorageEnv,limit=10):Promise<number>{
     if(!STREAMS)return 0
     const {results}=await DB.prepare(`SELECT a.id,a.sport,a.object_key key,a.summary,n.version FROM activities a
         LEFT JOIN analysis n ON n.activity=a.id WHERE a.object_key IS NOT NULL AND (n.version IS NULL OR n.version<?)
-        ORDER BY a.start DESC LIMIT ?`).bind(analysisVersion,limit).all<Stored>()
+        ORDER BY n.version IS NOT NULL,a.sport NOT IN (SELECT value FROM json_each(?)),a.start DESC LIMIT ?`)
+        .bind(analysisVersion,JSON.stringify(SportSchema.options.filter(isRun)),limit).all<Stored>()
     let count=0
     for(const row of results){
         const {id,sport,key,summary,version}=row
@@ -42,7 +44,8 @@ export async function backfill({DB,STREAMS}:StorageEnv,limit=10):Promise<number>
                 count++
                 continue
             }
-            const written=await analysisUpsert(DB,id,key,sport,JSON.parse(summary).treadmill,
+            // What was worked out while it could still be read is worth more than a blank result.
+            const written=!recording&&version!==null?await keepAnalysis(DB,id,key,analysisVersion).run():await analysisUpsert(DB,id,key,sport,JSON.parse(summary).treadmill,
                 recording??{segments:[],streams:[]}).run()
             count+=written.meta.changes
         }catch{
