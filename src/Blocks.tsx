@@ -9,11 +9,13 @@ import { formatDay } from './ui'
 const limit = 50
 const offerWeeks = 16
 
-/** The build-up to the goal race, offered until some block ends on race day. */
-export function offeredBlock(goal:Account['goal'],blocks:Block[]):Omit<Block,'id'>|undefined {
+/** The build-up to the goal race, offered until race day passes, unless a block already covers some of it. */
+export function offeredBlock(goal:Account['goal'],blocks:Block[],today:string):Omit<Block,'id'>|undefined {
     const end = goal?.date
-    if (!end || blocks.some(block => block.end === end)) return undefined
-    return {name:(goal.event ?? 'Race build-up').slice(0,40).trim(),start:shift(end,1-offerWeeks*7),end}
+    if (!end || end < today) return undefined
+    const start = shift(end,1-offerWeeks*7)
+    if (blocks.some(block => block.start <= end && block.end >= start)) return undefined
+    return {name:(goal.event ?? 'Race build-up').slice(0,40).trim(),start,end}
 }
 
 const date = (day:string) => formatDay(day,{month:'short',day:'numeric',year:'numeric'})
@@ -35,10 +37,12 @@ function BlockForm({block,action,primary,save}:{
     </form>
 }
 
-export function Blocks({account,run}:{account:Account,run:Run}) {
+export function Blocks({account,run,today=new Date().toISOString().slice(0,10)}:{
+    account:Account,run:Run,today?:string
+}) {
     const {blocks,goal} = account
     const full = blocks.length >= limit
-    const offer = full ? undefined : offeredBlock(goal,blocks)
+    const offer = full ? undefined : offeredBlock(goal,blocks,today)
     const failed = 'Could not save the block. The last day cannot be before the first, and a block can last up to two years.'
     return <section aria-label="Training blocks">
         <h3>Training blocks</h3>

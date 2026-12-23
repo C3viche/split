@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, Check, ChevronDown, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
 import type { Athlete, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { parseTab, Settings, type Tab } from './Settings'
@@ -149,6 +149,21 @@ function useRoute() {
     return [parseTab(hash),hash === '#progress',open] as const
 }
 
+/** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
+export function demoLoaders(today: string) {
+    async function sample() {
+        const mock = await import('./mock')
+        // Recordings are made to match the workouts of this date.
+        await new mock.MockAdapter().load(today)
+        return mock
+    }
+    return {
+        progress: async (viewer: string, athlete?: string) => (await sample()).mockProgress(today, athlete ?? viewer),
+        streams: async (id: string) => (await sample()).mockStreams(id),
+        similar: async (id: string) => (await sample()).mockSimilar(id),
+    }
+}
+
 export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {chooseGroup?:(id:string)=>void,demo: boolean, name: string, data: DashboardData, today: string, preferences?: Preferences}) {
     const groups = data.groups.filter(group => group.athleteIds.includes(data.viewerId))
     const [groupId, setGroupId] = useState(groups[0]?.id)
@@ -158,6 +173,7 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
     const systemDark = useSyncExternalStore(watchScheme, () => matchMedia(darkQuery).matches, () => false)
     const dark = theme === 'dark' || (theme === 'system' && systemDark)
     const [tab, progress, open] = useRoute()
+    const loaders = useMemo(() => demo ? demoLoaders(today) : undefined, [demo, today])
     const [chart, setChart] = useState<ChartSettings>({days:14, metric:'distance', mode:'weekly'})
     // A group can be deleted or left while the page is open.
     const group = groups.find(group => group.id === groupId) ?? groups[0]
@@ -205,7 +221,8 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                 <ArrowLeft size={15} aria-hidden="true"/>Overview
             </button>
             {demo && <span className="demo-badge">Demo data</span>}
-            <Progress viewer={viewer.id} group={group?.id} athletes={trendAthletes} unit={unit} demo={demo}/>
+            <Progress viewer={viewer.id} group={group?.id} athletes={trendAthletes} unit={unit} demo={demo}
+                loader={loaders?.progress}/>
         </main> : <main className="wrap">
             <div className="between page-title">
                 <div className="flex items-center gap-3">
@@ -230,6 +247,7 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                     settings={chart} update={setChart}/>
                 <SummaryTable rows={weeks} today={today} unit={unit}/>
                 <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={detailed}
+                    streamLoader={loaders?.streams} similarLoader={loaders?.similar}
                     items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
             </> : <div className="empty">No athletes in this view.</div>}
             <footer>Last 28 days</footer>

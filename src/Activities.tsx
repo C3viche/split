@@ -63,7 +63,7 @@ export function Workout({ item, person, unit, close, others, load, sameRoute }: 
         ['Elevation loss', item.elevationLossM == null ? null : gain(item.elevationLossM, unit)],
         ['Average heart rate', item.avgHr == null ? null : item.avgHr + ' bpm'],
         ['Max heart rate', item.maxHr == null ? null : item.maxHr + ' bpm'],
-        ['Cadence', item.avgCadence == null ? null : item.avgCadence + (isRun(item.sport) ? ' spm' : ' rpm')],
+        ['Cadence', item.avgCadence == null ? null : Math.round(item.avgCadence) + (isRun(item.sport) ? ' spm' : ' rpm')],
     ]
     return <Modal title={sportInfo[item.sport][0]} close={close}>
         <div className="my-5 flex items-center gap-3">

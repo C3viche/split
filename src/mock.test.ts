@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { DashboardDataSchema, NormalizedActivitySchema, SportSchema } from './data'
 import { localDay, monday, summarize } from './metrics'
-import { MockAdapter } from './mock'
+import { MockAdapter, mockProgress, mockSimilar, mockStreams } from './mock'
+import { align } from './analysis/align'
+import { formChange } from './analysis/form'
+import { ProgressSchema } from './analysis/progress'
+import { profiles } from './analysis/sports'
 
 const adapter = new MockAdapter()
 const sunday = '2026-12-20'
@@ -82,5 +86,94 @@ describe('mock dashboard', () => {
         ]) {
             expect(NormalizedActivitySchema.safeParse({ ...summary, ...invalid }).success).toBe(false)
         }
+    })
+})
+
+describe('mock trends', () => {
+    const today = '2026-12-23'
+
+    it('covers a year of threshold, VO2max, HRV and zones, with two blocks', () => {
+        const progress = mockProgress(today, 'mia')
+        expect(ProgressSchema.parse(progress)).toEqual(progress)
+        expect(mockProgress(today, 'mia')).toEqual(progress)
+        const year = progress.weeks.slice(-52)
+        expect(year).toHaveLength(52)
+        for (const week of year) {
+            expect(week.threshold, week.week).toBeGreaterThan(3)
+            expect(week.threshold, week.week).toBeLessThan(5)
+            expect(week.vo2max, week.week).toBeGreaterThan(40)
+            expect(week.zones, week.week).not.toBeNull()
+        }
+        expect(year.at(-1)!.threshold).toBeGreaterThan(year[0].threshold!)
+        expect(year.at(-1)).toMatchObject({
+            lt1: expect.any(Number), predictionSec: expect.any(Number),
+            efficiency: expect.any(Number), decoupling: expect.any(Number), cardiacCost: expect.any(Number),
+        })
+        expect(progress.days.slice(-364).every(day => day.hrv7 !== null && day.restingHr7 !== null)).toBe(true)
+        expect(progress.blocks).toHaveLength(2)
+        const [first, second] = progress.blocks
+        expect(first.end < second.start).toBe(true)
+        expect(progress.goal?.targetSec).toBe(11400)
+    })
+
+    it('agrees with the dashboard on the distance run in recent weeks', async () => {
+        const { activities } = await adapter.load(today)
+        for (const week of mockProgress(today, 'mia').weeks.slice(-4)) {
+            const mine = activities.filter(a => a.athleteId === 'mia' && monday(localDay(a)) === week.week)
+            expect(week.distanceM).toBe(summarize(mine).distanceM)
+        }
+    })
+
+    it('has an athlete with no heart rate, whose heart-rate values stay blank', async () => {
+        const { activities } = await adapter.load(today)
+        const theirs = activities.filter(a => a.athleteId === 'noah')
+        expect(theirs.every(a => a.avgHr === undefined && a.maxHr === undefined)).toBe(true)
+        expect(theirs.every(a => mockStreams(a.id).every(sample => sample.hr === undefined))).toBe(true)
+        const progress = mockProgress(today, 'noah')
+        expect(progress.maxHr).toBeNull()
+        expect(progress.weeks.every(w => w.zones === null && w.threshold === null && w.load === null)).toBe(true)
+        expect(progress.days.every(d => d.restingHr === null && d.hrv === null)).toBe(true)
+        expect(progress.weeks.at(-2)!.distanceM).toBeGreaterThan(0)
+    })
+
+    it('gives each athlete their own series and refuses a stranger', () => {
+        for (const id of ['eli', 'zoe', 'dev', 'leah']) expect(mockProgress(today, id).weeks.at(-1)!.threshold).not.toBeNull()
+        expect(mockProgress(today, 'leah').weeks.at(-1)!.vo2Source).toBe('DEVICE')
+        expect(() => mockProgress(today, 'nobody')).toThrow()
+    })
+
+    it('records each workout in full, with running form on runs of 45 minutes or more', async () => {
+        const { activities } = await adapter.load(today)
+        const long = activities.filter(a => ['road_run', 'track_run', 'trail_run', 'ocr'].includes(a.sport)
+            && a.durationSec >= 2700)
+        expect(long.length).toBeGreaterThan(10)
+        for (const activity of long) {
+            const streams = mockStreams(activity.id)
+            const change = formChange(streams, profiles.run)!
+            for (const quarter of [change.first, change.last]) {
+                expect(quarter).toMatchObject({
+                    cadence: expect.any(Number), contactMs: expect.any(Number), verticalOscillationMm: expect.any(Number),
+                })
+            }
+            expect(streams.at(-1)!.elapsedSec).toBe(activity.durationSec)
+            expect(align(streams, 'distance').at(-1)!.x / activity.distanceM!).toBeCloseTo(1, 2)
+        }
+        const strength = activities.find(a => a.sport === 'strength')!
+        expect(mockStreams(strength.id).every(sample => sample.speedMps === undefined)).toBe(true)
+        expect(mockStreams('nobody')).toEqual([])
+    })
+
+    it('finds other workouts of the same athlete, sport and distance', async () => {
+        const { activities } = await adapter.load(today)
+        const run = activities.find(a => a.athleteId === 'mia' && a.sport === 'road_run')!
+        const ids = mockSimilar(run.id)
+        expect(ids.length).toBeGreaterThan(0)
+        for (const id of ids) {
+            const other = activities.find(a => a.id === id)!
+            expect(other).toMatchObject({ athleteId: 'mia', sport: 'road_run' })
+            expect(other.id).not.toBe(run.id)
+            expect(Math.abs(other.distanceM! - run.distanceM!)).toBeLessThanOrEqual(0.1 * run.distanceM!)
+        }
+        expect(mockSimilar('nobody')).toEqual([])
     })
 })

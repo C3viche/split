@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { it, expect } from 'vitest'
-import { Dashboard } from './App'
+import { it, expect, vi } from 'vitest'
+import { Dashboard, demoLoaders } from './App'
 import { MockAdapter } from './mock'
 
 it('labels mock views and omits the badge when demo mode is off', async () => {
@@ -36,4 +36,21 @@ it('shows miles unless preferences say otherwise, with no unit switch outside se
     expect(render()).toContain('7.6 mi')
     expect(render('km')).toContain('12.3 km')
     for (const html of [render(), render('km')]) expect(html).not.toContain('Distance units')
+})
+
+it('loads sample trends and recordings in demo mode', async () => {
+    const today = '2026-12-23'
+    const data = await new MockAdapter().load(today)
+    vi.stubGlobal('location', {hash: '#progress'})
+    const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo/>)
+    vi.unstubAllGlobals()
+    expect(html).toContain('Loading trends')
+    expect(html).not.toContain('the demo does not include them')
+
+    const loaders = demoLoaders(today)
+    expect((await loaders.progress('mia')).athleteId).toBe('mia')
+    expect((await loaders.progress('mia', 'eli')).athleteId).toBe('eli')
+    const run = data.activities.find(a => a.athleteId === 'mia' && a.sport === 'road_run')!
+    expect((await loaders.streams(run.id)).length).toBeGreaterThan(100)
+    expect((await loaders.similar(run.id)).length).toBeGreaterThan(0)
 })

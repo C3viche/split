@@ -100,10 +100,12 @@ it('offers Settings from the dashboard and asks a new member to set up a profile
 const marathon = {weeklyDistanceM:80_000,event:'Marathon',date:'2027-04-11',target:'3:10'}
 const training:Account = {...account, preferences:{unit:'km',theme:'dark'}, goal:marathon}
 
+const now = '2026-12-23'
+
 it('offers 16 weeks ending on race day and saves nothing until accepted', () => {
     const spy = vi.fn(run)
-    const html = renderToStaticMarkup(<Blocks account={training} run={spy}/>)
-    expect(offeredBlock(marathon,[])).toEqual({name:'Marathon',start:'2026-12-21',end:'2027-04-11'})
+    const html = renderToStaticMarkup(<Blocks account={training} run={spy} today={now}/>)
+    expect(offeredBlock(marathon,[],now)).toEqual({name:'Marathon',start:'2026-12-21',end:'2027-04-11'})
     expect(html).toContain('value="2026-12-21"')
     expect(html).toContain('value="2027-04-11"')
     expect(html).toContain('16 weeks')
@@ -113,10 +115,25 @@ it('offers 16 weeks ending on race day and saves nothing until accepted', () => 
 
 it('offers no block without a race date or when one already ends on race day', () => {
     const blocks = [{id:'b',name:'Spring',start:'2027-01-04',end:'2027-04-11'}]
-    expect(offeredBlock(marathon,blocks)).toBeUndefined()
-    expect(offeredBlock({weeklyDistanceM:80_000},[])).toBeUndefined()
-    expect(offeredBlock(null,[])).toBeUndefined()
-    expect(renderToStaticMarkup(<Blocks account={{...training,blocks}} run={run}/>)).not.toContain('Add this block')
+    expect(offeredBlock(marathon,blocks,now)).toBeUndefined()
+    expect(offeredBlock({weeklyDistanceM:80_000},[],now)).toBeUndefined()
+    expect(offeredBlock(null,[],now)).toBeUndefined()
+    expect(renderToStaticMarkup(<Blocks account={{...training,blocks}} run={run} today={now}/>)).not.toContain('Add this block')
+})
+
+it('offers no block once race day has passed', () => {
+    expect(offeredBlock(marathon,[],'2027-04-11')).toBeDefined()
+    expect(offeredBlock(marathon,[],'2027-04-12')).toBeUndefined()
+    expect(renderToStaticMarkup(<Blocks account={training} run={run} today="2027-04-12"/>)).not.toContain('Add this block')
+})
+
+it('offers no block over weeks another block already covers', () => {
+    const covering = (start:string,end:string) => offeredBlock(marathon,[{id:'b',name:'B',start,end}],now)
+    expect(covering('2026-11-01','2026-12-21')).toBeUndefined()
+    expect(covering('2027-02-01','2027-03-01')).toBeUndefined()
+    expect(covering('2027-04-11','2027-05-01')).toBeUndefined()
+    expect(covering('2026-11-01','2026-12-20')).toBeDefined()
+    expect(covering('2027-04-12','2027-05-01')).toBeDefined()
 })
 
 it('lists blocks with edit and delete', () => {
