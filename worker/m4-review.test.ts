@@ -89,7 +89,9 @@ it('subdivides capped COROS windows and resumes the remaining dates',async()=>{
     const grant=await seal(env,'dev',id,JSON.stringify({access_token:'synthetic',expires:Date.now()+3600000}))
     await DB.prepare("INSERT INTO connections(id,owner,source,credential) VALUES(?,'dev','coros',?)").bind(id,grant).run()
     const ranges:{startDate:string,endDate:string}[]=[]
+    const redirects = new Set<string|undefined>()
     vi.stubGlobal('fetch',async(_url:string,init:RequestInit)=>{
+        redirects.add(init.redirect)
         const {method,id,params}=JSON.parse(String(init.body))
         const reply=(result:object)=>Response.json({jsonrpc:'2.0',id,result})
         if(method==='initialize')return reply({protocolVersion:'2025-06-18'})
@@ -101,10 +103,26 @@ it('subdivides capped COROS windows and resumes the remaining dates',async()=>{
     await DB.prepare('UPDATE connections SET retry=0 WHERE id=?').bind(id).run()
     await syncCoros(env,id)
     expect(ranges).toHaveLength(3)
+    expect(redirects).toEqual(new Set(['manual']))
     expect(ranges[1].startDate).toBe(ranges[0].startDate)
     expect(Number(ranges[2].startDate)).toBeGreaterThan(Number(ranges[1].endDate))
     expect(ranges[2].endDate).toBe(ranges[0].endDate)
 })
+it('identifies unsupported COROS responses without saving any provider text',async({onTestFinished})=>{
+    const id=crypto.randomUUID()
+    const grant=await seal(env,'eli',id,JSON.stringify({access_token:'synthetic',expires:Date.now()+3600000}))
+    await DB.prepare("INSERT INTO connections(id,owner,source,credential) VALUES(?,'eli','coros',?)").bind(id,grant).run()
+    onTestFinished(async()=>{await DB.prepare('DELETE FROM connections WHERE id=?').bind(id).run()})
+    vi.stubGlobal('fetch',async(_url:string,init:RequestInit)=>{
+        const {method,id}=JSON.parse(String(init.body))
+        const result=method==='initialize'?{protocolVersion:'2025-06-18'}:{content:[{text:'Sport Records — private details'}]}
+        return Response.json({jsonrpc:'2.0',id,result})
+    })
+    await syncCoros(env,id)
+    expect(await DB.prepare('SELECT state,checked,cursor FROM connections WHERE id=?').bind(id).first())
+        .toEqual({state:'delayed:records_text',checked:null,cursor:null})
+})
+
 it('bad optional Garmin FIT does not stall later recordings or pages',async()=>{
     const lease=crypto.randomUUID(),downloads:string[]=[]
     const sent:Record<string,unknown>[]=[]

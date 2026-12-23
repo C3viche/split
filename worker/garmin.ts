@@ -24,11 +24,12 @@ function utc(value:string){
 function normalize(row:unknown){
     const a=summary.parse(row)
     const time=utc(a.startTimeGMT)
-    return itemSchema.parse({upstream:a.activityId,sport:sportOf(a.activityType.typeKey),durationSec:a.duration,
+    // A changed provider shape still fails the run. A workout Split cannot store is skipped.
+    return itemSchema.safeParse({upstream:a.activityId,sport:sportOf(a.activityType.typeKey),durationSec:a.duration,
         distanceM:a.distance??undefined,startTimeUtc:new Date(time).toISOString(),tzOffsetMinutes:(utc(a.startTimeLocal)-time)/60000,
         avgHr:a.averageHR||undefined,maxHr:a.maxHR||undefined,avgCadence:a.averageRunningCadenceInStepsPerMinute??undefined,
         avgPaceSecPerKm:a.averageSpeed?1000/a.averageSpeed:undefined,trainingLoad:a.activityTrainingLoad??undefined,
-        elevationGainM:a.elevationGain??undefined,elevationLossM:a.elevationLoss??undefined,elapsedSec:a.elapsedDuration||undefined})
+        elevationGainM:a.elevationGain??undefined,elevationLossM:a.elevationLoss??undefined,elapsedSec:a.elapsedDuration||undefined}).data
 }
 
 // Never extract filenames or trust declared decompressed sizes.
@@ -59,12 +60,17 @@ const date=(time:number)=>new Date(time).toISOString().slice(0,10)
 const page=z.object({startDate:z.iso.date(),endDate:z.iso.date(),offset:z.int().nonnegative(),incomplete:z.boolean().default(false)})
 export async function syncGarmin(env:Personal,provider:Fetch=fetch){
     const send=async(path:string,body:unknown)=>{
-        const res=await env.SPLIT.fetch(new Request('https://split.internal/api/ingest/'+path,{method:'POST',redirect:'error',
+        const res=await env.SPLIT.fetch(new Request('https://split.internal/api/ingest/'+path,{method:'POST',redirect:'manual',
             headers:{authorization:'Bearer '+env.SPLIT_TOKEN,'content-type':'application/json'},body:JSON.stringify(body)}))
-        if(!res.ok)throw Error('Importer unavailable')
-        return res.json()
+        if(res.ok)return res.json()
+        // An unread refusal can hold the scheduled run open in workerd.
+        await res.body?.cancel()
+        // Split answers 409 to start while another run, a cooldown or a reconnect is pending.
+        if(path==='start'&&res.status===409)return null
+        throw Error('Importer unavailable')
     }
-    const run=await send('start',{}).then(x=>begin.parse(x)).catch(()=>null)
+    // Any other failed start rejects, so Cloudflare's Cron Events shows the run as failed.
+    const run=begin.nullable().parse(await send('start',{}))
     if(!run)return
     const {lease}=run
     const post=async(path:string,body:object)=>{
@@ -87,7 +93,7 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
     async function get(path:string,auth=false){
         const res=await provider('https://personal.connectapi.garmin.com'+path,{method:auth?'POST':'GET',
             headers:{Authorization:auth?'ApiKey '+env.GARMIN_PERSONAL_API_KEY:'Bearer '+token},
-            signal:AbortSignal.timeout(15000),redirect:'error'})
+            signal:AbortSignal.timeout(15000),redirect:'manual'})
         if(res.status===401||res.status===403)failed='reconnect'
         if(res.status===429){
             const retry=res.headers.get('retry-after')??'60'
@@ -112,7 +118,8 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
         let missingDetails=incomplete
         const range=new URLSearchParams({startDate,endDate}).toString()
         const rows=z.array(z.unknown()).max(20).parse(await json('/activitylist-service/activities/search/activities?'+range+'&start='+offset+'&limit=20'))
-        const items=rows.map(normalize)
+        const items=rows.map(normalize).filter(item=>item!==undefined)
+        if(items.length<rows.length)missingDetails=true
         if(items.length)await publish(items)
         for(const item of items){
             const file=await get('/download-service/files/activity/'+item.upstream)

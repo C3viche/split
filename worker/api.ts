@@ -29,7 +29,9 @@ api.route('/',reads)
 
 api.get('/coros/callback',callback)
 api.get('/connections',async c=>{
-    const {results}=await c.env.DB.prepare('SELECT id,source,state,checked,health FROM connections WHERE owner=?').bind(c.var.athleteId).all()
+    const {results}=await c.env.DB.prepare(`SELECT id,source,
+        CASE WHEN state LIKE 'delayed:%' THEN 'delayed' ELSE state END AS state,checked,health
+        FROM connections WHERE owner=?`).bind(c.var.athleteId).all()
     return c.json({coros:enabled(c.env),garmin:c.env.GARMIN_ENABLED==='1',connections:results})
 })
 

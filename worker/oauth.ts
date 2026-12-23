@@ -39,7 +39,7 @@ const tokens=z.object({access_token:z.string().min(1),refresh_token:z.string().m
 const grant=tokens.extend({expires:z.number()})
 export class Reconnect extends Error {}
 async function exchange(env:Secrets,params:Record<string,string>){
-    const res=await fetch(issuer+'/oauth2/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+    const res=await fetch(issuer+'/oauth2/token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(12000),
         body:new URLSearchParams({...params,client_id:env.COROS_CLIENT_ID!,resource:issuer+'/mcp'})})
     if(res.status===400||res.status===401)throw new Reconnect()
     if(!res.ok)throw Error('Unavailable')
@@ -80,12 +80,18 @@ export async function callback(c:C){
         .bind(claim,state,owner,await fingerprint(encode(browser)),Date.now()).first<string>('secret')
     if(!pending)return fail()
     deleteCookie(c,cookie,{path:'/',secure:true})
+    // Expose only the failed step, never provider details or callback parameters.
+    let failure:'failed'|'exchange'|'identity'|'storage'='failed'
     try{
-        if(error||!code)return c.redirect('/?connection=cancelled')
+        if(error==='access_denied')return c.redirect('/?connection=cancelled')
+        if(error||!code)return c.redirect('/?connection=failed')
         const {verifier,nonce,health}=JSON.parse(await openSecret(c.env,owner,state,pending))
+        failure='exchange'
         const data=await exchange(c.env,{code,grant_type:'authorization_code',redirect_uri:redirect(c.env),code_verifier:verifier})
+        failure='identity'
         if(!data.id_token)throw new Reconnect()
         const external=await subject(data.id_token,c.env,nonce)
+        failure='storage'
         const id=crypto.randomUUID()
         const credential=await seal(c.env,owner,id,JSON.stringify(data))
         const inserted=await db.prepare(`INSERT INTO connections(id,owner,source,external_id,credential,health,state,expires)
@@ -95,7 +101,10 @@ export async function callback(c:C){
         if(inserted.meta.changes===1)return c.redirect('/?connection=confirm')
         const revoked=await revokeToken(c.env,data)
         return c.redirect(revoked?'/?connection=cancelled':'/?connection=remove')
-    }catch{return c.redirect('/?connection=failed')}
+    }catch(cause){
+        if(failure==='exchange'&&cause instanceof Reconnect)return c.redirect('/?connection=rejected')
+        return c.redirect('/?connection='+failure)
+    }
     finally{
         await db.prepare('DELETE FROM pending_auth WHERE state=? AND owner=? AND browser=?').bind(state,owner,claim).run()
     }
@@ -122,7 +131,7 @@ export async function revoke(env:Bindings,row:Connection){
 }
 async function revokeToken(env:Secrets,current:z.infer<typeof grant>){
     try{
-        const res=await fetch(issuer+'/oauth2/revoke',{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+        const res=await fetch(issuer+'/oauth2/revoke',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(5000),
             body:new URLSearchParams({client_id:env.COROS_CLIENT_ID!,token:current.refresh_token??current.access_token})})
         return res.ok
     }catch{return false}

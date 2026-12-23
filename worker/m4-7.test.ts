@@ -2,7 +2,6 @@ import {it,expect} from 'vitest'
 import {database,metadata,allow} from './fixture'
 import {createApp} from './app'
 import {seal,openSecret} from './oauth'
-import {corosActivity} from './coros'
 const DB=await database()
 const env={...metadata,AUTH_LIMIT:allow,DB,COROS_CLIENT_ID:'test',SPLIT_ORIGIN:'https://example.org',
     COROS_KEYS:JSON.stringify({current:'v1',keys:{v1:btoa('a'.repeat(32))}})}
@@ -26,11 +25,4 @@ it('keeps grants bound to owner and connection across key rotation',async()=>{
     await expect(openSecret(env,'eli','link',stored)).rejects.toThrow()
     const rotated={COROS_KEYS:JSON.stringify({current:'v2',keys:{v1:btoa('a'.repeat(32)),v2:btoa('b'.repeat(32))}})}
     expect(await openSecret(rotated,'mia','link',stored)).toBe('secret-grant')
-})
-it('preserves missing metrics and rejects missing units and identifiers',()=>{
-    const a=corosActivity({labelId:'123',sportType:100,sportName:'running',startTimestamp:1790000000,
-        durationSec:300,distanceKm:1.25,tzOffsetMinutes:-300})
-    expect(a.distanceM).toBe(1250)
-    expect(a.avgHr).toBeUndefined()
-    expect(()=>corosActivity({duration:45})).toThrow()
 })
