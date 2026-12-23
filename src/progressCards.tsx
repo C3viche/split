@@ -336,6 +336,9 @@ function countdown(date: string, today: string) {
     return days > 1 ? days + ' days' : days === 1 ? '1 day' : days === 0 ? 'Race day' : 'Race passed'
 }
 
+/** Estimates come from the best efforts recorded, so easy running alone undersells the athlete. */
+const rarelyHard = ' when hard running is rare.'
+
 function GoalCard({context}: {context: Context}) {
     const {progress, own, name} = context
     const goal = progress.goal
@@ -370,7 +373,7 @@ function GoalCard({context}: {context: Context}) {
                 {left && known && <div><dt>To go</dt><dd>{left}</dd></div>}
             </dl>
             {known && <TimeChart label={`Predicted ${goal.event} time by week`} {...weekChart(context)} time reversed
-                span={300} tick={duration} caption="Faster is higher" missing={() => 'No prediction'}
+                span={300} tick={duration} caption={'Faster is higher. Reads slow' + rarelyHard} missing={() => 'No prediction'}
                 reference={goal.targetSec && goal.target ? {at: goal.targetSec, label: 'Target ' + goal.target} : undefined}
                 marks={[{name: 'Predicted time', kind: 'line', color: metric.pace, value: w => w.predictionSec, format: one(duration)}]}/>}
         </div>
@@ -523,7 +526,7 @@ function ThresholdCard({context}: {context: Context}) {
             </div>}
             <TimeChart label={label + ' by week'} {...weekChart(context)} reversed={scale.reversed} time={scale.reversed}
                 tick={scale.tick} span={scale.reversed ? 30 : 3} missing={() => 'Not enough hard efforts'}
-                caption={scale.reversed ? 'Faster is higher' : undefined}
+                caption={(scale.reversed ? 'Faster is higher. ' : '') + 'Reads slow' + rarelyHard}
                 marks={[
                     {name: compared ? 'You' : 'Threshold', kind: 'line', color: metric.pace,
                         value: w => w.threshold === null ? null : scale.from(w.threshold), format: one(scale.format)},
@@ -557,7 +560,8 @@ function Vo2Card({context}: {context: Context}) {
     return <MetricCard label="VO2max" badge={source} value={known.value.toFixed(1)} sentence={sentence}>
         <div className="card-body">
             <TimeChart label="VO2max by week" {...weekChart(context)} span={4} tick={v => String(v)} missing={() => 'No VO2max'}
-                caption={'ml/kg/min' + (mixed ? '. Device and estimate use different methods.' : '')}
+                caption={'ml/kg/min' + (mixed ? '. Device and estimate use different methods.' : '')
+                    + (source === 'EST' ? (mixed ? ' ' : '. ') + 'The estimate reads low' + rarelyHard : '')}
                 marks={[
                     ...both ? [
                         {name: compared ? 'You, device' : 'Device', kind: 'line' as const, color: metric.pace,

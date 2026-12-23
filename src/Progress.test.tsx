@@ -100,6 +100,14 @@ describe('cards', () => {
         expect(divide).toBeLessThan(html.indexOf('>Weekly climbing</h3>'))
     })
 
+    it('says next to an estimate that easy running alone makes it read low', () => {
+        const html = render(full())
+        for (const title of ['Goal', 'Threshold pace']) expect(card(html, title)).toContain('Reads slow when hard running is rare.')
+        expect(card(html, 'VO2max')).toContain('The estimate reads low when hard running is rare.')
+        const worn = render(build({rows, health: [{day: today, vo2Max: 55}]}))
+        expect(card(worn, 'VO2max')).not.toContain('reads low')
+    })
+
     it('groups heart-rate time into easy, moderate and hard without judging runs', () => {
         // Zones 1 to 6 as 1 to 6 hours: 3 easy, 7 moderate, 11 hard of 21.
         const progress = full()
