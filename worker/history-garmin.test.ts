@@ -278,7 +278,8 @@ it('sends a dashboard that does not ask for whole records none, so either Worker
     const older={fetch:async(req:Request)=>{
         const res=await app.request(req,{},env)
         if(!new URL(req.url).pathname.endsWith('/start'))return res
-        const {records:_,...body}=await res.json() as Record<string,unknown>
+        const body=await res.json() as Record<string,unknown>
+        delete body.records
         return Response.json(body)
     }}
     await DB.prepare('DELETE FROM health_records').run()

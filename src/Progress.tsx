@@ -73,7 +73,9 @@ function useSports(load: Loader | undefined, viewer: string, athlete: string, gr
         if (!load || estimated.length < 2) return
         let active = true
         void Promise.all(estimated.map(sport => load(viewer, athlete, group, sport).then(
-            progress => progress.weeks.some(week => week.distanceM) ? [sport] : [], () => [],
+            // A member may hold mileage back and still have estimates for a sport.
+            progress => progress.weeks.some(week => week.distanceM || week.threshold || week.lt1 || week.predictionSec)
+                ? [sport] : [], () => [],
         ))).then(sports => { if (active) setFound({athlete, sports: sports.flat()}) })
         return () => { active = false }
     }, [load, viewer, athlete, group])
@@ -160,7 +162,8 @@ export function Progress({viewer, group, athletes, unit, demo, loader}: {
                     : <>
                         {progress.earliest === null && <p className="progress-message">
                             {own ? 'No workouts yet. Connect a watch or upload a file from the overview, and your trends start here.'
-                                : `${firstName} has no workouts yet.`}
+                                : progress.hidden.length ? `Nothing from ${firstName} is shared here yet.`
+                                    : `${firstName} has no workouts yet.`}
                         </p>}
                         <ProgressCards key={athleteId + sport} progress={progress} unit={unit} own={own}
                             name={athlete?.name ?? 'This athlete'} range={range} blocksOn={blocksOn} toggleBlocks={toggleBlocks}

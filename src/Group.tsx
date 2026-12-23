@@ -40,11 +40,14 @@ export interface Member {
 }
 
 const listed = new Intl.ListFormat('en-US')
+/** The sharing category behind each column of the table. */
+const categoryOf = ['lt2', 'vo2max', 'predictions', 'mileage'] as const
 
-function Cell({label, moved}: {label: string, moved: Moved | Missing}) {
+function Cell({label, moved, unshared}: {label: string, moved: Moved | Missing, unshared: boolean}) {
     return <td role="cell" data-title={label}>
-        {'missing' in moved ? <span className="lacking">{moved.missing}</span>
-            : <span data-improved={moved.improved ?? undefined}>{moved.text}</span>}
+        {unshared ? <span className="lacking">Not shared</span>
+            : 'missing' in moved ? <span className="lacking">{moved.missing}</span>
+                : <span data-improved={moved.improved ?? undefined}>{moved.text}</span>}
     </td>
 }
 
@@ -93,8 +96,9 @@ export function GroupSection({members, unit, slots, toggle, retry}: {
                             </span>
                         </span>
                     </th>
-                    {changes ? [changes.threshold, changes.vo2max, changes.race, changes.volume]
-                        .map((moved, i) => <Cell key={columns[i]} label={columns[i]} moved={moved}/>)
+                    {changes && typeof state === 'object' ? [changes.threshold, changes.vo2max, changes.race, changes.volume]
+                        .map((moved, i) => <Cell key={columns[i]} label={columns[i]} moved={moved}
+                            unshared={state.hidden.includes(categoryOf[i])}/>)
                         : <td role="cell" colSpan={columns.length} className="pending">Loading…</td>}
                 </tr>
             })}</tbody>

@@ -2,13 +2,16 @@ import { useState, type PointerEvent } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts'
 import { CalendarDays, X } from 'lucide-react'
 import type { Athlete, NormalizedActivity } from './data'
-import { distance, duration, isRun, pace, series, shift, type Metric, type Summary, type Unit } from './metrics'
+import { distance, duration, isRun, pace, series, shift, volumeSeries, type DayTotal, type Metric, type Summary,
+    type Unit } from './metrics'
 import { color, formatDay, lengthText, Segments, sportInfo } from './ui'
 
 export type ChartSettings = { days: number, metric: Metric, mode: 'daily' | 'weekly' }
 type Props = {
     athletes: Athlete[]
     items: NormalizedActivity[]
+    /** Daily totals of athletes who show those and not their workouts. */
+    volume?: DayTotal[]
     today: string
     unit: Unit
     settings: ChartSettings
@@ -25,14 +28,16 @@ function measure(summary: Summary, metric: Metric, unit: Unit) {
     return metric === 'time' ? duration(summary.durationSec) : lengthText(summary.distanceM, unit)
 }
 
-export function Comparison({ athletes, items, today, unit, settings, update }: Props) {
+export function Comparison({ athletes, items, volume = [], today, unit, settings, update }: Props) {
     const { days, metric, mode } = settings
     const [hidden, setHidden] = useState<string[]>([])
     const [cursor, setCursor] = useState<number | null>(null)
     const cumulative = mode === 'weekly'
     const visible = athletes.filter(a => !hidden.includes(a.id))
     const lines = visible.map(person => ({
-        person, points: series(items.filter(a => a.athleteId === person.id), today, days, cumulative),
+        person, points: person.hidden?.includes('workouts')
+            ? volumeSeries(volume.filter(day => day.athleteId === person.id), today, days, cumulative)
+            : series(items.filter(a => a.athleteId === person.id), today, days, cumulative),
     }))
     const rows = lines[0].points.map(({day}, index) => ({
         day, values: lines.map(line => value(line.points[index].total, metric, unit)),
@@ -45,11 +50,14 @@ export function Comparison({ athletes, items, today, unit, settings, update }: P
     const selectedDay = rows[index].day
     const labels = lines.map(({person, points}) => {
         const point = points[index]
-        const description = point.sports.map(sport => sportInfo[sport][0]).join(', ') || 'No workout'
+        // Daily totals name no sport.
+        const description = point.sports.map(sport => sportInfo[sport][0]).join(', ')
+            || (point.daily.count ? '' : 'No workout')
         const speed = point.daily.paceSecPerKm
-        const detail = [description]
+        const detail = description ? [description] : []
         if (point.daily.count) {
-            if (point.sports.some(isRun)) detail.push(lengthText(point.daily.distanceM,unit) + ' running')
+            if (point.sports.length ? point.sports.some(isRun) : point.daily.distanceM !== 0)
+                detail.push(lengthText(point.daily.distanceM,unit) + ' running')
             detail.push(duration(point.daily.durationSec))
             if (speed != null) detail.push(pace(speed,unit) + '/' + unit)
         }

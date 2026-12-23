@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { categories, defaultCategories } from './data'
+import { categories, defaultCategories, type Category } from './data'
 import { chosen, SharingChoices, SharingForm } from './Sharing'
+import { quantities } from './WorkoutDetail'
 
 const boxes = (html: string) => [...html.matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map(([input]) => ({
     name: /name="(\w+)"/.exec(input)![1], value: /value="(\w+)"/.exec(input)?.[1], checked: input.includes('checked=""'),
@@ -56,4 +57,13 @@ describe('the one-time confirmation', () => {
         expect(render('summary_only')).toContain('weekly totals and goals')
         expect(render('group')).toContain('your full workouts')
     })
+})
+
+it('says a trace is hidden rather than never recorded', () => {
+    const run = {id: 'r', athleteId: 'eli', source: 'garmin' as const, sport: 'road_run' as const,
+        startTimeUtc: '2026-12-01T00:00:00.000Z', tzOffsetMinutes: 0, durationSec: 60}
+    const empty = (hidden?: Category[]) => quantities(run, 'km', {id: 'eli', name: 'Eli Brooks', colorIndex: 1, hidden})
+        .find(q => q.label === 'Heart rate')!.empty
+    expect(empty(['heartRate'])).toBe('Eli Brooks does not share heart rate.')
+    expect(empty()).toContain('No heart rate recorded')
 })

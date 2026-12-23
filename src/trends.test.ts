@@ -147,7 +147,7 @@ describe('groupChanges', () => {
             week: shift('2026-08-31', 7 * i), threshold: null, vo2max: null, vo2Source: null,
             predictionSec: null, distanceM: null, ...value(i),
         }) as Week)
-        return {today, discipline: 'run', weeks, maxHr: 190, goal: {event: 'Marathon', raceDistanceM: 42195}, ...more} as Progress
+        return {today, discipline: 'run', weeks, maxHr: 190, hidden: [], goal: {event: 'Marathon', raceDistanceM: 42195}, ...more} as Progress
     }
     const moving = series(i => ({
         threshold: 3.8 + i * 0.025, vo2max: 50 + i * 0.1, vo2Source: 'EST',
@@ -171,6 +171,17 @@ describe('groupChanges', () => {
         expect(found.threshold).toEqual({text: expect.stringMatching(/^\d+ s\/mi slower$/), improved: false})
         expect(found.race).toEqual({text: '1.0% slower', improved: false})
         expect(found.volume).toEqual({text: '7.5 mi less', improved: null})
+    })
+
+    it('does not guess why an estimate is blank when the reason is not shared', () => {
+        const unexplained = {missing: 'No estimate in the last 90 days'}
+        const heart = groupChanges(series(() => ({}), {maxHr: null, hidden: ['heartRate']}), 'km')
+        expect([heart.threshold, heart.vo2max, heart.race]).toEqual([unexplained, unexplained, unexplained])
+        // Predictions are shared, but not the race they are for.
+        expect(groupChanges(series(() => ({}), {goal: null, hidden: ['goal']}), 'km').race).toEqual(unexplained)
+        // Without VO2max there is no telling some hard running from none.
+        expect(groupChanges(series(() => ({}), {hidden: ['vo2max']}), 'km').threshold)
+            .toEqual({missing: 'Not enough hard running in the last 90 days'})
     })
 
     it('says what is missing instead of a change, never zero or a decline', () => {

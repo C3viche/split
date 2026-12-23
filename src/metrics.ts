@@ -1,4 +1,4 @@
-import type { NormalizedActivity, Sport } from './data'
+import type { DashboardData, NormalizedActivity, Sport } from './data'
 
 export type Unit = 'km' | 'mi'
 export type Metric = 'distance' | 'time'
@@ -88,31 +88,54 @@ export function summarize(items: NormalizedActivity[]): Summary {
     }
 }
 
-export function series(items: NormalizedActivity[], today: string, days: number, cumulative: boolean): Point[] {
-    const byDay = new Map<string, NormalizedActivity[]>()
-    for (const item of items) {
-        const day = localDay(item)
+function points<T>(entries: T[], dayOf: (entry: T) => string, total: (entries: T[]) => Summary,
+    sports: (entries: T[]) => Sport[], today: string, days: number, cumulative: boolean): Point[] {
+    const byDay = new Map<string, T[]>()
+    for (const entry of entries) {
+        const day = dayOf(entry)
         const list = byDay.get(day)
-        if (list) list.push(item)
-        else byDay.set(day, [item])
+        if (list) list.push(entry)
+        else byDay.set(day, [entry])
     }
 
     // Start at the first visible week's Monday so the initial point includes earlier workouts.
     const first = shift(today, 1 - days)
-    const points: Point[] = []
-    const week: NormalizedActivity[] = []
+    const result: Point[] = []
+    const week: T[] = []
     for (let day = cumulative ? monday(first) : first; day <= today; day = shift(day, 1)) {
         if (new Date(day).getUTCDay() === 1) week.length = 0
-        const workouts = byDay.get(day) ?? []
-        if (cumulative) week.push(...workouts)
+        const found = byDay.get(day) ?? []
+        if (cumulative) week.push(...found)
         if (day < first) continue
-        const daily = summarize(workouts)
-        points.push({
-            day,
-            daily,
-            total: cumulative ? summarize(week) : daily,
-            sports: [...new Set(workouts.map(item => item.sport))],
-        })
+        const daily = total(found)
+        result.push({day, daily, total: cumulative ? total(week) : daily, sports: sports(found)})
     }
-    return points
+    return result
+}
+
+export function series(items: NormalizedActivity[], today: string, days: number, cumulative: boolean): Point[] {
+    return points(items, localDay, summarize, found => [...new Set(found.map(item => item.sport))],
+        today, days, cumulative)
+}
+
+/** One day's totals, of a member who shows their mileage and not their workouts. */
+export type DayTotal = NonNullable<DashboardData['volume']>[number]
+
+/** Daily totals added up. Which workouts made them, and at what pace, is not known. */
+export function totalDays(days: DayTotal[]): Summary {
+    let durationSec = 0
+    let distanceM: number | null = 0
+    let elevationM: number | null = null
+    for (const day of days) {
+        durationSec += day.durationSec
+        distanceM = distanceM === null || day.distanceM === null ? null : distanceM + day.distanceM
+        if (day.elevationM !== null) elevationM = (elevationM ?? 0) + day.elevationM
+    }
+    const partialElevation = elevationM !== null && days.some(day => day.partialElevation)
+    // The count only says that there was training on these days.
+    return {count: days.length, distanceM, durationSec, paceSecPerKm: null, elevationM, partialElevation}
+}
+
+export function volumeSeries(volume: DayTotal[], today: string, days: number, cumulative: boolean): Point[] {
+    return points(volume, day => day.date, totalDays, () => [], today, days, cumulative)
 }

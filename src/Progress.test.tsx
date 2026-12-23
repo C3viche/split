@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { buildProgress, type Progress as ProgressData } from './analysis/progress'
 import type { Row } from './analysis/estimates'
-import type { Goal } from './data'
+import type { Category, Goal } from './data'
+import { accessOf, shareProgress } from '../worker/privacy'
 import { GroupSection, type Member } from './Group'
 import { shift } from './metrics'
 import { Progress } from './Progress'
@@ -424,5 +425,89 @@ describe('compared cards', () => {
     it('tells apart two members with the same first name', () => {
         const html = compared([{person: {...eli, name: 'Mia Adler'}, progress: friend(), slot: 0}])
         expect(card(html, 'Mileage history')).toContain('>Mia Adler<')
+    })
+})
+
+/** What another member receives when only these are ticked, made by the server's own filter. */
+function seen(...ticked: Category[]) {
+    const access = accessOf({athleteId: 'mia', visibility: 'group', shareRoutes: false, shareHealthMetrics: false,
+        privacyZoneRadiusM: 200, categories: ticked}, 'eli')
+    return shareProgress(full(), access, shift(today, -279))
+}
+const peerView = (...ticked: Category[]) => render(seen(...ticked), {own: false})
+
+describe('what a member does not share', () => {
+    it('says so on every card, and never draws it as nothing or zero', () => {
+        const html = peerView()
+        for (const title of titles) {
+            const part = card(html, title)
+            expect(part, title).toContain('Mia Chen does not share')
+            expect(part, title).not.toContain('class="trend-chart')
+        }
+        expect(html).not.toMatch(/NaN|undefined|Infinity|has no |No workouts|\byour\b/i)
+    })
+
+    it('shows the goal without predictions, and predictions without the goal', () => {
+        const goalOnly = card(peerView('goal'), 'Goal')
+        expect(goalOnly).toContain('Marathon')
+        expect(goalOnly).toContain('does not share race predictions')
+        expect(goalOnly).not.toContain('recent effort')
+        const predictionOnly = card(peerView('predictions'), 'Goal')
+        expect(predictionOnly).toMatch(/\d:\d\d:\d\d/)
+        expect(predictionOnly).toContain('The race is not shared.')
+        expect(predictionOnly).not.toContain('Marathon')
+        expect(predictionOnly).not.toContain('has no race goal')
+    })
+
+    it('shows LT1 on its own, and LT2 without heart-rate fields it may not have', () => {
+        const lt1 = card(peerView('lt1'), 'LT1 pace')
+        expect(lt1).toMatch(/\d:\d\d \/km/)
+        expect(lt1).not.toContain('LT2')
+        const lt2 = card(peerView('lt2'), 'Threshold pace')
+        expect(lt2).toContain('LT2')
+        expect(lt2).not.toContain('LT1')
+        expect(lt2).not.toContain('Max ')
+    })
+
+    it('splits easy, moderate and hard from mileage, and the six zones from heart rate', () => {
+        const mileage = card(peerView('mileage'), 'Intensity')
+        expect(mileage).toMatch(/\d+% easy/)
+        expect(mileage).not.toContain('6 zones')
+        expect(mileage).not.toContain('Max heart rate')
+        const heart = card(peerView('heartRate'), 'Intensity')
+        expect(heart).toContain('6 zones')
+        expect(card(peerView('heartRate'), 'Mileage history')).toContain('does not share mileage')
+    })
+
+    it('marks a peer’s hidden figures as not shared in the group and the split', () => {
+        const members: Member[] = [{person: {id: 'eli', name: 'Eli Brooks', colorIndex: 1}, state: full()},
+            {person: {id: 'mia', name: 'Mia Chen', colorIndex: 0}, state: seen()}]
+        const group = renderToStaticMarkup(<GroupSection members={members} unit="km" slots={[null, null, null]}
+            toggle={() => {}} retry={() => {}}/>)
+        const row = group.split('<tr').find(part => part.includes('Mia Chen'))!
+        expect(row.match(/Not shared/g)).toHaveLength(4)
+        expect(row).not.toContain('max heart rate')
+        const html = renderToStaticMarkup(<ProgressCards progress={full()} unit="km" own name="Eli Brooks" range="6M"
+            blocksOn toggleBlocks={() => {}} peers={[{person: members[1].person, progress: seen(), slot: 0}]}/>)
+        const split = html.split('class="split-compare"')[1].split('</table>')[0]
+        expect(split).toContain('Not shared')
+    })
+
+    it('never says a hidden max heart rate is missing', () => {
+        const all = ['lt1', 'lt2', 'vo2max', 'predictions', 'mileage', 'fitness', 'goal'] as const
+        // Shared estimates that are blank because of too little hard running.
+        const empty = seen(...all)
+        const html = renderToStaticMarkup(<ProgressCards progress={{...empty, weeks: empty.weeks.map(week => ({...week,
+            threshold: null, vo2max: null, vo2Source: null, predictionSec: null}))}} unit="km" own={false} name="Mia Chen"
+            range="6M" blocksOn toggleBlocks={() => {}} peers={[]}/>)
+        expect(html).not.toMatch(/max heart rate/i)
+        expect(html).toContain('No estimate in the last 90 days')
+    })
+
+    it('puts the goal above the group', () => {
+        const html = renderToStaticMarkup(<ProgressCards progress={full()} unit="km" own name="Mia Chen" range="6M"
+            blocksOn toggleBlocks={() => {}} group={<p>group goes here</p>}/>)
+        expect(html.indexOf('>Goal</h3>')).toBeLessThan(html.indexOf('group goes here'))
+        expect(html.indexOf('group goes here')).toBeLessThan(html.indexOf('>Mileage history</h3>'))
     })
 })

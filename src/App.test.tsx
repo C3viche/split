@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { it, expect, vi } from 'vitest'
 import { Dashboard, demoLoaders } from './App'
+import type { Category, DashboardData } from './data'
 import { MockAdapter } from './mock'
 
 it('labels mock views and omits the badge when demo mode is off', async () => {
@@ -53,4 +54,70 @@ it('loads sample trends and recordings in demo mode', async () => {
     const run = data.activities.find(a => a.athleteId === 'mia' && a.sport === 'road_run')!
     expect((await loaders.streams(run.id)).length).toBeGreaterThan(100)
     expect((await loaders.similar(run.id)).length).toBeGreaterThan(0)
+})
+
+/** A group dashboard in which Eli, a peer, holds something back. */
+async function withEli(hidden: Category[], change: (data: DashboardData) => void = () => {}) {
+    const today = '2026-12-23'
+    const data = await new MockAdapter().load(today)
+    data.athletes = data.athletes.map(a => a.id === 'eli' ? {...a, hidden} : a)
+    if (hidden.includes('workouts')) data.activities = data.activities.filter(a => a.athleteId !== 'eli')
+    if (hidden.includes('goal')) data.goals = data.goals.filter(g => g.athleteId !== 'eli')
+    change(data)
+    const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo={false}
+        preferences={{unit: 'km', theme: 'system'}}/>)
+    const row = html.split('<tr').find(part => part.includes('Eli Brooks') && part.includes('data-title="Run distance"'))!
+    const cell = (title: string) => new RegExp(`data-title="${title}">(.*?)</td>`).exec(row)![1].replace(/<[^>]+>/g, ' ').trim()
+    const race = html.split('class="race"').find(part => part.includes('Eli Brooks'))!.split('</section>')[0]
+    return {html, row, cell, race}
+}
+const totals = ['Run distance', 'vs. last week', 'Training time', 'Run pace', 'Run gain']
+
+it('leaves hidden mileage blank rather than zero, and keeps the workouts it may show', async () => {
+    const {html, row, cell, race} = await withEli(['mileage'])
+    for (const title of ['Run distance', 'vs. last week', 'Training time', 'Run gain']) expect(cell(title), title).toBe('—')
+    expect(cell('Workouts')).toMatch(/\d/)
+    expect(row).not.toContain('class="trend"')
+    expect(row).not.toMatch(/0\.0 km|0:00/)
+    expect(race).toContain('aria-label="Weekly progress">—<')
+    expect(html).toContain('Not charted: Eli does not share mileage.')
+})
+
+it('shows totals without workouts, and does not call them a summary', async () => {
+    const {html, row, cell} = await withEli(['workouts'], data => {
+        data.volume = [{athleteId: 'eli', date: '2026-12-23', distanceM: 12_300, durationSec: 3600, elevationM: 80,
+            partialElevation: false}]
+    })
+    expect(cell('Run distance')).toBe('12.3 km')
+    expect(cell('Training time')).toBe('1:00:00')
+    expect(cell('Run gain')).toContain('80')
+    expect(cell('Workouts')).toBe('—')
+    expect(cell('Run pace')).toBe('—')
+    expect(cell('Last activity')).toBe('—')
+    expect(row).not.toContain('Summary only')
+    expect(row).toContain('class="trend"')
+    expect(html).not.toContain('Not charted')
+    // Offered in the chart, not in the list of workouts.
+    const chart = html.split('aria-label="Visible athletes"')[1].split('</div>')[0]
+    expect(chart).toContain('Eli')
+    expect(html).toMatch(/aria-valuetext="[^"]*Eli Brooks 12\.3 km running · 1:00:00 12\.3 km/)
+    expect(html.split('aria-label="Training comparison"')[1].split('</section>')[1]).not.toMatch(/<option[^>]*>Eli/)
+})
+
+it('leaves every total blank when neither is shared', async () => {
+    const {cell, row} = await withEli(['workouts', 'mileage'])
+    for (const title of [...totals, 'Workouts', 'Last activity']) expect(cell(title), title).toBe('—')
+    expect(row).not.toContain('class="trend"')
+})
+
+it('says a hidden goal is not shared rather than that there is no race', async () => {
+    const {race} = await withEli(['goal'])
+    expect(race).toContain('Goal not shared')
+    expect(race).not.toContain('No upcoming race')
+})
+
+it('keeps the workout log above the weekly table', async () => {
+    const {html} = await withEli([])
+    expect(html.indexOf('>Recent activities</h2>')).toBeGreaterThan(html.indexOf('aria-label="Training comparison"'))
+    expect(html.indexOf('>Recent activities</h2>')).toBeLessThan(html.indexOf('>This week</h2>'))
 })
