@@ -19,9 +19,18 @@ export function corosActivity(input:unknown){
 class Throttled extends Error {
     constructor(readonly wait:number){super('Delayed')}
 }
-class UnsupportedText extends Error {}
+// The reply category uses these fixed words only, never provider content.
+class Unsupported extends Error {
+    constructor(readonly shape:string){super('Unsupported')}
+}
+const markers:[string,RegExp][]=[['list',/^Sport Records\b/],['none',/^No sport records found\b/],
+    ['anomaly',/^Tool call anomalies detected\b/],['identity',/\bidentity mismatched\b/],
+    ['duration',/^\s*Duration: [\d:]+/m],['distance',/\bDistance: [\d.]+ k?m\b/],
+    ['start',/\bstartTimestamp=\d+/],['label',/^\s*LabelId: \d+ \| SportType: \d+\s*$/m]]
+const quoted=(text:string)=>['quoted',...markers.filter(([,x])=>x.test(text)).map(([name])=>name)].join(':')
 const result=z.object({structuredContent:z.unknown().optional(),isError:z.boolean().optional(),
     content:z.array(z.object({text:z.string().optional(),resource:z.object({blob:z.string()}).optional()})).optional()})
+const listSchema=z.union([z.array(z.unknown()),z.object({records:z.array(z.unknown())}).transform(x=>x.records)])
 type Tool='querySportRecords'|'downloadActivityFitFiles'|'queryDailyHealthData'
 async function client(token:string){
     let session='',seq=0
@@ -37,15 +46,17 @@ async function client(token:string){
             const retry=res.headers.get('retry-after')??'60'
             throw new Throttled(Math.max(60000,Number(retry)*1000||Date.parse(retry)-Date.now()||60000))
         }
-        if(!res.ok)throw Error('COROS unavailable')
+        if(!res.ok)throw new Unsupported('http')
         session=res.headers.get('mcp-session-id')??session
         if(notify)return
         const text=new TextDecoder().decode(await bounded(res,15*1024*1024))
         const entries=res.headers.get('content-type')?.startsWith('text/event-stream')?
             text.split(/\r?\n/).filter(x=>x.startsWith('data:')).map(x=>x.slice(5)):[text]
         for(const entry of entries){
-            const parsed=z.object({jsonrpc:z.literal('2.0'),id:z.literal(id),result:z.unknown()}).safeParse(JSON.parse(entry))
-            if(parsed.success)return parsed.data.result
+            const reply=z.object({jsonrpc:z.literal('2.0'),id:z.literal(id),result:z.unknown().optional(),error:z.unknown().optional()})
+                .safeParse(JSON.parse(entry)).data
+            if(reply?.error!=null)throw new Unsupported('rpc')
+            if(reply&&'result' in reply)return reply.result
         }
         throw Error('Invalid MCP response')
     }
@@ -54,15 +65,19 @@ async function client(token:string){
     await rpc('notifications/initialized',{},true)
     return async(name:Tool,args:object)=>{
         const output=result.parse(await rpc('tools/call',{name,arguments:args}))
-        if(output.isError)throw Error('Tool unavailable')
+        if(output.isError)throw new Unsupported('error')
         if(name==='downloadActivityFitFiles'){
             const file=output.content?.find(x=>x.resource)?.resource?.blob
             if(!file||file.length>Math.ceil(maxFile/3)*4)throw Error('No FIT data')
             return Uint8Array.from(atob(file),x=>x.charCodeAt(0))
         }
-        if(output.structuredContent!=null)return output.structuredContent
-        try{return JSON.parse(output.content?.[0]?.text??'null') as unknown}
-        catch{throw new UnsupportedText()}
+        const structured=output.structuredContent!=null,text=output.content?.[0]?.text
+        if(!structured&&text==null)throw new Unsupported('empty')
+        let data=output.structuredContent
+        if(!structured)try{data=JSON.parse(text!)}catch{throw new Unsupported('text')}
+        const rows=listSchema.safeParse(data)
+        if(!rows.success)throw new Unsupported(typeof data==='string'?quoted(data):structured?'structured':'object')
+        return rows.data
     }
 }
 
@@ -70,7 +85,7 @@ const day=86400000
 const midnight=(time:number)=>Math.floor(time/day)*day
 const date=(n:number)=>new Date(n).toISOString().slice(0,10).replaceAll('-','')
 const windowSchema=z.object({from:z.int(),until:z.int(),incomplete:z.boolean()})
-const list=(data:unknown)=>z.union([z.array(z.unknown()),z.object({records:z.array(z.unknown())}).transform(x=>x.records)]).parse(data)
+const list=(data:unknown)=>z.array(z.unknown()).parse(data)
 export async function syncCoros(env:Bindings,id:string){
     if(!enabled(env))return false
     const db=env.DB
@@ -134,7 +149,7 @@ export async function syncCoros(env:Bindings,id:string){
         await finish(db,run,blocked||partial||more?'partial':rows.length||run.cursor&&!history?'current':'empty',
             blocked?undefined:cursor)
     }catch(e){
-        const reason=e instanceof Throttled?'rate_limit':stage+(e instanceof UnsupportedText?'_text':'')
+        const reason=e instanceof Throttled?'rate_limit':stage+(e instanceof Unsupported?'_'+e.shape:'')
         await finish(db,run,e instanceof Reconnect?'reconnect':'delayed:'+reason,undefined,e instanceof Throttled?e.wait:0)
     }
     return true
