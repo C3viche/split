@@ -13,14 +13,16 @@ export async function start(db:D1Database,id:string){
         WHERE id=? AND (lease IS NULL OR expires<=?) AND retry<=? AND state NOT IN ('reconnect','confirm')
         RETURNING *`).bind(crypto.randomUUID(),now+300000,id,now,now).first<Connection & {lease:string}>()
 }
-export async function finish(db:D1Database,run:Connection,state:string,cursor?:string,retryMs=0){
+/** The reason is kept after the state, as in delayed:list_timeout. Members see the state alone. */
+export async function finish(db:D1Database,run:Connection,state:string,cursor?:string,retryMs=0,reason?:string){
     // An explicit cursor means committed summaries. Optional detail failures
     // keep the partial badge without exponentially backing off a healthy feed.
     const progressed=state==='partial'&&cursor!==undefined
     const good=state==='current'||state==='empty'||(progressed&&cursor==='')
     const delay=good||progressed?30000:Math.max(retryMs,Math.min(86400000,60000*2**Math.min(run.failures,10))*(1+Math.random()))
     return db.prepare(`UPDATE connections SET lease=NULL,expires=NULL,state=?,checked=?,cursor=?,retry=?,failures=?
-        WHERE id=? AND lease=? AND expires>?`).bind(state,good?Date.now():run.checked,cursor??run.cursor,
+        WHERE id=? AND lease=? AND expires>?`)
+        .bind(reason&&state!=='reconnect'?state+':'+reason:state,good?Date.now():run.checked,cursor??run.cursor,
         Date.now()+delay,good||progressed?0:run.failures+1,run.id,run.lease,Date.now()).run()
 }
 const day=z.strictObject({...DailyMetricsSchema.omit({athleteId:true}).shape})

@@ -6,6 +6,8 @@ import {StreamSampleSchema} from '../src/data'
 
 const batch=z.strictObject({lease:z.uuid(),items:z.array(z.unknown()).min(1).max(25)})
 const complete=z.strictObject({lease:z.uuid(),state:z.enum(['current','empty','partial','delayed','reconnect']),
+    // Fixed words of the importer, never provider content.
+    reason:z.string().max(40).regex(/^[a-z]+(_[a-z]+)*$/).optional(),
     cursor:z.string().max(500).optional(),retryMs:z.int().nonnegative().max(604800000).optional(),
     history:z.strictObject({cursor:z.string().max(500),reached:z.iso.date().nullable(),done:z.boolean()}).optional()})
 const historyDays=1095
@@ -30,7 +32,8 @@ export async function ingest(env:StorageEnv,request:Request,id:string){
         const history=(await DB.prepare('SELECT target,cursor,done FROM history WHERE connection=?')
             .bind(id).first<{target:string,cursor:string|null,done:number}>())!
         return Response.json({lease:run.lease,health:!!run.health,cursor:run.cursor,checked:run.checked,
-            history:{...history,done:!!history.done},records:true,pointTimes:true,sports:true})
+            history:{...history,done:!!history.done},records:true,pointTimes:true,sports:true,
+            reasons:true,failures:run.failures})
     }
     const lease=z.object({lease:z.uuid()}).safeParse(body).data?.lease
     if(!lease)return fail(400)
@@ -47,7 +50,7 @@ export async function ingest(env:StorageEnv,request:Request,id:string){
                 AND EXISTS(SELECT 1 FROM connections WHERE id=? AND lease=? AND expires>?)`)
                 .bind(cursor,reached,Number(done),id,id,lease,Date.now()).run()
         }
-        const result=await finish(DB,run,data.state,data.cursor,data.retryMs)
+        const result=await finish(DB,run,data.state,data.cursor,data.retryMs,data.reason)
         return result.meta.changes?Response.json({ok:true}):fail(409)
     }
     if(path==='part'){

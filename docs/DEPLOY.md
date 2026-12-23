@@ -101,4 +101,6 @@ SELECT count(*) FROM users WHERE goal IS NOT NULL AND json_extract(goal,'$.weekl
 
 Deploy the Garmin personal Worker soon after the dashboard. An older one still imports workouts, but every connection now reads health, and it marks a run as delayed when a health request fails.
 
+When a Garmin run or one of its recordings fails, `connections.state` keeps the reason after the state, as in `delayed:download_timeout` or `partial:history_download_server`: the part of the run, then the kind of failure, in fixed words. `split_` marks a reply from the dashboard rather than Garmin. Members see the state alone. Either Worker can be deployed first, and reasons appear once both are.
+
 Until a member confirms the list, their groups see nothing they did not see before. Either Worker can be deployed or rolled back first: the Garmin Worker sends whole health records only to a dashboard that asks for them. Rolling the dashboard back after members have chosen ignores their ticks and shows what full sharing showed before. That includes the workouts, heart rate and goal of someone who had unticked them. Health shared with the old switch turned off during a rollback stays off afterwards.
