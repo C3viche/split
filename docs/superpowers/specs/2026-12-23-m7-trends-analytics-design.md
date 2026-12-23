@@ -158,3 +158,13 @@ Table layout and API shapes, batch sizes, module boundaries, card grid, type sca
 - **Form decay:** first against last quarter of runs of 45 minutes or more, shown with pace.
 - **Same route:** the owner's own workouts grouped from privacy-trimmed routes. Fingerprints are never returned by the API.
 - Deferred: heat penalty (needs an outside weather service) and recovery heart rate (stops are not recorded reliably).
+
+## Sharing categories (owner; build after the milestone review)
+
+- Within full workout sharing, each member ticks what a group sees: Workouts, Mileage, LT1, LT2, VO2max, Race predictions, Heart rate, Fitness, Goal and blocks, Resting heart rate, HRV and sleep. Route maps keep their own switch.
+- Defaults: everything ticked except Resting heart rate and HRV and sleep. Existing members who already share health keep those ticked.
+- Editable in Settings at any time. New members see the list when they join; existing members see it once.
+- Hidden values still feed calculations, which use the athlete's real data. A derived value is shown if its own category is ticked, even if it allows the input to be worked out (accepted by the owner).
+- Enforced on the server for every response, not only hidden on screen.
+- Health is always imported, and private unless ticked. Existing connections are switched to import health; the Connect screen says so instead of offering a checkbox. The history pass must cover health from today backwards, including the last 29 days.
+- COROS daily health is still not saved (format unconfirmed).
