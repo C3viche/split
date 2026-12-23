@@ -115,7 +115,7 @@ describe('cards', () => {
         }))
         const old = rows.map(row => ({...row, day: shift(row.day, -100)}))
         const stopped = render(build({rows: [...old, ...easy], goal}))
-        expect(card(stopped, 'Goal')).toMatch(/No hard run in the last 90 days\. Predicted from the week of/)
+        expect(card(stopped, 'Goal')).toMatch(/No hard run in the last 90 days\. Predicted from the week of [A-Z]/)
         expect(card(stopped, 'Threshold pace')).toMatch(/No hard run in the last 90 days\. Last estimated in the week of/)
         expect(card(stopped, 'VO2max')).toMatch(/No hard run in the last 90 days\. Last known in the week of/)
         for (const title of ['Goal', 'Threshold pace', 'VO2max']) expect(card(stopped, title)).not.toContain('than 12 weeks')
@@ -134,6 +134,9 @@ describe('cards', () => {
 
     it('says a max heart rate is missing, with a way to set it on your own page only', () => {
         const single = build({rows: rows.slice(0, 1), goal})
+        // Its heart rate was recorded, so these must not ask for that.
+        for (const title of ['Intensity', 'Fitness, fatigue and form'])
+            expect(card(render(single), title)).toContain('once two of them agree on a max heart rate')
         const own = card(render(single), 'Threshold pace')
         expect(own).toContain('max heart rate')
         expect(own).toContain('href="#settings/goals/max-hr"')
@@ -407,7 +410,7 @@ describe('compared cards', () => {
     it('leaves a peer without data blank rather than zero', () => {
         const html = compared([{person: zoe, progress: build(), slot: 1}])
         const intensity = card(html, 'Intensity').split('<tr').find(part => part.includes('>Zoe<'))!.split('</tr>')[0]
-        expect(intensity).toContain('No heart rate')
+        expect(intensity).toContain('No max heart rate')
         expect(intensity).not.toContain('0%')
         expect(card(html, 'Mileage history')).toContain('>Zoe<')
         expect(html).not.toMatch(/NaN|undefined|Infinity/)

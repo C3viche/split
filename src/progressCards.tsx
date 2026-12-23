@@ -270,6 +270,9 @@ const dayName = (context: Context, day: string) =>
 const weekName = (context: Context, week: string) =>
     shift(week, 6) >= context.progress.today ? 'This week so far' : 'Week of ' + dayName(context, week)
 
+/** The same week inside a sentence. */
+const pastWeek = (context: Context, week: string) => weekName(context, week).replace(/^W/, 'w')
+
 /** The last item that has a value. */
 function lastKnown<T>(items: T[], value: (item: T) => number | null) {
     for (let i = items.length - 1; i >= 0; i--) {
@@ -347,6 +350,9 @@ function needsHardRun({progress, own}: Context, blank: string, efforts: string) 
     return `${blank}. Needs ${efforts}${floor ? `, averaging ${floor} bpm or more` : ''}.`
 }
 
+/** Zones and load need a max too, but no hard running. */
+const untilMax = ({maxHr}: Progress) => maxHr === null ? ', once two of them agree on a max heart rate.' : '.'
+
 /** Asks the athlete to confirm an estimated max, which looks right even when it is far too low. */
 function MaxNote({progress, own}: Context) {
     if (!own || progress.maxHrSource !== 'EST' || !profiles[progress.discipline].thresholdSpeed) return null
@@ -374,7 +380,7 @@ function GoalCard({context}: {context: Context}) {
                 ? needsHardRun(context, noHardRun, 'an outdoor run with a stretch of 10 minutes or more')
                 : `Finish times are not estimated for ${profile.label.toLowerCase()} yet.`
         : !known.current
-            ? `${noHardRun}. Predicted from the ${weekName(context, known.item.week).toLowerCase()}.`
+            ? `${noHardRun}. Predicted from the ${pastWeek(context, known.item.week)}.`
             : changeSentence(points, o) ?? `Predicted ${goal.event} finish time from recent hard runs.`
 
     return <MetricCard label="Goal" wide badge={known ? 'EST' : undefined} actions={action} sentence={sentence}
@@ -517,7 +523,7 @@ function ThresholdCard({context}: {context: Context}) {
     const now = weeks.at(-1)!
     const written = (mps: number) => scale.format(scale.from(mps))
     const sentence = known.current ? changeSentence(points, o)
-        : `${noThreshold(progress)}. Last estimated in the ${weekName(context, known.item.week).toLowerCase()}.`
+        : `${noThreshold(progress)}. Last estimated in the ${pastWeek(context, known.item.week)}.`
     const band = (w: Week): [number, number] | null => {
         if (w.thresholdLow === null || w.thresholdHigh === null) return null
         const [a, b] = [scale.from(w.thresholdLow), scale.from(w.thresholdHigh)]
@@ -568,7 +574,7 @@ function Vo2Card({context}: {context: Context}) {
     const {points, o} = vo2Change(progress)
     const source = known.item.vo2Source!
     const sentence = known.current ? changeSentence(points, o)
-        : `${noHardRun}. Last known in the ${weekName(context, known.item.week).toLowerCase()}.`
+        : `${noHardRun}. Last known in the ${pastWeek(context, known.item.week)}.`
     const from = (wanted: Week['vo2Source']) => (w: Week) => w.vo2Source === wanted ? w.vo2max : null
     const written = one(v => v.toFixed(1))
     const both = context.shownWeeks.some(w => w.vo2Source === 'DEVICE') && context.shownWeeks.some(w => w.vo2Source === 'EST')
@@ -705,7 +711,7 @@ function FitnessCard({context}: {context: Context}) {
     const label = 'Fitness, fatigue and form'
     const known = lastKnown(days, d => d.fitness)
     if (!known) return <MetricCard label={label} value={null}
-        empty="Workouts with heart rate give the training load these are built from."/>
+        empty={'Workouts with heart rate give the training load these are built from' + untilMax(progress)}/>
 
     const points = days.map(d => ({day: d.day, value: d.fitness}))
     const now = known.item
@@ -759,8 +765,8 @@ function recentZones(weeks: Week[]) {
 
 /** Everyone's split, the viewer first. The column heads are the color key. */
 function SplitTable({context}: {context: Context}) {
-    const rows = [{key: 'you', name: 'You', weeks: context.weeks, swatch: null as ReactNode},
-        ...context.peers.map(({person, progress, slot, short}) => ({key: person.id, name: short, weeks: progress.weeks,
+    const rows = [{key: 'you', name: 'You', progress: context.progress, swatch: null as ReactNode},
+        ...context.peers.map(({person, progress, slot, short}) => ({key: person.id, name: short, progress,
             swatch: <Swatch slot={slot} stroke={color(person)}/>}))]
     return <table className="split-compare" aria-label="Last 4 weeks, compared">
         <thead><tr>
@@ -770,11 +776,11 @@ function SplitTable({context}: {context: Context}) {
             </th>)}
         </tr></thead>
         <tbody>{rows.map(row => {
-            const split = shares(recentZones(row.weeks))
+            const split = shares(recentZones(row.progress.weeks))
             return <tr key={row.key}>
                 <th scope="row"><span>{row.swatch}{row.name}</span></th>
                 {split ? split.map((share, i) => <td key={intensities[i].name}>{Math.round(share)}%</td>)
-                    : <td colSpan={intensities.length} className="pending">No heart rate</td>}
+                    : <td colSpan={intensities.length} className="pending">{row.progress.maxHr === null ? 'No max heart rate' : 'No heart rate'}</td>}
             </tr>
         })}</tbody>
     </table>
@@ -785,7 +791,7 @@ function IntensityCard({context}: {context: Context}) {
     const {progress, weeks} = context
     const label = 'Intensity'
     if (!weeks.some(w => w.zones)) return <MetricCard label={label} value={null}
-        empty="Workouts recorded with heart rate are split into easy, moderate and hard time here."/>
+        empty={'Workouts recorded with heart rate are split into easy, moderate and hard time here' + untilMax(progress)}/>
 
     const split = shares(recentZones(weeks))?.map(Math.round)
     const compared = context.peers.length > 0

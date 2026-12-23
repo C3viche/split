@@ -214,6 +214,7 @@
 .zone-detail { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--line) }
 .zone-detail > summary { width: fit-content; padding: 6px 0; font-size: .8125rem; font-weight: 600; color: var(--muted); cursor: pointer }
 .zone-detail > summary:hover, .zone-detail[open] > summary { color: var(--ink) }
+.zone-detail[open] > summary { margin-bottom: 8px }
 
 .skeleton { min-height: 220px; gap: 12px }
 .skeleton:hover { border-color: var(--line) }

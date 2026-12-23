@@ -131,13 +131,21 @@ describe('mock trends', () => {
         expect(theirs.every(a => mockStreams(a.id).every(sample => sample.hr === undefined))).toBe(true)
         const progress = mockProgress(today, 'noah')
         expect(progress.maxHr).toBeNull()
-        expect(progress.weeks.every(w => w.zones === null && w.threshold === null && w.load === null)).toBe(true)
+        expect(progress.weeks.every(w => w.zones === null && w.threshold === null && w.load === null
+            && w.vo2max === null && w.predictionSec === null)).toBe(true)
         expect(progress.days.every(d => d.restingHr === null && d.hrv === null)).toBe(true)
         expect(progress.weeks.at(-2)!.distanceM).toBeGreaterThan(0)
     })
 
     it('gives each athlete their own series and refuses a stranger', () => {
-        for (const id of ['eli', 'zoe', 'dev', 'leah']) expect(mockProgress(today, id).weeks.at(-1)!.threshold).not.toBeNull()
+        for (const id of ['mia', 'eli', 'zoe', 'dev', 'leah']) {
+            const progress = mockProgress(today, id)
+            const now = progress.weeks.at(-1)!
+            expect(now, id).toMatchObject({threshold: expect.any(Number), vo2max: expect.any(Number)})
+            // An obstacle race has no predicted time.
+            expect(now.predictionSec !== null, id).toBe(id !== 'zoe')
+            expect(progress.maxHrSource).toBe('EST')
+        }
         expect(mockProgress(today, 'leah').weeks.at(-1)!.vo2Source).toBe('DEVICE')
         expect(() => mockProgress(today, 'nobody')).toThrow()
     })

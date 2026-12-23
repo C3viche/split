@@ -23,9 +23,9 @@ export function MaxHr({account,run}:{account:Account,run:Run}) {
         <small>{why}People who can see your heart rate trends see this number too.</small>
         <form key={String(set)+estimate} className="inline" onSubmit={save}>
             <label>Beats per minute
-                <input ref={input} name="max" type="number" inputMode="numeric" step="1" required
+                <input ref={input} name="max" type="number" inputMode="numeric" autoComplete="off" step="1" required
                     min={maxHrRange.min} max={maxHrRange.max} aria-describedby="max-hr-now" defaultValue={set ?? estimate ?? ''}/></label>
-            <button className="primary">{set === null && estimate !== null ? 'Confirm' : 'Save'}</button>
+            <button className="primary">Save</button>
             {set !== null && <button type="button"
                 onClick={() => void run('max-hr',{maxHr:null},'Max heart rate is automatic again.')}>Use automatic</button>}
         </form>
@@ -33,7 +33,7 @@ export function MaxHr({account,run}:{account:Account,run:Run}) {
             ? `You set ${set} bpm. ` + (estimate === null ? 'Your workouts from the past year give no estimate.'
                 : `Your workouts from the past year suggest ${estimate} bpm.`)
             : estimate !== null
-                ? `Automatic now: ${estimate} bpm, the highest peak in the past year that a second workout backs up. It is too low if you have not run hard.`
+                ? `Automatic now: ${estimate} bpm, the highest peak in the past year that a second workout backs up. It is too low if you have not run hard. Save to confirm it, or correct it first.`
                 : 'Automatic now, but no two workouts in the past year have similar peaks. What depends on it stays blank until they do, or until you enter yours.'}</small>
     </section>
 }
