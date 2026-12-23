@@ -52,4 +52,6 @@ Running cadence read from recordings before this release is half the real value:
 
 `migrations/0008_sharing_categories.sql` adds the sharing list and the `health_records` table, switches every connection to import health, and restarts the health half of each history import from today. Apply it **before** merging, with `0006` and `0007`. It is additive, so the previously deployed Worker keeps working, but that Worker starts reading health on its next run.
 
+Deploy the Garmin personal Worker soon after the dashboard. An older one still imports workouts, but every connection now reads health, and it marks a run as delayed when a health request fails.
+
 Until a member confirms the list, their groups see nothing they did not see before. Either Worker can be deployed or rolled back first: the Garmin Worker sends whole health records only to a dashboard that asks for them. Rolling the dashboard back after members have chosen ignores their ticks and shows what full sharing showed before.
