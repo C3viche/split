@@ -13,13 +13,17 @@ export interface Row {
     analysis?: WorkoutAnalysis
 }
 
-/** Lower bound of each heart-rate zone as a fraction of max. */
-const zoneBounds = [0, .6, .7, .8, .87, .93]
-const lt1Fraction = 0.78
-/** Share of the heart-rate reserve an effort must average to count toward the threshold. */
-const effortReserve = 0.75
+// Shares of heart-rate reserve from the training table in Pfitzinger's Advanced Marathoning.
+/** Recovery, general aerobic, long run, marathon pace, lactate threshold, VO2max: each zone's lower bound. */
+const zoneBounds = [0, .62, .70, .73, .77, .88]
+/** The lactate threshold range. */
+export const thresholdReserve = {low: .77, high: .88} as const
+/** The table has no first threshold. This is where its recovery range ends. */
+const lt1Reserve = 0.70
 
 export interface Heart { max: number, rest: number }
+
+export const atReserve = ({max, rest}: Heart, share: number) => rest + share * (max - rest)
 
 /** The `days` ending on `asOf`. */
 export function within<T extends {day: string}>(items: T[], asOf: string, days: number): T[] {
@@ -46,7 +50,7 @@ export function maxHr(rows: Row[], asOf: string): number | undefined {
 
 export function criticalSpeed(rows: Row[], asOf: string, profile: SportProfile, heart: Heart | undefined): number | undefined {
     if (!profile.thresholdSpeed || !heart) return undefined
-    const floor = heart.rest + effortReserve * (heart.max - heart.rest)
+    const floor = atReserve(heart, thresholdReserve.low)
     // Without a heart rate there is no telling an all-out effort from an easy one.
     const all = efforts(outdoor(rows, asOf, profile), bestWindows.filter(t => t >= 180 && t <= 1800))
         .filter(e => e.hr !== undefined && e.hr >= floor)
@@ -72,9 +76,9 @@ export function vo2maxEstimate(rows: Row[], asOf: string, profile: SportProfile)
 }
 
 /** The usual speed at the heart rate near the first threshold. */
-export function lt1(rows: Row[], asOf: string, max: number, profile: SportProfile): {speed: number, hr: number} | undefined {
+export function lt1(rows: Row[], asOf: string, heart: Heart, profile: SportProfile): {speed: number, hr: number} | undefined {
     if (!profile.thresholdSpeed) return undefined
-    const hr = Math.round(lt1Fraction * max)
+    const hr = Math.round(atReserve(heart, lt1Reserve))
     let seconds = 0
     let meters = 0
     for (const row of outdoor(rows, asOf, profile)) {
@@ -88,9 +92,11 @@ export function lt1(rows: Row[], asOf: string, max: number, profile: SportProfil
     return seconds >= 600 ? {speed: meters / seconds, hr} : undefined
 }
 
-export function zoneSeconds(bins: HrBin[], max: number): number[] {
+export function zoneSeconds(bins: HrBin[], heart: Heart): number[] {
     const zones = zoneBounds.map(() => 0)
-    for (const [bpm, seconds] of bins) zones[zoneBounds.findLastIndex(bound => bpm / max >= bound)] += seconds
+    // Below resting heart rate still counts as the first zone.
+    const floors = zoneBounds.map((share, i) => i ? atReserve(heart, share) - 1e-9 : -Infinity)
+    for (const [bpm, seconds] of bins) zones[floors.findLastIndex(floor => bpm >= floor)] += seconds
     return zones
 }
 

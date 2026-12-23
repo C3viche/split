@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { GoalSchema, type Goal } from '../data'
 import { monday, shift } from '../metrics'
-import { criticalSpeed, lt1, maxHr, parseTarget, predictSeconds, trimp, vo2maxEstimate, within, zoneSeconds, type Row } from './estimates'
+import { atReserve, criticalSpeed, lt1, thresholdReserve, maxHr, parseTarget, predictSeconds, trimp, vo2maxEstimate, within, zoneSeconds, type Row } from './estimates'
 import { disciplineOf, profiles, raceDistance, type Discipline, type SportProfile } from './sports'
 
 /** How far back the series reaches. Older rows still warm up the estimates. */
@@ -19,7 +19,7 @@ export type Block = z.infer<typeof BlockSchema>
 const WeekSchema = z.object({
     week: z.iso.date(), distanceM: value, durationSec: z.number(), load: value, unknownLoad: z.int(),
     zones: z.array(z.number()).length(6).nullable(), threshold: value, thresholdLow: value, thresholdHigh: value,
-    lt1: value, lt1Hr: value, vo2max: value, vo2Source: z.enum(['DEVICE', 'EST']).nullable(),
+    thresholdHrLow: value, thresholdHrHigh: value, lt1: value, lt1Hr: value, vo2max: value, vo2Source: z.enum(['DEVICE', 'EST']).nullable(),
     predictionSec: value, efficiency: value, decoupling: value,
 })
 export type Week = z.infer<typeof WeekSchema>
@@ -93,10 +93,13 @@ function weekOf(context: Context, week: string, today: string): Week {
     const known = all.flatMap(row => loads.get(row) ?? [])
     const bins = all.flatMap(row => row.analysis?.hr ?? [])
 
-    const speed = criticalSpeed(rows, asOf, profile, max === undefined ? undefined : {max, rest})
+    const heart = max === undefined ? undefined : {max, rest}
+    const speed = criticalSpeed(rows, asOf, profile, heart)
+    const thresholdHr = heart && profile.thresholdSpeed
+        ? [thresholdReserve.low, thresholdReserve.high].map(share => Math.round(atReserve(heart, share))) : undefined
     const estimate = vo2maxEstimate(rows, asOf, profile)
     const cross = speed === undefined || estimate === undefined ? speed : profile.thresholdSpeed?.(estimate)
-    const first = max === undefined ? undefined : lt1(rows, asOf, max, profile)
+    const first = heart && lt1(rows, asOf, heart, profile)
     const device = profile.vo2max ? within(health, asOf, 90).filter(h => h.vo2Max !== undefined)
         .reduce<Health | undefined>((latest, h) => latest && latest.day > h.day ? latest : h, undefined)?.vo2Max : undefined
     const steady = within(own, asOf, 42)
@@ -107,10 +110,12 @@ function weekOf(context: Context, week: string, today: string): Week {
         durationSec: sum(all.map(row => row.durationSec)),
         load: known.length ? sum(known) : !all.length && started(loads.keys()) ? 0 : null,
         unknownLoad: all.length - known.length,
-        zones: max !== undefined && bins.length ? zoneSeconds(bins, max) : null,
+        zones: heart && bins.length ? zoneSeconds(bins, heart) : null,
         threshold: speed ?? null,
         thresholdLow: speed === undefined ? null : Math.min(speed, cross ?? speed),
         thresholdHigh: speed === undefined ? null : Math.max(speed, cross ?? speed),
+        thresholdHrLow: thresholdHr?.[0] ?? null,
+        thresholdHrHigh: thresholdHr?.[1] ?? null,
         lt1: first?.speed ?? null,
         lt1Hr: first?.hr ?? null,
         vo2max: device ?? estimate ?? null,

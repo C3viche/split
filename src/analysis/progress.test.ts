@@ -82,9 +82,9 @@ describe('weekly estimates', () => {
         expect(week(progress).threshold).not.toBeNull()
     })
 
-    test('the first threshold comes from time near 78 percent of max', () => {
-        const progress = build({rows: [row(1, {peakHr: 190, hr: [[148, 900, 2700]]})]})
-        expect(week(progress)).toMatchObject({lt1: 3, lt1Hr: 148})
+    test('the first threshold comes from time near 70 percent of reserve, resting 60 when unknown', () => {
+        const progress = build({rows: [row(1, {peakHr: 190, hr: [[151, 900, 2700]]})]})
+        expect(week(progress)).toMatchObject({lt1: 3, lt1Hr: 151, thresholdHrLow: 160, thresholdHrHigh: 174})
         expect(progress.maxHr).toBe(190)
     })
 

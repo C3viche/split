@@ -63,9 +63,9 @@ Distance within a recording comes from integrating speed. Gaps and stops split w
 | Value | Method | Blank when |
 |---|---|---|
 | Max HR | Highest sustained HR in the past year, spikes rejected | no HR data |
-| Threshold pace (LT2) | Critical speed fitted to best 3 to 30 minute efforts of the trailing 90 days; Daniels VDOT threshold pace as cross-check. Shown as a band between the two | fewer than 3 durations, or fewer than 2 workouts, with efforts that averaged at least 75% of heart-rate reserve over that stretch |
-| LT1 | HR near 78% of max; pace is the athlete's typical steady pace at that HR. Marked "rough" | no HR, or too little time at that HR |
-| Six zones | % of max HR: <60, 60–70, 70–80, 80–87, 87–93, >93 | no max HR |
+| Threshold pace (LT2) | Critical speed fitted to best 3 to 30 minute efforts of the trailing 90 days; Daniels VDOT threshold pace as cross-check. Shown as a band between the two | fewer than 3 durations, or fewer than 2 workouts, with efforts that averaged at least 77% of heart-rate reserve over that stretch |
+| LT1 | HR near 70% of reserve; pace is the athlete's typical steady pace at that HR. Marked "rough" | no HR, or too little time at that HR |
+| Six zones | % of heart-rate reserve, after Pfitzinger's *Advanced Marathoning*: recovery <62, general aerobic 62–70, long 70–73, marathon 73–77, lactate threshold 77–88, VO2max 88+. LT2 heart rate is 77–88 | no max HR |
 | VO2max | Garmin's value when present (labelled `DEVICE`), otherwise Daniels–Gilbert from best efforts | neither |
 | Training load | Banister TRIMP from the HR histogram (resting HR assumed 60 when unknown, and said so); summary average HR when there is no recording | no HR |
 | Fitness, fatigue, form | 42-day and 7-day exponential load averages | under 42 days of history (shown as "building") |

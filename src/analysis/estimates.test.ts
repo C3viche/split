@@ -38,11 +38,11 @@ describe('critical speed', () => {
         const tempo = row({best: {600: 4}})
         expect(criticalSpeed([race, tempo], today, run, heart)).toBeCloseTo(4)
     })
-    test('efforts below three quarters of the heart rate reserve do not count', () => {
-        // 0.75 of the way from 50 to 190 is 155.
+    test('efforts below the lactate threshold share of heart rate reserve do not count', () => {
+        // 77% of the way from 50 to 190 is 157.8.
         const at = (bpm: number) => [180, 600, 1200].map(t => row({...onLine(t), bestHr: {[t]: bpm}}))
-        expect(criticalSpeed(at(155), today, run, heart)).toBeCloseTo(4)
-        expect(criticalSpeed(at(154), today, run, heart)).toBeUndefined()
+        expect(criticalSpeed(at(158), today, run, heart)).toBeCloseTo(4)
+        expect(criticalSpeed(at(157), today, run, heart)).toBeUndefined()
         expect(criticalSpeed([row({...onLine(180, 600, 1200), bestHr: {}}), row({best: {600: 4}, bestHr: {}})], today, run, heart))
             .toBeUndefined()
     })
@@ -94,34 +94,35 @@ describe('estimated VO2max', () => {
 })
 
 describe('first threshold', () => {
-    test('is the pace at about 78 percent of max heart rate', () => {
-        // 78% of 190 is 148.
+    test('is the pace at about 70 percent of heart-rate reserve', () => {
+        // 70% of the way from 50 to 190 is 148.
         const rows = [row({hr: [[144, 900, 9000], [145, 300, 900], [151, 300, 1200], [152, 900, 9000]]})]
-        expect(lt1(rows, today, 190, run)).toEqual({hr: 148, speed: 3.5})
+        expect(lt1(rows, today, heart, run)).toEqual({hr: 148, speed: 3.5})
     })
 
     test('skips time that had no speed', () => {
         const rows = [row({hr: [[147, 500, 1500], [148, 5000, 0], [149, 100, 300]]})]
-        expect(lt1(rows, today, 190, run)).toEqual({hr: 148, speed: 3})
+        expect(lt1(rows, today, heart, run)).toEqual({hr: 148, speed: 3})
     })
 
     test('needs ten minutes of moving time at that heart rate', () => {
-        expect(lt1([row({hr: [[148, 599, 1800], [149, 5000, 0]]})], today, 190, run)).toBeUndefined()
+        expect(lt1([row({hr: [[148, 599, 1800], [149, 5000, 0]]})], today, heart, run)).toBeUndefined()
     })
 
     test('leaves out other disciplines, trails and treadmills', () => {
         const hr: WorkoutAnalysis['hr'] = [[148, 900, 2700]]
         const rows = [row({hr}, {sport: 'cycling'}), row({hr}, {sport: 'trail_run'}), row({hr}, {treadmill: true})]
-        expect(lt1(rows, today, 190, run)).toBeUndefined()
-        expect(lt1([row({hr}, {sport: 'cycling'})], today, 190, profiles.ride)).toBeUndefined()
+        expect(lt1(rows, today, heart, run)).toBeUndefined()
+        expect(lt1([row({hr}, {sport: 'cycling'})], today, heart, profiles.ride)).toBeUndefined()
     })
 })
 
 describe('zones and load', () => {
-    test('a bin belongs to the zone whose lower bound it reaches', () => {
-        const bins: WorkoutAnalysis['hr'] = [[119, 1, 0], [120, 2, 0], [139, 4, 0], [140, 8, 0],
-            [160, 16, 0], [174, 32, 0], [186, 64, 0]]
-        expect(zoneSeconds(bins, 200)).toEqual([1, 6, 8, 16, 32, 64])
+    test('zones follow the heart-rate reserve table', () => {
+        // With rest 100 and max 200, a beat above rest is one percent of reserve.
+        const bins: WorkoutAnalysis['hr'] = [[161, 1, 0], [162, 2, 0], [170, 4, 0], [173, 8, 0],
+            [176, 16, 0], [177, 32, 0], [188, 64, 0]]
+        expect(zoneSeconds(bins, {max: 200, rest: 100})).toEqual([1, 2, 4, 24, 32, 64])
     })
 
     test('load is summed over the bins', () => {
