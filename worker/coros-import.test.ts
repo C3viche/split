@@ -10,7 +10,8 @@ const DB=await database(),STREAMS=await bucket(),owner='mia',id='coros-link'
 const env:Bindings={...metadata,DB,STREAMS:STREAMS as unknown as Bindings['STREAMS'],AUTH_LIMIT:allow,INGEST_LIMIT:allow,ACCESS_AUD:'test',ACCESS_ISSUER:'https://example.org',
     ASSETS:{fetch:async()=>new Response()},COROS_CLIENT_ID:'test',SPLIT_ORIGIN:'https://example.org',
     COROS_KEYS:JSON.stringify({current:'v1',keys:{v1:btoa('a'.repeat(32))}})}
-const now=Date.parse('2026-12-23T12:00:00Z'),hour=3600000
+// Far ahead of SQLite's real clock, which decides whether a lease has expired. A nearby date passes only until that day.
+const now=Date.parse('2099-12-23T12:00:00Z'),hour=3600000
 
 // SYNTHETIC values. The layout is THIRD-PARTY: deepak-science/taiga-backend docs/sources.md, recorded from
 // mcpus.coros.com on 2026-11-21, including the broken line for a workout without distance. The live flags
@@ -101,7 +102,7 @@ it('imports listed workouts from FIT with their recorded offset, and a second ru
     const first=await saved()
     expect(first).toHaveLength(2)
     expect(first[0]).toMatchObject({source:'coros',sport:'road_run',tzOffsetMinutes:-300,distanceM:10000,durationSec:60,
-        elapsedSec:62,avgHr:142,startTimeUtc:'2026-12-22T12:00:00.000Z'})
+        elapsedSec:62,avgHr:142,startTimeUtc:'2099-12-22T12:00:00.000Z'})
     expect(await DB.prepare('SELECT count(*) n FROM laps').first('n')).toBe(2)
     const key=await DB.prepare('SELECT object_key FROM activities WHERE owner=? LIMIT 1').bind(owner).first<string>('object_key')
     expect((await readObject(STREAMS,key!)).streams).toHaveLength(61)
@@ -124,7 +125,7 @@ it('narrows a full text page and resumes the later dates',async()=>{
     await sync()
     expect(await link()).toMatchObject({state:'partial',checked:null})
     await sync()
-    expect(ranges.map(x=>[x.startDate,x.endDate])).toEqual([['20261124','20261223'],['20261124','20261208'],['20261209','20261223']])
+    expect(ranges.map(x=>[x.startDate,x.endDate])).toEqual([['20991124','20991223'],['20991124','20991208'],['20991209','20991223']])
     expect(downloads()).toEqual([])
     expect(await link()).toMatchObject({state:'current',cursor:'',checked:now})
 })
