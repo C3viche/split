@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Check, Plus } from 'lucide-react'
 import { z } from 'zod'
 import { amountText, firstWeek, targetTitle, type TargetStatus } from './analysis/targets'
-import { loadTargets, update, type Targets } from './client'
+import { loadTargets, SettingsConflict, update, type Targets } from './client'
 import { targetLimit, type Measure } from './data'
 import { duration, type Unit } from './metrics'
 import { GoalForm } from './GoalForm'
@@ -14,8 +14,10 @@ const dayText = (day: string, today: string) => day === today ? 'today' : format
 
 /** Such as "12 of 20 mi". */
 function portion(measure: Measure, value: number, amount: number, unit: Unit) {
-    const now = amountText(measure, value, unit, false)
-    return `${measure === 'time' ? now : now.split(' ')[0]} of ${amountText(measure, amount, unit, true)}`
+    // One more decimal tells a near miss from the real thing.
+    const [now, goal] = [1, 2].map(decimals => [amountText(measure, value, unit, false, decimals), amountText(measure, amount, unit, true, decimals)])
+        .find(([now, goal], i) => i === 1 || now !== goal || value >= amount)!
+    return `${measure === 'time' ? now : now.split(' ')[0]} of ${goal}`
 }
 
 /** How a goal that is not reached stands, in words, with the part of it that is done. */
@@ -83,9 +85,9 @@ function TakeBack({status, unit, act}: {status: TargetStatus, unit: Unit, act: A
     const {id, target, reached} = status
     const question = reached!.marked ? 'Remove your mark and count this goal from your workouts again?'
         : target.kind === 'speed' || target.kind === 'single' ? 'Leave that run out and open the goal again? The workout itself stays.'
-            : 'Count this goal again from your workouts? Correct or delete the wrong workout first.'
+            : 'Count this goal again? It opens if your workouts no longer add up to it.'
     return <button type="button" className="text-btn" aria-label={`This is not right: ${targetTitle(target, unit)}`}
-        onClick={() => { if (confirm(question)) act(id, 'undo') }}>This is not right</button>
+        onClick={() => { if (confirm(question)) act(id, 'undo', {day: reached!.day, value: reached!.value}) }}>This is not right</button>
 }
 
 function MarkForm({status, today, act}: {status: TargetStatus, today: string, act: Act}) {
@@ -187,7 +189,8 @@ export function Goals({viewer, unit, today, title}: {viewer: string, unit: Unit,
         update(viewer, `targets/${encodeURIComponent(id)}/${action}`, body).then(result => {
             if (action === 'undo' && z.object({reached: z.boolean()}).parse(result).reached)
                 setMessage('Counted again. Your workouts still reach this goal.')
-        }).catch(() => setMessage('Could not save that. Try again.')).finally(reload)
+        }).catch((error: unknown) => setMessage(error instanceof SettingsConflict
+            ? 'Newer workouts have changed this goal. Look again before you change it.' : 'Could not save that. Try again.')).finally(reload)
     }
     if (failed) return <section className="goals" aria-label="Goals"><p role="alert">Couldn’t load your goals.
         <button type="button" className="text-btn" onClick={reload}>Try again</button></p></section>

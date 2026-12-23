@@ -132,5 +132,7 @@ test('a goal has only what its kind needs', () => {
     refused({kind: 'single', measure: 'runs', amount: 1})
     refused({kind: 'milestone', measure: 'runs', amount: 2.5})
     refused({kind: 'speed', distanceM: 1234, seconds: 300})
+    // Ten miles in 1:45 is meant in hours.
+    refused({kind: 'speed', distanceM: 16093.44, seconds: 105})
     refused({kind: 'milestone', measure: 'distance', amount: 0})
 })

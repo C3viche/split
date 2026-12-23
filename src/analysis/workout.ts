@@ -258,18 +258,28 @@ function aerobic(line: Timeline): Pick<WorkoutAnalysis, 'efficiency' | 'decoupli
 }
 
 /**
+ * The longest interval that still counts as running: twice what nine in ten samples keep to. A watch that pauses
+ * itself at a light leaves a longer one, and may report running speed on the first sample after it.
+ */
+function pauseSec(streams: StreamSample[]): number {
+    const intervals = streams.slice(1).map((sample, i) => sample.elapsedSec - streams[i].elapsedSec)
+        .filter(seconds => seconds > 0).sort((a, b) => a - b)
+    return Math.min(breakSec, Math.max(3, 2 * (intervals[Math.floor(intervals.length * 0.9)] ?? 1)))
+}
+
+/**
  * The fewest seconds in which each distance was covered. The clock runs through stops and gaps, as it does in a
  * race. No distance is assumed where none was recorded, or where the speed is impossible.
  */
 function fastest(streams: StreamSample[], maxSpeedMps: number): Partial<Record<number, number>> {
-    const time = [0], covered = [0]
+    const time = [0], covered = [0], longest = pauseSec(streams)
     let previous: number | undefined
     for (const {elapsedSec, speedMps} of streams) {
         const seconds = previous === undefined ? 0 : elapsedSec - previous
         if (previous !== undefined && seconds <= 0) continue
         previous = elapsedSec
         if (!seconds) continue
-        const speed = seconds <= breakSec && speedMps !== undefined && speedMps <= maxSpeedMps ? speedMps : 0
+        const speed = seconds <= longest && speedMps !== undefined && speedMps <= maxSpeedMps ? speedMps : 0
         time.push(time.at(-1)! + seconds)
         covered.push(covered.at(-1)! + speed * seconds)
     }

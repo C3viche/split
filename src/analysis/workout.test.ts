@@ -119,6 +119,17 @@ describe('fastest times', () => {
         expect(times(gap)[1000]).toBe(260)
     })
 
+    test('counts no distance over a short pause', () => {
+        // A light every 700 m: the watch pauses for 14 s and then reports running speed at once.
+        const paused = samples(600, {speedMps: 4.4}).map(({elapsedSec, speedMps}) =>
+            ({elapsedSec: elapsedSec + 14 * Math.floor(elapsedSec / 160), speedMps}))
+        // 365.8 s of running, and at least two lights on the way.
+        expect(times(paused)[1609.344]).toBeGreaterThanOrEqual(393)
+        // A watch that saves a sample when something changes leaves uneven gaps, and they are not pauses.
+        const smart = Array.from({length: 400}, (_, i) => ({elapsedSec: 5 * i + (i % 3), speedMps: 4}))
+        expect(times(smart)[1609.344]).toBeLessThanOrEqual(403)
+    })
+
     test('never rounds a time down', () => {
         expect(times(samples(700, {speedMps: 1609.344 / 360.04}))[1609.344]).toBe(360.1)
         expect(times(samples(700, {speedMps: 1609.344 / 360}))[1609.344]).toBe(360)

@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { parseTarget } from './analysis/estimates'
 import { timedName } from './analysis/targets'
-import { update } from './client'
-import { TargetSchema, timedDistances, type Measure, type Target } from './data'
+import { SettingsConflict, update } from './client'
+import { maxRunMps, TargetSchema, timedDistances, targetLimit, type Measure, type Target } from './data'
 import { distance, duration, shift, type Unit } from './metrics'
 import { formatDay, Modal } from './ui'
 
@@ -20,6 +20,12 @@ const kinds: Record<Kind, {name: string, example: (unit: Unit) => string, measur
 const measureName = (measure: Measure, unit: Unit) =>
     ({distance: `Distance (${unit})`, runs: 'Number of runs', time: 'Hours', climb: `Climbing (${unit === 'mi' ? 'ft' : 'm'})`})[measure]
 
+/** A time as typed. Ten miles in "1:45" is an hour and 45 minutes, because nobody runs them in 105 seconds. */
+function readTime(text: string, distanceM: number) {
+    const seconds = parseTarget(text, distanceM)
+    return seconds && distanceM / seconds > maxRunMps ? seconds * 60 : seconds
+}
+
 /** The goal as typed, or nothing when a part is missing or cannot be read. */
 export function readTarget(fields: Record<string, string>, unit: Unit): Target | undefined {
     const {kind, measure, amount = '', start, end, name} = fields
@@ -27,7 +33,7 @@ export function readTarget(fields: Record<string, string>, unit: Unit): Target |
     const distanceM = Number(fields.timed)
     const scale = {distance: 1 / distance(1, unit), runs: 1, time: 3600, climb: unit === 'mi' ? 0.3048 : 1}[measure as Measure]
     const target = TargetSchema.safeParse(kind === 'speed'
-        ? {...shared, distanceM, seconds: parseTarget(fields.time ?? '', distanceM)}
+        ? {...shared, distanceM, seconds: readTime(fields.time ?? '', distanceM)}
         : {...shared, measure, amount: amount.trim() ? Number(amount) * scale : undefined,
             ...(kind === 'habit' ? {weeks: Number(fields.weeks)} : {})}).data
     return target && !(end && start && end < start) ? target : undefined
@@ -53,8 +59,9 @@ export function GoalForm({viewer, unit, today, added, close}: {
             const result = answer.parse(await update(viewer, 'targets', target))
             if (result.met) return setMet({target, ...result.met})
             added()
-        } catch {
-            setProblem('Could not save the goal. It can start up to three years back or a year ahead, and it cannot end before today.')
+        } catch (error) {
+            setProblem(error instanceof SettingsConflict ? `You already have ${targetLimit} unfinished goals. Delete one to add another.`
+                : 'Could not save the goal. It can start up to three years back or a year ahead, and it cannot end before today.')
         } finally { setBusy(false) }
     }
     function submit(event: FormEvent<HTMLFormElement>) {

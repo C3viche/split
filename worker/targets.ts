@@ -71,11 +71,11 @@ const runsFor = (db:D1Database, owner:string, list:{target:Target}[], today:stri
     list.length ? runsOf(db,owner,earliest(list),shift(today,1)) : []
 
 /** Saves wins and best streaks. The pages work out their own, so nothing waits for this. */
-export async function recordTargets(db:D1Database, now = new Date()):Promise<number> {
+export async function recordTargets(db:D1Database, now = new Date(), only?:string):Promise<number> {
     // A day ahead, so that a run dated tomorrow somewhere counts. A week missed a day early makes no win.
     const today = shift(todayIn(undefined,now),1)
     const byOwner = new Map<string,Stored[]>()
-    for (const row of await stored(db,'t.marked=0')) byOwner.set(row.owner,[...byOwner.get(row.owner) ?? [],row])
+    for (const row of await (only === undefined ? stored(db,'t.marked=0') : stored(db,'t.marked=0 AND t.owner=?',only))) byOwner.set(row.owner,[...byOwner.get(row.owner) ?? [],row])
     let saved = 0
     for (const [owner,list] of byOwner) {
         const runs = await runsFor(db,owner,list,today)
@@ -124,11 +124,13 @@ targetWrites.post('/targets', async c => {
     // A goal that is already met is not a win. The form offers to count from today instead.
     const {win} = standing(target,await runsFor(db,owner,[{target}],today),today)
     if (win) return c.json({met:{day:win.day,value:win.value}})
+    // A win that is not saved yet must not take up one of the places.
+    await recordTargets(db,undefined,owner)
     const id = crypto.randomUUID()
     const added = await db.prepare(`INSERT INTO targets(id,owner,data,created) SELECT ?1,?2,?3,?4
         WHERE (SELECT count(*) FROM targets WHERE owner=?2 AND reached IS NULL)<${targetLimit}`)
         .bind(id,owner,JSON.stringify(target),Date.now()).run()
-    return added.meta.changes ? c.json({id},201) : c.json({error:'Too many goals'},400)
+    return added.meta.changes ? c.json({id},201) : c.json({error:'Too many goals'},409)
 })
 
 targetWrites.post('/targets/:id/mark', async c => {
@@ -141,20 +143,26 @@ targetWrites.post('/targets/:id/mark', async c => {
     return change.meta.changes ? c.json({ok:true}) : c.json(invalid,400)
 })
 
+/** One of the athlete's own goals and its win as it is now. */
+async function current(db:D1Database, owner:string, id:string, today:string) {
+    const [row] = await stored(db,'t.owner=? AND t.id=?',owner,id)
+    return row && {row, win:winOf(row,counted(row,await runsFor(db,owner,[row],today),today))}
+}
+const changed = {error:'Changed'}
+
 targetWrites.post('/targets/:id/undo', async c => {
-    if (!empty.safeParse(c.var.input).success) return c.json(invalid,400)
+    // The win as it was shown, so that nobody takes back one that arrived since.
+    const body = z.strictObject({day:z.iso.date(),value:z.number().nullable()}).safeParse(c.var.input)
+    if (!body.success) return c.json(invalid,400)
     const db = c.env.DB, owner = c.var.athleteId, today = todayIn(c.req.header('X-Split-Zone'))
-    const read = async () => {
-        const [row] = await stored(db,'t.owner=? AND t.id=?',owner,c.req.param('id'))
-        const runs = row ? await runsFor(db,owner,[row],today) : []
-        return row && {row, win:winOf(row,counted(row,runs,today))}
-    }
+    const read = () => current(db,owner,c.req.param('id'),today)
     const before = await read()
     if (!before) return c.json(missing,404)
     const {row,win} = before, {kind} = row.target
+    if (win?.day !== body.data.day || win.value !== body.data.value) return c.json(changed,409)
     await db.batch([
         // A goal that one run reaches: that run no longer counts for it. A total is simply counted again.
-        ...(win?.run && (kind === 'speed' || kind === 'single') ? [db.prepare(`INSERT OR IGNORE INTO target_exclusions
+        ...(win.run && (kind === 'speed' || kind === 'single') ? [db.prepare(`INSERT OR IGNORE INTO target_exclusions
             SELECT ?1,id FROM activities WHERE id=?2 AND owner=?3`).bind(row.id,win.run,owner)] : []),
         db.prepare('UPDATE targets SET reached=NULL,value=NULL,run=NULL,marked=0,seen=0,streak=0 WHERE id=?').bind(row.id),
     ])
@@ -163,9 +171,14 @@ targetWrites.post('/targets/:id/undo', async c => {
 
 targetWrites.post('/targets/:id/seen', async c => {
     if (!empty.safeParse(c.var.input).success) return c.json(invalid,400)
-    const change = await c.env.DB.prepare('UPDATE targets SET seen=1 WHERE id=? AND owner=?')
-        .bind(c.req.param('id'),c.var.athleteId).run()
-    return change.meta.changes ? c.json({ok:true}) : c.json(missing,404)
+    const db = c.env.DB, found = await current(db,c.var.athleteId,c.req.param('id'),todayIn(c.req.header('X-Split-Zone')))
+    if (!found) return c.json(missing,404)
+    const {row,win} = found
+    if (!win) return c.json(changed,409)
+    // Someone who has been told of a win keeps it, even if the job that saves them has not run yet.
+    await db.prepare(`UPDATE targets SET seen=1,reached=?2,value=?3,run=?4 WHERE id=?1
+        AND NOT EXISTS(SELECT 1 FROM target_exclusions WHERE target=?1 AND run=?4)`).bind(row.id,win.day,win.value,win.run).run()
+    return c.json({ok:true})
 })
 
 targetWrites.post('/targets/:id/delete', async c => {

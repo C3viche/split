@@ -27,6 +27,11 @@ describe('reading the form', () => {
         expect(read({kind: 'milestone', measure: 'climb', amount: '3000'}, 'km')).toMatchObject({amount: 3000})
         expect(read({kind: 'speed', timed: String(mile), time: '6:00'})).toMatchObject({distanceM: mile, seconds: 360})
         expect(read({kind: 'speed', timed: '21097.5', time: '1:45'})).toMatchObject({seconds: 6300})
+        // Nobody runs ten miles in 105 seconds.
+        expect(read({kind: 'speed', timed: '16093.44', time: '1:45'})).toMatchObject({seconds: 6300})
+        expect(read({kind: 'speed', timed: '10000', time: '1:05'})).toMatchObject({seconds: 3900})
+        expect(read({kind: 'speed', timed: '10000', time: '45:00'})).toMatchObject({seconds: 2700})
+        expect(read({kind: 'speed', timed: '400', time: '1:05'})).toMatchObject({seconds: 65})
         expect(read({kind: 'single', measure: 'distance', amount: '13.1'})).toMatchObject({amount: 13.1 * mile})
     })
 
@@ -51,6 +56,13 @@ describe('how a goal stands', () => {
         expect(text(status({kind: 'single', measure: 'distance', amount: 26.2 * mile, start: '2032-01-01'}))).toEqual(['No runs yet', 'Starts Jan 1, 2032'])
         expect(text(speed({current: 360.1, checking: true}))).toEqual(['Best 6:01', 'Since Jan 1', 'Older runs are still being checked.'])
         expect(text(speed())[0]).toBe('No time yet')
+    })
+
+    it('tells a near miss from the real thing', () => {
+        const single = (amount: number, current: number) => text(status({kind: 'single', measure: 'distance', amount}, {current}))[0]
+        expect(single(26.22 * mile, 26.21 * mile)).toBe('Longest 26.21 of 26.22 mi')
+        expect(single(5000, 4995)).toBe('Longest 3.1 of 3.11 mi')
+        expect(single(20 * mile, 19.9999 * mile)).toBe('Longest 19.9 of 20 mi')
     })
 
     it('tells of a win with what did it', () => {

@@ -55,6 +55,8 @@ export const GoalSchema = z.object({
 })
 export type Goal = z.infer<typeof GoalSchema>
 
+/** No runner is faster than this over any of them. */
+export const maxRunMps = 12
 /** Distances whose fastest time is worked out for every outdoor run, in metres. */
 export const timedDistances = [400, 800, 1000, 1500, 1609.344, 3000, 3218.688, 5000, 8046.72, 10000, 15000, 16093.44,
     21097.5, 42195, 50000] as const
@@ -75,7 +77,8 @@ export const TargetSchema = z.union([
     z.strictObject({kind: z.literal('single'), measure: z.literal('distance'), amount: positive.max(500_000), ...bounded}),
     z.strictObject({kind: z.literal('single'), measure: z.literal('time'), amount: positive.max(604_800), ...bounded}),
     z.strictObject({kind: z.literal('single'), measure: z.literal('climb'), amount: positive.max(50_000), ...bounded}),
-    z.strictObject({kind: z.literal('speed'), distanceM: z.literal(timedDistances), seconds: z.int().min(30).max(360_000), ...bounded}),
+    z.strictObject({kind: z.literal('speed'), distanceM: z.literal(timedDistances), seconds: z.int().min(30).max(360_000), ...bounded})
+        .refine(({distanceM, seconds}) => distanceM / seconds <= maxRunMps),
 ])
 export type Target = z.infer<typeof TargetSchema>
 export type Measure = Exclude<Target, {kind: 'speed'}>['measure']

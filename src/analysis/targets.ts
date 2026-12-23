@@ -92,11 +92,11 @@ const names = new Map<number, string>([[400, '400 m'], [800, '800 m'], [1000, '1
 export const timedName = (meters: number) => names.get(meters) ?? Math.round(meters) + ' m'
 
 /** Rounded down until the goal is reached, so that a near miss never reads as if it were. */
-export function amountText(measure: Measure, value: number, unit: Unit, reached: boolean): string {
+export function amountText(measure: Measure, value: number, unit: Unit, reached: boolean, decimals = 1): string {
     const round = (n: number) => (reached ? Math.round(n) : Math.floor(n + 1e-6))
-    const plain = (n: number) => n.toLocaleString('en-US', {maximumFractionDigits: 1})
+    const plain = (n: number) => n.toLocaleString('en-US', {maximumFractionDigits: decimals})
     switch (measure) {
-        case 'distance': return plain(round(distance(value, unit) * 10) / 10) + ' ' + unit
+        case 'distance': return plain(round(distance(value, unit) * 10 ** decimals) / 10 ** decimals) + ' ' + unit
         case 'climb': return unit === 'mi' ? plain(round(value / 0.3048)) + ' ft' : plain(round(value)) + ' m'
         case 'runs': return value + (value === 1 ? ' run' : ' runs')
         case 'time': {

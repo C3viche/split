@@ -39,6 +39,11 @@ async function list(query='', who='mia') {
     return res.json() as Promise<{targets:TargetStatus[],standing:boolean}>
 }
 const one = async (id:string) => (await list()).targets.find(x => x.id === id)!
+/** Takes back the win as the page shows it. */
+const undo = async (id:string, who='mia') => {
+    const {reached} = (await list('',who)).targets.find(x => x.id === id)!
+    return post(`targets/${id}/undo`,{day:reached?.day ?? today,value:reached?.value ?? null},who)
+}
 const row = (id:string) => DB.prepare('SELECT reached,value,run,marked,seen,streak FROM targets WHERE id=?').bind(id).first()
 const forget = (id:string) => DB.prepare('DELETE FROM activities WHERE id=?').bind(id).run()
 
@@ -62,9 +67,13 @@ describe('adding a goal', () => {
     it('keeps ten unreached goals at most, also when two arrive at once', async () => {
         for (let i=0;i<9;i++) await create(total)
         const both = await Promise.all([post('targets',total),post('targets',total)])
-        expect(both.map(x => x.status).sort()).toEqual([201,400])
+        expect(both.map(x => x.status).sort()).toEqual([201,409])
         await DB.prepare("UPDATE targets SET reached='2026-01-01' WHERE id=(SELECT id FROM targets LIMIT 1)").run()
         await create(total)
+        expect((await post('targets',total)).status).toBe(409)
+        // All of them met, though the job that saves wins has not run.
+        await add('a',ago(3)); await add('b',ago(2))
+        await create({...total,amount:50_000})
     })
 
     it('takes a start from three years back to a year ahead, and an end still to come', async () => {
@@ -139,6 +148,15 @@ describe('wins', () => {
         expect(await one(id)).toMatchObject({seen:true,reached:{day:ago(5)}})
     })
 
+    it('are saved once the athlete has been told, and never told when there are none', async () => {
+        const id = await create(speed)
+        expect((await post(`targets/${id}/seen`,{})).status).toBe(409)
+        const run = await add('a',ago(5),{streams:recording(4)})
+        expect((await post(`targets/${id}/seen`,{})).status).toBe(200)
+        await forget(run)
+        expect(await one(id)).toMatchObject({seen:true,reached:{day:ago(5),value:402.4}})
+    })
+
     it('say while older runs still have to be read for their times', async () => {
         const id = await create(speed), other = await create(total)
         await add('a',ago(5),{streams:recording(3)})
@@ -155,7 +173,7 @@ describe('taking a win back', () => {
         await add('a',ago(5),{streams:recording(4)})
         await recordTargets(DB)
         await post(`targets/${id}/seen`,{})
-        expect(await (await post(`targets/${id}/undo`,{})).json()).toEqual({reached:false})
+        expect(await (await undo(id)).json()).toEqual({reached:false})
         await recordTargets(DB)
         expect(await one(id)).toMatchObject({current:null,reached:null,seen:false})
         expect(await one(other)).toMatchObject({reached:{day:ago(5)}})
@@ -170,7 +188,7 @@ describe('taking a win back', () => {
         let undone = false
         const slow = new Proxy(DB,{get(db,key) {
             if (key === 'batch') return async (statements:D1PreparedStatement[]) => {
-                if (!undone) { undone = true; await post(`targets/${id}/undo`,{}) }
+                if (!undone) { undone = true; await undo(id) }
                 return db.batch(statements)
             }
             const value = Reflect.get(db,key) as unknown
@@ -181,17 +199,31 @@ describe('taking a win back', () => {
         expect(await row(id)).toMatchObject({reached:null})
     })
 
+    it('takes back only the win that was shown', async () => {
+        const id = await create(speed)
+        await add('a',ago(5),{streams:recording(4)})
+        const shown = {day:ago(5),value:402.4}
+        // An older run arrives while the page is open.
+        await add('b',ago(9),{streams:recording(3.9)})
+        expect((await post(`targets/${id}/undo`,shown)).status).toBe(409)
+        expect(await DB.prepare('SELECT count(*) n FROM target_exclusions').first('n')).toBe(0)
+        expect((await undo(id)).status).toBe(200)
+        expect(await one(id)).toMatchObject({reached:{day:ago(5)}})
+        expect((await undo(id)).status).toBe(200)
+        expect((await post(`targets/${id}/undo`,shown)).status).toBe(409)
+    })
+
     it('counts a total again, and clears the streak', async () => {
         const id = await create(total)
         await add('a',ago(5)); const second = await add('b',ago(4))
         await recordTargets(DB)
-        expect(await (await post(`targets/${id}/undo`,{})).json()).toEqual({reached:true})
+        expect(await (await undo(id)).json()).toEqual({reached:true})
         await recordTargets(DB)
         await forget(second)
-        expect(await (await post(`targets/${id}/undo`,{})).json()).toEqual({reached:false})
+        expect(await (await undo(id)).json()).toEqual({reached:false})
         const habit = await create({kind:'habit',measure:'runs',amount:1,weeks:10,start:ago(35)})
-        await DB.prepare('UPDATE targets SET streak=9 WHERE id=?').bind(habit).run()
-        await post(`targets/${habit}/undo`,{})
+        await DB.prepare("UPDATE targets SET streak=10,reached=? WHERE id=?").bind(ago(3),habit).run()
+        expect(await (await undo(habit)).json()).toEqual({reached:false})
         expect(await row(habit)).toMatchObject({streak:0})
     })
 })
@@ -209,7 +241,7 @@ describe('marking a goal', () => {
         await add('a',ago(5),{streams:recording(4)})
         await recordTargets(DB)
         expect(await one(id)).toMatchObject({reached:{day:ago(3),value:null,marked:true}})
-        expect(await (await post(`targets/${id}/undo`,{})).json()).toEqual({reached:true})
+        expect(await (await undo(id)).json()).toEqual({reached:true})
         expect(await one(id)).toMatchObject({reached:{day:ago(5),marked:false}})
     })
 })
@@ -251,7 +283,8 @@ describe('who sees a goal', () => {
         await share('group',[...categories])
         const id = await create(speed,'eli')
         expect((await post(`targets/${id}/mark`,{day:today})).status).toBe(400)
-        for (const action of ['undo','seen','delete']) expect((await post(`targets/${id}/${action}`,{})).status,action).toBe(404)
+        for (const [action,body] of [['undo',{day:today,value:null}],['seen',{}],['delete',{}]] as const)
+            expect((await post(`targets/${id}/${action}`,body)).status,action).toBe(404)
         expect(await row(id)).toMatchObject({reached:null,seen:0})
         expect((await post(`targets/${id}/delete`,{},'eli')).status).toBe(200)
         expect(await row(id)).toBeNull()
@@ -262,7 +295,7 @@ describe('who sees a goal', () => {
         await DB.prepare("INSERT INTO athlete_settings(athlete_id) VALUES('gone')").run()
         const id = await create(speed,'gone')
         await add('a',ago(3),{streams:recording(4)},'gone')
-        await post(`targets/${id}/undo`,{},'gone')
+        await undo(id,'gone')
         expect(await DB.prepare('SELECT count(*) n FROM target_exclusions').first('n')).toBe(1)
         await DB.prepare("DELETE FROM users WHERE athlete_id='gone'").run()
         for (const table of ['targets','target_exclusions'])

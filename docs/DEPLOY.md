@@ -50,6 +50,8 @@ Running cadence read from recordings before this release is half the real value:
 
 `migrations/0010_formulas.sql` adds a nullable `formulas` column to `users`: whether training load uses the constants published for women or for men, or null when the athlete has not chosen. Apply it **before** merging, with the migrations above. It is additive, so the previously deployed Worker keeps working. The new Worker cannot load trends or settings without it. Not set keeps the constants used so far, so nobody's numbers change until they choose. No recording is analysed again.
 
+`migrations/0011_targets.sql` adds two tables: `targets`, for goals other than the race, and `target_exclusions`, for runs whose win was taken back. Apply it **before** merging, with the migrations above. It is additive, so the previously deployed Worker keeps working. Without it the new Worker shows that goals could not be loaded, and everything else works. Stored recordings are analysed once more, for the fastest time over set distances: 10 every 30 minutes, runs first. Until a run has been read, it cannot meet a speed goal, and the goal says so.
+
 ## Route lines
 
 Recordings keep a time with each route point from this release on. It needs no migration. An older Worker reads the new recordings and ignores the times, so the dashboard can be rolled back. Deploy the dashboard before the Garmin personal Worker. In the other order nothing breaks, but routes are imported without times until the dashboard is deployed too.
