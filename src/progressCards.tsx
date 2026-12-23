@@ -1,0 +1,779 @@
+/** The Progress page's cards and the one chart they all draw with. */
+import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from 'recharts'
+import { Layers } from 'lucide-react'
+import type { Progress, Week } from './analysis/progress'
+import { profiles } from './analysis/sports'
+import { MetricCard, RangeStrip } from './cards'
+import { axis, grid, metric } from './chartTheme'
+import { distance, duration, shift, type Unit } from './metrics'
+import { formatDay, gain, lengthText, Segments } from './ui'
+import { blockSpans, change, changeSentence, dateTicks, hoursMinutes, inRange, niceScale, paceScale, rollingAverage,
+    zoneNames, type Range, type Span, type TrendPoint } from './trends'
+
+/** How far back every "than … ago" sentence looks. */
+const since = 12
+
+type Value = number | [number, number]
+
+interface Mark<T> {
+    name: string
+    kind: 'line' | 'bar' | 'band' | 'dots'
+    color: string
+    value: (row: T) => Value | null
+    format: (value: Value) => string
+    dashed?: boolean
+    faint?: boolean
+    stack?: string
+}
+
+const one = (format: (value: number) => string) => (value: Value) =>
+    Array.isArray(value) ? format(value[0]) + ' to ' + format(value[1]) : format(value)
+
+const tone = (color: string) => ({'--tone': color}) as CSSProperties
+
+/** Block tints. Each band also carries the block's name, and the key lists its dates. */
+const tints = ['var(--athlete-1)', 'var(--athlete-3)', 'var(--athlete-5)']
+
+/** A band's name, cut to the room it has. */
+function bandLabel(name: string) {
+    return function BandLabel({viewBox}: {viewBox?: unknown}) {
+        const {x, y, width} = viewBox as {x: number, y: number, width: number}
+        const room = Math.floor((width - 8) / 6.5)
+        if (room < 3) return <g/>
+        return <text className="band-label" x={x + 4} y={y + 12}>
+            {name.length > room ? name.slice(0, room - 1) + '…' : name}
+        </text>
+    }
+}
+
+interface ChartProps<T> {
+    label: string
+    rows: T[]
+    day: (row: T) => string
+    when: (row: T) => string
+    marks: Mark<T>[]
+    tick: (value: number) => string
+    zero?: boolean
+    time?: boolean
+    /** The least the axis may cover, so that a small wobble does not look like a leap. */
+    span?: number
+    reversed?: boolean
+    reference?: {at: number, label: string}
+    spans?: Span[]
+    /** Shown beside the chart, such as which way is better. */
+    caption?: string
+    /** What a row without any value is. */
+    missing?: (row: T) => string
+    /** Lists every mark with its value, even when one has none. */
+    list?: boolean
+    /** A supporting card's chart: fewer ticks. */
+    small?: boolean
+}
+
+const xHeight = 28
+const edge = {top: 8, right: 10, bottom: 0, left: 0}
+
+function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, reversed, reference, spans = [], caption,
+    missing = () => 'No data', list, small}: ChartProps<T>) {
+    const [cursor, setCursor] = useState<number | null>(null)
+    const [open, setOpen] = useState(false)
+    const values = marks.map(mark => rows.map(mark.value))
+    const has = (i: number) => values.some(column => column[i] != null)
+    const last = rows.findLastIndex((_, i) => has(i))
+    if (last < 0) return <p className="chart-empty">Nothing to show in this range. Try a longer one.</p>
+
+    const count = rows.length
+    const active = cursor === null ? null : Math.min(count - 1, cursor)
+    const shown = active ?? last
+    const bars = marks.some(mark => mark.kind === 'bar')
+    const stacked = marks.some(mark => mark.stack)
+    const extent = stacked
+        ? rows.map((_, i) => values.reduce((sum, column) => sum + ((column[i] as number | null) ?? 0), 0))
+        : values.flatMap(column => column.flatMap(value => value ?? []))
+    const known = reference ? [...extent, reference.at] : extent
+    const middle = (Math.min(...known) + Math.max(...known)) / 2
+    const scale = niceScale(span ? [...known, middle - span / 2, middle + span / 2] : known,
+        {zero: zero ?? bars, time, steps: small ? 2 : 4})
+    // Wide enough for its longest label: a finish time needs more room than a heart rate.
+    const yWidth = Math.max(36, Math.max(...scale.ticks.map(value => tick(value).length)) * 7 + 18)
+    const days = rows.map(day)
+    const dates = dateTicks(days, 6)
+    const data = days.map((date, i) => Object.fromEntries([['day', date], ...values.map((column, m) => ['m' + m, column[i]])]))
+
+    const text = (mark: number, i: number) => values[mark][i] == null ? null : marks[mark].format(values[mark][i]!)
+    const spoken = when(rows[shown]) + ': ' + (has(shown)
+        ? marks.flatMap((mark, m) => text(m, shown) === null ? [] : [mark.name + ' ' + text(m, shown)]).join(', ')
+        : missing(rows[shown]))
+
+    function move(index: number) {
+        setCursor(Math.max(0, Math.min(count - 1, index)))
+    }
+    function point(event: PointerEvent<HTMLDivElement>) {
+        const box = event.currentTarget.getBoundingClientRect()
+        const at = (event.clientX - box.left) / box.width
+        move(bars ? Math.floor(at * count) : Math.round(at * (count - 1)))
+    }
+    function key(event: KeyboardEvent) {
+        if (event.key === 'Escape') return setCursor(null)
+        const to: Record<string, number> = {
+            ArrowLeft: shown - 1, ArrowRight: shown + 1, ArrowDown: shown - 1, ArrowUp: shown + 1,
+            PageDown: shown - 4, PageUp: shown + 4, Home: 0, End: count - 1,
+        }
+        if (event.key in to) {
+            event.preventDefault()
+            move(to[event.key])
+        }
+    }
+
+    return <div className="trend-chart">
+        <div className={list ? 'readout list' : 'readout'} data-active={active !== null} aria-hidden="true">
+            <span className="readout-when">{when(rows[shown])}</span>
+            {!has(shown) && <span>{missing(rows[shown])}</span>}
+            {has(shown) && marks.map((mark, m) => (list || text(m, shown) !== null) &&
+                <span key={mark.name} className="readout-item" style={tone(mark.color)}>
+                    {marks.length > 1 && <><i className={mark.kind + (mark.dashed ? ' dashed' : '')}/>
+                        <span className="readout-name">{mark.name}</span></>}
+                    <b>{text(m, shown) ?? '—'}</b>
+                </span>)}
+        </div>
+        <div className="plot-box">
+            <div className="plot-fill" aria-hidden="true">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{width: 320, height: 180}}>
+                    <ComposedChart data={data} margin={edge} accessibilityLayer={false} barCategoryGap={count > 60 ? '12%' : '22%'}>
+                        <CartesianGrid {...grid}/>
+                        {spans.map((block, i) => <ReferenceArea key={block.id} x1={block.from} x2={block.to}
+                            fill={tints[i % tints.length]} fillOpacity={0.13} stroke="none" label={bandLabel(block.name)}/>)}
+                        <XAxis {...axis} dataKey="day" height={xHeight} ticks={dates.ticks} tickFormatter={dates.format}
+                            interval="preserveStartEnd" minTickGap={6}/>
+                        <YAxis {...axis} tickMargin={6} width={yWidth} domain={scale.domain} ticks={scale.ticks}
+                            reversed={reversed} tickFormatter={tick} interval={0}/>
+                        {/* The first mark is the one that matters, so lines draw it on top. */}
+                        {(bars ? marks.map((_, m) => m) : marks.map((_, m) => m).reverse()).map(m => {
+                            const mark = marks[m]
+                            const key = 'm' + m
+                            if (mark.kind === 'bar') return <Bar key={mark.name} dataKey={key} stackId={mark.stack}
+                                fill={mark.color} fillOpacity={mark.faint ? 0.38 : 1} maxBarSize={24} isAnimationActive={false}
+                                radius={mark.stack ? 0 : [3, 3, 0, 0]} stroke={mark.stack && count <= 40 ? 'var(--surface)' : 'none'}
+                                // A true zero leaves a stub on the baseline. An unknown week leaves nothing.
+                                minPointSize={mark.stack ? 0 : value => value === 0 ? 2 : 0}/>
+                            if (mark.kind === 'band') return <Area key={mark.name} dataKey={key} stroke="none"
+                                fill={mark.color} fillOpacity={0.16} activeDot={false} isAnimationActive={false}/>
+                            if (mark.kind === 'dots') return <Line key={mark.name} dataKey={key} stroke="none" isAnimationActive={false}
+                                activeDot={false} dot={{r: 1.6, fill: mark.color, fillOpacity: 0.4, strokeWidth: 0}}/>
+                            const column = values[m]
+                            const end = column.findLastIndex(value => value != null)
+                            return <Line key={mark.name} dataKey={key} type="linear" stroke={mark.color} strokeWidth={mark.faint ? 1.25 : 2}
+                                strokeOpacity={mark.faint ? 0.65 : 1}
+                                strokeDasharray={mark.dashed ? '5 4' : undefined} strokeLinejoin="round" strokeLinecap="round"
+                                isAnimationActive={false} activeDot={false}
+                                // A point with no neighbour has no line, so it needs a dot. The latest gets one too.
+                                dot={({cx, cy, index}: {cx?: number, cy?: number, index?: number}) => {
+                                    const i = index!
+                                    const alone = column[i - 1] == null && column[i + 1] == null
+                                    return cx == null || cy == null || column[i] == null || (!alone && i !== end) ? <g key={i}/>
+                                        : <circle key={i} cx={cx} cy={cy} r={i === end ? 3.5 : 2.5} fill={mark.color}
+                                            stroke="var(--surface)" strokeWidth={i === end ? 2 : 0}/>
+                                }}/>
+                        })}
+                        {reference && <ReferenceLine y={reference.at} stroke={metric.baseline} strokeWidth={1.5} strokeDasharray="6 4"/>}
+                        {active !== null && <ReferenceLine x={days[active]} stroke="var(--line-hover)" strokeWidth={1}/>}
+                        {active !== null && !bars && marks.map((mark, m) => {
+                            const value = values[m][active]
+                            return mark.kind === 'line' && typeof value === 'number' && <ReferenceDot key={mark.name}
+                                x={days[active]} y={value} r={4.5} fill={mark.color} stroke="var(--surface)" strokeWidth={2}/>
+                        })}
+                    </ComposedChart>
+                </ResponsiveContainer>
+            </div>
+            <div className="probe" role="slider" tabIndex={0} aria-label={label} aria-valuemin={1} aria-valuemax={count}
+                aria-valuenow={shown + 1} aria-valuetext={spoken} style={{inset: `${edge.top}px ${edge.right}px ${xHeight}px ${yWidth}px`}}
+                onPointerDown={point} onPointerMove={point} onKeyDown={key}
+                onPointerLeave={event => { if (event.pointerType === 'mouse') setCursor(null) }}
+                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setCursor(shown) }}
+                onBlur={() => setCursor(null)}/>
+        </div>
+        {(reference || spans.length > 0 || caption) && <ul className="chart-key">
+            {reference && <li style={tone(metric.baseline)}><i className="dashed" aria-hidden="true"/>{reference.label}</li>}
+            {spans.map((block, i) => <li key={block.id} style={tone(tints[i % tints.length])}>
+                <i className="tint" aria-hidden="true"/>{block.name}
+                <span>{formatDay(block.start)} – {formatDay(block.end)}</span>
+            </li>)}
+            {caption && <li className="chart-caption">{caption}</li>}
+        </ul>}
+        <details className="chart-data" onToggle={event => setOpen(event.currentTarget.open)}>
+            <summary>Data<span className="sr-only">: {label}</span></summary>
+            {open && <div className="table-scroll" tabIndex={0} role="region" aria-label={label + ', table'}>
+                <table>
+                    <thead><tr><th scope="col">Date</th>{marks.map(mark => <th scope="col" key={mark.name}>{mark.name}</th>)}</tr></thead>
+                    <tbody>{days.map((date, i) => has(i) && <tr key={date}>
+                        <th scope="row">{formatDay(date, {month: 'short', day: 'numeric', year: 'numeric'})}</th>
+                        {marks.map((mark, m) => <td key={mark.name}>{text(m, i) ?? '—'}</td>)}
+                    </tr>).reverse()}</tbody>
+                </table>
+            </div>}
+        </details>
+    </div>
+}
+
+interface Context {
+    progress: Progress
+    unit: Unit
+    own: boolean
+    name: string
+    range: Range
+    weeks: Week[]
+    /** The weeks and days in the chosen range. */
+    shownWeeks: Week[]
+    shownDays: Progress['days']
+}
+
+const long = (range: Range) => range === '1Y' || range === '3Y'
+const dayName = (context: Context, day: string) =>
+    formatDay(day, {month: 'short', day: 'numeric', ...(long(context.range) ? {year: 'numeric' as const} : {})})
+const weekName = (context: Context, week: string) =>
+    shift(week, 6) >= context.progress.today ? 'This week so far' : 'Week of ' + dayName(context, week)
+
+/** The last item that has a value. */
+function lastKnown<T>(items: T[], value: (item: T) => number | null) {
+    for (let i = items.length - 1; i >= 0; i--) {
+        const found = value(items[i])
+        if (found !== null) return {item: items[i], value: found, current: i === items.length - 1}
+    }
+}
+
+const weekPoints = (weeks: Week[], value: (week: Week) => number | null): TrendPoint[] =>
+    weeks.map(week => ({day: week.week, value: value(week)}))
+
+function weekChart(context: Context) {
+    return {rows: context.shownWeeks, day: (week: Week) => week.week, when: (week: Week) => weekName(context, week.week)}
+}
+function dayChart(context: Context) {
+    return {rows: context.shownDays, day: (day: Progress['days'][number]) => day.day,
+        when: (day: Progress['days'][number]) => dayName(context, day.day)}
+}
+
+function SettingsLink({children}: {children: ReactNode}) {
+    return <a className="card-link" href="#settings/goals">{children}</a>
+}
+
+// Comparisons shared by the cards and the summary above them.
+
+function predictionChange(context: Context) {
+    return {points: weekPoints(context.weeks, w => w.predictionSec),
+        o: {name: 'Predicted time', weeks: since, better: 'lower' as const, format: duration, words: ['faster', 'slower'] as const}}
+}
+
+function thresholdChange(context: Context) {
+    const scale = paceScale(profiles[context.progress.discipline], context.unit)
+    return {points: weekPoints(context.weeks, w => w.threshold === null ? null : scale.from(w.threshold)),
+        o: {name: 'Threshold ' + scale.noun, weeks: since, better: scale.better, format: scale.delta, words: scale.words}}
+}
+
+function vo2Change(context: Context) {
+    // A device reading and an estimate differ by method, not by fitness.
+    const source = context.weeks.at(-1)?.vo2Source
+    return {points: weekPoints(context.weeks, w => w.vo2Source === source ? w.vo2max : null),
+        o: {name: 'VO2max', weeks: since, better: 'higher' as const, format: (d: number) => d.toFixed(1)}}
+}
+
+const metersIn = {km: 1000, mi: 1609.344}
+
+function volumeChange(context: Context) {
+    const points = rollingAverage(context.weeks, w => w.distanceM, context.progress.today)
+    return {points, o: {name: 'Weekly distance', weeks: since, better: 'higher' as const,
+        format: (d: number) => (d / metersIn[context.unit]).toFixed(1) + ' ' + context.unit, words: ['more', 'less'] as const}}
+}
+
+function restingChange(context: Context) {
+    return {points: context.progress.days.map(d => ({day: d.day, value: d.restingHr7})),
+        o: {name: 'Resting HR', weeks: since, better: 'lower' as const,
+            format: (d: number) => Math.round(d) + ' bpm', words: ['lower', 'higher'] as const}}
+}
+
+/** Which markers moved over the last weeks. Only those with both ends known. */
+function Markers({context}: {context: Context}) {
+    const items = [
+        {...predictionChange(context), judged: true},
+        {...thresholdChange(context), judged: true},
+        {...vo2Change(context), judged: true},
+        {...restingChange(context), judged: true},
+        // More distance is not by itself better.
+        {...volumeChange(context), judged: false},
+    ].flatMap(({points, o, judged}) => {
+        const delta = change(points, o.weeks)
+        if (delta === undefined) return []
+        const size = o.format(Math.abs(delta))
+        const steady = size === o.format(0)
+        const improved = (o.better === 'lower') === delta < 0
+        const [good, bad] = ('words' in o ? o.words : undefined) ?? ['higher', 'lower']
+        return [{
+            name: o.name,
+            text: steady ? 'Unchanged' : size + ' ' + (improved ? good : bad),
+            verdict: !judged ? null : steady ? 'Steady' : improved ? 'Improving' : 'Slipping',
+        }]
+    })
+    if (!items.length) return null
+    return <section className="markers" aria-label={`Change over ${since} weeks`}>
+        <h2 className="micro">Since {since} weeks ago</h2>
+        <ul>{items.map(item => <li key={item.name}>
+            <span className="marker-name">{item.name}</span>
+            <b>{item.text}</b>
+            {item.verdict && <span className="verdict" data-verdict={item.verdict}>{item.verdict}</span>}
+        </li>)}</ul>
+    </section>
+}
+
+function countdown(date: string, today: string) {
+    const days = (Date.parse(date) - Date.parse(today)) / 86_400_000
+    return days > 1 ? days + ' days' : days === 1 ? '1 day' : days === 0 ? 'Race day' : 'Race passed'
+}
+
+function GoalCard({context}: {context: Context}) {
+    const {progress, own, name} = context
+    const goal = progress.goal
+    const profile = profiles[progress.discipline]
+    const action = own && <SettingsLink>{goal?.event ? 'Edit goal' : 'Set a goal'}</SettingsLink>
+    if (!goal?.event) return <MetricCard label="Goal" wide value={null} actions={action}
+        empty={own ? 'Add a race to your goal to follow your predicted time against its target.' : name + ' has no race goal.'}/>
+
+    const known = lastKnown(context.weeks, w => w.predictionSec)
+    const left = goal.date ? countdown(goal.date, progress.today) : undefined
+    const gap = known && goal.targetSec ? known.value - goal.targetSec : undefined
+    const {points, o} = predictionChange(context)
+    const sentence = !known
+        ? goal.raceDistanceM === null
+            ? (own ? 'Add the race distance in Settings to see an estimated finish time.' : 'No finish time estimate without a race distance.')
+                + ' Obstacle races have none.'
+            : profile.predictExponent
+                ? 'A finish time needs a recent effort of 10 minutes or more.'
+                : `Finish times are not estimated for ${profile.label.toLowerCase()} yet.`
+        : !known.current
+            ? `Predicted from the ${weekName(context, known.item.week).toLowerCase()}. A recent effort of 10 minutes or more updates it.`
+            : changeSentence(points, o) ?? `Predicted ${goal.event} finish time from your recent efforts.`
+
+    return <MetricCard label="Goal" wide badge={known ? 'EST' : undefined} actions={action} sentence={sentence}
+        value={known ? duration(known.value) : left ?? goal.target ?? goal.event}>
+        <div className="card-body">
+            <dl className="goal-facts">
+                <div><dt>Race</dt><dd>{goal.event}{goal.date && <span> · {formatDay(goal.date, {month: 'short', day: 'numeric', year: 'numeric'})}</span>}</dd></div>
+                {goal.target && <div><dt>Target</dt><dd>{goal.target}</dd></div>}
+                {gap !== undefined && <div><dt>Gap</dt><dd>{Math.abs(gap) < 1 ? 'on target'
+                    : duration(Math.abs(gap)) + (gap > 0 ? ' slower than target' : ' faster than target')}</dd></div>}
+                {left && known && <div><dt>To go</dt><dd>{left}</dd></div>}
+            </dl>
+            {known && <TimeChart label={`Predicted ${goal.event} time by week`} {...weekChart(context)} time reversed
+                span={300} tick={duration} caption="Faster is higher" missing={() => 'No prediction'}
+                reference={goal.targetSec && goal.target ? {at: goal.targetSec, label: 'Target ' + goal.target} : undefined}
+                marks={[{name: 'Predicted time', kind: 'line', color: metric.pace, value: w => w.predictionSec, format: one(duration)}]}/>}
+        </div>
+    </MetricCard>
+}
+
+function BlocksToggle({on, toggle}: {on: boolean, toggle: () => void}) {
+    return <button type="button" className="toggle" aria-pressed={on} onClick={toggle}>
+        <Layers size={14} aria-hidden="true"/>Blocks
+    </button>
+}
+
+interface Blocks { on: boolean, toggle: () => void }
+
+/** The block key, the toggle and the hint that mileage and climbing share. */
+function blockParts(context: Context, blocks: Blocks) {
+    const {progress} = context
+    return {
+        actions: progress.blocks.length > 0 && <BlocksToggle {...blocks}/>,
+        spans: blocks.on ? blockSpans(progress.blocks, context.shownWeeks.map(w => w.week)) : [],
+    }
+}
+
+function MileageCard({context, blocks}: {context: Context, blocks: Blocks}) {
+    const {progress, unit, own, weeks} = context
+    const sport = profiles[progress.discipline].label.toLowerCase()
+    if (!lastKnown(weeks, w => w.distanceM)) return <MetricCard label="Mileage history" wide value={null}
+        empty={`Weekly distance appears here once there are ${sport} workouts with distance.`}/>
+
+    const {actions, spans} = blockParts(context, blocks)
+    const now = weeks.at(-1)!
+    const {points, o} = volumeChange(context)
+    const average = points.at(-1)?.value
+    const written = (meters: number) => (meters / metersIn[unit]).toFixed(1) + ' ' + unit
+    const thisWeek = now.distanceM === null ? 'No distance recorded this week.'
+        : average == null ? 'This week so far.' : `${lengthText(now.distanceM, unit)} so far this week.`
+    const compared = changeSentence(points, {...o, name: '4-week average', words: ['more', 'less']})
+    const sentence = average == null ? thisWeek
+        : `${compared ?? 'Average of the last four full weeks'}. ${thisWeek}`
+    const headline = average != null ? written(average) : now.distanceM === null ? '—' : lengthText(now.distanceM, unit)
+    const rolling = new Map(points.map(p => [p.day, p.value]))
+    const goal = progress.goal?.weeklyDistanceM
+
+    return <MetricCard label="Mileage history" wide value={headline + (average == null ? '' : ' a week')}
+        sentence={sentence} actions={actions}>
+        <div className="card-body">
+            <TimeChart label="Weekly distance" {...weekChart(context)} spans={spans} tick={v => String(v)}
+                missing={() => 'No distance recorded'} caption={unit + ' per week'}
+                reference={goal ? {at: distance(goal, unit),
+                    label: `Weekly goal ${distance(goal, unit).toLocaleString('en-US', {maximumFractionDigits: 1})} ${unit}`} : undefined}
+                marks={[
+                    {name: 'Week', kind: 'bar', faint: true, color: metric.pace,
+                        value: w => w.distanceM === null ? null : distance(w.distanceM, unit), format: one(v => v.toFixed(1) + ' ' + unit)},
+                    {name: '4-week average', kind: 'line', color: metric.pace,
+                        value: w => { const v = rolling.get(w.week); return v == null ? null : distance(v, unit) },
+                        format: one(v => v.toFixed(1) + ' ' + unit)},
+                ]}/>
+            {own && progress.blocks.length === 0 && <p className="card-note">
+                <SettingsLink>Mark training blocks</SettingsLink> to highlight them on this history.</p>}
+        </div>
+    </MetricCard>
+}
+
+const metersInHeight = {km: 1, mi: 0.3048}
+
+function ClimbingCard({context, blocks}: {context: Context, blocks: Blocks}) {
+    const {unit, weeks} = context
+    if (!lastKnown(weeks, w => w.elevationM)) return <MetricCard label="Weekly climbing" value={null}
+        empty="Workouts with elevation data, such as outdoor GPS recordings, will fill this."/>
+
+    const {actions, spans} = blockParts(context, blocks)
+    const now = weeks.at(-1)!
+    const height = (meters: number) => gain(meters, unit)
+    const points = rollingAverage(weeks, w => w.elevationM, context.progress.today)
+    const average = points.at(-1)?.value
+    const thisWeek = now.elevationM === null ? 'No elevation data for this week yet.'
+        : average == null ? 'Gained this week so far.' : `${height(now.elevationM)} so far this week.`
+    const compared = changeSentence(points, {name: '4-week average', weeks: since, better: 'higher', format: height, words: ['more', 'less']})
+    const sentence = average == null ? thisWeek : `${compared ?? 'Average of the last four full weeks'}. ${thisWeek}`
+    const headline = average != null ? height(average) + ' a week' : now.elevationM === null ? '—' : height(now.elevationM)
+    const suffix = unit === 'km' ? 'm' : 'ft'
+
+    return <MetricCard label="Weekly climbing" value={headline} sentence={sentence} actions={actions}>
+        <div className="card-body">
+            <TimeChart label="Weekly elevation gain" small {...weekChart(context)} spans={spans} tick={v => v.toLocaleString('en-US')}
+                missing={() => 'No elevation data'} caption={suffix + ' gained per week'}
+                marks={[{name: 'Climbing', kind: 'bar', color: metric.elevation,
+                    value: w => w.elevationM === null ? null : w.elevationM / metersInHeight[unit],
+                    format: one(v => Math.round(v).toLocaleString('en-US') + ' ' + suffix)}]}/>
+        </div>
+    </MetricCard>
+}
+
+function ThresholdCard({context}: {context: Context}) {
+    const {progress, unit, weeks} = context
+    const profile = profiles[progress.discipline]
+    const scale = paceScale(profile, unit)
+    const label = 'Threshold ' + scale.noun
+    const known = lastKnown(weeks, w => w.threshold)
+    if (!known) return <MetricCard label={label} value={null} empty={profile.thresholdSpeed
+        ? 'Needs hard efforts recorded with heart rate: three lengths from 3 to 30 minutes, across two workouts, within 90 days.'
+        : `Threshold is not estimated for ${profile.label.toLowerCase()} yet.`}/>
+
+    const {points, o} = thresholdChange(context)
+    const now = weeks.at(-1)!
+    const written = (mps: number) => scale.format(scale.from(mps))
+    const sentence = known.current ? changeSentence(points, o)
+        : `Last estimated in the ${weekName(context, known.item.week).toLowerCase()}. Hard efforts with heart rate update it.`
+    const band = (w: Week): [number, number] | null => {
+        if (w.thresholdLow === null || w.thresholdHigh === null) return null
+        const [a, b] = [scale.from(w.thresholdLow), scale.from(w.thresholdHigh)]
+        return [Math.min(a, b), Math.max(a, b)]
+    }
+
+    const {thresholdHrLow: low, thresholdHrHigh: high, lt1Hr, lt1} = now
+    const max = progress.maxHr
+    const strip = low !== null && high !== null && max !== null
+
+    return <MetricCard label={label} badge="EST" value={scale.format(scale.from(known.value))} sentence={sentence}>
+        <div className="card-body">
+            {strip && <div className="threshold-strip">
+                <p className="strip-title">Heart rate now</p>
+                <RangeStrip min={Math.floor((Math.min(lt1Hr ?? low, low) - 25) / 10) * 10} max={max}
+                    bands={[{from: low, to: high, color: 'var(--z5)', label: `LT2 ${low}–${high} bpm`}]}
+                    markers={[
+                        ...(lt1Hr === null ? [] : [{at: lt1Hr, color: 'var(--z3)', label: `LT1 ≈${lt1Hr}`}]),
+                        {at: max, color: metric.hr, label: `Max ${max}`},
+                    ]}/>
+                {lt1 !== null && <p className="card-note">LT1 is about {written(lt1)}: a rough estimate from your usual pace at that heart rate.</p>}
+            </div>}
+            <TimeChart label={label + ' by week'} {...weekChart(context)} reversed={scale.reversed} time={scale.reversed}
+                tick={scale.tick} span={scale.reversed ? 30 : 3} missing={() => 'Not enough hard efforts'}
+                caption={scale.reversed ? 'Faster is higher' : undefined}
+                marks={[
+                    {name: 'Threshold', kind: 'line', color: metric.pace,
+                        value: w => w.threshold === null ? null : scale.from(w.threshold), format: one(scale.format)},
+                    {name: 'LT2 range', kind: 'band', color: metric.pace, value: band, format: one(scale.tick)},
+                ]}/>
+        </div>
+    </MetricCard>
+}
+
+function Vo2Card({context}: {context: Context}) {
+    const {progress, weeks} = context
+    const profile = profiles[progress.discipline]
+    const known = lastKnown(weeks, w => w.vo2max)
+    if (!known) return <MetricCard label="VO2max" value={null} empty={profile.vo2max
+        ? 'Needs a device VO2max, or an outdoor effort of 5 minutes or more.'
+        : `VO2max is not estimated for ${profile.label.toLowerCase()} yet.`}/>
+
+    const {points, o} = vo2Change(context)
+    const source = known.item.vo2Source!
+    const sentence = known.current ? changeSentence(points, o)
+        : `Last known in the ${weekName(context, known.item.week).toLowerCase()}.`
+    const from = (wanted: Week['vo2Source']) => (w: Week) => w.vo2Source === wanted ? w.vo2max : null
+    const written = one(v => v.toFixed(1))
+    const both = context.shownWeeks.some(w => w.vo2Source === 'DEVICE') && context.shownWeeks.some(w => w.vo2Source === 'EST')
+
+    return <MetricCard label="VO2max" badge={source} value={known.value.toFixed(1)} sentence={sentence}>
+        <div className="card-body">
+            <TimeChart label="VO2max by week" {...weekChart(context)} span={4} tick={v => String(v)} missing={() => 'No VO2max'}
+                caption={'ml/kg/min' + (both ? '. Device and estimate use different methods.' : '')}
+                marks={both ? [
+                    {name: 'Device', kind: 'line', color: metric.pace, value: from('DEVICE'), format: written},
+                    {name: 'Estimate', kind: 'line', dashed: true, color: metric.elevation, value: from('EST'), format: written},
+                ] : [{name: 'VO2max', kind: 'line', color: metric.pace, value: w => w.vo2max, format: written}]}/>
+        </div>
+    </MetricCard>
+}
+
+const bpm = (v: number) => Math.round(v) + ' bpm'
+const ms = (v: number) => Math.round(v) + ' ms'
+
+function healthEmpty({own, name}: Context, what: string) {
+    return own ? `Daily ${what} from a connected watch, with health data allowed, fills this after three readings in a week.`
+        : `No ${what} is shared for ${name}.`
+}
+
+function RestingCard({context}: {context: Context}) {
+    const days = context.progress.days
+    const known = lastKnown(days, d => d.restingHr7)
+    if (!known) return <MetricCard label="Resting HR" value={null} empty={healthEmpty(context, 'resting heart rate')}/>
+    const {points, o} = restingChange(context)
+    const sentence = known.current ? changeSentence(points, o) : `Last 7-day average, ${dayName(context, known.item.day)}.`
+
+    return <MetricCard label="Resting HR" badge="7D" value={bpm(known.value)} sentence={sentence}>
+        <div className="card-body">
+            <TimeChart label="Resting heart rate by day" {...dayChart(context)} small span={6} tick={v => String(v)}
+                missing={() => 'No reading'} caption="bpm. Lower usually means fitter or better rested."
+                marks={[
+                    {name: '7-day average', kind: 'line', color: metric.hr, value: d => d.restingHr7, format: one(bpm)},
+                    {name: 'That day', kind: 'dots', color: metric.hr, value: d => d.restingHr, format: one(bpm)},
+                ]}/>
+        </div>
+    </MetricCard>
+}
+
+function HrvCard({context}: {context: Context}) {
+    const days = context.progress.days
+    const known = lastKnown(days, d => d.hrv7)
+    if (!known) return <MetricCard label="HRV" value={null} empty={healthEmpty(context, 'HRV')}/>
+    const {hrvLow: low, hrvHigh: high} = known.item
+    const where = low === null || high === null ? 'A baseline appears after 14 readings.'
+        : (known.value < low ? 'Below' : known.value > high ? 'Above' : 'Within')
+            + ` your 60-day baseline of ${Math.round(low)}–${ms(high)}.`
+    const sentence = known.current ? where : `Last 7-day average, ${dayName(context, known.item.day)}. ${where}`
+
+    return <MetricCard label="HRV" badge="7D" value={ms(known.value)} sentence={sentence}>
+        <div className="card-body">
+            <TimeChart label="Heart rate variability by day" small {...dayChart(context)} tick={v => String(v)}
+                missing={() => 'No reading'} caption="ms. The shaded band is your prior 60 days."
+                marks={[
+                    {name: '7-day average', kind: 'line', color: metric.pace, value: d => d.hrv7, format: one(ms)},
+                    {name: 'Baseline', kind: 'band', color: metric.baseline,
+                        value: d => d.hrvLow === null || d.hrvHigh === null ? null : [d.hrvLow, d.hrvHigh],
+                        format: one(v => String(Math.round(v)))},
+                    {name: 'That day', kind: 'dots', color: metric.pace, value: d => d.hrv, format: one(ms)},
+                ]}/>
+        </div>
+    </MetricCard>
+}
+
+const perBeat = (v: number) => v.toFixed(2) + ' m/beat'
+const percent = (v: number) => v.toFixed(1) + '%'
+
+function EfficiencyCard({context}: {context: Context}) {
+    const {weeks, unit} = context
+    const [view, setView] = useState<'cost' | 'drift'>('cost')
+    const label = 'Aerobic efficiency'
+    const cost = lastKnown(weeks, w => w.cardiacCost)
+    const efficiency = lastKnown(weeks, w => w.efficiency)
+    const decoupling = lastKnown(weeks, w => w.decoupling)
+    if (!cost && !efficiency && !decoupling) return <MetricCard label={label} value={null}
+        empty="Steady outdoor efforts of 20 minutes or more, recorded with heart rate, fill this."/>
+
+    const now = weeks.at(-1)!
+    // Stored per kilometre.
+    const beats = (perKm: number) => perKm * metersIn[unit] / 1000
+    const written = (v: number) => Math.round(v).toLocaleString('en-US') + ' beats/' + unit
+    const points = weekPoints(weeks, w => w.cardiacCost === null ? null : beats(w.cardiacCost))
+    const value = now.cardiacCost !== null ? written(beats(now.cardiacCost))
+        : !cost && now.efficiency !== null ? perBeat(now.efficiency) : '—'
+    const sentence = value === '—' ? 'No steady effort in the last six weeks.'
+        : !cost ? 'Distance covered per heartbeat on steady efforts.'
+            : changeSentence(points, {name: 'Cardiac cost', weeks: since, better: 'lower', format: written, words: ['lower', 'higher']})
+                ?? 'Heartbeats spent on each ' + (unit === 'km' ? 'kilometre' : 'mile') + ' of steady running. Lower is better.'
+
+    const drift = decoupling && (view === 'drift' || !cost)
+
+    return <MetricCard label={label} badge="6W" value={value} sentence={sentence}
+        actions={cost && decoupling && <Segments label="Efficiency chart" options={[['cost', 'Cost'], ['drift', 'Decoupling']] as const}
+            selected={view} select={setView}/>}>
+        <div className="card-body">
+            {drift ? <TimeChart key="drift" label="Aerobic decoupling by week" small {...weekChart(context)} span={4}
+                tick={v => v + '%'} missing={() => 'No run of 45 minutes'}
+                caption="Heart-rate drift over a long steady effort. Lower is steadier."
+                marks={[{name: 'Decoupling', kind: 'line', color: metric.elevation, value: w => w.decoupling, format: one(percent)}]}/>
+                : cost && <TimeChart key="cost" label="Cardiac cost by week" small {...weekChart(context)} span={60}
+                    tick={v => v.toLocaleString('en-US')} missing={() => 'No steady effort'}
+                    caption={`Cardiac cost: heartbeats per ${unit}, six-week median. Lower is better.`}
+                    marks={[{name: 'Cardiac cost', kind: 'line', color: metric.hr,
+                        value: w => w.cardiacCost === null ? null : beats(w.cardiacCost), format: one(written)}]}/>}
+            {(now.efficiency !== null || now.decoupling !== null) && <dl className="card-facts">
+                {now.efficiency !== null && <div><dt>Efficiency</dt><dd>{perBeat(now.efficiency)}</dd></div>}
+                {now.decoupling !== null && <div><dt>Decoupling</dt><dd>{percent(now.decoupling)}</dd></div>}
+            </dl>}
+        </div>
+    </MetricCard>
+}
+
+const whole = (v: number) => String(Math.round(v)).replace('-', '−')
+
+function FitnessCard({context}: {context: Context}) {
+    const {progress} = context
+    const [view, setView] = useState<'load' | 'form'>('load')
+    const days = progress.days
+    const label = 'Fitness, fatigue and form'
+    const known = lastKnown(days, d => d.fitness)
+    if (!known) return <MetricCard label={label} value={null}
+        empty="Workouts with heart rate give the training load these are built from."/>
+
+    const points = days.map(d => ({day: d.day, value: d.fitness}))
+    const now = known.item
+    const sentence = [
+        progress.building ? 'Still building: under 42 days of history, so these read low.'
+            : changeSentence(points, {name: 'Fitness', weeks: since, better: 'higher', format: whole}),
+        now.form === null ? '' : `Form ${whole(now.form)}, fitness minus fatigue.`,
+    ].filter(Boolean).join(progress.building ? ' ' : '. ').replace(/([^.])$/, '$1.')
+    const unknown = context.shownWeeks.reduce((sum, w) => sum + w.unknownLoad, 0)
+
+    return <MetricCard label={label} badge="EST" value={whole(known.value) + ' fitness'} sentence={sentence}
+        actions={<Segments label="Load chart" options={[['load', 'Load'], ['form', 'Form']] as const} selected={view} select={setView}/>}>
+        <div className="card-body">
+            {view === 'load' ? <TimeChart key="load" label="Fitness and fatigue by day" small {...dayChart(context)} zero
+                tick={v => String(v)} missing={() => 'No load yet'} caption="Training load: 42-day fitness, 7-day fatigue."
+                marks={[
+                    {name: 'Fitness', kind: 'line', color: metric.pace, value: d => d.fitness, format: one(whole)},
+                    {name: 'Fatigue', kind: 'line', dashed: true, faint: true, color: 'var(--z5)', value: d => d.fatigue, format: one(whole)},
+                ]}/>
+                : <TimeChart key="form" label="Form by day" small {...dayChart(context)} tick={whole} zero
+                    missing={() => 'No load yet'} caption="Below zero means recent training outweighs fitness."
+                    marks={[{name: 'Form', kind: 'line', color: metric.elevation, value: d => d.form, format: one(whole)}]}/>}
+            {(unknown > 0 || progress.restingAssumed) && <p className="card-note">
+                {unknown > 0 && `${unknown} ${unknown === 1 ? 'workout' : 'workouts'} in this range had no heart rate, so load reads low. `}
+                {progress.restingAssumed && 'Resting heart rate is assumed to be 60 bpm.'}
+            </p>}
+        </div>
+    </MetricCard>
+}
+
+/** Pfitzinger's six zones in three groups: below 70% of reserve, 70–77%, and 77% or more. */
+const intensities = [
+    {name: 'Easy', zones: [0, 1], color: metric.zones[1]},
+    {name: 'Moderate', zones: [2, 3], color: metric.zones[3]},
+    {name: 'Hard', zones: [4, 5], color: metric.zones[5]},
+]
+
+const sum = (values: number[]) => values.reduce((total, v) => total + v, 0)
+
+/** Each group's share of a week or more of zone seconds, in percent. */
+function shares(zones: number[]) {
+    const total = sum(zones)
+    return total ? intensities.map(group => 100 * sum(group.zones.map(z => zones[z])) / total) : null
+}
+
+function IntensityCard({context}: {context: Context}) {
+    const [view, setView] = useState<'split' | 'zones'>('split')
+    const {progress, weeks} = context
+    const label = 'Intensity'
+    if (!weeks.some(w => w.zones)) return <MetricCard label={label} value={null}
+        empty="Workouts recorded with heart rate are split into easy, moderate and hard time here."/>
+
+    const recent = weeks.slice(-4).flatMap(w => w.zones ? [w.zones] : [])
+    const totals = zoneNames.map((_, zone) => sum(recent.map(zones => zones[zone])))
+    const split = shares(totals)?.map(Math.round)
+
+    return <MetricCard label={label} badge="EST" value={split ? split[0] + '% easy' : '—'}
+        sentence={split ? `Last 4 weeks of heart-rate time: ${split[1]}% moderate and ${split[2]}% hard.`
+            : 'No heart rate in the last four weeks.'}
+        actions={<Segments label="Intensity detail" options={[['split', '3 levels'], ['zones', '6 zones']] as const}
+            selected={view} select={setView}/>}>
+        <div className="card-body">
+            {split && <>
+                <div className="zone-split" aria-hidden="true">
+                    {intensities.map((group, i) => split[i] > 0 && <span key={group.name}
+                        style={{flexGrow: split[i], background: group.color}}/>)}
+                </div>
+                <ul className="split-key" aria-label="Last 4 weeks">
+                    {intensities.map((group, i) => <li key={group.name} style={tone(group.color)}>
+                        <i aria-hidden="true"/>{group.name} <b>{split[i]}%</b>
+                    </li>)}
+                </ul>
+            </>}
+            {view === 'split'
+                ? <TimeChart key="split" label="Weekly share of easy, moderate and hard time" small {...weekChart(context)} list
+                    tick={v => v + '%'} missing={w => w.durationSec ? 'No heart rate' : 'No workouts'}
+                    marks={intensities.map((group, i) => ({
+                        name: group.name, kind: 'bar' as const, stack: 'intensity', color: group.color,
+                        value: (w: Week) => w.zones ? shares(w.zones)?.[i] ?? null : null,
+                        format: one(v => Math.round(v) + '%'),
+                    }))}/>
+                : <TimeChart key="zones" label="Weekly time in each heart-rate zone" small {...weekChart(context)} time list
+                    tick={v => v ? v / 3600 + 'h' : '0'} missing={w => w.durationSec ? 'No heart rate' : 'No workouts'}
+                    marks={zoneNames.map((name, zone) => ({
+                        name, kind: 'bar' as const, stack: 'zones', color: metric.zones[zone],
+                        value: (w: Week) => w.zones?.[zone] ?? null, format: one(hoursMinutes),
+                    }))}/>}
+            <p className="card-note">
+                All sports, by heart-rate reserve: easy is under 70%, moderate 70–77%, hard 77% and up. Your plan decides
+                which runs should be which.
+                {progress.maxHr !== null && ` Max heart rate ${progress.maxHr} bpm.`}
+                {progress.restingAssumed && ' Resting heart rate is assumed to be 60 bpm.'}
+            </p>
+        </div>
+    </MetricCard>
+}
+
+/** The summary of recent change and the cards, in the order they answer "am I improving". */
+export function ProgressCards({progress, unit, own, name, range, blocksOn, toggleBlocks}: {
+    progress: Progress
+    unit: Unit
+    own: boolean
+    name: string
+    range: Range
+    blocksOn: boolean
+    toggleBlocks: () => void
+}) {
+    const context: Context = {
+        progress, unit, own, name, range, weeks: progress.weeks,
+        shownWeeks: inRange(progress.weeks, w => w.week, progress.today, range, 7),
+        shownDays: inRange(progress.days, d => d.day, progress.today, range, 1),
+    }
+    const blocks = {on: blocksOn, toggle: toggleBlocks}
+    return <>
+        <Markers context={context}/>
+        <h2 className="sr-only">Race, mileage and fitness</h2>
+        <div className="card-grid progress-grid primary-grid">
+            <GoalCard context={context}/>
+            <MileageCard context={context} blocks={blocks}/>
+            <ThresholdCard context={context}/>
+            <Vo2Card context={context}/>
+        </div>
+        <h2 className="support-title">Supporting signals</h2>
+        <div className="card-grid progress-grid support-grid">
+            <ClimbingCard context={context} blocks={blocks}/>
+            <IntensityCard context={context}/>
+            <FitnessCard context={context}/>
+            <EfficiencyCard context={context}/>
+            <RestingCard context={context}/>
+            <HrvCard context={context}/>
+        </div>
+    </>
+}
