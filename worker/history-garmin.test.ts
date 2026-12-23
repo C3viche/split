@@ -53,7 +53,8 @@ function garmin({incremental=[],history=()=>Response.json([]),health}:Garmin={})
     }
     return {provider,searches,older,windows}
 }
-const connection=()=>DB.prepare('SELECT state,cursor,checked,retry FROM connections WHERE id=?').bind(id)
+// The state as members see it. worker/garmin-failures.test.ts covers the reason stored after it.
+const connection=()=>DB.prepare(`SELECT substr(state,1,instr(state||':',':')-1) state,cursor,checked,retry FROM connections WHERE id=?`).bind(id)
     .first<{state:string,cursor:string|null,checked:number|null,retry:number}>()
 async function stored(){
     const row=await DB.prepare('SELECT target,reached,cursor,done FROM history WHERE connection=?').bind(id)

@@ -41,7 +41,7 @@ api.route('/',mapReads)
 api.get('/coros/callback',callback)
 api.get('/connections',async c=>{
     const {results}=await c.env.DB.prepare(`SELECT id,source,
-        CASE WHEN state LIKE 'delayed:%' THEN 'delayed' ELSE state END AS state,checked,health,
+        CASE WHEN instr(state,':') THEN substr(state,1,instr(state,':')-1) ELSE state END AS state,checked,health,
         history.connection AS tracked,reached,done
         FROM connections LEFT JOIN history ON history.connection=connections.id WHERE owner=?`).bind(c.var.athleteId).all()
     const links=results.map(({tracked,reached,done,...link})=>({...link,history:tracked?{reached,done:!!done}:null}))
