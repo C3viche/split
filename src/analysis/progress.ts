@@ -42,7 +42,8 @@ export const ProgressSchema = z.object({
     maxHr: value,
     /** Whether the athlete set the max themselves. The worker sends it only to them. */
     maxHrSource: z.enum(['SET', 'EST']).nullable(),
-    restingAssumed: z.boolean(),
+    /** Null when the athlete does not share whether there are readings. */
+    restingAssumed: z.boolean().nullable(),
     building: z.boolean().nullable(),
     goal: GoalSchema.omit({athleteId: true}).extend({targetSec: value, raceDistanceM: value}).nullable(),
     blocks: z.array(BlockSchema),

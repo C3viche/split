@@ -9,6 +9,7 @@ import { shift } from '../src/metrics'
 import { api } from './api'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
+import { healthSwitch } from './privacy'
 import { save } from './store'
 
 const origin = 'https://example.org'
@@ -22,7 +23,8 @@ const get = (path:string, who='eli') => createApp(metadata, async () => who+'@ex
 const today = new Date().toISOString().slice(0,10)
 const ago = (days:number) => shift(today,-days)
 
-const choose = (ticked:readonly Category[]|null, {visibility='group', routes=false, health=false} = {}) =>
+const choose = (ticked:readonly Category[]|null, {visibility='group', routes=false,
+    health=!!ticked && healthSwitch([...ticked])} = {}) =>
     DB.prepare(`UPDATE athlete_settings SET categories=?,visibility=?,share_routes=?,share_health_metrics=?,
         privacy_zone_radius_m=100 WHERE athlete_id='mia'`)
         .bind(ticked && JSON.stringify(ticked), visibility, Number(routes), Number(health)).run()
@@ -101,7 +103,7 @@ const activities = ['dashboard.activities[]','list[]','detail']
 function expected(ticked:ReadonlySet<Category>, {routes=false, confirmed=true, health=false} = {}) {
     const has = (c:Category) => ticked.has(c)
     const out = ['dashboard.athletes[].id','dashboard.athletes[].name','dashboard.athletes[].colorIndex',
-        'progress.athleteId','progress.discipline','progress.today','progress.restingAssumed']
+        'progress.athleteId','progress.discipline','progress.today']
     if (categories.some(c => !has(c))) out.push('dashboard.athletes[].hidden[]')
     // Trends are new, so none are shown until the member has chosen.
     const trend = (c:Category) => confirmed && has(c)
@@ -135,7 +137,10 @@ function expected(ticked:ReadonlySet<Category>, {routes=false, confirmed=true, h
         fitness:['fitness','fatigue','form'], restingHr:['restingHr','restingHr7'], hrvSleep:['hrv','hrv7','hrvLow','hrvHigh'],
     }
     const series = categories.filter(c => trend(c) && (weekly[c] || byDay[c]))
-    if (series.length) out.push('progress.earliest','progress.weeks[].week','progress.days[].day')
+    if (series.length) out.push('progress.earliest')
+    if (series.some(c => weekly[c])) out.push('progress.weeks[].week')
+    if (series.some(c => byDay[c])) out.push('progress.days[].day')
+    if (trend('restingHr')) out.push('progress.restingAssumed')
     for (const c of series) out.push(...under(['progress.weeks[]'], weekly[c] ?? []), ...under(['progress.days[]'], byDay[c] ?? []))
     if (trend('heartRate')) out.push('progress.maxHr')
     if (trend('fitness')) out.push('progress.building')
@@ -207,7 +212,8 @@ describe('sharing categories', () => {
         const all = await (await get('progress?athlete=mia')).json() as Progress
         await choose(['lt1','lt2','fitness','predictions'])
         const some = await (await get('progress?athlete=mia')).json() as Progress
-        expect(some.restingAssumed).toBe(false)
+        // Whether there are resting readings is theirs to share, even while the numbers use them.
+        expect(some.restingAssumed).toBeNull()
         const pick = (p:Progress) => p.weeks.slice(-4).map(w => [w.lt1Hr, w.thresholdHrLow, w.threshold, w.load, w.predictionSec])
         expect(pick(some)).toEqual(pick(all))
         expect(some.hidden).toEqual(categories.filter(c => !['lt1','lt2','fitness','predictions'].includes(c)))
@@ -219,6 +225,63 @@ describe('sharing categories', () => {
         expect((await (await get('progress?athlete=mia')).json() as Progress).earliest).toBe(ago(24))
         await choose(['fitness','restingHr'])
         expect((await (await get('progress?athlete=mia')).json() as Progress).earliest).toBe(ago(79))
+    })
+
+    describe('nothing tells of data that is hidden', () => {
+        const late = () => DB.prepare('INSERT INTO daily VALUES(?,?,?,?)').bind('mia','garmin',ago(-1),
+            JSON.stringify({athleteId:'mia',date:ago(-1),restingHr:45,hrvMs:91}))
+        const readings = () => DB.prepare("SELECT * FROM daily WHERE owner='mia'").all<Record<string,string>>()
+        async function without<T>(sql:string, read:() => Promise<T>) {
+            const {results} = await readings()
+            await DB.prepare(sql).run()
+            try { return await read() }
+            finally {
+                await DB.batch([DB.prepare("DELETE FROM daily WHERE owner='mia'"), ...results.map(row =>
+                    DB.prepare('INSERT INTO daily VALUES(?,?,?,?)').bind(row.owner,row.source,row.day,row.data))])
+            }
+        }
+
+        // Before choosing, too: a flag that readings exist would be newly visible.
+        it.each([['nothing ticked', []], ['no choice made', null], ['only workouts', ['workouts']], ['only a goal', ['goal']]] as
+            [string, Category[]|null][])('is the same with and without daily readings: %s', async (_, ticked) => {
+            await choose(ticked)
+            expect(await without("DELETE FROM daily WHERE owner='mia'", crawl)).toEqual(await crawl())
+        })
+
+        it('does not end a series on tomorrow because of a hidden reading', async () => {
+            const read = async () => {
+                const {today, days} = await (await get('progress?athlete=mia')).json() as Progress
+                return [today, days.at(-1)?.day]
+            }
+            await late().run()
+            await choose([])
+            expect(await read()).toEqual([today, undefined])
+            await choose(['fitness'])
+            expect(await read()).toEqual([today, today])
+            await choose(['fitness','restingHr'])
+            expect(await read()).toEqual([ago(-1), ago(-1)])
+            expect((await (await get('progress','mia')).json() as Progress).today).toBe(ago(-1))
+            await DB.prepare('DELETE FROM daily WHERE day=?').bind(ago(-1)).run()
+        })
+
+        it('does not date the first workout to someone who sees only readings', async () => {
+            await choose(['restingHr'])
+            const seen = await without(`DELETE FROM daily WHERE owner='mia' AND day<'${ago(10)}'`,
+                async () => await (await get('progress?athlete=mia')).json() as Progress)
+            expect([seen.earliest, seen.days[0].day, seen.weeks]).toEqual([ago(10), ago(10), []])
+        })
+
+        it('sends no trace of a recording that held only heart rate', async () => {
+            const {results:[{id}]} = await save({DB,STREAMS}, 'mia', 'garmin', [{upstream:'gym', sport:'strength', durationSec:600,
+                startTimeUtc:ago(2)+'T12:00:00Z', tzOffsetMinutes:0, streams:recording(600,3,120).map(({elapsedSec,hr}) => ({elapsedSec,hr}))}])
+                .then(() => DB.prepare("SELECT id FROM activities WHERE sport='strength'").all<{id:string}>())
+            const streams = async () => (await (await get('activities/'+id+'/streams')).json() as {streams:object[]}).streams
+            await choose(['workouts'])
+            expect(await streams()).toEqual([])
+            await choose(['workouts','heartRate'])
+            expect((await streams()).length).toBe(601)
+            await DB.prepare('DELETE FROM activities WHERE id=?').bind(id).run()
+        })
     })
 
     it('totals a day without telling its workouts apart', async () => {

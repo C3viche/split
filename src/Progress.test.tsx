@@ -433,7 +433,7 @@ describe('compared cards', () => {
 function seen(...ticked: Category[]) {
     const access = accessOf({athleteId: 'mia', visibility: 'group', shareRoutes: false, shareHealthMetrics: false,
         privacyZoneRadiusM: 200, categories: ticked}, 'eli')
-    return shareProgress(full(), access, shift(today, -279))
+    return shareProgress(full(), access)
 }
 const peerView = (...ticked: Category[]) => render(seen(...ticked), {own: false})
 

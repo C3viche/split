@@ -21,8 +21,11 @@ export type Policy = Pick<Settings,'visibility'|'shareRoutes'|'privacyZoneRadius
 /** The stored choice, or what the list starts with for someone who has not made one. */
 export function chosenCategories(stored: string | null, sharedHealth: boolean): Category[] {
     if (stored === null) return sharedHealth ? [...categories] : defaultCategories
-    const ticked = JSON.parse(stored) as string[]
-    return categories.filter(c => ticked.includes(c))
+    const list = JSON.parse(stored) as string[]
+    const ticked = categories.filter(c => list.includes(c))
+    // Every save sets the two together. A switch that is off beside a full list was turned off by the
+    // older Worker during a rollback, and is the later choice.
+    return healthSwitch(ticked) && !sharedHealth ? ticked.filter(c => defaultCategories.includes(c)) : ticked
 }
 
 /** The one health switch of the deployed Worker, on only when everything it showed is ticked. */
@@ -87,7 +90,7 @@ const dayRules: Rules<Day> = {
     hrvLow:'hrvSleep', hrvHigh:'hrvSleep', fitness:'fitness', fatigue:'fitness', form:'fitness',
 }
 const progressRules: Rules<Progress> = {
-    athleteId:'always', discipline:'always', today:'always', restingAssumed:'always', earliest:'always',
+    athleteId:'always', discipline:'always', today:'always', restingAssumed:'restingHr', earliest:'always',
     hidden:'always', weeks:'always', days:'always', maxHr:'heartRate', maxHrSource:'never', building:'fitness', goal:'goal', blocks:'goal',
 }
 
@@ -123,7 +126,9 @@ export function shareActivity(activity: NormalizedActivity, access: Access): Nor
 export function shareStreams(streams: StreamSample[], access: Access): StreamSample[] {
     if (access.own) return streams
     if (!access.shown.has('workouts')) return []
+    // A time on its own would still say that something was recorded then.
     return streams.map(sample => only(sample, streamRules, access.shown))
+        .filter(sample => Object.keys(sample).length > 1)
 }
 
 function shareDaily(day: DailyMetrics, access: Access): DailyMetrics | null {
@@ -134,26 +139,44 @@ function shareDaily(day: DailyMetrics, access: Access): DailyMetrics | null {
 }
 
 /**
- * Another athlete's trends, worked out from all their real data and then blanked. `firstWorkout`
- * dates the history, so that hidden readings older than it do not.
+ * Whether the viewer may see something dated `day`. An athlete ahead of UTC has records from tomorrow,
+ * which move the end of every series, so without this the date alone would tell of a hidden one.
  */
-export function shareProgress(progress: Progress, access: Access, firstWorkout: string | undefined): Progress {
+export function seesDay(access: Access, day: string, workouts: {day: string}[], readings: {day: string}[]) {
+    const ticked = access.trends
+    const totals = (['workouts','mileage','fitness'] as const).some(c => ticked.has(c))
+    return access.own || totals && workouts.some(workout => workout.day === day)
+        || readings.some(reading => reading.day === day && Object.keys(reading).some(key =>
+            Object.hasOwn(dailyRules,key) && allows(dailyRules[key as keyof DailyMetrics],ticked,false)))
+}
+
+/** In every item whatever its date: the date itself, and the band drawn from the resting and max heart rates. */
+const undated = ['day','week','thresholdHrLow','thresholdHrHigh']
+
+/** From the first item with something in it. Before that a total is zero, and the rest is blank. */
+function begun<T extends object>(series: T[]): T[] {
+    const first = series.findIndex(item => Object.entries(item)
+        .some(([key, value]) => !undated.includes(key) && value !== null && value !== 0))
+    return first < 0 ? [] : series.slice(first)
+}
+
+/**
+ * Another athlete's trends, worked out from all their real data and then blanked. Each series starts
+ * where the viewer has something to see, so that no date tells of data that is hidden.
+ */
+export function shareProgress(progress: Progress, access: Access): Progress {
     if (access.own) return progress
     const ticked = access.trends
-    const days = progress.days.map(day => blanked(day, dayRules, ticked))
-    const series = [...Object.values(weekRules), ...Object.values(dayRules)]
-        .some(gate => gate !== 'always' && allows(gate, ticked, false))
-    const reading = days.find(day => Object.entries(day).some(([key, value]) => key !== 'day' && value !== null))?.day
-    const first = [firstWorkout, reading].filter(day => day !== undefined).sort()[0]
-    const earliest = !series || first === undefined || progress.earliest === null ? null
-        : first > progress.earliest ? first : progress.earliest
+    const weeks = begun(progress.weeks.map(week => blanked(week, weekRules, ticked)))
+    const days = begun(progress.days.map(day => blanked(day, dayRules, ticked)))
+    const week = weeks.at(0)?.week, day = days.at(0)?.day
     return {
         ...blanked(progress, progressRules, ticked),
         blocks: ticked.has('goal') ? progress.blocks : [],
-        earliest,
-        weeks: earliest === null ? []
-            : progress.weeks.filter(week => week.week >= monday(earliest)).map(week => blanked(week, weekRules, ticked)),
-        days: earliest === null ? [] : days.filter(day => day.day >= earliest),
+        // The day is the more exact of the two when both start in the same week.
+        earliest: day && !(week && week < monday(day)) ? day : week ?? null,
+        weeks,
+        days,
         hidden: categories.filter(c => !ticked.has(c)),
     }
 }

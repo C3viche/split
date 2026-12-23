@@ -27,7 +27,7 @@ export async function roster(db:D1Database,viewer:string,group?:string) {
         AND EXISTS(SELECT 1 FROM members WHERE owner=? AND group_id=?)) ORDER BY id`).bind(selected,viewer,viewer,selected).all<Row>()
     const members=results.map(({id,name,photo,goal,visibility,routes,health,radius,categories})=>{
         const policy:Policy={athleteId:id,visibility,shareRoutes:!!routes,shareHealthMetrics:!!health,
-            privacyZoneRadiusM:radius,categories:categories===null?null:chosenCategories(categories,false)}
+            privacyZoneRadiusM:radius,categories:categories===null?null:chosenCategories(categories,!!health)}
         return {id,name,photo,goal,visibility,policy,access:accessOf(policy,viewer)}
     })
     if(!members.some(x=>x.id===viewer))return null

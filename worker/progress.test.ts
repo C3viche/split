@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Block, Progress } from '../src/analysis/progress'
 import { categories, defaultCategories } from '../src/data'
-import { shift } from '../src/metrics'
+import { monday, shift } from '../src/metrics'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
 import { save } from './store'
@@ -28,8 +28,8 @@ async function progress(query='', who='mia') {
 }
 /** A member who has chosen, with the daily readings ticked only when `health` is. */
 const share = (who:string, visibility='group', health=false) =>
-    DB.prepare('UPDATE athlete_settings SET visibility=?,categories=? WHERE athlete_id=?')
-        .bind(visibility,JSON.stringify(health ? categories : defaultCategories),who).run()
+    DB.prepare('UPDATE athlete_settings SET visibility=?,categories=?,share_health_metrics=? WHERE athlete_id=?')
+        .bind(visibility,JSON.stringify(health ? categories : defaultCategories),Number(health),who).run()
 
 // Ten minutes of running at 3 m/s.
 const recording = (hr:number) => Array.from({length:601},(_,i)=>({elapsedSec:i,speedMps:3,hr}))
@@ -183,8 +183,9 @@ describe('progress privacy', () => {
         expect(own.weeks.at(-1)).toMatchObject({vo2max:61.7, vo2Source:'DEVICE'})
 
         const seen = await progress('?athlete=mia','eli')
-        expect(seen.restingAssumed).toBe(false)
-        expect(seen.earliest).toBe(ago(20))
+        expect(seen.restingAssumed).toBeNull()
+        // The week of the first VO2max reading, which is ticked. Not the resting reading long before it.
+        expect(seen.earliest).toBe(monday(ago(30)))
         for (const day of seen.days) expect(day).toMatchObject(
             {restingHr:null, restingHr7:null, hrv:null, hrv7:null, hrvLow:null, hrvHigh:null})
         expect(seen.hidden).toEqual(['restingHr','hrvSleep'])

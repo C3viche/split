@@ -177,6 +177,7 @@ Table layout and API shapes, batch sizes, module boundaries, card grid, type sca
 
 - `athlete_settings.categories` holds the ticked list. NULL means the member has not chosen: others see only what they showed before (workouts, mileage, heart rate, goal, fitness, and health if they shared it) and no trends or blocks.
 - `worker/privacy.ts` is the only place that decides. Each shared shape lists a category for every field, so a new field does not compile without one. `worker/sharing.test.ts` reads every endpoint as a group member and compares each non-blank field with the ticks.
+- Dates and flags count as data. Another member's series start at the first thing the viewer may see, end tomorrow (for an athlete ahead of UTC) only if something they may see is dated then, and whether resting heart rate is assumed goes with Resting heart rate. A recording that held only heart rate looks empty without it.
 - Mileage covers totals: weekly and daily distance, training time, climbing and the easy/moderate/hard split. It does not hide the distance of single workouts while Workouts is ticked. With Workouts hidden, a member's daily totals are sent without their workouts.
 - Heart rate covers heart rate in workouts and traces, the six zones, cardiac cost, efficiency, decoupling and maximum heart rate.
 - "Summary only" and private are unchanged and not divided into categories.

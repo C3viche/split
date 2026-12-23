@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { categories, defaultCategories } from '../src/data'
 import { createApp } from './app'
 import { allow, database, metadata } from './fixture'
+import { roster } from './reads'
 
 const origin = 'https://example.org'
 const DB = await database()
@@ -49,6 +50,20 @@ describe('sharing choices', () => {
             expect((await save({...settings, categories:ticked})).status).toBe(200)
             expect((await stored())!.health, ticked.join()).toBe(health)
         }
+    })
+
+    // The deployed Worker keeps the old switch and does not know the list. Turned off there during a
+    // rollback, it is the later choice.
+    it('keeps health hidden when the old switch was turned off after everything was ticked', async () => {
+        await save({...settings, categories:[...categories]})
+        await DB.prepare("UPDATE athlete_settings SET share_health_metrics=0,revision='old' WHERE athlete_id='mia'").run()
+        expect(await read()).toMatchObject({confirmed:true, settings:{categories:defaultCategories}})
+        const {members} = (await roster(DB,'eli'))!
+        expect([...members.find(m => m.id === 'mia')!.access.shown]).toEqual(defaultCategories)
+        // Turned on there, it does not tick what the member left unticked.
+        await save({...settings, categories:['workouts']})
+        await DB.prepare("UPDATE athlete_settings SET share_health_metrics=1 WHERE athlete_id='mia'").run()
+        expect(await read()).toMatchObject({settings:{categories:['workouts']}})
     })
 
     it('refuses an unknown category and the old form', async () => {

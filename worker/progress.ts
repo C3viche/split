@@ -8,7 +8,7 @@ import { shift } from '../src/metrics'
 import { blocksOf } from './account'
 import type { ContextEnv } from './app'
 import { setMaxHr } from './maxHr'
-import { shareProgress } from './privacy'
+import { seesDay, shareProgress } from './privacy'
 import { roster } from './reads'
 
 /** The three years shown, and one more to warm up the estimates. */
@@ -55,16 +55,18 @@ progressReads.get('/progress', async c => {
     const today = new Date().toISOString().slice(0,10)
     // An athlete's local day can be a day ahead.
     const from = shift(today,-rowDays), to = shift(today,1)
-    const rows = await workouts(db,athlete,from,to)
+    const rows = await workouts(db,athlete,from,to), readings = await dailyHealth(db,athlete,from,to)
+    const last = seesDay(member.access,to,rows,readings) ? to : today
+    const until = <T extends {day:string}>(list:T[]) => list.filter(({day}) => day <= last)
     // Estimates use all of the athlete's real data. What the viewer may not see is blanked afterwards.
     const progress = buildProgress({
-        athleteId:athlete, today, discipline:discipline as Discipline, rows,
-        health:await dailyHealth(db,athlete,from,to),
+        athleteId:athlete, today, discipline:discipline as Discipline, rows:until(rows),
+        health:until(readings),
         goal:member.goal ? GoalSchema.omit({athleteId:true}).parse(JSON.parse(member.goal)) : null,
         blocks:await blocksOf(db,athlete),
         maxHr:await setMaxHr(db,athlete) ?? undefined,
     })
-    return c.json(ProgressSchema.parse(shareProgress(progress,member.access,rows.map(row => row.day).sort()[0])))
+    return c.json(ProgressSchema.parse(shareProgress(progress,member.access)))
 })
 
 /** JSON changes, mounted behind the same Origin, viewer and content type checks as account changes. */
