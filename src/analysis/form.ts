@@ -1,6 +1,7 @@
 /** Sets the start of a long effort beside its end. It reports what changed and does not judge why. */
 import type { StreamSample } from '../data'
 import type { SportProfile } from './sports'
+import { breakSec, stoppedMps } from './workout'
 
 const measures = ['cadence', 'contactMs', 'verticalOscillationMm'] as const
 type Measure = typeof measures[number]
@@ -8,11 +9,8 @@ type Measure = typeof measures[number]
 export type Quarter = { paceSecPerKm: number } & Partial<Record<Measure, number>>
 export interface FormChange { first: Quarter, last: Quarter }
 
-/** As in workout analysis: a longer interval is a recording gap, and a slower speed is a standstill. */
-const gapSec = 15
-const stoppedMps = 0.5
 /** A typical value below this counts one leg's strides, so it is doubled to steps. */
-const singleLegBelow = 120
+export const singleLegBelow = 120
 
 interface Interval { seconds: number, speed: number, sample: StreamSample }
 
@@ -29,7 +27,7 @@ export function formChange(streams: StreamSample[], profile: SportProfile): Form
         if (previous !== undefined && seconds <= 0) continue
         previous = sample.elapsedSec
         const speed = sample.speedMps
-        if (seconds > 0 && seconds <= gapSec && speed !== undefined && speed >= stoppedMps && speed <= profile.maxSpeedMps) {
+        if (seconds > 0 && seconds <= breakSec && speed !== undefined && speed >= stoppedMps && speed <= profile.maxSpeedMps) {
             moving.push({seconds, speed, sample})
         }
     }

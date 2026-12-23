@@ -49,7 +49,7 @@ beforeEach(async () => {
     await DB.batch([
         ...['activities','daily','blocks','connections'].map(table => DB.prepare('DELETE FROM '+table)),
         DB.prepare("UPDATE athlete_settings SET visibility='private',share_health_metrics=0,categories=NULL"),
-        DB.prepare('UPDATE users SET goal=NULL,max_hr=NULL'),
+        DB.prepare('UPDATE users SET goal=NULL,max_hr=NULL,formulas=NULL'),
         DB.prepare('UPDATE members SET shared=1'),
     ])
 })
@@ -261,6 +261,49 @@ describe('max heart rate', () => {
         expect(await progress('?athlete=mia','eli')).toMatchObject({maxHr:194,maxHrSource:null})
         const account = await (await get('account','eli')).text()
         expect(account).not.toContain('194')
+    })
+})
+
+describe('formula set', () => {
+    const stored = async (who='mia') => (await (await get('account',who)).json() as {formulas:string|null}).formulas
+    const set = (formulas:unknown, who='mia', headers:Record<string,string>={}) => post('formulas',{formulas},who,headers)
+    beforeEach(async () => {
+        for (const [name,days] of [['one',40],['two',3]] as const) await add(name, ago(days), {streams:recording(150)})
+        await post('max-hr',{maxHr:190})
+    })
+
+    it('starts unset, keeps the numbers until chosen, and covers the whole history', async () => {
+        expect(await stored()).toBeNull()
+        const before = await progress()
+        expect(before.formulas).toBeNull()
+        expect((await set('men')).status).toBe(200)
+        expect(await progress()).toEqual({...before,formulas:'men'})
+
+        expect((await set('women')).status).toBe(200)
+        expect(await stored()).toBe('women')
+        const women = await progress()
+        expect(women.formulas).toBe('women')
+        const loads = (p:Progress) => p.weeks.flatMap(week => week.load || [])
+        expect(loads(women)).toHaveLength(2)
+        loads(women).forEach((value,i) => expect(value).toBeGreaterThan(loads(before)[i]))
+
+        expect((await set(null)).status).toBe(200)
+        expect(await progress()).toEqual(before)
+    })
+
+    it('takes only a known set', async () => {
+        for (const bad of ['Women','other','',1,true,undefined,['men']]) expect((await set(bad)).status,String(bad)).toBe(400)
+        expect((await post('formulas',{formulas:'men',athleteId:'eli'})).status).toBe(400)
+        expect(await stored()).toBeNull()
+    })
+
+    it('changes only the signed-in athlete’s own', async () => {
+        expect((await set('women','eli')).status).toBe(200)
+        expect(await stored()).toBeNull()
+        expect(await stored('eli')).toBe('women')
+        for (const headers of [{origin:'https://evil.org'},{'x-split-viewer':'mia'}] as Record<string,string>[])
+            expect((await set('men','eli',headers)).status).toBe(403)
+        expect(await stored('eli')).toBe('women')
     })
 })
 

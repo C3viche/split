@@ -6,6 +6,7 @@ import { Blocks } from './Blocks'
 import { SettingsConflict, update } from './client'
 import { Connections } from './Connections'
 import type { Athlete, Preferences } from './data'
+import { Formulas } from './Formulas'
 import { MaxHr } from './MaxHr'
 import { distance, type Unit } from './metrics'
 import { Privacy } from './Privacy'
@@ -301,6 +302,7 @@ export function Settings({viewer,tab,select,close,unit,saved}:{
                     {current === 'goals' && <>
                         <GoalPanel account={account} run={run}/>
                         <MaxHr account={account} run={run}/>
+                        <Formulas account={account} run={run}/>
                         <Blocks account={account} run={run}/>
                     </>}
                     {current === 'privacy' && <GroupSharing account={account} run={run}/>}

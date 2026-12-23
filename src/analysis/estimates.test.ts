@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import * as estimates from './estimates'
-import { hardEfforts, lt1, maxHr, parseTarget, trimp, zoneSeconds, type Heart, type Row } from './estimates'
+import { hardEfforts, lt1, maxHr, parseTarget, trimp, trimpWeights, zoneSeconds, type Heart, type Row } from './estimates'
 import { profiles, vdot, type SportProfile } from './sports'
 import type { WorkoutAnalysis } from './workout'
 
@@ -183,6 +183,13 @@ describe('zones and load', () => {
     test('heart rate below rest or above max is clamped', () => {
         expect(trimp(row({}, {avgHr: 50}), 180, 60)).toBe(0)
         expect(trimp(row({}, {avgHr: 200}), 180, 60)).toBe(trimp(row({}, {avgHr: 180}), 180, 60))
+    })
+
+    test('uses the constants published for women when given them', () => {
+        // Half of reserve for an hour: 60 × 0.5 × 0.86 × e^(1.67 × 0.5).
+        const hour = row({hr: [[120, 3600, 0]]})
+        expect(trimp(hour, 180, 60, trimpWeights.women)).toBeCloseTo(59.47, 1)
+        expect(trimp(hour, 180, 60, trimpWeights.men)).toBe(trimp(hour, 180, 60))
     })
 })
 

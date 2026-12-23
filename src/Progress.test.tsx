@@ -5,6 +5,7 @@ import type { Row } from './analysis/estimates'
 import type { Category, Goal } from './data'
 import { accessOf, shareProgress } from '../worker/privacy'
 import { GroupSection, type Member } from './Group'
+import { nobody, subjectOf } from './methods'
 import { shift } from './metrics'
 import { Progress } from './Progress'
 import { ProgressCards, type Peer } from './progressCards'
@@ -532,4 +533,51 @@ it('splits each week into easy, moderate and hard from its six zones', () => {
     expect(weeks.length).toBeGreaterThan(30)
     for (const {zones, split} of weeks)
         expect(split).toEqual([zones![0] + zones![1], zones![2] + zones![3], zones![4] + zones![5]])
+})
+
+describe('how each number is made', () => {
+    const link = 'class="method-link"'
+
+    it('is linked from every card, full or blank, and from the change summary', () => {
+        for (const progress of [full(), build(), build({rows, goal})]) for (const own of [true, false])
+            for (const title of titles) expect(card(render(progress, {own}), title), title).toContain(link)
+        const markers = render(full()).split('class="markers"')[1].split('</section>')[0]
+        expect(markers).toContain(link)
+        const group = renderToStaticMarkup(<GroupSection members={[{person: mia, state: full()}, {person: eli, state: friend()}]}
+            unit="km" slots={[null, null, null]} toggle={() => {}} retry={() => {}}/>)
+        expect(group).toContain(link)
+    })
+
+    it('is not linked where something is not shared', () => {
+        expect(peerView()).not.toContain(link)
+        expect(card(peerView('goal'), 'Goal')).not.toContain(link)
+        expect(card(peerView('predictions'), 'Goal')).toContain(link)
+        expect(card(peerView('lt1'), 'LT1 pace')).toContain(link)
+    })
+
+    it('is not linked for an estimate the sport does not have', () => {
+        const ride = render(build({discipline: 'ride', goal}))
+        for (const title of ['Goal', 'Threshold speed', 'VO2max']) expect(card(ride, title), title).not.toContain(link)
+        expect(card(ride, 'Mileage history')).toContain(link)
+    })
+
+    it('knows only the numbers that were sent', () => {
+        const own = subjectOf(full(), true)
+        expect(own).toMatchObject({own: true, maxHr: 188, formulas: null})
+        const rests = health.map(day => day.restingHr).sort((a, b) => a - b)
+        expect(own.restingHr).toBeCloseTo((rests[99] + rests[100]) / 2, 5)
+        expect(own.hardHr).toBe(full().weeks.at(-1)!.thresholdHrLow)
+
+        expect(subjectOf(seen(), false)).toEqual(nobody)
+        expect(subjectOf(seen('heartRate'), false)).toEqual({...nobody, maxHr: 188})
+        // Resting heart rate cannot be checked against a threshold that is not shared, so it stays out.
+        expect(subjectOf(seen('heartRate', 'restingHr'), false)).toEqual({...nobody, maxHr: 188})
+        expect(subjectOf({...full(), formulas: 'women'}, false).formulas).toBeNull()
+    })
+
+    it('leaves out a resting heart rate that does not give the threshold shown', () => {
+        const progress = full()
+        const weeks = progress.weeks.map(week => ({...week, thresholdHrLow: week.thresholdHrLow! + 3}))
+        expect(subjectOf({...progress, weeks}, true).restingHr).toBeNull()
+    })
 })

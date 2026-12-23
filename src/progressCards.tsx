@@ -10,6 +10,8 @@ import type { Athlete, Category } from './data'
 import { distance, duration, shift, type Unit } from './metrics'
 import { color, formatDay, gain, lengthText, Segments } from './ui'
 import { maxHrLink } from './MaxHr'
+import { MethodLink, type Explained } from './MethodLink'
+import { methodFor, subjectOf, type Estimate, type MethodId, type Subject } from './methods'
 import { peerDashes, PeerShape, shortName, Swatch } from './Group'
 import { blockSpans, change, changeSentence, dateTicks, hoursMinutes, hourTick, inRange, metersIn, niceScale, lacksMax, noEstimate, noThreshold, paceScale,
     predictionChange, rollingAverage, since, thresholdChange, volumeChange, vo2Change, weekPoints, zoneNames,
@@ -246,6 +248,8 @@ interface Context {
     progress: Progress
     unit: Unit
     own: boolean
+    /** The athlete's numbers that a card's method may show. */
+    subject: Subject
     name: string
     range: Range
     weeks: Week[]
@@ -284,9 +288,17 @@ function lastKnown<T>(items: T[], value: (item: T) => number | null) {
 /** Whether the athlete on this page holds something back from the viewer. */
 const hides = (context: Context, category: Category) => context.progress.hidden.includes(category)
 
+const explain = ({subject}: Context, id: MethodId): Explained => ({id, subject})
+/** Null for a sport that has no such estimate yet. */
+function explainEstimate(context: Context, estimate: Estimate): Explained {
+    const id = methodFor(context.progress.discipline, estimate)
+    return id && explain(context, id)
+}
+
 /** A card of something the athlete does not share: blank, and saying so. */
 function Unshared({context, label, what, wide}: {context: Context, label: string, what: string, wide?: boolean}) {
-    return <MetricCard label={label} wide={wide} value={null} empty={`${context.name} does not share ${what}.`}/>
+    return <MetricCard label={label} wide={wide} value={null} method={null}
+        empty={`${context.name} does not share ${what}.`}/>
 }
 
 function weekChart(context: Context) {
@@ -340,6 +352,7 @@ function Markers({context}: {context: Context}) {
             <b>{item.text}</b>
             {item.verdict && <span className="verdict" data-verdict={item.verdict}>{item.verdict}</span>}
         </li>)}</ul>
+        <MethodLink id="change" about={`change over ${since} weeks`}/>
     </section>
 }
 
@@ -384,15 +397,16 @@ function GoalCard({context}: {context: Context}) {
     if (unshared.race && unshared.time)
         return <Unshared context={context} label="Goal" wide what="a goal or race predictions"/>
     const known = lastKnown(context.weeks, w => w.predictionSec)
+    const method = unshared.time ? null : explainEstimate(context, 'prediction')
     // A ticked prediction is shown even when the race it is for is not.
-    if (unshared.race) return <MetricCard label="Goal" wide badge={known ? 'EST' : undefined}
+    if (unshared.race) return <MetricCard label="Goal" wide method={method} badge={known ? 'EST' : undefined}
         value={known ? duration(known.value) : null} sentence="Predicted finish time. The race is not shared."
         empty={`${name} does not share a goal, and there is no predicted time.`}>
         <div className="card-body"><PredictionChart context={context}/></div>
     </MetricCard>
 
     const action = own && <SettingsLink>{goal?.event ? 'Edit goal' : 'Set a goal'}</SettingsLink>
-    if (!goal?.event) return <MetricCard label="Goal" wide value={null} actions={action}
+    if (!goal?.event) return <MetricCard label="Goal" wide method={method} value={null} actions={action}
         empty={own ? 'Add a race to your goal to follow your predicted time against its target.' : name + ' has no race goal.'}/>
 
     const left = goal.date ? countdown(goal.date, progress.today) : undefined
@@ -410,7 +424,7 @@ function GoalCard({context}: {context: Context}) {
                 ? `${noEstimate(progress)}. Predicted from the ${pastWeek(context, known.item.week)}.`
                 : changeSentence(points, o) ?? `Predicted ${goal.event} finish time from recent hard runs.`
 
-    return <MetricCard label="Goal" wide badge={known ? 'EST' : undefined} actions={action} sentence={sentence}
+    return <MetricCard label="Goal" wide method={method} badge={known ? 'EST' : undefined} actions={action} sentence={sentence}
         value={known ? duration(known.value) : left ?? goal.target ?? goal.event}>
         <div className="card-body">
             <dl className="goal-facts">
@@ -446,7 +460,7 @@ function MileageCard({context, blocks}: {context: Context, blocks: Blocks}) {
     const {progress, unit, own, weeks} = context
     const sport = profiles[progress.discipline].label.toLowerCase()
     if (hides(context, 'mileage')) return <Unshared context={context} label="Mileage history" wide what="mileage"/>
-    if (!lastKnown(weeks, w => w.distanceM)) return <MetricCard label="Mileage history" wide value={null}
+    if (!lastKnown(weeks, w => w.distanceM)) return <MetricCard label="Mileage history" wide method={explain(context, 'mileage')} value={null}
         empty={`Weekly distance appears here once there are ${sport} workouts with distance.`}/>
 
     const {actions, spans} = blockParts(context, blocks)
@@ -467,7 +481,7 @@ function MileageCard({context, blocks}: {context: Context, blocks: Blocks}) {
     const converted = (series: TrendPoint[]) =>
         series.map(point => ({day: point.day, value: point.value === null ? null : distance(point.value, unit)}))
 
-    return <MetricCard label="Mileage history" wide value={headline + (average == null ? '' : ' a week')}
+    return <MetricCard label="Mileage history" wide method={explain(context, 'mileage')} value={headline + (average == null ? '' : ' a week')}
         sentence={sentence} actions={actions}>
         <div className="card-body">
             <TimeChart label="Weekly distance" {...weekChart(context)} spans={spans} tick={v => String(v)}
@@ -493,7 +507,7 @@ const metersInHeight = {km: 1, mi: 0.3048}
 function ClimbingCard({context, blocks}: {context: Context, blocks: Blocks}) {
     const {unit, weeks} = context
     if (hides(context, 'mileage')) return <Unshared context={context} label="Weekly climbing" what="mileage or climbing"/>
-    if (!lastKnown(weeks, w => w.elevationM)) return <MetricCard label="Weekly climbing" value={null}
+    if (!lastKnown(weeks, w => w.elevationM)) return <MetricCard label="Weekly climbing" method={explain(context, 'climbing')} value={null}
         empty="Workouts with elevation data, such as outdoor GPS recordings, will fill this."/>
 
     const {actions, spans} = blockParts(context, blocks)
@@ -514,7 +528,7 @@ function ClimbingCard({context, blocks}: {context: Context, blocks: Blocks}) {
         .map(point => ({day: point.day, value: inUnit(point.value)}))
     const own = new Map(averaged(weeks, context.progress.today).map(point => [point.day, point.value]))
 
-    return <MetricCard label="Weekly climbing" value={headline} sentence={sentence} actions={actions}>
+    return <MetricCard label="Weekly climbing" method={explain(context, 'climbing')} value={headline} sentence={sentence} actions={actions}>
         <div className="card-body">
             <TimeChart label="Weekly elevation gain" small {...weekChart(context)} spans={spans} tick={v => v.toLocaleString('en-US')}
                 missing={() => 'No elevation data'}
@@ -538,10 +552,10 @@ function Lt1Card({context}: {context: Context}) {
     const scale = paceScale(profiles[progress.discipline], unit)
     const label = 'LT1 ' + scale.noun
     const known = lastKnown(weeks, w => w.lt1)
-    if (!known) return <MetricCard label={label} value={null} empty="No estimate of LT1 yet."/>
+    if (!known) return <MetricCard label={label} method={explain(context, 'lt1')} value={null} empty="No estimate of LT1 yet."/>
     const hr = known.item.lt1Hr
 
-    return <MetricCard label={label} badge="EST" value={scale.format(scale.from(known.value))}
+    return <MetricCard label={label} method={explain(context, 'lt1')} badge="EST" value={scale.format(scale.from(known.value))}
         sentence={`A rough estimate from the usual pace at ${hr === null ? 'the LT1 heart rate' : `about ${hr} bpm`}.`}>
         <div className="card-body">
             <TimeChart label={label + ' by week'} {...weekChart(context)} reversed={scale.reversed} time={scale.reversed}
@@ -560,7 +574,7 @@ function ThresholdCard({context}: {context: Context}) {
     const known = lastKnown(weeks, w => w.threshold)
     if (hides(context, 'lt2')) return hides(context, 'lt1')
         ? <Unshared context={context} label={label} what="threshold estimates"/> : <Lt1Card context={context}/>
-    if (!known) return <MetricCard label={label} value={null}
+    if (!known) return <MetricCard label={label} method={explainEstimate(context, 'threshold')} value={null}
         actions={context.own && lacksMax(progress) && profile.thresholdSpeed
             && <SettingsLink to={maxHrLink}>Set max heart rate</SettingsLink>}
         empty={profile.thresholdSpeed ? needsHardRun(context, noThreshold(progress),
@@ -584,7 +598,7 @@ function ThresholdCard({context}: {context: Context}) {
     const max = progress.maxHr
     const strip = low !== null && high !== null
 
-    return <MetricCard label={label} badge="EST" value={scale.format(scale.from(known.value))} sentence={sentence}>
+    return <MetricCard label={label} method={explainEstimate(context, 'threshold')} badge="EST" value={scale.format(scale.from(known.value))} sentence={sentence}>
         <div className="card-body">
             {strip && <div className="threshold-strip">
                 <p className="strip-title">Heart rate now</p>
@@ -615,7 +629,7 @@ function Vo2Card({context}: {context: Context}) {
     const profile = profiles[progress.discipline]
     const known = lastKnown(weeks, w => w.vo2max)
     if (hides(context, 'vo2max')) return <Unshared context={context} label="VO2max" what="VO2max"/>
-    if (!known) return <MetricCard label="VO2max" value={null} empty={profile.vo2max
+    if (!known) return <MetricCard label="VO2max" method={explainEstimate(context, 'vo2max')} value={null} empty={profile.vo2max
         ? needsHardRun(context, 'No device reading, and ' + noEstimate(progress).replace('No', 'no'),
             'an outdoor run with a stretch of 5 minutes or more')
         : `VO2max is not estimated for ${profile.label.toLowerCase()} yet.`}/>
@@ -631,7 +645,7 @@ function Vo2Card({context}: {context: Context}) {
     const mixed = both || context.peers.some(peer => peer.progress.weeks.at(-1)?.vo2Source
         && peer.progress.weeks.at(-1)!.vo2Source !== source)
 
-    return <MetricCard label="VO2max" badge={source} value={known.value.toFixed(1)} sentence={sentence}>
+    return <MetricCard label="VO2max" method={explainEstimate(context, 'vo2max')} badge={source} value={known.value.toFixed(1)} sentence={sentence}>
         <div className="card-body">
             <TimeChart label="VO2max by week" {...weekChart(context)} span={4} tick={v => String(v)} missing={() => noEstimate(progress)}
                 caption={'ml/kg/min' + (mixed ? '. Device and estimate use different methods.' : '')
@@ -662,11 +676,11 @@ function RestingCard({context}: {context: Context}) {
     const days = context.progress.days
     const known = lastKnown(days, d => d.restingHr7)
     if (hides(context, 'restingHr')) return <Unshared context={context} label="Resting HR" what="resting heart rate"/>
-    if (!known) return <MetricCard label="Resting HR" value={null} empty={healthEmpty(context, 'resting heart rate')}/>
+    if (!known) return <MetricCard label="Resting HR" method={explain(context, 'restingHr')} value={null} empty={healthEmpty(context, 'resting heart rate')}/>
     const {points, o} = restingChange(context)
     const sentence = known.current ? changeSentence(points, o) : `Last 7-day average, ${dayName(context, known.item.day)}.`
 
-    return <MetricCard label="Resting HR" badge="7D" value={bpm(known.value)} sentence={sentence}>
+    return <MetricCard label="Resting HR" method={explain(context, 'restingHr')} badge="7D" value={bpm(known.value)} sentence={sentence}>
         <div className="card-body">
             <TimeChart label="Resting heart rate by day" {...dayChart(context)} small span={6} tick={v => String(v)}
                 missing={() => 'No reading'} caption="bpm. Lower usually means fitter or better rested."
@@ -683,14 +697,14 @@ function HrvCard({context}: {context: Context}) {
     const days = context.progress.days
     const known = lastKnown(days, d => d.hrv7)
     if (hides(context, 'hrvSleep')) return <Unshared context={context} label="HRV" what="HRV or sleep"/>
-    if (!known) return <MetricCard label="HRV" value={null} empty={healthEmpty(context, 'HRV')}/>
+    if (!known) return <MetricCard label="HRV" method={explain(context, 'hrv')} value={null} empty={healthEmpty(context, 'HRV')}/>
     const {hrvLow: low, hrvHigh: high} = known.item
     const where = low === null || high === null ? 'A baseline appears after 14 readings.'
         : (known.value < low ? 'Below' : known.value > high ? 'Above' : 'Within')
             + ` ${own ? 'your' : 'the'} 60-day baseline of ${Math.round(low)}–${ms(high)}.`
     const sentence = known.current ? where : `Last 7-day average, ${dayName(context, known.item.day)}. ${where}`
 
-    return <MetricCard label="HRV" badge="7D" value={ms(known.value)} sentence={sentence}>
+    return <MetricCard label="HRV" method={explain(context, 'hrv')} badge="7D" value={ms(known.value)} sentence={sentence}>
         <div className="card-body">
             <TimeChart label="Heart rate variability by day" small {...dayChart(context)} tick={v => String(v)}
                 missing={() => 'No reading'} caption="ms. The shaded band is the prior 60 days."
@@ -716,7 +730,7 @@ function EfficiencyCard({context}: {context: Context}) {
     const efficiency = lastKnown(weeks, w => w.efficiency)
     const decoupling = lastKnown(weeks, w => w.decoupling)
     if (hides(context, 'heartRate')) return <Unshared context={context} label={label} what="heart rate"/>
-    if (!cost && !efficiency && !decoupling) return <MetricCard label={label} value={null}
+    if (!cost && !efficiency && !decoupling) return <MetricCard label={label} method={explain(context, 'efficiency')} value={null}
         empty="Steady outdoor efforts of 20 minutes or more, recorded with heart rate, fill this."/>
 
     const now = weeks.at(-1)!
@@ -733,7 +747,7 @@ function EfficiencyCard({context}: {context: Context}) {
 
     const drift = decoupling && (view === 'drift' || !cost)
 
-    return <MetricCard label={label} badge="6W" value={value} sentence={sentence}
+    return <MetricCard label={label} method={explain(context, 'efficiency')} badge="6W" value={value} sentence={sentence}
         actions={cost && decoupling && <Segments label="Efficiency chart" options={[['cost', 'Cost'], ['drift', 'Decoupling']] as const}
             selected={view} select={setView}/>}>
         <div className="card-body">
@@ -763,7 +777,7 @@ function FitnessCard({context}: {context: Context}) {
     const label = 'Fitness, fatigue and form'
     const known = lastKnown(days, d => d.fitness)
     if (hides(context, 'fitness')) return <Unshared context={context} label={label} what="fitness"/>
-    if (!known) return <MetricCard label={label} value={null}
+    if (!known) return <MetricCard label={label} method={explain(context, 'fitness')} value={null}
         empty={'Workouts with heart rate give the training load these are built from' + untilMax(progress)}/>
 
     const points = days.map(d => ({day: d.day, value: d.fitness}))
@@ -775,7 +789,7 @@ function FitnessCard({context}: {context: Context}) {
     ].filter(Boolean).join(progress.building ? ' ' : '. ').replace(/([^.])$/, '$1.')
     const unknown = context.shownWeeks.reduce((sum, w) => sum + (w.unknownLoad ?? 0), 0)
 
-    return <MetricCard label={label} badge="EST" value={whole(known.value) + ' fitness'} sentence={sentence}
+    return <MetricCard label={label} method={explain(context, 'fitness')} badge="EST" value={whole(known.value) + ' fitness'} sentence={sentence}
         actions={<Segments label="Load chart" options={[['load', 'Load'], ['form', 'Form']] as const} selected={view} select={setView}/>}>
         <div className="card-body">
             {view === 'load' ? <TimeChart key="load" label="Fitness and fatigue by day" small {...dayChart(context)} zero
@@ -848,7 +862,7 @@ function IntensityCard({context}: {context: Context}) {
     // Three levels are shared with mileage and six zones with heart rate, so neither is made from the other.
     const levels = !hides(context, 'mileage'), zoned = !hides(context, 'heartRate')
     if (!levels && !zoned) return <Unshared context={context} label={label} what="training intensity"/>
-    if (!weeks.some(w => levels ? w.split : w.zones)) return <MetricCard label={label} value={null}
+    if (!weeks.some(w => levels ? w.split : w.zones)) return <MetricCard label={label} method={explain(context, 'intensity')} value={null}
         empty={'Workouts recorded with heart rate are split into easy, moderate and hard time here' + untilMax(progress)}/>
 
     const split = levels ? shares(recent(weeks, 'split'))?.map(Math.round) : undefined
@@ -869,7 +883,7 @@ function IntensityCard({context}: {context: Context}) {
             value: (w: Week) => w.zones?.[zone] ?? null, format: one(hoursMinutes),
         }))}/>
 
-    return <MetricCard label={label} badge="EST" value={!levels ? most : split ? split[0] + '% easy' : '—'}
+    return <MetricCard label={label} method={explain(context, 'intensity')} badge="EST" value={!levels ? most : split ? split[0] + '% easy' : '—'}
         sentence={sentence}>
         <div className="card-body">
             {split && <>
@@ -926,7 +940,7 @@ export function ProgressCards({progress, unit, own, name, range, blocksOn, toggl
 }) {
     const everyone = [name, ...peers.map(peer => peer.person.name)]
     const context: Context = {
-        progress, unit, own, name, range, weeks: progress.weeks,
+        progress, unit, own, subject: subjectOf(progress, own), name, range, weeks: progress.weeks,
         shownWeeks: inRange(progress.weeks, w => w.week, progress.today, range, 7),
         shownDays: inRange(progress.days, d => d.day, progress.today, range, 1),
         peers: peers.map(peer => ({...peer, short: shortName(peer.person.name, everyone)})),

@@ -2,6 +2,7 @@
 import { useId } from 'react'
 import { profiles } from './analysis/sports'
 import type { Athlete } from './data'
+import { MethodLink } from './MethodLink'
 import type { Unit } from './metrics'
 import { compareLimit, type PeerEntry } from './peers'
 import { groupChanges, paceScale, since, type Missing, type Moved } from './trends'
@@ -127,5 +128,6 @@ export function GroupSection({members, unit, slots, toggle, retry}: {
                 ? 'Three chosen, the most the charts can carry. Turn one off to add another.'
                 : 'Draws them beside you on mileage, climbing, threshold, VO2max and intensity below.'}</p>
         </div>}
+        <MethodLink id="change" about="group change"/>
     </section>
 }

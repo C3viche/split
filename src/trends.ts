@@ -44,9 +44,12 @@ export function inRange<T>(items: T[], day: (item: T) => string, today: string, 
     return items.filter(item => shift(day(item), span - 1) > before)
 }
 
+/** How many full weeks the mileage and climbing averages take. */
+export const averagedWeeks = 4
+
 /** The mean of each complete week and the `size - 1` before it. An unknown week leaves it blank. */
 export function rollingAverage<T extends {week: string}>(weeks: T[], value: (week: T) => number | null,
-    today: string, size = 4): TrendPoint[] {
+    today: string, size = averagedWeeks): TrendPoint[] {
     const complete = weeks.filter(week => shift(week.week, 6) <= today)
     return complete.map((week, i) => {
         const values = complete.slice(Math.max(0, i + 1 - size), i + 1).map(value)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Bike, Dumbbell, Footprints, Mountain, PersonStanding, Route, Trees, Waves, X } from 'lucide-react'
 import type { Athlete, Sport } from './data'
 import { distance, type Unit } from './metrics'
@@ -58,15 +58,18 @@ export function Segments<T extends string | number>({ label, options, selected, 
 
 export function Modal({ title, children, close }: { title: string, children: ReactNode, close: () => void }) {
     const ref = useRef<HTMLDialogElement>(null)
+    const titleId = useId()
     useEffect(() => {
         const dialog = ref.current!
         dialog.showModal()
         return () => dialog.close()
     }, [])
-    return <dialog ref={ref} aria-labelledby="dialog-title" onCancel={close}
+    return <dialog ref={ref} aria-labelledby={titleId}
+        // React passes a cancelled dialog's event on to the dialog around it, which must stay open.
+        onCancel={event => { if (event.target === event.currentTarget) close() }}
         onClick={event => { if (event.target === event.currentTarget) close() }}>
         <div className="modal-body">
-            <div className="between"><h2 id="dialog-title">{title}</h2>
+            <div className="between"><h2 id={titleId}>{title}</h2>
                 <button className="icon" aria-label="Close" onClick={close}><X size={20} /></button>
             </div>
             {children}

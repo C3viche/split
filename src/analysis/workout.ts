@@ -25,11 +25,15 @@ export interface WorkoutAnalysis {
 }
 
 /** A longer interval between samples is a recording gap, and a longer standstill is a stop. */
-const breakSec = 15
-const stoppedMps = 0.5
+export const breakSec = 15
+export const stoppedMps = 0.5
 const maxHrBpm = 220
-const peakSec = 30
-const steadyVariation = 0.15
+export const peakSec = 30
+/** The largest coefficient of variation, over stretches this long, of a steady workout. */
+export const steady = {variation: 0.15, stretchSec: 30} as const
+/** The least recorded time each needs, and how much of the start it leaves out. */
+export const efficiencySpan = {minSec: 1200, skipSec: 300} as const
+export const decouplingSpan = {minSec: 2700, skipSec: 600} as const
 
 interface Interval {
     seconds: number
@@ -210,7 +214,7 @@ function factor(stretch: Moving[]): number {
 }
 
 /** Whether the coefficient of variation of 30 s mean speed is small, after skipping the start. */
-function steady(line: (Moving | null)[], skip: number): boolean {
+function isSteady(line: (Moving | null)[], skip: number): boolean {
     const means: number[] = []
     let elapsed = 0
     let seconds = 0
@@ -224,14 +228,14 @@ function steady(line: (Moving | null)[], skip: number): boolean {
         if (elapsed <= skip) continue
         seconds += item.seconds
         meters += item.speed * item.seconds
-        if (seconds >= 30) {
+        if (seconds >= steady.stretchSec) {
             means.push(meters / seconds)
             seconds = meters = 0
         }
     }
     const mean = means.reduce((sum, value) => sum + value, 0) / means.length
     const variance = means.reduce((sum, value) => sum + (value - mean) ** 2, 0) / means.length
-    return Math.sqrt(variance) / mean <= steadyVariation
+    return Math.sqrt(variance) / mean <= steady.variation
 }
 
 function aerobic(line: Timeline): Pick<WorkoutAnalysis, 'efficiency' | 'decoupling'> {
@@ -240,10 +244,11 @@ function aerobic(line: Timeline): Pick<WorkoutAnalysis, 'efficiency' | 'decoupli
     const all = moving.filter(item => item !== null)
     const duration = total(all)
     const result: Pick<WorkoutAnalysis, 'efficiency' | 'decoupling'> = {}
-    if (duration >= 1200 && steady(moving, 300)) result.efficiency = factor(between(all, 300, duration))
-    if (duration >= 2700 && steady(moving, 600)) {
-        const middle = (600 + duration) / 2
-        const first = factor(between(all, 600, middle))
+    if (duration >= efficiencySpan.minSec && isSteady(moving, efficiencySpan.skipSec))
+        result.efficiency = factor(between(all, efficiencySpan.skipSec, duration))
+    if (duration >= decouplingSpan.minSec && isSteady(moving, decouplingSpan.skipSec)) {
+        const middle = (decouplingSpan.skipSec + duration) / 2
+        const first = factor(between(all, decouplingSpan.skipSec, middle))
         result.decoupling = 100 * (first - factor(between(all, middle, duration))) / first
     }
     return result

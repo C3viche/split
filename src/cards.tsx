@@ -1,11 +1,12 @@
 import { useId, type CSSProperties, type ReactNode } from 'react'
+import { MethodLink, type Explained } from './MethodLink'
 
 const badges: Record<string, string> = {
     EST: 'Estimated from your workouts',
     DEVICE: 'Reported by your device',
 }
 
-export function MetricCard({ label, value, badge, sentence, empty = 'No data yet.', actions, children, wide }: {
+export function MetricCard({ label, value, badge, sentence, empty = 'No data yet.', actions, children, wide, method }: {
     label: string
     value: string | null
     badge?: string
@@ -14,6 +15,8 @@ export function MetricCard({ label, value, badge, sentence, empty = 'No data yet
     actions?: ReactNode
     children?: ReactNode
     wide?: boolean
+    /** How the number is made. Null says that nothing here is calculated, or that it is not shared. */
+    method: Explained
 }) {
     const id = useId()
     return <section className={wide ? 'card wide' : 'card'} aria-labelledby={id}>
@@ -27,6 +30,7 @@ export function MetricCard({ label, value, badge, sentence, empty = 'No data yet
             {sentence && <p className="card-sentence">{sentence}</p>}
             {children}
         </>}
+        {method && <MethodLink {...method} about={label}/>}
     </section>
 }
 

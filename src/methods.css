@@ -1,0 +1,44 @@
+/* "How this is calculated": the icon in a card's corner and what its dialog holds. */
+
+.method-link { display: grid; place-items: center; width: 32px; height: 32px; margin-left: auto; border-radius: 8px; color: var(--muted) }
+.method-link:hover { background: var(--soft); color: var(--ink) }
+:is(.card, .markers, .group):has(> .method-link) { position: relative }
+:is(.card, .markers, .group) > .method-link { position: absolute; right: 10px; bottom: 10px; margin: 0 }
+/* Beside a closed "Data" row there is room. Below anything wider the icon takes a row of its own. */
+.card:has(> .method-link):not(:has(details)), .card:has(> .method-link):has(details[open]) { padding-bottom: 48px }
+
+.card dialog { --surface: var(--sheet) }
+.method { margin-top: 12px; font-size: .9rem; line-height: 1.5; overflow-wrap: break-word }
+.method-step { margin-top: 20px }
+.method-step h3 { margin-bottom: 4px; font-size: .9375rem; font-weight: 600; letter-spacing: 0 }
+.method a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
+.method-step > p + p, .method-version { margin-top: 10px }
+
+/* Wraps between terms, so nothing runs off a phone. */
+.equation { margin: 10px 0; padding: 10px 14px; border-radius: 8px; background: var(--soft); font-size: 1.0625rem }
+.equation > [aria-hidden] { display: flex; flex-wrap: wrap; align-items: center; row-gap: 8px }
+.equation math { white-space: nowrap }
+
+.method-where { display: grid; gap: 4px; margin-top: 10px; font-size: .8125rem }
+.method-where > div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; align-items: baseline }
+.method-where dt { font-size: .9375rem }
+.method-where dd { color: var(--muted) }
+.method-own, .method-used { margin-top: 10px; font-size: .8125rem }
+.method-list { display: grid; gap: 8px; padding-left: 18px; list-style: disc }
+.method-list li::marker { color: var(--muted) }
+.method-note { color: var(--muted) }
+
+.method-zones { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: .8125rem; text-align: right; font-variant-numeric: tabular-nums }
+.method-zones :is(th, td) { padding: 6px 0 6px 8px; border-bottom: 1px solid var(--line) }
+.method-zones thead th { font-weight: 500; color: var(--muted); vertical-align: bottom }
+.method-zones th:first-child { padding-left: 0; text-align: left }
+.method-zones tbody th { font-weight: 500 }
+.method-zones td { min-width: 9ch }
+
+@media (pointer: coarse) {
+    .method-link { width: 44px; height: 44px }
+    :is(.card, .markers, .group) > .method-link { right: 4px; bottom: 4px }
+}
+@media (max-width: 640px) {
+    .group:has(> .method-link) { padding-bottom: 48px }
+}

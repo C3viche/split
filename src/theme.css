@@ -56,6 +56,8 @@
     --athlete-5: #88701b;
     --swim: #007893;
     --hike: #64802c;
+    /* The same surface, for a dialog inside a card that has changed its own. */
+    --sheet: var(--surface);
 }
 /* The second selector lets the page, scrollbars and dialog backdrop follow the chosen theme. */
 .dashboard[data-theme=dark], :root:has(.dashboard[data-theme=dark]) {
@@ -131,9 +133,16 @@ select {
     background: var(--surface);
     color: var(--ink);
     border-radius: 8px;
-    padding: 8px 10px;
+    padding: 8px 34px 8px 12px;
     font-size: .875rem;
+    /* The browser's own arrow sits against the edge and ignores the padding. */
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23808488' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 16px;
 }
+:is(.settings-form, .privacy) label select { padding-right: 34px }
 .between { display: flex; justify-content: space-between; align-items: center }
 .wrap { width: min(1240px, 91%); margin-inline: auto }
 header { border-bottom: 1px solid var(--line) }

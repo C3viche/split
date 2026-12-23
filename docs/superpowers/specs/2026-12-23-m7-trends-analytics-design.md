@@ -68,7 +68,7 @@ Distance within a recording comes from integrating speed. Gaps and stops split w
 | LT1 | HR near 70% of reserve; pace is the athlete's typical steady pace at that HR. Marked "rough" | no HR, or too little time at that HR |
 | Six zones | % of heart-rate reserve, after Pfitzinger's *Advanced Marathoning*: recovery <62, general aerobic 62–70, long 70–73, marathon 73–77, lactate threshold 77–88, VO2max 88+. LT2 heart rate is 77–88 | no max HR |
 | VO2max | Garmin's value when present (labelled `DEVICE`), otherwise Daniels–Gilbert from hard efforts of 5 minutes or more | neither |
-| Training load | Banister TRIMP from the HR histogram (resting HR assumed 60 when unknown, and said so); summary average HR when there is no recording | no HR |
+| Training load | Banister TRIMP from the HR histogram, with the constants published for women or for men, as the athlete chose; the men's until they do (resting HR assumed 60 when unknown, and said so); summary average HR when there is no recording | no HR |
 | Fitness, fatigue, form | 42-day and 7-day exponential load averages | under 42 days of history (shown as "building") |
 | Race prediction | Riegel (exponent 1.06) from hard efforts of 10 minutes or more | no such effort, or no race distance |
 
@@ -173,6 +173,7 @@ Table layout and API shapes, batch sizes, module boundaries, card grid, type sca
 
 - Within full workout sharing, each member ticks what a group sees: Workouts, Mileage, LT1, LT2, VO2max, Race predictions, Heart rate, Fitness, Goal and blocks, Resting heart rate, HRV and sleep. Route maps keep their own switch.
 - Defaults: everything ticked except Resting heart rate and HRV and sleep. Existing members who already share health keep those ticked.
+- Which formulas an athlete uses (women's, men's or not set, in Settings → Goals) is not a category. Only they may read or change it, and it is never part of a profile. A group sees the load, fitness, fatigue and form it gives, when Fitness is ticked.
 - Editable in Settings at any time. New members see the list when they join; existing members see it once.
 - Hidden values still feed calculations, which use the athlete's real data. A derived value is shown if its own category is ticked, even if it allows the input to be worked out (accepted by the owner).
 - Enforced on the server for every response, not only hidden on screen.
@@ -189,3 +190,11 @@ Table layout and API shapes, batch sizes, module boundaries, card grid, type sca
 - Heart rate covers heart rate in workouts and traces, the six zones, cardiac cost, efficiency, decoupling and maximum heart rate.
 - "Summary only" and private are unchanged and not divided into categories.
 - Migration 0008 turns the old health switch off for members who had no health import, so that turning import on exposes nothing.
+
+## How each number is made (owner; transparency)
+
+- Every card, chart and table with a calculation ends in a quiet "How this is calculated" link, also while it is blank. A card that says something is not shared has none. The link opens a dialog with the equations, every symbol with its unit, the data used, the limits, where Split differs from its sources, and the sources themselves.
+- `src/methods.ts` is the only place this text lives. It imports its numbers from `src/analysis/`, and `src/methods.test.tsx` works the VO2max, threshold, prediction and training load equations out and compares them with the code. `MetricCard` does not compile without a `method`, and a sport's estimate has to have an entry of its own.
+- A source is listed only once its record was found at the publisher, PubMed or Crossref. Where the paper itself was not read, the dialog says so. Anything Split decided for itself is marked "Split's own rule".
+- The dialog shows the athlete's own numbers only when the response already holds them. The resting heart rate used is not sent, so it is shown only when the shared readings give the shared threshold.
+- Only training load has separate published constants for women and men among the methods used. The athlete sees the version in use. Anyone else sees both, with nothing on which applies. Someone who is shown load and full heart rates could still work it out.
