@@ -35,6 +35,29 @@ export function analysisUpsert(db:D1Database,id:string,key:string,sport:Sport,tr
         ON CONFLICT(activity) DO UPDATE SET version=excluded.version,data=excluded.data,route=excluded.route`)
         .bind(id,result.version,JSON.stringify(result),route?JSON.stringify(route):null,key)
 }
+/**
+ * Stores a corrected copy of a workout's recording. Nothing is written if the workout has
+ * changed since it was read. The owner's version rises, so a save that read the old row
+ * starts again instead of leaving the new object with nothing pointing at it.
+ */
+export async function replaceRecording({DB,STREAMS}:Required<StorageEnv>,old:{id:string,key:string,sport:Sport},
+    summary:{treadmill?:boolean},recording:z.infer<typeof detail>,also:D1PreparedStatement[]=[]){
+    const next=crypto.randomUUID()
+    // Queue the new object first, so an interrupted run cannot leave it behind.
+    await DB.prepare('INSERT INTO cleanup VALUES(?,?)').bind(next,Date.now()+3600000).run()
+    await STREAMS.put(next,gzipSync(strToU8(JSON.stringify(recording))))
+    await DB.batch([
+        guard(DB,'EXISTS(SELECT 1 FROM activities WHERE id=? AND object_key=?)',old.id,old.key),
+        DB.prepare('UPDATE activities SET summary=?,object_key=? WHERE id=?').bind(JSON.stringify(summary),next,old.id),
+        ...also,
+        DB.prepare('DELETE FROM cleanup WHERE key=?').bind(next),
+        discard(DB,old.key),
+        analysisUpsert(DB,old.id,next,old.sport,summary.treadmill,recording),
+        DB.prepare('UPDATE users SET version=version+1 WHERE athlete_id=(SELECT owner FROM activities WHERE id=?)')
+            .bind(old.id),
+        DB.prepare('DELETE FROM guards'),
+    ])
+}
 export async function fingerprint(bytes:Uint8Array<ArrayBuffer>){
     const hash=await crypto.subtle.digest('SHA-256',bytes)
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')

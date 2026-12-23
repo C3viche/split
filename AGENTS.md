@@ -6,3 +6,4 @@ Each rule exists because the mistake happened. `npm run lint`, `npm test` and `n
 |---|---|
 | Only a stored recording that was actually read may be rewritten. A missing or damaged one is never replaced. | Types (`Recording\|undefined` in `worker/analyze.ts`), `worker/analyze.test.ts` |
 | A connection's cursor changes only when it is written. Never advance it in memory ahead of a write that may fail. | Types (`readonly cursor` in `worker/sync.ts`), `worker/coros-import.test.ts` |
+| Stored workouts (`activities`, `analysis` and their recording objects) are changed only in `worker/store.ts`. | `no-restricted-syntax` in `eslint.config.js`, `worker/analyze.test.ts` |

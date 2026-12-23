@@ -236,3 +236,25 @@ it('never rewrites a recording it could not read, so the original is kept',async
     expect((await DB.prepare('SELECT key FROM cleanup').all()).results).toEqual([])
     expect(await rows()).toMatchObject([{data:{missing:['recording']}}])
 })
+
+it('leaves no recording behind when a save lands during the cadence repair',async()=>{
+    const [{id}]=await save(env,'mia','coros',[{...run,avgCadence:86,streams:streams.map(x=>({...x,cadence:86}))}])
+    await forget()
+    const original=await key(id!)
+    const before=new Set((await STREAMS.list()).objects.map(x=>x.key))
+    // The repair runs after the second save has read the row and before it writes.
+    let repaired=false
+    const racing={DB,STREAMS:{
+        get:(name:string)=>STREAMS.get(name),delete:(name:string)=>STREAMS.delete(name),
+        put:async(name:string,data:Uint8Array)=>{
+            if(!repaired){repaired=true;await backfill(env)}
+            return STREAMS.put(name,data)
+        },
+    }}
+    await save(racing,'mia','coros',[{...run,avgCadence:172,streams:streams.map(x=>({...x,cadence:172}))}])
+    const kept=new Set((await DB.prepare('SELECT object_key key FROM activities UNION SELECT key FROM cleanup')
+        .all<{key:string}>()).results.map(x=>x.key))
+    const written=(await STREAMS.list()).objects.map(x=>x.key).filter(x=>!before.has(x))
+    expect([original,...written].filter(x=>!kept.has(x))).toEqual([])
+    expect((await readObject(STREAMS,await key(id!))).streams[0].cadence).toBe(172)
+})
