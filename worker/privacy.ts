@@ -4,10 +4,11 @@
  * a new field does not compile until it has one.
  */
 import { z } from 'zod'
+import type { GroupStanding, GroupTargetStatus } from '../src/analysis/group-targets'
 import type { Day, Progress, Week } from '../src/analysis/progress'
 import type { TargetStatus } from '../src/analysis/targets'
 import { categories, DashboardDataSchema, defaultCategories, PointSchema, type Category, type DailyMetrics,
-    type DashboardData, type Lap, type NormalizedActivity, type RoutePoint, type Settings, type StreamSample } from '../src/data'
+    type DashboardData, type GroupTarget, type Lap, type NormalizedActivity, type RoutePoint, type Settings, type StreamSample } from '../src/data'
 import { localDay, monday, summarize, isRun } from '../src/metrics'
 
 type Point = z.infer<typeof PointSchema>
@@ -200,6 +201,31 @@ export function shareProgress(progress: Progress, access: Access): Progress {
 export function shareTargets(list: TargetStatus[], access: Access): TargetStatus[] {
     if (access.own) return list
     return access.trends.has('goal') ? list.map(item => blanked(item, targetRules, access.trends)) : []
+}
+
+/**
+ * A goal of a group. Joining it is a choice of its own, whatever else a member shares, and it shows only what is
+ * named here. `people` are those who joined and nobody else, so nothing here can tell of anyone who has not.
+ */
+export function shareGroupTarget({id, goal, streak, reached, live, checking, people, viewer, manage}: {
+    id: string, goal: GroupTarget, streak: number, reached: string | null, live: GroupStanding, checking: boolean,
+    people: {id: string, name: string, photo: string | null, seen: boolean}[], viewer: string, manage: boolean,
+}): GroupTargetStatus {
+    const own = people.find(person => person.id === viewer)
+    const day = reached ?? live.win?.day
+    const shared = {id, mode:goal.mode, target:goal.target, joined:!!own, manage, seen:!!own?.seen}
+    // A reached goal is closed: the day, and nobody's name or amount.
+    if (day) return {...shared, current:null, week:null, streak:null, reached:{day,value:null}, checking:false, members:[]}
+    const standing = new Map(live.members.map(member => [member.id,member]))
+    return {
+        ...shared, current:live.current, week:live.week, reached:null, checking,
+        streak:goal.target.kind === 'habit' ? Math.max(streak,live.bestStreak) : null,
+        members:people.flatMap(({id,name,photo}) => {
+            const member = standing.get(id)
+            return member ? [{id, name, photo, you:id === viewer, amount:member.amount, done:member.done, day:member.day,
+                starts:member.starts}] : []
+        }),
+    }
 }
 
 /** Daily totals, which say nothing about the workouts that make them up. */

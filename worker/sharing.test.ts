@@ -345,7 +345,7 @@ describe('sharing categories', () => {
         const routes = [...new Set(api.routes.filter(r => r.method === 'GET').map(r => r.path))].sort()
         expect(routes).toEqual([
             // Another member's data, crawled above.
-            '/activities', '/activities/:id/:part?', '/dashboard', '/progress', '/targets',
+            '/activities', '/activities/:id/:part?', '/dashboard', '/group-targets', '/progress', '/targets',
             // The viewer's own, refusing anyone else.
             '/activities/:id/similar',
             // The viewer's own, and nothing of another member beyond their name and picture.

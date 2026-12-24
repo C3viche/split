@@ -39,6 +39,23 @@ export interface GroupStanding {
     members: MemberStanding[]
 }
 
+/** Where a stored goal of a group stands, as sent to a page. Once reached it is closed, and names nobody. */
+export interface GroupTargetStatus extends GroupTarget {
+    id: string
+    current: number | null
+    week: number | null
+    /** The most weeks in a row. */
+    streak: number | null
+    reached: {day: string, value: null} | null
+    /** Whether older runs of a member have yet to be read for their fastest times. */
+    checking: boolean
+    /** These three are about the viewer alone. */
+    joined: boolean
+    manage: boolean
+    seen: boolean
+    members: (MemberStanding & {name: string, photo: string | null, you: boolean})[]
+}
+
 /** A goal that everyone does takes at least this many. */
 export const fewest = 2
 

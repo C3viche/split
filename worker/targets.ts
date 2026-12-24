@@ -1,7 +1,7 @@
 /** Goals other than the race. Progress is counted fresh from the runs each time, and only a win is kept. */
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { standing, type Run, type TargetStatus } from '../src/analysis/targets'
+import { standing, within, type Run, type TargetStatus } from '../src/analysis/targets'
 import { analysisVersion } from '../src/analysis/workout'
 import { SportSchema, targetLimit, TargetSchema, type Target } from '../src/data'
 import { isRun, shift, todayIn } from '../src/metrics'
@@ -11,13 +11,19 @@ import { roster } from './reads'
 
 /** How far back and ahead a goal may start. */
 const startDays = {back:1095, ahead:366} as const
-const missing = {error:'Not found'}
-const invalid = {error:'Invalid request'}
+/** Whether a new goal starts and ends on days it may. */
+export function onTime(target:Target, today:string) {
+    const end = target.kind === 'habit' ? undefined : target.end
+    return target.start >= shift(today,-startDays.back) && target.start <= shift(today,startDays.ahead)
+        && !(end && (end < target.start || end < today))
+}
+export const missing = {error:'Not found'}
+export const invalid = {error:'Invalid request'}
 const runSports = SportSchema.options.filter(isRun)
 
 type Stored = {id:string, owner:string, target:Target, excluded:Set<string>, streak:number,
     reached:string|null, value:number|null, run:string|null, marked:number, seen:number}
-type Counted = Run & {waiting:boolean}
+export type Counted = Run & {waiting:boolean}
 
 async function stored(db:D1Database, where:string, ...values:unknown[]):Promise<Stored[]> {
     const {results} = await db.prepare(`SELECT t.id,t.owner,t.data,t.streak,t.reached,t.value,t.run,t.marked,t.seen,
@@ -28,20 +34,24 @@ async function stored(db:D1Database, where:string, ...values:unknown[]):Promise<
         ({...row, target:TargetSchema.parse(JSON.parse(data)), excluded:new Set(JSON.parse(excluded) as string[])}))
 }
 
-/** Runs from a day on, oldest first. Those still waiting for review do not count. */
-async function runsOf(db:D1Database, owner:string, from:string, to:string):Promise<Counted[]> {
-    const {results} = await db.prepare(`SELECT a.id,a.day,a.start startedAt,a.duration durationSec,
+/** The runs of each owner between two days, oldest first. Those still waiting for review do not count. */
+async function runsOf(db:D1Database, owners:string[], from:string, to:string):Promise<Map<string,Counted[]>> {
+    const {results} = await db.prepare(`SELECT a.owner,a.id,a.day,a.start startedAt,a.duration durationSec,
         json_extract(a.summary,'$.distanceM') distanceM,json_extract(a.summary,'$.elevationGainM') climbM,
         json_extract(a.summary,'$.treadmill') treadmill,json_extract(n.data,'$.bestTimes') bestTimes,
         a.object_key IS NOT NULL AND coalesce(n.version,0)<? waiting
-        FROM activities a LEFT JOIN analysis n ON n.activity=a.id WHERE a.owner=? AND a.pending=0 AND a.day BETWEEN ? AND ?
-        AND a.sport IN (SELECT value FROM json_each(?)) ORDER BY a.day,a.start,a.id`)
-        .bind(analysisVersion,owner,from,to,JSON.stringify(runSports))
-        .all<{id:string,day:string,startedAt:number,durationSec:number,distanceM:number|null,climbM:number|null,treadmill:number|null,
-            bestTimes:string|null,waiting:number}>()
-    return results.map(({id,day,startedAt,durationSec,distanceM,climbM,treadmill,bestTimes,waiting}) => ({id,day,startedAt,durationSec,
-        distanceM:distanceM ?? undefined, climbM:climbM ?? undefined, treadmill:!!treadmill, waiting:!!waiting,
-        ...(bestTimes ? {bestTimes:JSON.parse(bestTimes) as Run['bestTimes']} : {})}))
+        FROM activities a LEFT JOIN analysis n ON n.activity=a.id WHERE a.owner IN (SELECT value FROM json_each(?))
+        AND a.pending=0 AND a.day BETWEEN ? AND ?
+        AND a.sport IN (SELECT value FROM json_each(?)) ORDER BY a.owner,a.day,a.start,a.id`)
+        .bind(analysisVersion,JSON.stringify(owners),from,to,JSON.stringify(runSports))
+        .all<{owner:string,id:string,day:string,startedAt:number,durationSec:number,distanceM:number|null,climbM:number|null,
+            treadmill:number|null,bestTimes:string|null,waiting:number}>()
+    const runs = new Map<string,Counted[]>(owners.map(owner => [owner,[]]))
+    for (const {owner,id,day,startedAt,durationSec,distanceM,climbM,treadmill,bestTimes,waiting} of results)
+        runs.get(owner)!.push({id,day,startedAt,durationSec, distanceM:distanceM ?? undefined, climbM:climbM ?? undefined,
+            treadmill:!!treadmill, waiting:!!waiting,
+            ...(bestTimes ? {bestTimes:JSON.parse(bestTimes) as Run['bestTimes']} : {})})
+    return runs
 }
 
 const earliest = (list:{target:Target}[]) => list.reduce((day,{target}) => target.start < day ? target.start : day,'9999-12-31')
@@ -55,20 +65,25 @@ function winOf(row:Stored, live:ReturnType<typeof standing>) {
     return live.win && {...live.win, marked:false}
 }
 
+/** Whether a run that may hold a time has yet to be read. */
+export const checking = (target:Target, runs:Counted[]) => target.kind === 'speed' && within(target,runs).some(run => run.waiting)
+
 function statusOf(row:Stored, runs:Counted[], today:string):TargetStatus {
     const {target} = row, live = counted(row,runs,today), win = winOf(row,live)
     return {
         id:row.id, target, current:live.current, week:live.week ?? null,
         streak:target.kind === 'habit' ? Math.max(row.streak,live.bestStreak ?? 0) : null,
         reached:win && {day:win.day, value:win.value, marked:win.marked},
-        checking:target.kind === 'speed' && runs.some(run => run.waiting && run.day >= target.start && (!target.end || run.day <= target.end)),
+        checking:checking(target,runs),
         seen:!!row.seen,
     }
 }
 
-/** An athlete's local day can be a day ahead. A date further on is a mistake of the watch. */
-const runsFor = (db:D1Database, owner:string, list:{target:Target}[], today:string) =>
-    list.length ? runsOf(db,owner,earliest(list),shift(today,1)) : []
+/** What these goals need of each owner. A local day can be a day ahead. A date further on is a mistake of the watch. */
+export const runsOfAll = async (db:D1Database, owners:string[], list:{target:Target}[], today:string) =>
+    owners.length && list.length ? runsOf(db,owners,earliest(list),shift(today,1)) : new Map<string,Counted[]>()
+const runsFor = async (db:D1Database, owner:string, list:{target:Target}[], today:string) =>
+    (await runsOfAll(db,[owner],list,today)).get(owner) ?? []
 
 /** Saves wins and best streaks. The pages work out their own, so nothing waits for this. */
 export async function recordTargets(db:D1Database, now = new Date(), only?:string):Promise<number> {
@@ -112,15 +127,15 @@ targetReads.get('/targets', async c => {
 
 /** JSON changes, mounted behind the same Origin, viewer and content type checks as account changes. */
 export const targetWrites = new Hono<ContextEnv>()
-const empty = z.strictObject({})
+export const empty = z.strictObject({})
+/** The win as it was shown, so that nobody takes back one that arrived since. */
+export const shownWin = z.strictObject({day:z.iso.date(),value:z.number().nullable()})
 
 targetWrites.post('/targets', async c => {
     const body = TargetSchema.safeParse(c.var.input)
     if (!body.success) return c.json(invalid,400)
     const target = body.data, db = c.env.DB, owner = c.var.athleteId, today = todayIn(c.req.header('X-Split-Zone'))
-    const end = target.kind === 'habit' ? undefined : target.end
-    if (target.start < shift(today,-startDays.back) || target.start > shift(today,startDays.ahead)
-        || end && (end < target.start || end < today)) return c.json(invalid,400)
+    if (!onTime(target,today)) return c.json(invalid,400)
     // A goal that is already met is not a win. The form offers to count from today instead.
     const {win} = standing(target,await runsFor(db,owner,[{target}],today),today)
     if (win) return c.json({met:{day:win.day,value:win.value}})
@@ -148,11 +163,10 @@ async function current(db:D1Database, owner:string, id:string, today:string) {
     const [row] = await stored(db,'t.owner=? AND t.id=?',owner,id)
     return row && {row, win:winOf(row,counted(row,await runsFor(db,owner,[row],today),today))}
 }
-const changed = {error:'Changed'}
+export const changed = {error:'Changed'}
 
 targetWrites.post('/targets/:id/undo', async c => {
-    // The win as it was shown, so that nobody takes back one that arrived since.
-    const body = z.strictObject({day:z.iso.date(),value:z.number().nullable()}).safeParse(c.var.input)
+    const body = shownWin.safeParse(c.var.input)
     if (!body.success) return c.json(invalid,400)
     const db = c.env.DB, owner = c.var.athleteId, today = todayIn(c.req.header('X-Split-Zone'))
     const read = () => current(db,owner,c.req.param('id'),today)

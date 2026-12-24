@@ -166,11 +166,12 @@ export const GoalInputSchema = z.strictObject({
 /** Together, what members run adds up. For everyone, each of them does it. */
 export const TargetModeSchema = z.enum(['together', 'everyone'])
 export type TargetMode = z.infer<typeof TargetModeSchema>
+/** Others read this name. */
+export const GroupTargetNameSchema = text(40).min(1)
 export const GroupTargetSchema = z.strictObject({mode: TargetModeSchema, target: TargetSchema})
     // A time and one big run cannot be added up.
     .refine(({mode, target}) => mode === 'everyone' || target.kind === 'habit' || target.kind === 'milestone')
-    // Others read this name.
-    .refine(({target}) => target.name === undefined || text(40).safeParse(target.name).success)
+    .refine(({target}) => target.name === undefined || GroupTargetNameSchema.safeParse(target.name).success)
 export type GroupTarget = z.infer<typeof GroupTargetSchema>
 /** Heart rates a person can reach. Recordings above the top are already treated as sensor errors. */
 export const maxHrRange = {min: 100, max: 220} as const

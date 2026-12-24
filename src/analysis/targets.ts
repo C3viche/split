@@ -43,7 +43,7 @@ export function measured(run: Run, target: Target): number | undefined {
 }
 
 /** The runs from the goal's first day to its last. */
-export function within(target: Target, runs: Run[]): Run[] {
+export function within<T extends Run>(target: Target, runs: T[]): T[] {
     const end = target.kind === 'habit' ? undefined : target.end
     return runs.filter(({day}) => day >= target.start && (!end || day <= end))
 }
