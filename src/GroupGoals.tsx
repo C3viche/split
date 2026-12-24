@@ -218,7 +218,7 @@ function useRoom(group: string, data: unknown) {
     const [room] = useState(() => {
         try {
             const [width, height] = (localStorage.getItem(key) ?? '').split(' ').map(Number)
-            return width === window.innerWidth && height > 0 ? height : undefined
+            return width === window.innerWidth && height !== undefined && height > 0 ? height : undefined
         } catch { return undefined }
     })
     useEffect(() => {

@@ -1,10 +1,11 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import { must } from './testing'
 
 const css = readFileSync(new URL('./theme.css', import.meta.url), 'utf8')
 /** The variables of each theme. The dark block is the first that starts with the dark selector. */
-const block = (start: string) => Object.fromEntries([...css.slice(css.indexOf(start)).split('}')[0]
+const block = (start: string) => Object.fromEntries([...must(css.slice(css.indexOf(start)).split('}')[0])
     .matchAll(/--([\w-]+):\s*(#[0-9a-f]{6}(?:[0-9a-f]{2})?);/gi)].map(([, name, value]) => [name, value]))
 const light = block(':root, .dashboard {'), dark = {...light, ...block('.dashboard[data-theme=dark]')}
 
@@ -13,14 +14,15 @@ const channels = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2
 /** A color with transparency, laid over a solid one. */
 function over(top: string, below: Color): Color {
     const alpha = top.length > 7 ? parseInt(top.slice(7), 16) / 255 : 1
-    return channels(top).map((c, i) => c * alpha + below[i] * (1 - alpha)) as Color
+    return channels(top).map((c, i) => c * alpha + must(below[i]) * (1 - alpha)) as Color
 }
 function luminance(color: Color) {
     const [r, g, b] = color.map(c => c / 255 <= .04045 ? c / 255 / 12.92 : ((c / 255 + .055) / 1.055) ** 2.4)
-    return .2126 * r + .7152 * g + .0722 * b
+    return .2126 * must(r) + .7152 * must(g) + .0722 * must(b)
 }
 function contrast(a: Color, b: Color) {
-    const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y)
+    const sorted = [luminance(a), luminance(b)].sort((x, y) => x - y)
+    const [low, high] = [must(sorted[0]), must(sorted[1])]
     return (high + .05) / (low + .05)
 }
 

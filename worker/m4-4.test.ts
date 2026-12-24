@@ -3,6 +3,7 @@ import {it,expect} from 'vitest'
 import {database,bucket,metadata,allow} from './fixture'
 import {createApp} from './app'
 import {parseFile} from './files'
+import { must } from '../src/testing'
 
 const xml='<gpx><trk><type>running</type><trkseg><trkpt lat="10" lon="1"><time>2026-04-01T01:00:00Z</time></trkpt><trkpt lat="10" lon="1.001"><time>2026-04-01T01:01:00Z</time></trkpt></trkseg></trk></gpx>'
 const DB=await database(),STREAMS=await bucket()
@@ -29,7 +30,7 @@ it('rejects unsafe XML, bad FIT integrity and maps synthetic FIT',async()=>{
     encoder.writeMesg(session)
     const fit=encoder.close()
     expect((await parseFile(fit,'run.fit','UTC'))[0]).toMatchObject({durationSec:60,distanceM:200,sport:'road_run'})
-    fit[fit.length-1]^=1
+    fit[fit.length-1]=must(fit[fit.length-1])^1
     await expect(parseFile(fit,'bad.fit','UTC')).rejects.toThrow()
     await expect(parseFile(new TextEncoder().encode('<!DOCTYPE gpx>'+xml),'bad.gpx','UTC')).rejects.toThrow()
 })
@@ -41,7 +42,7 @@ it('uses the local time a FIT recording states, and the chosen zone only without
         write({mesgNum:34,timestamp:1000000060,numSessions:1,...(local==null?{}:{localTimestamp:1000000060+local*60})})
         return encoder.close()
     }
-    const zone=async(bytes:Uint8Array)=>(await parseFile(bytes,'run.fit','Asia/Tokyo'))[0].tzOffsetMinutes
+    const zone=async(bytes:Uint8Array)=>must((await parseFile(bytes,'run.fit','Asia/Tokyo'))[0]).tzOffsetMinutes
     expect(await zone(fit(-300))).toBe(-300)
     expect(await zone(fit())).toBe(540)
     // Not a real offset, so it is not trusted.

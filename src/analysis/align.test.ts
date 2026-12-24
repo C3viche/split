@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StreamSample } from '../data'
 import { align, axisAt, domain, nearest, paceScale, positions, ticks, timeAt } from './align'
+import { must } from '../testing'
 
 /** Samples a second apart, both ends included. */
 const run = (seconds: number, sample: Omit<StreamSample, 'elapsedSec'>, from = 0): StreamSample[] =>
@@ -9,16 +10,16 @@ const run = (seconds: number, sample: Omit<StreamSample, 'elapsedSec'>, from = 0
 describe('align', () => {
     it('integrates speed to meters when aligned by distance', () => {
         const points = align(run(100, {speedMps: 4, hr: 150, altitudeM: 12}), 'distance')
-        expect(points[0].x).toBe(0)
+        expect(must(points[0]).x).toBe(0)
         expect(points.at(-1)!.x).toBeCloseTo(400)
         expect(points.at(-1)).toMatchObject({paceSecPerKm: 250, hr: 150, altitudeM: 12})
     })
 
     it('runs from 0 to 100 when aligned by percent of duration', () => {
         const points = align(run(90, {speedMps: 3}, 30), 'percent')
-        expect(points[0].x).toBe(0)
+        expect(must(points[0]).x).toBe(0)
         expect(points.at(-1)!.x).toBe(100)
-        expect(points.every((point, i) => i === 0 || point.x > points[i - 1].x)).toBe(true)
+        expect(points.every((point, i) => i === 0 || point.x > must(points[i - 1]).x)).toBe(true)
     })
 
     it('gives no pace for a standstill', () => {
@@ -39,7 +40,7 @@ describe('align', () => {
         const points = align(run(9999, {speedMps: 3, hr: 140, altitudeM: 5}), by)
         expect(points.length).toBeLessThanOrEqual(600)
         expect(points.length).toBeGreaterThan(500)
-        expect(points[0].x).toBe(0)
+        expect(must(points[0]).x).toBe(0)
         expect(points.at(-1)!.x).toBeCloseTo(by === 'percent' ? 100 : 29997)
     })
 

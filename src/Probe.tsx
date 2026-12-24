@@ -27,9 +27,10 @@ export function Probe({label, text, count, shown, rowAt, pick, leave, press, can
             ArrowLeft: shown - 1, ArrowRight: shown + 1, ArrowDown: shown - 1, ArrowUp: shown + 1,
             PageDown: shown - 4, PageUp: shown + 4, Home: 0, End: count - 1,
         }
-        if (event.key in to) {
+        const next = to[event.key]
+        if (next !== undefined) {
             event.preventDefault()
-            move(to[event.key])
+            move(next)
         }
     }
     return <div className="probe" role="slider" tabIndex={0} aria-label={label} aria-valuemin={1} aria-valuemax={count}

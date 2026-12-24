@@ -6,6 +6,7 @@ import { allow, bucket, database, metadata } from './fixture'
 import { leaveTargets, recordGroupTargets } from './group-targets'
 import { save } from './store'
 import { recordTargets } from './targets'
+import { must } from '../src/testing'
 
 const origin = 'https://example.org'
 const DB = await database()
@@ -23,8 +24,8 @@ const mile = 1609.344
 const recording = (speedMps:number) => Array.from({length:1601},(_,elapsedSec)=>({elapsedSec,speedMps}))
 let made = 0
 const add = async (owner:string, day:string, extra:object={}) =>
-    (await save({DB,STREAMS}, owner, 'garmin', [{upstream:'run'+ ++made, sport:'road_run', durationSec:1600, distanceM:5000,
-        startTimeUtc:day+'T00:00:01Z', tzOffsetMinutes:0, ...extra}]))[0].id!
+    must((await save({DB,STREAMS}, owner, 'garmin', [{upstream:'run'+ ++made, sport:'road_run', durationSec:1600, distanceM:5000,
+        startTimeUtc:day+'T00:00:01Z', tzOffsetMinutes:0, ...extra}]))[0]).id!
 /** Runs a mile in 6:42. */
 const fast = (owner:string, day:string, extra:object={}) => add(owner,day,{streams:recording(4),...extra})
 
@@ -367,7 +368,7 @@ describe('someone who goes by another way', () => {
         await act(here,'join'); await act(there,'join','zoe')
         await post('admin/groups/club/members/remove',{athleteId:'eli'})
         expect(await names(here)).toEqual(['mia'])
-        expect((await list('zoe','other'))[0].members.map(x => x.id).sort()).toEqual(['eli','zoe'])
+        expect(must((await list('zoe','other'))[0]).members.map(x => x.id).sort()).toEqual(['eli','zoe'])
     })
 
     it('takes a deleted group’s goals along', async () => {

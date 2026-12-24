@@ -36,3 +36,19 @@ export const connect = (db:D1Database) => drizzle(db)
 
 export const connections=sqliteTable('connections',{id:text().primaryKey(),owner:text().notNull()})
 export const pendingAuth=sqliteTable('pending_auth',{state:text().primaryKey(),owner:text().notNull()})
+
+/** Runs two statements in one batch. D1 answers each one, so a short answer is a fault, never an empty result. */
+export async function batch2<T = Record<string, unknown>>(db: D1Database, statements: [D1PreparedStatement, D1PreparedStatement]):
+    Promise<[D1Result<T>, D1Result<T>]> {
+    const [first, second] = await db.batch<T>(statements)
+    if (!first || !second) throw new Error('D1 returned fewer results than statements')
+    return [first, second]
+}
+
+/** Runs three statements in one batch, with the same guarantee as `batch2`. */
+export async function batch3<T = Record<string, unknown>>(db: D1Database, statements: [D1PreparedStatement, D1PreparedStatement, D1PreparedStatement]):
+    Promise<[D1Result<T>, D1Result<T>, D1Result<T>]> {
+    const [first, second, third] = await db.batch<T>(statements)
+    if (!first || !second || !third) throw new Error('D1 returned fewer results than statements')
+    return [first, second, third]
+}

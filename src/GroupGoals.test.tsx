@@ -5,6 +5,7 @@ import { TargetSchema } from './data'
 import { Consent, Mode } from './GoalForm'
 import { GroupGoalList, GroupGoalsWaiting, JoinDialog, leaveQuestion as ask, takeBackQuestion, takenBack } from './GroupGoals'
 import type { Unit } from './metrics'
+import { must } from './testing'
 
 const mile = 1609.344
 /** A Wednesday. */
@@ -47,8 +48,8 @@ describe('group goals', () => {
         const two = [status('everyone', habit, {manage: true}), {...status('everyone', speed), id: 'other'}]
         const markup = renderToStaticMarkup(<GroupGoalList targets={two} group="Track club" unit="mi" today={today} busy="g" act={() => {}} add={() => {}} join={() => {}}/>)
         const [first, second] = markup.split('id="group-goal-other"')
-        expect(first.match(/aria-disabled="true"/g)).toHaveLength(3)
-        expect(first).toContain('aria-busy="true"')
+        expect(must(first).match(/aria-disabled="true"/g)).toHaveLength(3)
+        expect(must(first)).toContain('aria-busy="true"')
         expect(second).not.toMatch(/aria-disabled|aria-busy/)
     })
 
@@ -200,7 +201,7 @@ describe('what joining says', () => {
         expect(leaveQuestion(status('everyone', habit, {members: two}))).toBe(plain + owed + finished)
         expect(leaveQuestion(status('together', habit, {members: two}))).toBe(plain + finished)
         for (const you of [{done: true}, {amount: null, starts: '2026-12-28'}])
-            expect(leaveQuestion(status('everyone', habit, {members: [{...two[0], ...you}, two[1]]}))).toBe(plain + finished)
+            expect(leaveQuestion(status('everyone', habit, {members: [{...must(two[0]), ...you}, must(two[1])]}))).toBe(plain + finished)
         // Monday in Sydney while it is Sunday in UTC: the server does not count the new week yet.
         expect(leaveQuestion(status('everyone', habit, {members: two}), '2026-12-21', '2026-12-20')).toBe(plain + finished)
         expect(leaveQuestion(status('everyone', habit, {members: two}), '2026-12-20', '2026-12-21')).toBe(plain + owed + finished)

@@ -6,6 +6,7 @@ import {bucket,database} from './fixture'
 import {decodeFit,sportOf} from './files'
 import {syncGarmin} from './garmin'
 import {save} from './store'
+import { firsts } from '../src/testing'
 
 // Garmin's activity type keys and the sport and subsport names of its FIT SDK.
 const named:[string,string][]=[
@@ -62,14 +63,14 @@ const walk=(upstream:string,startTimeUtc:string,sport:string)=>({upstream,sport,
     tzOffsetMinutes:0,streams:[{elapsedSec:0,hr:100},{elapsedSec:10,hr:101}]})
 
 it('names a workout stored as unknown when its provider sends it again',async()=>{
-    const [{id}]=await save(env,'mia','garmin',[walk('w1','2026-03-01T10:00:00Z','unknown')])
+    const [{id}]=firsts(await save(env,'mia','garmin',[walk('w1','2026-03-01T10:00:00Z','unknown')]), 1)
     expect(await save(env,'mia','garmin',[walk('w1','2026-03-01T10:00:00Z','walking')])).toEqual([{id,status:'updated'}])
     expect(await row(id!)).toMatchObject({sport:'walking'})
     expect(JSON.parse((await row(id!))!.summary).sport).toBe('walking')
 })
 
 it('matches a named workout with the same one stored as unknown, and never the other way round',async()=>{
-    const [{id}]=await save(env,'mia','coros',[walk('c1','2026-03-02T10:00:00Z','unknown')])
+    const [{id}]=firsts(await save(env,'mia','coros',[walk('c1','2026-03-02T10:00:00Z','unknown')]), 1)
     expect(await save(env,'mia','fit_upload',[walk('f1','2026-03-02T10:00:20Z','walking')])).toEqual([{id,status:'updated'}])
     expect(await row(id!)).toMatchObject({sport:'walking'})
     expect(await save(env,'mia','garmin',[walk('g1','2026-03-02T10:00:00Z','unknown')])).toEqual([{id,status:'duplicate'}])

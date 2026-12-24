@@ -5,6 +5,7 @@ import { trimp, trimpWeights, zoneBounds, zoneSeconds } from './analysis/estimat
 import { MethodBody, MethodLink } from './MethodLink'
 import { methodFor, methods, nobody, references, spoken, zoneBeats, zoneTable, type Method, type MethodId, type Reference,
     type Row, type Step, type Subject, type Symbol, type Term } from './methods'
+import { must } from './testing'
 
 const all = Object.entries(methods) as [MethodId, Method][]
 const show = (id: MethodId, subject: Partial<Subject> = {}) =>
@@ -61,7 +62,8 @@ describe('registry', () => {
 
 describe('equations give what the code gives', () => {
     it('VO2max from a run', () => {
-        const [oxygen, share, result] = step('vo2max', /Daniels/).equations!
+        const equations = step('vo2max', /Daniels/).equations
+        const [oxygen, share, result] = [must(equations?.[0]), must(equations?.[1]), must(equations?.[2])]
         const [speed, seconds] = [4.2, 1200]
         const values = {v: speed * 60, t: seconds / 60}
         const solved = solve(result, {'VO₂': solve(oxygen, values), F: solve(share, values)})
@@ -69,20 +71,20 @@ describe('equations give what the code gives', () => {
     })
 
     it('threshold pace from VO2max', () => {
-        const [row] = step('threshold', /Daniels/).equations!
+        const row = must(step('threshold', /Daniels/).equations?.[0])
         const speed = profiles.run.thresholdSpeed!(52)
         const left = solve(['=', ...row.slice(0, row.indexOf('='))], {v: speed * 60})
         expect(left).toBeCloseTo(solve(row, {'VO₂max': 52}), 9)
     })
 
     it('predicted time', () => {
-        const [row] = step('prediction', /Scale/).equations!
+        const row = must(step('prediction', /Scale/).equations?.[0])
         expect(solve(row, {t: 1200, D: 10000, d: 5000})).toBeCloseTo(1200 * 2 ** enduranceExponent, 9)
     })
 
     it.each(['women', 'men'] as const)('training load for %s', set => {
         const {equations, versions} = step('fitness', /Training load/)
-        const [share] = equations!, [load] = versions![set]
+        const share = must(equations?.[0]), load = must(versions?.[set]?.[0])
         const x = solve(share, {HR: 150, HR_rest: 50, HR_max: 190})
         const oneBin = load.filter(term => term !== 'Σ')
         const row = {day: '2026-12-01', sport: 'road_run' as const, durationSec: 1800, avgHr: 150}
@@ -95,11 +97,12 @@ describe('equations give what the code gives', () => {
         expect(beats).toHaveLength(zoneBounds.length)
         const zoneOf = (bpm: number) => zoneSeconds([[bpm, 1, 0]], heart).indexOf(1)
         beats.slice(1, -1).forEach((text, i) => {
-            const [from, to] = text.split('–').map(Number)
+            const bounds = text.split('–').map(Number)
+            const [from, to] = [must(bounds[0]), must(bounds[1])]
             expect([from - 1, from, to, to + 1].map(zoneOf)).toEqual([i, i + 1, i + 1, i + 2])
         })
-        expect(zoneOf(Number(beats[0].match(/\d+/)))).toBe(1)
-        expect(zoneOf(Number(beats[5].match(/\d+/)))).toBe(5)
+        expect(zoneOf(Number(must(beats[0]).match(/\d+/)))).toBe(1)
+        expect(zoneOf(Number(must(beats[5]).match(/\d+/)))).toBe(5)
     })
 })
 
@@ -123,7 +126,7 @@ describe('dialog', () => {
     })
 
     it('reads an equation out in words', () => {
-        expect(spoken(step('prediction', /Scale/).equations![0]))
+        expect(spoken(must(step('prediction', /Scale/).equations?.[0])))
             .toBe('T equals t times open bracket D over d close bracket to the power of 1.06')
     })
 

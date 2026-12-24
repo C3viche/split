@@ -2,6 +2,7 @@ import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../src/analysis/progress'
 import type { ContextEnv } from './app'
+import { batch3 } from './db'
 import { bounded } from './files'
 import { formulasOf } from './formulas'
 import { leaveTargets } from './group-targets'
@@ -61,7 +62,7 @@ accountReads.get('/account', async c => {
 
 /** Everyone invited, for managing groups. Strangers stay limited to a display name and invitation email. */
 async function roster(db:D1Database, viewer:string) {
-    const [people,groups,members] = await db.batch<Record<string,unknown>>([
+    const [people,groups,members] = await batch3(db,[
         db.prepare(`SELECT athlete_id id,display_name displayName,email,joined,full_name fullName,photo_key photo,
             (athlete_id=? OR ${together}) near FROM users u ORDER BY display_name,email`).bind(viewer,viewer),
         db.prepare('SELECT id,name FROM training_groups ORDER BY name,id'),

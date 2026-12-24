@@ -13,7 +13,8 @@ const percent = (share: number) => 100 * share + '%'
 
 /** Where months start. A phone has room for about half as many, and so has a range whose months need their year. */
 function monthsOf(weeks: string[], count: number, flagged: boolean) {
-    const [many, few] = (weeks.length > 54 ? [8, 3] : [12, 6]).map(most => dateTicks(weeks, most))
+    const most = weeks.length > 54 ? {many: 8, few: 3} : {many: 12, few: 6}
+    const many = dateTicks(weeks, most.many), few = dateTicks(weeks, most.few)
     // The last label has to end before the flag's date, or before the edge.
     const fits = (week: string, end: number) => weeks.indexOf(week) / count < end
     const wide = many.ticks.filter(week => fits(week, flagged ? .93 : .97)), narrow = few.ticks.filter(week => fits(week, flagged ? .78 : .9))
@@ -64,10 +65,15 @@ function Weeks({road, progress, unit, own, range, blocks}: {
     const {slots, now, goal, measure} = road, count = slots.length
     const starts = useMemo(() => slots.map(slot => slot.week), [slots])
     const spans = useMemo(() => blocks.on ? blockSpans(progress.blocks, starts) : [], [blocks.on, progress.blocks, starts])
-    const {active, ...pointed} = usePointed(starts, row => shift(starts[row], 6))
-    const shown = active ?? now, {week, value, ahead} = slots[shown]
+    const {active, ...pointed} = usePointed(starts, row => {
+        const start = starts[row]
+        return start === undefined ? undefined : shift(start, 6)
+    })
+    const shown = active ?? now, slot = slots[shown]
     // The bars draw themselves once for each athlete, not for another range or fresher data.
     const [opened] = useState(range), [drawn, setDrawn] = useState(false)
+    if (!slot) return null
+    const {week, value, ahead} = slot
 
     const goalText = goal === null ? undefined : `${distance(goal, unit).toLocaleString('en-US', {maximumFractionDigits: 1})} ${unit}`
     const roomy = (count - 1 - now) / count >= .2

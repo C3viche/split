@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+import { must } from './testing'
 import { Dashboard } from './App'
 import { squareCrop, type Account } from './account'
 import { Blocks, offeredBlock } from './Blocks'
@@ -31,7 +32,7 @@ const visible = (html:string) => html.replace(/<[^>]*>/g,' ')
 
 it('asks about each group only when there are several, or when one was left off', () => {
     const shown = (visibility:Account['visibility'],...shared:boolean[]) => visible(renderToStaticMarkup(<GroupSharing run={run}
-        account={{...account,visibility,groups:shared.map((on,i) => ({...account.groups[0],id:'g'+i,name:'Crew '+i,shared:on}))}}/>))
+        account={{...account,visibility,groups:shared.map((on,i) => ({...must(account.groups[0]),id:'g'+i,name:'Crew '+i,shared:on}))}}/>))
     for (const html of [shown('group',true),shown('summary_only',true),shown('private',true),shown('private',false)]) expect(html).toBe('')
     expect(shown('group',false)).toContain('Share with Crew 0')
     expect(shown('group',false)).toContain('No group is switched on')

@@ -4,6 +4,7 @@ import {beforeEach,expect,it} from 'vitest'
 import {createApp} from './app'
 import {database,bucket,allow,metadata} from './fixture'
 import {syncGarmin} from './garmin'
+import { must } from '../src/testing'
 
 const DB=await database(),STREAMS=await bucket()
 const origin='https://example.org'
@@ -82,7 +83,7 @@ it.each([
     ['size',()=>new Response('private',{headers:{'content-length':'99999999'}})],
 ])('one download that fails (%s) costs only that recording, and history still moves',async(kind,reply)=>{
     const recent=page(3)
-    await sync(garmin({recent,bad:{[recent[0].activityId]:reply}}))
+    await sync(garmin({recent,bad:{[must(recent[0]).activityId]:reply}}))
     expect(await connection()).toMatchObject({state:'partial:download_'+kind,cursor:'',failures:0})
     expect(await recorded(recent)).toEqual([0,1,1])
     expect(await history()).toMatchObject({end:null,healthEnd:ago(28)})
@@ -90,7 +91,7 @@ it.each([
 
 it('one failed download in history does not hold its page back',async()=>{
     const older=page(20,ago(40))
-    await sync(garmin({older,bad:{[older[4].activityId]:status(500)}}))
+    await sync(garmin({older,bad:{[must(older[4]).activityId]:status(500)}}))
     expect(await recorded(older)).toEqual(older.map((_,i)=>i===4?0:1))
     expect(await history()).toMatchObject({end:boundary,offset:20})
     expect((await connection())!.state).toBe('empty:history_download_server')
@@ -109,7 +110,7 @@ it('a recording that Split itself cannot store stops holding the import back aft
     const recent=page(2)
     const broken={...personal,SPLIT:{fetch:async(req:Request)=>{
         const text=req.url.endsWith('/activities')?await req.clone().text():''
-        return text.includes('"streams"')&&text.includes(recent[0].activityId)?
+        return text.includes('"streams"')&&text.includes(must(recent[0]).activityId)?
             new Response('private',{status:503}):app.request(req,{},env)
     }}}
     for(let failures=1;failures<=3;failures++){
@@ -124,7 +125,7 @@ it('a recording that Split itself cannot store stops holding the import back aft
 it.each([
     ['a refused key',status(401),'reconnect'],['a rate limit',status(429,{headers:{'retry-after':'7200'}}),'delayed:download_limit'],
 ])('%s on a download still ends the run',async(_name,reply,state)=>{
-    const recent=page(3),fake=garmin({recent,bad:{[recent[0].activityId]:reply}})
+    const recent=page(3),fake=garmin({recent,bad:{[must(recent[0]).activityId]:reply}})
     await sync(fake)
     expect(fake.downloads).toHaveLength(1)
     const after=(await connection())!
@@ -134,9 +135,9 @@ it.each([
 
 it('a lost lease still ends the run',async()=>{
     const recent=page(3)
-    const fake=garmin({recent,bad:{[recent[0].activityId]:async()=>{
+    const fake=garmin({recent,bad:{[must(recent[0]).activityId]:async()=>{
         await DB.prepare("UPDATE connections SET lease='another' WHERE id=?").bind(id).run()
-        return fit(recent[0])
+        return fit(must(recent[0]))
     }}})
     await expect(sync(fake)).rejects.toThrow()
     expect(fake.downloads).toHaveLength(1)
@@ -182,7 +183,7 @@ it('shows members the state without its reason',async()=>{
     for(const state of ['partial','current','empty','delayed']){
         await DB.prepare('UPDATE connections SET state=? WHERE id=?').bind(state+':download_server',id).run()
         const {connections}=await (await app.request(origin+'/api/connections',{headers},env)).json() as {connections:{state:string}[]}
-        expect(connections[0].state).toBe(state)
+        expect(must(connections[0]).state).toBe(state)
     }
 })
 

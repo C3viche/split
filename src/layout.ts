@@ -60,7 +60,7 @@ export const widthName = (w: number) => ({2: 'A third', 3: 'Half', 4: 'Two third
 /** A card's size. `picked` says that the member chose the height. */
 export function sizeOf(card: StoredCard & {id: CardId}, scene: Scene, across: Across): Size & {picked: boolean} {
     const usual = standard(card.id, scene, across), own = across === 1 ? card.tall : card.h
-    const w = !card.w || across === 1 ? usual.w : across === 2 ? (card.w <= 3 ? 3 : 6) : Math.max(card.w, widthsOf(card.id, 3)[0])
+    const w = !card.w || across === 1 ? usual.w : across === 2 ? (card.w <= 3 ? 3 : 6) : Math.max(card.w, widthsOf(card.id, 3)[0] ?? 0)
     return {w, h: own ?? usual.h, picked: own !== undefined}
 }
 
@@ -141,13 +141,16 @@ const spare = (id: CardId, picked: boolean) => picked ? step : id === 'training'
 export function spots(shown: Shown[], scene: Scene, across: Across, needs: (id: CardId, w: number) => number | undefined): Spot[] {
     const sizes = shown.map(card => boxOf(card, scene, across))
     // A card made a little taller or lower pushes the ones below it, and sends none to another column.
-    const usual = shown.map((card, i) => {
-        const {h} = standard(card.id, scene, across)
-        return Math.abs(sizes[i].h - h) <= level ? {...sizes[i], h} : sizes[i]
+    const usual = sizes.map(size => {
+        const {h} = standard(size.id, scene, across)
+        return Math.abs(size.h - h) <= level ? {...size, h} : size
     })
-    const placed = place(usual).map((box, i) => {
-        const least = needs(box.id, box.w), {picked, h} = sizes[i]
-        return {...box, picked, top: 0, height: picked ? Math.max(pixels(h), least ?? 0) : least ?? pixels(h)}
+    // `place` returns one box for each size, in order.
+    const placed = place(usual).flatMap((box, i) => {
+        const size = sizes[i]
+        if (!size) return []
+        const least = needs(box.id, box.w), {picked, h} = size
+        return [{...box, picked, top: 0, height: picked ? Math.max(pixels(h), least ?? 0) : least ?? pixels(h)}]
     })
     const shares = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w
     for (const y of [...new Set(placed.map(box => box.y))].sort((a, b) => a - b)) {
@@ -159,8 +162,9 @@ export function spots(shown: Shown[], scene: Scene, across: Across, needs: (id: 
         })
         for (const {box, own, slack} of row) box.top = Math.max(...row.map(other => other.own).filter(top => top === own || (top > own && top - own <= slack)))
     }
-    return placed.map(({id, x, y, w, top, height, picked}, i) => {
-        const next = Math.min(...placed.filter(other => other.y > y && shares(placed[i], other)).map(other => other.top)) - gap
+    return placed.map(card => {
+        const {id, x, y, w, top, height, picked} = card
+        const next = Math.min(...placed.filter(other => other.y > y && shares(card, other)).map(other => other.top)) - gap
         const free = next - top - height
         return {id, x, w, top, height: free > 0 && free <= spare(id, picked) ? next - top : height}
     })

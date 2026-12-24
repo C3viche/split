@@ -1,5 +1,6 @@
 import { timedDistances, type Sport, type StreamSample } from '../data'
 import { isRun } from '../metrics'
+import { pairs } from '../pairs'
 import { disciplineOf, profiles } from './sports'
 
 /** Raise when a change here means stored recordings have to be analyzed again. */
@@ -146,11 +147,15 @@ function meanEndingOnSample(parts: Part[], window: number): Best {
     }
     for (const part of parts) {
         add(part, 1)
-        while (seconds - parts[first].seconds >= window) add(parts[first++], -1)
-        if (seconds < window) continue
+        let head = parts[first]
+        while (head && seconds - head.seconds >= window) {
+            add(head, -1)
+            head = parts[++first]
+        }
+        if (!head || seconds < window) continue
         // The first interval may only partly fall inside the window.
         const excess = seconds - window
-        const {value, hr} = parts[first]
+        const {value, hr} = head
         const covered = measured - (hr === undefined ? 0 : excess)
         best = higher(best, {
             value: (total - excess * value) / window,
@@ -262,7 +267,7 @@ function aerobic(line: Timeline): Pick<WorkoutAnalysis, 'efficiency' | 'decoupli
  * itself at a light leaves a longer one, and may report running speed on the first sample after it.
  */
 function pauseSec(streams: StreamSample[]): number {
-    const intervals = streams.slice(1).map((sample, i) => sample.elapsedSec - streams[i].elapsedSec)
+    const intervals = pairs(streams).map(([before, after]) => after.elapsedSec - before.elapsedSec)
         .filter(seconds => seconds > 0).sort((a, b) => a - b)
     return Math.min(breakSec, Math.max(3, 2 * (intervals[Math.floor(intervals.length * 0.9)] ?? 1)))
 }
@@ -272,7 +277,9 @@ function pauseSec(streams: StreamSample[]): number {
  * race. No distance is assumed where none was recorded, or where the speed is impossible.
  */
 function fastest(streams: StreamSample[], maxSpeedMps: number): Partial<Record<number, number>> {
-    const time = [0], covered = [0], longest = pauseSec(streams)
+    interface Mark { time: number, covered: number }
+    let latest: Mark = {time: 0, covered: 0}
+    const marks = [latest], longest = pauseSec(streams)
     let previous: number | undefined
     for (const {elapsedSec, speedMps} of streams) {
         const seconds = previous === undefined ? 0 : elapsedSec - previous
@@ -280,26 +287,33 @@ function fastest(streams: StreamSample[], maxSpeedMps: number): Partial<Record<n
         previous = elapsedSec
         if (!seconds) continue
         const speed = seconds <= longest && speedMps !== undefined && speedMps <= maxSpeedMps ? speedMps : 0
-        time.push(time.at(-1)! + seconds)
-        covered.push(covered.at(-1)! + speed * seconds)
+        latest = {time: latest.time + seconds, covered: latest.covered + speed * seconds}
+        marks.push(latest)
     }
-    /** When a distance was reached, within the interval that ends at `i`. */
-    const at = (meters: number, i: number) =>
-        time[i] - (covered[i] - meters) / (covered[i] - covered[i - 1]) * (time[i] - time[i - 1])
+    /** When a distance was reached, within the interval from `start` to `end`. */
+    const at = (meters: number, start: Mark, end: Mark) =>
+        end.time - (end.covered - meters) / (end.covered - start.covered) * (end.time - start.time)
     const result: Partial<Record<number, number>> = {}
     for (const length of timedDistances) {
-        if (covered.at(-1)! < length) break
+        if (latest.covered < length) break
         let best = Infinity
         // The fastest stretch starts or ends on a sample.
-        for (let from = 0, to = 1; from < covered.length; from++) {
-            while (to < covered.length && covered[to] < covered[from] + length) to++
-            if (to === covered.length) break
-            best = Math.min(best, at(covered[from] + length, to) - time[from])
+        for (let from = 0, to = 1; from < marks.length; from++) {
+            const start = marks[from]
+            if (!start) break
+            while ((marks[to]?.covered ?? Infinity) < start.covered + length) to++
+            const end = marks[to], before = marks[to - 1]
+            if (!end || !before) break
+            best = Math.min(best, at(start.covered + length, before, end) - start.time)
         }
-        for (let from = 1, to = 1; to < covered.length; to++) {
-            if (covered[to] < length) continue
-            while (covered[from] <= covered[to] - length) from++
-            best = Math.min(best, time[to] - at(covered[to] - length, from))
+        for (let from = 1, to = 1; to < marks.length; to++) {
+            const end = marks[to]
+            if (!end) break
+            if (end.covered < length) continue
+            while ((marks[from]?.covered ?? Infinity) <= end.covered - length) from++
+            const start = marks[from], before = marks[from - 1]
+            if (!start || !before) break
+            best = Math.min(best, end.time - at(end.covered - length, before, start))
         }
         // Rounded up, so that no time reads faster than it was. The tiny allowance is for adding fractions.
         result[length] = Math.ceil(best * 10 - 1e-6) / 10

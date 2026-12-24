@@ -92,7 +92,7 @@ export function quantities(item: NormalizedActivity, unit: Unit, person?: Athlet
         format: scale.format,
         inverted: scale.fasterIsLower,
         trim: 0.02,
-        span: scale.fasterIsLower ? scale.steps[1] * 2 : 10,
+        span: scale.minSpan,
         steps: scale.steps,
         empty: `No ${scale.name.toLowerCase()} recorded. A GPS watch or foot pod fills this.`,
         summary: workout => {
@@ -136,12 +136,15 @@ function paths(points: TracePoint[], quantity: Quantity, xOf: (x: number) => num
         if (value === null) runs.push([])
         else runs.at(-1)!.push([+(xOf(point.x) * 10).toFixed(2), +yOf(value).toFixed(2)])
     }
-    const drawn = runs.filter(run => run.length)
+    const drawn = runs.flatMap(run => {
+        const [first] = run, last = run.at(-1)
+        return first && last ? [{ run, first, last }] : []
+    })
     const through = (run: [number, number][]) => run.map(([x, y]) => `L${x} ${y}`).join('')
     return {
         // The zero-length step keeps a lone point visible.
-        line: drawn.map(run => `M${run[0].join(' ')}h0${through(run.slice(1))}`).join(''),
-        area: drawn.map(run => `M${run[0][0]} 100${through(run)}L${run.at(-1)![0]} 100Z`).join(''),
+        line: drawn.map(({ run, first }) => `M${first.join(' ')}h0${through(run.slice(1))}`).join(''),
+        area: drawn.map(({ run, first, last }) => `M${first[0]} 100${through(run)}L${last[0]} 100Z`).join(''),
     }
 }
 
@@ -191,7 +194,7 @@ function Panel({ quantity, series, drawing, cursor }: {
                 {series.map((line, i) => {
                     const value = at[i]
                     const text = cursor === null ? quantity.summary(line.item)
-                        : value === null ? null : quantity.format(value)
+                        : value === undefined || value === null ? null : quantity.format(value)
                     return <span key={i}>
                         {compared && <><Swatch color={stroke(line, i)} dashed={line.dashed} />
                             <span className="sr-only">{line.name}: </span></>}
@@ -206,14 +209,17 @@ function Panel({ quantity, series, drawing, cursor }: {
             </span>)}
             <div className="wd-area">
                 <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
-                    {drawing.lines.map((path, i) => <g key={i} style={tone(stroke(series[i], i))}>
-                        {quantity.area && i === 0 && <path className="wd-fill" d={path.area} />}
-                        <path className={series[i].dashed ? 'wd-line dashed' : 'wd-line'} d={path.line} />
-                    </g>)}
+                    {drawing.lines.map((path, i) => {
+                        const line = series[i]
+                        return line && <g key={i} style={tone(stroke(line, i))}>
+                            {quantity.area && i === 0 && <path className="wd-fill" d={path.area} />}
+                            <path className={line.dashed ? 'wd-line dashed' : 'wd-line'} d={path.line} />
+                        </g>
+                    })}
                 </svg>
                 {cursor !== null && <>
                     <span className="wd-cross" style={{ left: drawing.xOf(cursor) + '%' }} />
-                    {at.map((value, i) => value !== null && <span key={i} className="wd-dot" style={tone(stroke(series[i], i), {
+                    {at.map((value, i) => value !== null && series[i] && <span key={i} className="wd-dot" style={tone(stroke(series[i], i), {
                         left: drawing.xOf(cursor) + '%', top: within(drawing.yOf(value)) + '%',
                     })} />)}
                 </>}
@@ -264,10 +270,11 @@ function Form({ change, item, unit }: { change: FormChange, item: NormalizedActi
         const first = change.first[row.key]
         const last = change.last[row.key]
         if (first === undefined || last === undefined) return []
-        const [from, to] = [first, last].map(value => (value * row.scale).toFixed(row.digits))
+        const read = (value: number) => (value * row.scale).toFixed(row.digits)
+        const [from, to] = [read(first), read(last)]
         return [{ label: row.label, unit: row.unit, from, to, delta: signed(Number(to) - Number(from), row.digits) }]
     })
-    const [from, to] = [change.first, change.last].map(quarter => scale.value(quarter.paceSecPerKm))
+    const [from, to] = [scale.value(change.first.paceSecPerKm), scale.value(change.last.paceSecPerKm)]
     const slower = Math.round(Math.abs(to - from))
     const pace = {
         label: scale.name, unit: scale.suffix, from: scale.format(from), to: scale.format(to),
@@ -335,9 +342,8 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
     const hasSpeed = !first.streams || first.streams.some(sample => sample.speedMps !== undefined)
     const by: Alignment = hasSpeed ? choice : 'percent'
     const sameAthlete = !other || other.person.id === person.id
-    const names = !other ? [person.name]
-        : !sameAthlete ? [person.name, other.person.name]
-            : ['This workout', formatDay(localDay(other.item))]
+    const ownName = !other || !sameAthlete ? person.name : 'This workout'
+    const comparedName = !other ? '' : sameAthlete ? formatDay(localDay(other.item)) : other.person.name
 
     const aligned = useMemo(() => first.streams && align(first.streams, by, profile.maxSpeedMps),
         [first.streams, by, profile])
@@ -347,9 +353,9 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
         [second.streams, by, profile])
 
     const series: Series[] = !aligned ? [] : [
-        { name: names[0], color: sameAthlete ? undefined : color(person), dashed: false, points: aligned, item },
+        { name: ownName, color: sameAthlete ? undefined : color(person), dashed: false, points: aligned, item },
         ...(other && compared ? [{
-            name: names[1], color: sameAthlete ? undefined : color(other.person), dashed: true,
+            name: comparedName, color: sameAthlete ? undefined : color(other.person), dashed: true,
             points: compared, item: other.item,
         }] : []),
     ]
@@ -361,7 +367,8 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
     const axis = axisText(by, profile.paceUnit === 'per_100m', unit)
     const at = inspectable && cursor !== null ? Math.min(cursor, max) : null
 
-    const elapsed = first.streams?.length ? first.streams.at(-1)!.elapsedSec - first.streams[0].elapsedSec : 0
+    const [begun, ended] = [first.streams?.[0], first.streams?.at(-1)]
+    const elapsed = begun && ended ? ended.elapsedSec - begun.elapsedSec : 0
     const position = at === null ? null : axis.position(at)
         + (by === 'percent' && !other && elapsed ? ' · ' + duration(at / 100 * elapsed) : '')
     const spoken = at === null ? 'Not inspecting' : [position, ...list.flatMap((quantity, i) => !drawings[i] ? [] :
@@ -397,9 +404,10 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
             ArrowLeft: now - small, ArrowDown: now - small, ArrowRight: now + small, ArrowUp: now + small,
             PageDown: now - max / 10, PageUp: now + max / 10, Home: 0, End: max,
         }
-        if (!(event.key in next)) return
+        const target = next[event.key]
+        if (target === undefined) return
         event.preventDefault()
-        setCursor(Math.max(0, Math.min(max, next[event.key])))
+        setCursor(Math.max(0, Math.min(max, target)))
     }
 
     const notes = [
@@ -459,7 +467,7 @@ export function WorkoutTraces({ item, person, unit, others = [], load, sameRoute
                         </p>}
                         <div className="wd-stack">
                             {list.map((quantity, i) => <Panel key={quantity.label} quantity={quantity} series={series}
-                                drawing={drawings[i]} cursor={at} />)}
+                                drawing={drawings[i] ?? null} cursor={at} />)}
                             {inspectable && <div role="slider" tabIndex={0} className="wd-probe" aria-label="Inspect traces"
                                 aria-valuemin={0} aria-valuemax={Math.round(max)} aria-valuenow={Math.round(at ?? 0)}
                                 aria-valuetext={spoken} onKeyDown={step}

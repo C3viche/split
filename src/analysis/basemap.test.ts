@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { chooseNames, clipLine, clipRing, grid, layerOf, mostTiles, nameKindOf, nameStep, placeTile, readTile, straights,
     tilePath, tilesFor, type Area, type Name } from './basemap'
 import { layRoute, mercator } from './routeView'
+import { must } from '../testing'
 
 const line = (lat: number, lng: number, height: number, width: number) => {
     // A longer jump is taken for a lost signal.
@@ -19,23 +20,23 @@ describe('choosing tiles', () => {
             const tiles = tilesFor(track, card, .3)
             expect(tiles.length).toBeLessThanOrEqual(mostTiles)
             const places = tiles.map(tile => ({ ...placeTile(track, tile) }))
-            const side = places[0].scale * grid
+            const side = must(places[0]).scale * grid
             expect(Math.min(...places.map(place => place.x))).toBeLessThanOrEqual(card.left)
             expect(Math.max(...places.map(place => place.x + side))).toBeGreaterThanOrEqual(card.right)
             expect(Math.min(...places.map(place => place.y))).toBeLessThanOrEqual(card.top)
             expect(Math.max(...places.map(place => place.y + side))).toBeGreaterThanOrEqual(card.bottom)
-            if (tiles[0].z < 13) expect(side * .3).toBeGreaterThan(300)
-            expect(side * .3).toBeLessThan(tiles[0].z < 13 ? 800 : Infinity)
+            if (must(tiles[0]).z < 13) expect(side * .3).toBeGreaterThan(300)
+            expect(side * .3).toBeLessThan(must(tiles[0]).z < 13 ? 800 : Infinity)
         }
     })
 
     it('goes no closer than the file does, and takes larger tiles rather than too many', () => {
         const track = line(41.9, -87.7, .01, 0)
-        expect(tilesFor(track, card, 10)[0].z).toBe(13)
-        expect(tilesFor(track, card, 10, 11)[0].z).toBe(11)
+        expect(must(tilesFor(track, card, 10)[0]).z).toBe(13)
+        expect(must(tilesFor(track, card, 10, 11)[0]).z).toBe(11)
         const wide = tilesFor(track, { left: -60000, right: 60000, top: -60000, bottom: 60000 }, 1)
         expect(wide.length).toBeLessThanOrEqual(mostTiles)
-        expect(wide[0].z).toBeLessThan(13)
+        expect(must(wide[0]).z).toBeLessThan(13)
     })
 
     it('puts the tile a place is in under that place', () => {
@@ -53,11 +54,11 @@ describe('choosing tiles', () => {
     it('runs on over the date line, and asks for the tile on the other side', () => {
         const track = line(-16.8, 179.99, .01, .02)
         const tiles = tilesFor(track, card, .3)
-        const across = 2 ** tiles[0].z
+        const across = 2 ** must(tiles[0]).z
         const columns = [...new Set(tiles.map(tile => tile.x))].sort((a, b) => a - b)
         expect(columns).toContain(across - 1)
         expect(columns).toContain(across)
-        expect(columns.at(-1)! - columns[0]).toBe(columns.length - 1)
+        expect(columns.at(-1)! - must(columns[0])).toBe(columns.length - 1)
         expect(tilePath({ z: 13, x: 8192, y: 4 })).toBe('13/0/4')
         expect(tilePath({ z: 13, x: -1, y: 4 })).toBe('13/8191/4')
     })
@@ -78,7 +79,7 @@ describe('cutting to the tile', () => {
         const pieces = clipLine(at([-100, 50], [50, 50], [50, -100], [100, -100], [100, 50]))
         expect(pieces).toEqual([at([-4, 50], [50, 50], [50, -4]), at([100, -4], [100, 50])])
         expect(clipLine(at([-100, 50], [-50, 90]))).toEqual([])
-        expect(clipLine(at([-100, 50], [5000, 50]))[0].map(spot => Math.round(spot.x))).toEqual([-4, grid + 4])
+        expect(must(clipLine(at([-100, 50], [5000, 50]))[0]).map(spot => Math.round(spot.x))).toEqual([-4, grid + 4])
         expect(clipLine(at([5, 5], [9, 9]))).toEqual([at([5, 5], [9, 9])])
     })
 
@@ -102,7 +103,7 @@ describe('what is drawn', () => {
         expect(layerOf('water', 2, { kind: 'river' })).toBe('stream')
         expect(layerOf('water', 3, { kind: 'swimming_pool' })).toBeUndefined()
         expect(layerOf('landuse', 3, { kind: 'park' })).toBe('green')
-        for (const [source, kind] of [['landuse', 'residential'], ['landuse', 'hospital'], ['buildings', 'building'], ['pois', 'park'], ['boundaries', 'country']])
+        for (const [source, kind] of [['landuse', 'residential'], ['landuse', 'hospital'], ['buildings', 'building'], ['pois', 'park'], ['boundaries', 'country']] satisfies [string, string][])
             expect(layerOf(source, 3, { kind })).toBeUndefined()
     })
 
@@ -111,12 +112,13 @@ describe('what is drawn', () => {
         expect(nameKindOf('pois', 1, { kind: 'park' })).toBe('green')
         expect(nameKindOf('places', 1, { kind: 'neighbourhood' })).toBe('place')
         expect(nameKindOf('roads', 2, { kind: 'major_road', kind_detail: 'primary' })).toBe('road')
-        for (const [source, kind] of [['pois', 'hospital'], ['pois', 'residential'], ['roads', 'minor_road'], ['places', 'country']])
+        for (const [source, kind] of [['pois', 'hospital'], ['pois', 'residential'], ['roads', 'minor_road'], ['places', 'country']] satisfies [string, string][])
             expect(nameKindOf(source, 1, { kind })).toBeUndefined()
     })
 
     it('finds the straight stretches long enough for a name, and never turns it upside down', () => {
-        const [level, down, ...more] = straights([{ x: 0, y: 0 }, { x: 0, y: 50 }, { x: -300, y: 60 }, { x: -600, y: 60 }, { x: -600, y: 960 }])
+        const [first, down, ...more] = straights([{ x: 0, y: 0 }, { x: 0, y: 50 }, { x: -300, y: 60 }, { x: -600, y: 60 }, { x: -600, y: 960 }])
+        const level = must(first)
         expect(level).toMatchObject({ x: -300, y: 55 })
         expect(Math.abs(level.angle)).toBeLessThan(3)
         expect(level.room).toBeCloseTo(600, 0)
@@ -144,7 +146,7 @@ function tile(content: Record<string, Shape[]>, extent = 4096) {
                 [x, y] = [nextX, nextY]
                 return delta
             }
-            feature.writePackedVarint(4, lines.flatMap(line => [9, ...step(line[0]),
+            feature.writePackedVarint(4, lines.flatMap(line => [9, ...step(must(line[0])),
                 ...(line.length > 1 ? [(line.length - 1) << 3 | 2, ...line.slice(1).flatMap(step)] : []), ...(type === 3 ? [15] : [])]))
         }, undefined)
         for (const key of keys) layer.writeStringField(3, key)

@@ -5,6 +5,7 @@ import {backfill} from './analyze'
 import {recordTargets} from './targets'
 import {recordGroupTargets} from './group-targets'
 import {bounded,decodeFit,fitOffset,maxFile} from './files'
+import {batch2} from './db'
 import {leaseGuard,save,sweep} from './store'
 import {start,finish} from './sync'
 
@@ -95,7 +96,7 @@ function records(output:Output):{full:boolean,rows:Row[]}{
     const fail=(problem:string)=>new Unsupported(reply.shape==='text'?'text':describe(reply)+':'+problem)
     if(/^No sport records found\b/.test(reply.text))return {full:false,rows:[]}
     const lines=reply.text.trim().split(/\r?\n/)
-    const total=lines[0].match(/^Sport Records\b.*\((\d+) records?\)\s*$/)?.[1]
+    const total=lines[0]?.match(/^Sport Records\b.*\((\d+) records?\)\s*$/)?.[1]
     if(total==null)throw fail('heading')
     const rows:Row[]=[]
     let entries=0
@@ -106,7 +107,8 @@ function records(output:Output):{full:boolean,rows:Row[]}{
             if(Number(number)!==++entries)throw fail('count')
         }
         const ids=line.match(/^\s*LabelId: (\d{1,30}) \| SportType: (\d{1,9})\s*$/)
-        if(ids&&rows.push({id:ids[1],sport:Number(ids[2])})!==entries)throw fail('ids')
+        const [,id,sport]=ids??[]
+        if(id!==undefined&&sport!==undefined&&rows.push({id,sport:Number(sport)})!==entries)throw fail('ids')
     }
     if(rows.length!==entries)throw fail('ids')
     if(entries!==Number(total)&&!(entries===pageSize&&Number(total)>entries))throw fail('count')
@@ -115,9 +117,10 @@ function records(output:Output):{full:boolean,rows:Row[]}{
 
 function recording(output:Output,row:Row){
     const files=(output.content??[]).flatMap(x=>x.resource?.blob==null?[]:[{blob:x.resource.blob,label:x.resource._meta?.labelId}])
-    if(!files.length)throw new Unsupported(describe(read(output)))
-    if(files.length>1)throw new Unsupported('many')
-    const [{blob,label}]=files
+    const [file,...others]=files
+    if(!file)throw new Unsupported(describe(read(output)))
+    if(others.length)throw new Unsupported('many')
+    const {blob,label}=file
     if(label!=null&&String(label)!==row.id)throw new Unsupported('other')
     if(blob.length>Math.ceil(maxFile/3)*4)throw new Unsupported('large')
     let bytes,items
@@ -145,7 +148,8 @@ const planSchema=z.object({from:z.int().optional(),until:z.int().optional(),wait
     hold:z.int().default(0),health:z.string().optional(),older:z.string().optional(),why:z.array(z.string()).optional()})
 type Plan=z.infer<typeof planSchema>
 type Waiting={id:string,sport:number,tries:number,due:number,why:string|null,history:number}
-const retryHours=[1,6,24,72,168]
+const longestRetry=168
+const retryHours=[1,6,24,72,longestRetry]
 const perRun=4,historyDays=1095,historyQueue=100,historyTries=6,newDays=35
 // COROS allows each user 50 files in 24 hours (coroslab/coros-mcp, docs/en/tools.md), so these cannot go
 // higher. A long history arrives sooner as a COROS bulk export, uploaded in Connected accounts.
@@ -159,7 +163,7 @@ async function guarded(db:D1Database,run:{id:string,owner:string,lease:string},s
 // Saved workouts leave the queue here. Their aliases show what was saved, even by an interrupted run.
 // The cursor is empty once nothing is left to do apart from listing older dates.
 async function remember(db:D1Database,run:{id:string,owner:string,lease:string},plan:Plan){
-    const [,{results}]=await db.batch<{why:string|null,history:number}>([
+    const [,{results}]=await batch2<{why:string|null,history:number}>(db,[
         db.prepare(`DELETE FROM waiting WHERE connection=?1
             AND upstream IN (SELECT upstream FROM aliases WHERE owner=?2 AND source='coros')
             AND EXISTS(SELECT 1 FROM connections WHERE id=?1 AND lease=?3 AND expires>?4)`)
@@ -254,9 +258,9 @@ export async function syncCoros(env:Bindings,id:string){
             const room=`(SELECT count(*) FROM fit_requests WHERE owner=? AND requested>?)<? AND ${held}`
             const values=[run.owner,now-day,budgets[item.history?'history':'recent'][item.tries?1:0],id,run.lease,now]
             // Count the attempt first. If this run is killed, the next one moves on to another recording.
-            const [,reserved]=await db.batch([
+            const [,reserved]=await batch2(db,[
                 db.prepare(`UPDATE waiting SET tries=tries+1,due=?,why='fit_interrupted' WHERE connection=? AND upstream=? AND ${room}`)
-                    .bind(now+retryHours[Math.min(item.tries,retryHours.length-1)]*hour,id,item.id,...values),
+                    .bind(now+(retryHours[Math.min(item.tries,retryHours.length-1)]??longestRetry)*hour,id,item.id,...values),
                 db.prepare(`INSERT INTO fit_requests SELECT ?,? WHERE ${room}`).bind(run.owner,now,...values),
             ])
             if(!reserved.meta.changes){

@@ -31,7 +31,7 @@ export function Swatch({slot, stroke}: {slot: number, stroke: string}) {
 
 /** A first name, or the whole name where two people share one. */
 export function shortName(name: string, everyone: string[]): string {
-    const first = (full: string) => full.split(' ')[0]
+    const first = (full: string) => full.split(' ')[0] ?? full
     return everyone.filter(other => first(other) === first(name)).length > 1 ? name : first(name)
 }
 
@@ -42,8 +42,8 @@ export interface Member {
 
 const listed = new Intl.ListFormat('en-US')
 /** The sharing category behind each column of the table. */
-const categoryOf = ['lt2', 'vo2max', 'predictions', 'mileage'] as const
 
+type Changes = ReturnType<typeof groupChanges>
 function Cell({label, moved, unshared}: {label: string, moved: Moved | Missing, unshared: boolean}) {
     return <td role="cell" data-title={label}>
         {unshared ? <span className="lacking">Not shared</span>
@@ -63,11 +63,16 @@ export function GroupSection({members, unit, slots, toggle, retry}: {
 }) {
     const heading = useId(), compare = useId(), hint = useId()
     const [viewer, ...peers] = members
-    if (!peers.length || typeof viewer.state !== 'object') {
+    if (!viewer || !peers.length || typeof viewer.state !== 'object') {
         return <p className="group-quiet">Group members who share their workouts will appear here.</p>
     }
     const profile = profiles[viewer.state.discipline]
-    const columns = ['Threshold ' + paceScale(profile, unit).noun, 'VO2max', 'Race time', 'Weekly mileage']
+    const columns = [
+        {name: 'Threshold ' + paceScale(profile, unit).noun, category: 'lt2', moved: (c: Changes) => c.threshold},
+        {name: 'VO2max', category: 'vo2max', moved: (c: Changes) => c.vo2max},
+        {name: 'Race time', category: 'predictions', moved: (c: Changes) => c.race},
+        {name: 'Weekly mileage', category: 'mileage', moved: (c: Changes) => c.volume},
+    ] as const
     const everyone = members.map(member => member.person.name)
     const failed = peers.filter(member => member.state === 'failed').map(member => shortName(member.person.name, everyone))
     const loaded = peers.filter(member => typeof member.state === 'object')
@@ -80,7 +85,7 @@ export function GroupSection({members, unit, slots, toggle, retry}: {
         <table role="table" aria-labelledby={heading}>
             <thead role="rowgroup"><tr role="row">
                 <th scope="col" role="columnheader">Athlete</th>
-                {columns.map(name => <th scope="col" role="columnheader" key={name}>{name}</th>)}
+                {columns.map(({name}) => <th scope="col" role="columnheader" key={name}>{name}</th>)}
             </tr></thead>
             <tbody role="rowgroup">{members.map(({person, state}) => {
                 if (state === 'failed') return null
@@ -97,9 +102,9 @@ export function GroupSection({members, unit, slots, toggle, retry}: {
                             </span>
                         </span>
                     </th>
-                    {changes && typeof state === 'object' ? [changes.threshold, changes.vo2max, changes.race, changes.volume]
-                        .map((moved, i) => <Cell key={columns[i]} label={columns[i]} moved={moved}
-                            unshared={state.hidden.includes(categoryOf[i])}/>)
+                    {changes && typeof state === 'object' ? columns
+                        .map(({name, category, moved}) => <Cell key={name} label={name} moved={moved(changes)}
+                            unshared={state.hidden.includes(category)}/>)
                         : <td role="cell" colSpan={columns.length} className="pending">Loading…</td>}
                 </tr>
             })}</tbody>

@@ -7,7 +7,7 @@ import { isRun, localDay, monday, shift } from './metrics'
 import type { Row } from './analysis/estimates'
 import { buildProgress, type Progress } from './analysis/progress'
 import { positions } from './analysis/align'
-import { analysisVersion, bestWindows, type WorkoutAnalysis } from './analysis/workout'
+import { analysisVersion, bestWindows, type HrBin, type WorkoutAnalysis } from './analysis/workout'
 
 const athletes: z.infer<typeof AthleteSchema>[] = [
     { id: 'mia', name: 'Mia Chen', specialty: 'Marathon', colorIndex: 0, source: 'garmin' },
@@ -67,6 +67,13 @@ function schedule(week: number): Record<string, Session[][]> {
     }
 }
 
+/** An athlete's entry in one of the mock's tables. Each table has all of them, so a miss is a mistake here. */
+function forAthlete<T>(table: Record<string, T>, id: string): T {
+    const found = table[id]
+    if (found === undefined) throw Error('Unknown athlete ' + id)
+    return found
+}
+
 const roadPace: Record<string, number> = { mia: 289, eli: 327, zoe: 334, dev: 280, leah: 320, noah: 298 }
 const paceSecPerKm: Record<Exclude<MockSport, 'strength' | 'road_run'>, number> = {
     track_run: 228, trail_run: 377, ocr: 521,
@@ -97,8 +104,9 @@ function activities(today: string): NormalizedActivity[] {
     for (let day = today, age = 0; day >= first; day = shift(day, -1), age++) {
         const weekday = (new Date(day).getUTCDay() + 6) % 7
         const plan = plans[Math.max(0, 3 - Math.floor(age / 7))]
+        if (!plan) continue
         for (const athlete of athletes) {
-            const sessions = plan[athlete.id][weekday]
+            const sessions = forAthlete(plan, athlete.id)[weekday] ?? []
             for (const [index, [sport, plannedM]] of sessions.entries()) {
                 const tzOffsetMinutes = athlete.id === 'dev' ? -480 : -300
                 const localMinutes = (index ? 18 : 6) * 60 + random(90)
@@ -115,7 +123,7 @@ function activities(today: string): NormalizedActivity[] {
                 if (sport !== 'strength' && plannedM) {
                     const road = sport === 'road_run'
                     const distanceM = road && plannedM < 16_000 ? plannedM + random(401) - 200 : plannedM
-                    const pace = (road ? roadPace[athlete.id] : paceSecPerKm[sport]) + random(35) - 17
+                    const pace = (road ? forAthlete(roadPace, athlete.id) : paceSecPerKm[sport]) + random(35) - 17
                     const track = sport === 'track_run'
                     if (track || (road && distanceM >= 16_000)) {
                         activity.laps = splits(distanceM, pace, track)
@@ -131,7 +139,7 @@ function activities(today: string): NormalizedActivity[] {
                         activity.elevationLossM = activity.elevationGainM + random(20) - 10
                     }
                 }
-                if (!fitness[athlete.id].heart) {
+                if (!forAthlete(fitness, athlete.id).heart) {
                     delete activity.avgHr
                     delete activity.maxHr
                 }
@@ -166,7 +174,7 @@ const progressed = (today: string, day: string) => 1 - (Date.parse(today) - Date
 
 /** Stands in for the analysis of a recording, which would be slow to generate for every week of history. */
 function row(activity: NormalizedActivity, today: string): Row {
-    const { speed: criticalSpeed, hardDay, heart } = fitness[activity.athleteId]
+    const { speed: criticalSpeed, hardDay, heart } = forAthlete(fitness, activity.athleteId)
     const { sport, durationSec, distanceM, avgHr, elevationGainM } = activity
     const day = localDay(activity)
     const done = progressed(today, day)
@@ -176,19 +184,19 @@ function row(activity: NormalizedActivity, today: string): Row {
     const analysis: WorkoutAnalysis = {
         version: analysisVersion, best: {}, bestHr: {}, bestPower: {}, hr: [], missing: heart ? [] : ['hr'],
     }
-    const at = (share: number) => Math.round(heart!.rest + share * (heart!.max - heart!.rest))
+    const at = heart && ((share: number) => Math.round(heart.rest + share * (heart.max - heart.rest)))
 
-    if (heart && avgHr !== undefined) {
-        const spread = !effort ? [[avgHr - 8, .25], [avgHr, .5], [avgHr + 8, .25]]
-            : (hard ? [[.6, .35], [.74, .2], [.82, .3], [.9, .15]] : [[.55, .2], [.66, .3], [.71, .35], [.75, .15]])
-                .map(([share, part]) => [at(share), part])
-        analysis.hr = spread.map(([bpm, part]) => [bpm, durationSec * part, durationSec * part * speed])
+    if (heart && at && avgHr !== undefined) {
+        const shares: [number, number][] = hard ? [[.6, .35], [.74, .2], [.82, .3], [.9, .15]] : [[.55, .2], [.66, .3], [.71, .35], [.75, .15]]
+        const spread: [number, number][] = !effort ? [[avgHr - 8, .25], [avgHr, .5], [avgHr + 8, .25]]
+            : shares.map(([share, part]) => [at(share), part])
+        analysis.hr = spread.map(([bpm, part]): HrBin => [bpm, durationSec * part, durationSec * part * speed])
         analysis.peakHr = hard ? heart.max : activity.maxHr ?? avgHr + 15
     }
     if (effort && speed) {
         for (const window of bestWindows.filter(t => t < durationSec)) {
             analysis.best[window] = hard ? criticalSpeed * (.93 + .07 * done) + anaerobicM / window : speed * 1.02
-            if (analysis.hr.length) analysis.bestHr[window] = at(hard ? .85 : .7)
+            if (analysis.hr.length && at) analysis.bestHr[window] = at(hard ? .85 : .7)
         }
         if (!hard && avgHr !== undefined && durationSec >= 1200) {
             analysis.efficiency = speed * 60 / avgHr
@@ -200,19 +208,23 @@ function row(activity: NormalizedActivity, today: string): Row {
 
 /** The weeks before the dashboard's four, repeating its schedule with less volume the further back. */
 function history(today: string, athleteId: string): NormalizedActivity[] {
-    const { hardDay, heart } = fitness[athleteId]
+    const { hardDay, heart } = forAthlete(fitness, athleteId)
     const random = seeded(athletes.findIndex(athlete => athlete.id === athleteId) + 211)
-    const source = athletes.find(athlete => athlete.id === athleteId)!.source
+    const athlete = athletes.find(item => item.id === athleteId)
+    if (!athlete) throw Error('Unknown athlete ' + athleteId)
+    const { source } = athlete
     const plans = [0, 1, 2, 3].map(schedule)
     const records: NormalizedActivity[] = []
     const end = monday(shift(today, -27))
     for (let day = monday(shift(today, 1 - historyDays)), age = 0; day < end; day = shift(day, 1), age++) {
         const done = progressed(today, day)
-        const sessions = plans[Math.floor(age / 7) % 4][athleteId][weekdayOf(day)]
+        const plan = plans[Math.floor(age / 7) % 4]
+        if (!plan) continue
+        const sessions = forAthlete(plan, athleteId)[weekdayOf(day)] ?? []
         for (const [index, [sport, plannedM]] of sessions.entries()) {
             const distanceM = sport === 'strength' || !plannedM ? undefined
                 : Math.round(plannedM * (.75 + .25 * done)) + random(401) - 200
-            const pace = sport === 'road_run' ? roadPace[athleteId] : sport === 'strength' ? 0 : paceSecPerKm[sport]
+            const pace = sport === 'road_run' ? forAthlete(roadPace, athleteId) : sport === 'strength' ? 0 : paceSecPerKm[sport]
             const hard = weekdayOf(day) === hardDay
             const share = (hard ? .74 : .68) + .03 * (1 - done)
             records.push({
@@ -230,7 +242,7 @@ function history(today: string, athleteId: string): NormalizedActivity[] {
 }
 
 function healthDays(today: string, athleteId: string) {
-    const { heart } = fitness[athleteId]
+    const { heart } = forAthlete(fitness, athleteId)
     if (!heart) return []
     const random = seeded(athletes.findIndex(athlete => athlete.id === athleteId) + 353)
     return Array.from({ length: historyDays }, (_, index) => {
@@ -325,23 +337,32 @@ export function mockRoute(activityId: string): RoutePoint[][] | undefined {
     // An athlete repeats a route on runs of about the same length.
     const random = seeded(athletes.findIndex(athlete => athlete.id === athleteId) * 100 + Math.round(distanceM / 4_000) + 17)
     const waves = [2, 3, 5, 9, 14].map(turns => ({ turns, size: (.12 + random(100) / 500) / Math.sqrt(turns), at: random(628) / 100 }))
-    const loop = Array.from({ length: loopPoints + 1 }, (_, i) => {
+    const shape = Array.from({ length: loopPoints + 1 }, (_, i) => {
         const angle = i / loopPoints * 2 * Math.PI
         const reach = waves.reduce((sum, { turns, size, at }) => sum + size * Math.sin(turns * angle + at), 1)
-        return { x: 1.3 * reach * Math.cos(angle), y: reach * Math.sin(angle), along: 0 }
+        return { x: 1.3 * reach * Math.cos(angle), y: reach * Math.sin(angle) }
     })
-    for (let i = 1; i <= loopPoints; i++)
-        loop[i].along = loop[i - 1].along + Math.hypot(loop[i].x - loop[i - 1].x, loop[i].y - loop[i - 1].y)
+    let along = 0
+    const loop = shape.map((point, i) => {
+        const before = shape[i - 1]
+        if (before) along += Math.hypot(point.x - before.x, point.y - before.y)
+        return { ...point, along }
+    })
     const samples = positions(mockStreams(activityId), 'distance')
-    const scale = samples.at(-1)!.x / loop.at(-1)!.along
+    const finish = samples.at(-1), length = loop.at(-1)
+    if (!finish || !length) return undefined
+    const scale = finish.x / length.along
     let next = 1
-    const points = samples.map(({ sample, x }) => {
-        while (next < loopPoints && loop[next].along * scale < x) next++
+    const points = samples.flatMap(({ sample, x }) => {
+        while (next < loopPoints && (loop[next]?.along ?? Infinity) * scale < x) next++
         const [a, b] = [loop[next - 1], loop[next]]
+        if (!a || !b) return []
         const share = Math.min(1, (x / scale - a.along) / (b.along - a.along))
-        return { east: (a.x + (b.x - a.x) * share) * scale, north: (a.y + (b.y - a.y) * share) * scale, t: sample.elapsedSec }
+        return [{ east: (a.x + (b.x - a.x) * share) * scale, north: (a.y + (b.y - a.y) * share) * scale, t: sample.elapsedSec }]
     })
-    const ends = [points[0], points.at(-1)!]
+    const [start, end] = [points[0], points.at(-1)]
+    if (!start || !end) return undefined
+    const ends = [start, end]
     const [lat, lng] = [40.6, -74.4]
     return [points
         .filter(({ east, north }) => ends.every(end => Math.hypot(east - end.east, north - end.north) > hiddenM))
@@ -355,10 +376,11 @@ export function mockRoute(activityId: string): RoutePoint[][] | undefined {
 /** Runs of about the same length mostly share a sample route, so they stand in for the search. */
 export function mockSimilar(activityId: string): string[] {
     const own = recorded.get(activityId)
-    if (!own?.distanceM) return []
+    const distanceM = own?.distanceM
+    if (!own || !distanceM) return []
     return [...recorded.values()]
         .filter(other => other.id !== own.id && other.athleteId === own.athleteId && other.sport === own.sport
-            && Math.abs(other.distanceM! - own.distanceM!) <= .1 * own.distanceM!)
+            && other.distanceM !== undefined && Math.abs(other.distanceM - distanceM) <= .1 * distanceM)
         .sort((a, b) => Date.parse(b.startTimeUtc) - Date.parse(a.startTimeUtc))
         .map(other => other.id)
 }

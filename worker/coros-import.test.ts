@@ -6,6 +6,7 @@ import {database,bucket,metadata,allow} from './fixture'
 import {seal} from './oauth'
 import {parseFile} from './files'
 import {readObject,save} from './store'
+import { must } from '../src/testing'
 
 const DB=await database(),STREAMS=await bucket(),owner='mia',id='coros-link'
 const env:Bindings={...metadata,DB,STREAMS:STREAMS as unknown as Bindings['STREAMS'],AUTH_LIMIT:allow,INGEST_LIMIT:allow,ACCESS_AUD:'test',ACCESS_ISSUER:'https://example.org',
@@ -86,7 +87,7 @@ function serve(){
         if(method==='notifications/initialized')return new Response(null,{status:202})
         if(method==='initialize')return Response.json({jsonrpc:'2.0',id,result:{protocolVersion:'2025-06-18'}})
         calls.push({name:params.name,args:params.arguments})
-        const result=tools[params.name](params.arguments)
+        const result=must(tools[params.name])(params.arguments)
         return result instanceof Response?result:Response.json({jsonrpc:'2.0',id,result})
     })
 }
@@ -146,11 +147,11 @@ it('narrows a full text page and resumes the later dates',async()=>{
 })
 
 it.each([
-    ['count',report([entry(1,ids[0])],2)],
-    ['count',report([entry(1,ids[0]),entry(3,ids[1])])],
-    ['ids',report([entry(1,ids[0]),entry(2,'x')])],
-    ['ids',report([entry(1,ids[0]),entry(2,ids[1],100,'   LabelId: 7 | SportType: 100\n')])],
-    ['heading','Sport Records — private\n'+entry(1,ids[0])],
+    ['count',report([entry(1,must(ids[0]))],2)],
+    ['count',report([entry(1,must(ids[0])),entry(3,must(ids[1]))])],
+    ['ids',report([entry(1,must(ids[0])),entry(2,'x')])],
+    ['ids',report([entry(1,must(ids[0])),entry(2,must(ids[1]),100,'   LabelId: 7 | SportType: 100\n')])],
+    ['heading','Sport Records — private\n'+entry(1,must(ids[0]))],
 ])('fails closed when the list has a bad %s',async(word,value)=>{
     provide(quoted(value))
     await sync()
@@ -338,7 +339,7 @@ it('downloads new workouts before queued history, then fewest tries and newest f
     const month=30*24*hour
     await enqueue([{upstream:'11',since:now-2*month},{upstream:'12',since:now-month},
         {upstream:'13',since:now-month,tries:1},{upstream:'14',since:now-month}])
-    provide(split(runs(ids[0])))
+    provide(split(runs(must(ids[0]))))
     await sync()
     expect(downloads().map(x=>x.labelId)).toEqual([ids[0],'12','14','11'])
 })
@@ -351,8 +352,8 @@ it('stops history at 40 requests a day while new workouts and their retries stil
     expect(downloads().map(x=>x.labelId)).toEqual(['11'])
     expect(await queue()).toEqual([expect.objectContaining({id:'12',tries:0,why:'fit_budget'})])
 
-    await enqueue([{upstream:ids[1],history:0,tries:1}])
-    provide(split(runs(ids[0])))
+    await enqueue([{upstream:must(ids[1]),history:0,tries:1}])
+    provide(split(runs(must(ids[0]))))
     await sync()
     expect(downloads().map(x=>x.labelId)).toEqual([ids[0],ids[1]])
     expect(await queue()).toEqual([expect.objectContaining({id:'12',tries:0,why:'fit_budget'})])
@@ -370,7 +371,7 @@ it('walks back through empty windows to the target, then stops',async()=>{
     expect(windows).toHaveLength(36)
     expect(windows[0]).toEqual(['20991025','20991123'])
     const days=(value:string)=>Date.parse(value.replace(/(\d{4})(\d\d)/,'$1-$2-'))/(24*hour)
-    for(let i=1;i<windows.length;i++)expect(days(windows[i][1])).toBe(days(windows[i-1][0])-1)
+    for(let i=1;i<windows.length;i++)expect(days(must(must(windows[i])[1]))).toBe(days(must(must(windows[i-1])[0]))-1)
     expect(windows.at(-1)![0]).toBe('20961223')
     expect(await past()).toEqual({target:'2096-12-23',reached:'2096-12-23',done:1})
     expect(await link()).toMatchObject({state:'empty',cursor:''})
@@ -400,7 +401,7 @@ it('keeps a history entry older than 35 days and drops it after six tries',async
 })
 
 it('queues only unknown workouts from a history window, without calling the check incomplete',async()=>{
-    provide(split(runs(ids[0]),()=>runs(ids[0],ids[1])))
+    provide(split(runs(must(ids[0])),()=>runs(must(ids[0]),must(ids[1]))))
     await sync()
     expect(await queue()).toEqual([{id:ids[1],sport:100,since:Date.parse('2099-11-23'),tries:0,due:0,why:null,history:1}])
     expect(await link()).toMatchObject({state:'current',checked:now})
@@ -445,7 +446,7 @@ it('keeps new workouts when COROS rate limits a history listing',async()=>{
 it('keeps one workout when COROS sends a recording that was already uploaded',async()=>{
     const bytes=recording(),upload=await parseFile(bytes,'export.fit','Asia/Tokyo')
     expect(await save(env,owner,'fit_upload',upload)).toMatchObject([{status:'created'}])
-    provide(runs(ids[0]),()=>file(bytes))
+    provide(runs(must(ids[0])),()=>file(bytes))
     await sync()
     expect(downloads()).toHaveLength(1)
     expect(await saved()).toMatchObject([{source:'fit_upload',tzOffsetMinutes:-300}])

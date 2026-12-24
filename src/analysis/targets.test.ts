@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { TargetSchema, type Target } from '../data'
 import { shift } from '../metrics'
 import { amountText, standing, targetTitle, type Run } from './targets'
+import { must } from '../testing'
 
 const mile = 1609.344
 let made = 0
@@ -14,7 +15,7 @@ describe('milestones', () => {
 
     test('are reached by the run that crosses the amount', () => {
         const runs = [run('2031-01-01'), run('2031-02-01'), run('2031-03-01'), run('2031-04-01')]
-        expect(standing(goal, runs, today)).toEqual({current: 40_000, win: {day: '2031-03-01', value: null, run: runs[2].id}})
+        expect(standing(goal, runs, today)).toEqual({current: 40_000, win: {day: '2031-03-01', value: null, run: must(runs[2]).id}})
     })
 
     test('count only from the first day to the last', () => {
@@ -35,7 +36,7 @@ describe('milestones', () => {
     test('add miles without losing the last one to rounding', () => {
         const runs = Array.from({length: 1000}, () => run('2031-01-01', {distanceM: mile}))
         const goal = target({kind: 'milestone', measure: 'distance', amount: 1000 * mile})
-        expect(standing(goal, runs, today).win?.run).toBe(runs[999].id)
+        expect(standing(goal, runs, today).win?.run).toBe(must(runs[999]).id)
         expect(standing(goal, runs.slice(1), today).win).toBeNull()
     })
 })
@@ -46,7 +47,7 @@ describe('speed', () => {
 
     test('is reached by the first run at or under the time, and keeps the best', () => {
         const runs = [timed('2031-01-01', 360.1), timed('2031-01-02', 360), timed('2031-01-03', 351.2), run('2031-01-04')]
-        expect(standing(goal, runs, today)).toEqual({current: 351.2, win: {day: '2031-01-02', value: 360, run: runs[1].id}})
+        expect(standing(goal, runs, today)).toEqual({current: 351.2, win: {day: '2031-01-02', value: 360, run: must(runs[1]).id}})
     })
 
     test('never comes from a treadmill, and is blank without a time', () => {
@@ -58,7 +59,7 @@ test('one big run needs a single run to reach the amount', () => {
     const goal = target({kind: 'single', measure: 'distance', amount: 21_097.5})
     const runs = [run('2031-01-01', {distanceM: 20_900}), run('2031-01-02', {distanceM: 21_100})]
     expect(standing(goal, runs.slice(0, 1), today)).toEqual({current: 20_900, win: null})
-    expect(standing(goal, runs, today)).toEqual({current: 21_100, win: {day: '2031-01-02', value: 21_100, run: runs[1].id}})
+    expect(standing(goal, runs, today)).toEqual({current: 21_100, win: {day: '2031-01-02', value: 21_100, run: must(runs[1]).id}})
 })
 
 describe('habits', () => {
@@ -71,7 +72,7 @@ describe('habits', () => {
     test('are reached on the day the last week meets its amount', () => {
         const runs = [...met(0), ...met(1), ...met(2)]
         expect(standing(goal, runs, week(2, 3))).toEqual({current: 3, week: 20_000, bestStreak: 3,
-            win: {day: week(2, 3), value: null, run: runs[5].id}})
+            win: {day: week(2, 3), value: null, run: must(runs[5]).id}})
     })
 
     test('start with the first full week', () => {

@@ -7,6 +7,7 @@
  */
 import type { RoutePoint, StreamSample } from '../data'
 import { firstFrom, type TracePoint } from './align'
+import { pairs } from '../pairs'
 
 export interface Frame {
     /** The middle of the route, in world coordinates. */
@@ -51,15 +52,16 @@ function median(values: number[]) {
 /** Undefined when there is no line to draw. */
 export function layRoute(segments: RoutePoint[][] | undefined): Track | undefined {
     const points = segments?.flat() ?? []
-    if (points.length < 2) return undefined
+    const start = points[0]
+    if (!segments || !start || points.length < 2) return undefined
     const timed = points.every(point => point.t !== undefined)
-    const usual = timed ? median(segments!.flatMap(part => part.slice(1).map((point, i) => point.t! - part[i].t!))) : 0
+    const usual = timed ? median(segments.flatMap(part => pairs(part).flatMap(([a, b]) => a.t === undefined || b.t === undefined ? [] : [b.t - a.t]))) : 0
     const longest = Math.max(gapSec, 4 * usual)
 
-    const groundM = equatorM * Math.cos(points[0].lat * Math.PI / 180)
+    const groundM = equatorM * Math.cos(start.lat * Math.PI / 180)
     const parts: Place[][] = []
     let previous: Place | undefined
-    for (const segment of segments!) {
+    for (const segment of segments) {
         let part: Place[] = []
         for (const { lat, lng, t = NaN } of segment) {
             const world = mercator(lat, lng)
@@ -100,10 +102,12 @@ export function layRoute(segments: RoutePoint[][] | undefined): Track | undefine
 /** Where the athlete was at `t`. Undefined in a gap and in the hidden parts. */
 export function pointAt(track: Track, t: number): Place | undefined {
     if (!track.timed) return undefined
-    const part = track.parts[firstFrom(track.parts, t, part => part.at(-1)!.t)]
-    if (!part || t < part[0].t) return undefined
+    const part = track.parts[firstFrom(track.parts, t, part => part.at(-1)?.t ?? -Infinity)]
+    const first = part?.[0]
+    if (!part || !first || t < first.t) return undefined
     const next = Math.max(1, firstFrom(part, t, point => point.t))
     const [a, b] = [part[next - 1], part[next]]
+    if (!a || !b) return undefined
     const share = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0
     return { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share, t }
 }
@@ -118,8 +122,7 @@ export function nearestOn(track: Track, x: number, y: number, reach: number, nea
     const apart = reach / 4
     let closest = reach
     const passes: { t: number, away: number }[] = []
-    for (const part of track.parts) for (let i = 1; i < part.length; i++) {
-        const a = part[i - 1], b = part[i]
+    for (const part of track.parts) for (const [a, b] of pairs(part)) {
         const dx = b.x - a.x, dy = b.y - a.y
         const length = dx * dx + dy * dy
         const share = length ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) : 0
@@ -143,19 +146,21 @@ const stoppedMps = 0.5
 
 /** Averages around a time. Undefined where nothing was recorded. */
 export function smoothed(streams: StreamSample[], maxSpeedMps: number): (t: number) => TracePoint | undefined {
-    const running = [{ speed: 0, speeds: 0, hr: 0, hrs: 0, altitude: 0, altitudes: 0 }]
+    let latest = { speed: 0, speeds: 0, hr: 0, hrs: 0, altitude: 0, altitudes: 0 }
+    const running = [latest]
     for (const { speedMps, hr, altitudeM } of streams) {
-        const sum = { ...running.at(-1)! }
+        const sum = { ...latest }
         if (speedMps !== undefined && speedMps >= stoppedMps && speedMps <= maxSpeedMps) { sum.speed += speedMps; sum.speeds++ }
         if (hr !== undefined) { sum.hr += hr; sum.hrs++ }
         if (altitudeM !== undefined) { sum.altitude += altitudeM; sum.altitudes++ }
         running.push(sum)
+        latest = sum
     }
     const index = (t: number) => firstFrom(streams, t, sample => sample.elapsedSec)
     return t => {
         const from = running[index(t - smoothSec)]
         const to = running[index(t + smoothSec + 0.001)]
-        if (from === to) return undefined
+        if (!from || !to || from === to) return undefined
         const mean = (total: number, count: number) => count ? total / count : null
         const speed = mean(to.speed - from.speed, to.speeds - from.speeds)
         return {
@@ -173,11 +178,14 @@ export function ramp(values: number[], { span, inverted = false }: { span: numbe
     if (!values.length) return null
     const sorted = [...values].sort((a, b) => a - b)
     const at = (share: number) => sorted[Math.round((sorted.length - 1) * share)]
-    let [low, high] = [at(0.05), at(0.95)]
+    const [first, last] = [at(0.05), at(0.95)]
+    if (first === undefined || last === undefined) return null
+    let [low, high] = [first, last]
     // Small wobbles share the step in the middle.
     if (high - low < span) [low, high] = [(low + high - span) / 2, (low + high + span) / 2]
+    const ends: [number, number] = inverted ? [high, low] : [low, high]
     return {
-        ends: inverted ? [high, low] : [low, high],
+        ends,
         step(value: number) {
             const share = (value - low) / (high - low)
             return Math.max(0, Math.min(steps - 1, Math.floor((inverted ? 1 - share : share) * steps)))
@@ -190,8 +198,7 @@ export function strokes(track: Track, stepAt: (t: number) => number | null = () 
     const found = new Map<number | null, string[]>()
     for (const part of track.parts) {
         let current: number | null | undefined
-        for (let i = 1; i < part.length; i++) {
-            const a = part[i - 1], b = part[i]
+        for (const [a, b] of pairs(part)) {
             const step = stepAt((a.t + b.t) / 2)
             let path = found.get(step)
             if (!path) found.set(step, path = [])

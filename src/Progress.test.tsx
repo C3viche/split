@@ -10,6 +10,7 @@ import { shift } from './metrics'
 import { Progress } from './Progress'
 import { fillRows, ProgressCards, standardCards, type Peer } from './progressCards'
 import type { Range } from './trends'
+import { must } from './testing'
 
 // Fictional athlete and synthetic workouts. A Sunday, so the last week is complete.
 const today = '2026-12-20'
@@ -164,7 +165,7 @@ describe('cards', () => {
         const note = 'class="max-note"'
         const html = render(full())
         expect(html).toContain(note)
-        const text = html.split(note)[1].split('</p>')[0]
+        const text = must(html.split(note)[1]).split('</p>')[0]
         expect(text).toContain('188 bpm')
         expect(text).toMatch(/wrong if you have not run hard/)
         expect(text).toContain('href="#settings/goals/max-hr"')
@@ -327,7 +328,7 @@ describe('group', () => {
     })
 
     it('keeps the order it was given rather than sorting by speed or change', () => {
-        const html = section([members[0], members[2], members[1]])
+        const html = section([must(members[0]), must(members[2]), must(members[1])])
         expect(html.indexOf('Zoe Grant')).toBeLessThan(html.indexOf('Eli Brooks'))
     })
 
@@ -342,7 +343,7 @@ describe('group', () => {
         const friendly = friend()
         const weeks = friendly.weeks.map((week, i) => i < friendly.weeks.length - 3 ? week
             : {...week, threshold: null, vo2max: null, vo2Source: null, predictionSec: null})
-        const eliRow = row(section([members[0], {person: eli, state: {...friendly, weeks}}]), 'Eli Brooks')
+        const eliRow = row(section([must(members[0]), {person: eli, state: {...friendly, weeks}}]), 'Eli Brooks')
         expect(eliRow.match(/No hard run in the last 90 days/g)).toHaveLength(3)
         expect(eliRow).not.toMatch(/slower|lower/)
     })
@@ -362,7 +363,7 @@ describe('group', () => {
 
     it('stops at three chosen peers and says why', () => {
         const four = ['a', 'b', 'c', 'd'].map((id, i) => ({person: {id, name: 'Peer ' + id, colorIndex: i}, state: build()}))
-        const html = section([members[0], ...four], ['a', 'b', 'c'])
+        const html = section([must(members[0]), ...four], ['a', 'b', 'c'])
         const chips = html.match(/<button[^>]*aria-pressed[^>]*>.*?<\/button>/g)!
         expect(chips.filter(chip => chip.includes('aria-disabled="true"'))).toHaveLength(1)
         expect(chips[3]).toContain('aria-disabled="true"')
@@ -371,7 +372,7 @@ describe('group', () => {
     })
 
     it('shows who is still loading, and keeps a failure to its own line', () => {
-        const html = section([members[0], {person: eli, state: 'loading'}, {person: zoe, state: 'failed'}])
+        const html = section([must(members[0]), {person: eli, state: 'loading'}, {person: zoe, state: 'failed'}])
         expect(row(html, 'Eli Brooks')).toContain('Loading')
         expect(row(html, 'Zoe Grant')).toBeUndefined()
         expect(html).toContain('Couldn’t load Zoe’s trends.')
@@ -384,7 +385,7 @@ describe('group', () => {
     })
 
     it('says one quiet line when there is no one to compare with', () => {
-        const html = section([members[0]])
+        const html = section([must(members[0])])
         expect(html).toContain('Group members who share their workouts will appear here.')
         expect(html).not.toContain('<table')
         expect(html).not.toContain('<button')
@@ -500,8 +501,8 @@ describe('what a member does not share', () => {
         expect(row.match(/Not shared/g)).toHaveLength(4)
         expect(row).not.toContain('max heart rate')
         const html = renderToStaticMarkup(<ProgressCards progress={full()} unit="km" own name="Eli Brooks" range="6M"
-            blocksOn toggleBlocks={() => {}} peers={[{person: members[1].person, progress: seen(), slot: 0}]}/>)
-        const split = html.split('class="split-compare"')[1].split('</table>')[0]
+            blocksOn toggleBlocks={() => {}} peers={[{person: must(members[1]).person, progress: seen(), slot: 0}]}/>)
+        const split = must(html.split('class="split-compare"')[1]).split('</table>')[0]
         expect(split).toContain('Not shared')
     })
 
@@ -534,7 +535,7 @@ it('splits each week into easy, moderate and hard from its six zones', () => {
     const weeks = full().weeks.filter(week => week.zones)
     expect(weeks.length).toBeGreaterThan(30)
     for (const {zones, split} of weeks)
-        expect(split).toEqual([zones![0] + zones![1], zones![2] + zones![3], zones![4] + zones![5]])
+        expect(split).toEqual([must(zones![0]) + must(zones![1]), must(zones![2]) + must(zones![3]), must(zones![4]) + must(zones![5])])
 })
 
 describe('how each number is made', () => {
@@ -543,7 +544,7 @@ describe('how each number is made', () => {
     it('is linked from every card, full or blank, and from the change summary', () => {
         for (const progress of [full(), build(), build({rows, goal})]) for (const own of [true, false])
             for (const title of titles) expect(card(render(progress, {own}), title), title).toContain(link)
-        const markers = render(full()).split('class="markers"')[1].split('</section>')[0]
+        const markers = must(render(full()).split('class="markers"')[1]).split('</section>')[0]
         expect(markers).toContain(link)
         const group = renderToStaticMarkup(<GroupSection members={[{person: mia, state: full()}, {person: eli, state: friend()}]}
             unit="km" slots={[null, null, null]} toggle={() => {}} retry={() => {}}/>)
@@ -567,7 +568,7 @@ describe('how each number is made', () => {
         const own = subjectOf(full(), true)
         expect(own).toMatchObject({own: true, maxHr: 188, formulas: null})
         const rests = health.map(day => day.restingHr).sort((a, b) => a - b)
-        expect(own.restingHr).toBeCloseTo((rests[99] + rests[100]) / 2, 5)
+        expect(own.restingHr).toBeCloseTo((must(rests[99]) + must(rests[100])) / 2, 5)
         expect(own.hardHr).toBe(full().weeks.at(-1)!.thresholdHrLow)
 
         expect(subjectOf(seen(), false)).toEqual(nobody)

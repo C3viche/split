@@ -4,6 +4,7 @@ import { verifyAccess } from './access'
 
 import { createApp } from './app'
 import { database, metadata, allow } from './fixture'
+import { must } from '../src/testing'
 
 const DB = await database()
 const {privateKey,publicKey} = await generateKeyPair('RS256')
@@ -19,7 +20,7 @@ it('accepts signed Access user identity',async()=>{
 it('rejects invalid signatures, time, audience, issuer and missing identity',async()=>{
     const jwt=await token()
     const parts=jwt.split('.')
-    parts[2]=(parts[2][0]==='a'?'b':'a')+parts[2].slice(1)
+    parts[2]=(must(parts[2])[0]==='a'?'b':'a')+must(parts[2]).slice(1)
     await expect(verify(parts.join('.'))).rejects.toThrow()
     for(const claims of [{exp:0},{exp:undefined},{aud:'wrong'},{iss:'https://other.cloudflareaccess.com'},
         {email:undefined},{sub:undefined},{nbf:Date.now()}])
@@ -42,7 +43,7 @@ it('passes only signed, D1-mapped emails through the production request path',as
         const result = await login.json()
         expect(result).toMatchObject({data:{viewerId:'mia',athletes:[{id:'mia'}]}})
         expect(fetchKeys).toHaveBeenCalledTimes(1)
-        expect(String(fetchKeys.mock.calls[0][0])).toBe(issuer+'/cdn-cgi/access/certs')
+        expect(String(must(fetchKeys.mock.calls[0])[0])).toBe(issuer+'/cdn-cgi/access/certs')
     } finally {
         fetchKeys.mockRestore()
     }

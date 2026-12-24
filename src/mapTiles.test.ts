@@ -1,5 +1,6 @@
 import { gzipSync } from 'fflate'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { must } from './testing'
 
 const request = vi.fn<typeof fetch>()
 let tiles: typeof import('./mapTiles')
@@ -17,7 +18,7 @@ it('asks this site for a tile once, round the world, and learns how close the ma
     request.mockResolvedValue(full())
     expect(tiles.closestZoom()).toBe(13)
     expect(await tiles.loadTile(id, signal)).toMatchObject({ names: [] })
-    expect(request.mock.calls[0][0]).toBe('/api/map/13/1/7')
+    expect(must(request.mock.calls[0])[0]).toBe('/api/map/13/1/7')
     expect(tiles.closestZoom()).toBe(12)
     await tiles.loadTile({ ...id, x: 1 }, signal)
     expect(request).toHaveBeenCalledOnce()

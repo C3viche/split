@@ -2,13 +2,14 @@ import {it,expect} from 'vitest'
 import {createApp} from './app'
 import {database,bucket,metadata,allow} from './fixture'
 import {save,sweep} from './store'
+import { firsts } from '../src/testing'
 const DB=await database(),STREAMS=await bucket()
 const env={DB,STREAMS,...metadata,AUTH_LIMIT:allow}
 const app=createApp(metadata,async()=>'eli@example.org')
 const get=(path:string)=>app.request('https://example.org/api/'+path,{},env)
 it('overlapping groups cannot fetch hidden detail',async()=>{
-    const [r]=await save(env,'mia','garmin',[{upstream:'1',startTimeUtc:new Date().toISOString(),tzOffsetMinutes:0,
-        sport:'strength',durationSec:200,streams:[{elapsedSec:0,hr:100}]}])
+    const [r]=firsts(await save(env,'mia','garmin',[{upstream:'1',startTimeUtc:new Date().toISOString(),tzOffsetMinutes:0,
+        sport:'strength',durationSec:200,streams:[{elapsedSec:0,hr:100}]}]), 1)
     const detail='activities/'+r.id
     expect(await (await get('dashboard')).json()).toMatchObject({demo:false,data:{activities:[]}})
     expect((await get(detail)).status).toBe(404)

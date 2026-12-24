@@ -35,7 +35,7 @@ export function formChange(streams: StreamSample[], profile: SportProfile): Form
     if (total < profile.formMinSec) return undefined
 
     const cadences = moving.flatMap(item => item.sample.cadence || []).sort((a, b) => a - b)
-    const perStep = cadences[Math.floor(cadences.length / 2)] < singleLegBelow ? 2 : 1
+    const perStep = (cadences[Math.floor(cadences.length / 2)] ?? Infinity) < singleLegBelow ? 2 : 1
 
     function quarter(from: number): Quarter {
         const to = from + total / 4

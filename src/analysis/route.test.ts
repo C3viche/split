@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { routeCells, sameRoute } from './route'
+import { must } from '../testing'
 
 // The south edge of a row of grid cells near 40° north, so streets can be laid right along it.
 const south = Math.ceil(40 * 111_320 / 150) * 150 / 111_320
@@ -11,7 +12,7 @@ const point = ([east, north]: Corner) => ({
 /** Points every `every` meters along straight legs between the corners, `driftM` north of them. */
 function path(corners: Corner[], {every = 5, driftM = 0} = {}) {
     return corners.slice(1).flatMap(([east, north], i) => {
-        const [fromEast, fromNorth] = corners[i]
+        const [fromEast, fromNorth] = must(corners[i])
         const steps = Math.ceil(Math.hypot(east - fromEast, north - fromNorth) / every)
         return Array.from({length: steps + 1}, (_, step) => point([
             fromEast + (east - fromEast) * step / steps, fromNorth + (north - fromNorth) * step / steps + driftM,

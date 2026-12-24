@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { StreamSample } from '../data'
 import { fit, layRoute, mercator, nearestOn, panBy, pointAt, ramp, smoothed, strokes, toLocal, unitsAcross, zoomBy,
     type Track } from './routeView'
+import { must } from '../testing'
 
 /** A line heading east from `lng`, a point every `step` degrees and second. */
 const east = (lat: number, lng: number, count: number, step = 0.0001, from = 0, seconds = 1) =>
     Array.from({ length: count }, (_, i) => ({ lat, lng: lng + i * step, t: from + i * seconds }))
 const bare = (part: { lat: number, lng: number }[]) => part.map(({ lat, lng }) => ({ lat, lng }))
-const box = (track: Track) => {
+const box = (track: Track): [number, number] => {
     const points = track.parts.flat()
     const span = (key: 'x' | 'y') => Math.max(...points.map(p => p[key])) - Math.min(...points.map(p => p[key]))
     return [span('x'), span('y')]
@@ -34,7 +35,8 @@ describe('projection', () => {
     })
 
     it('puts north up and the middle of the route at the origin', () => {
-        const [a, b] = layRoute([[{ lat: 10, lng: 20 }, { lat: 10.001, lng: 20.001 }]])!.parts[0]
+        const part = must(must(layRoute([[{ lat: 10, lng: 20 }, { lat: 10.001, lng: 20.001 }]])).parts[0])
+        const [a, b] = [must(part[0]), must(part[1])]
         expect(b.y).toBeLessThan(a.y)
         expect(b.x).toBeGreaterThan(a.x)
         expect([a.x + b.x, a.y + b.y].every(sum => Math.abs(sum) < 1e-6)).toBe(true)
@@ -86,12 +88,12 @@ describe('laying out a route', () => {
 
 describe('finding a place', () => {
     const track = layRoute([[...east(0, 0, 11), ...east(0, 0.002, 11, 0.0001, 100)]])!
-    const [first, second] = track.parts
+    const [first, second] = [must(track.parts[0]), must(track.parts[1])]
 
     it('gives the place at a time, between points too, and none in a gap or a hidden part', () => {
-        expect(pointAt(track, 3)).toMatchObject({ x: first[3].x })
-        expect(pointAt(track, 3.5)!.x).toBeCloseTo((first[3].x + first[4].x) / 2, 6)
-        expect(pointAt(track, 105)).toMatchObject({ x: second[5].x })
+        expect(pointAt(track, 3)).toMatchObject({ x: must(first[3]).x })
+        expect(pointAt(track, 3.5)!.x).toBeCloseTo((must(first[3]).x + must(first[4]).x) / 2, 6)
+        expect(pointAt(track, 105)).toMatchObject({ x: must(second[5]).x })
         for (const t of [-1, 10.5, 60, 99, 111]) expect(pointAt(track, t), String(t)).toBeUndefined()
         expect(pointAt(layRoute([bare(east(0, 0, 5))])!, 2)).toBeUndefined()
     })

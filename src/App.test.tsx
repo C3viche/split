@@ -4,6 +4,7 @@ import { Dashboard, demoLoaders } from './App'
 import type { Category, DashboardData } from './data'
 import type { Layout } from './layout'
 import { MockAdapter } from './mock'
+import { must } from './testing'
 
 it('labels mock views and omits the badge when demo mode is off', async () => {
     const today = '2026-12-21'
@@ -70,7 +71,7 @@ async function withEli(hidden: Category[], change: (data: DashboardData) => void
     const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo={false}
         preferences={{unit: 'km', theme: 'system'}}/>)
     const row = html.split('<tr').find(part => part.includes('Eli Brooks') && part.includes('data-title="Run distance"'))!
-    const cell = (title: string) => new RegExp(`data-title="${title}">(.*?)</td>`).exec(row)![1].replace(/<[^>]+>/g, ' ').trim()
+    const cell = (title: string) => must(new RegExp(`data-title="${title}">(.*?)</td>`).exec(row)![1]).replace(/<[^>]+>/g, ' ').trim()
     const race = html.split('class="race"').find(part => part.includes('Eli Brooks'))!.split('</section>')[0]
     return {html, row, cell, race}
 }
@@ -101,10 +102,10 @@ it('shows totals without workouts, and does not call them a summary', async () =
     expect(row).toContain('class="trend"')
     expect(html).not.toContain('Not charted')
     // Offered in the chart, not in the list of workouts.
-    const chart = html.split('aria-label="Visible athletes"')[1].split('</div>')[0]
+    const chart = must(html.split('aria-label="Visible athletes"')[1]).split('</div>')[0]
     expect(chart).toContain('Eli')
     expect(html).toMatch(/aria-valuetext="[^"]*Eli Brooks 12\.3 km running · 1:00:00 12\.3 km/)
-    expect(html.split('aria-label="Training comparison"')[1].split('</section>')[1]).not.toMatch(/<option[^>]*>Eli/)
+    expect(must(html.split('aria-label="Training comparison"')[1]).split('</section>')[1]).not.toMatch(/<option[^>]*>Eli/)
 })
 
 it('leaves every total blank when neither is shared', async () => {
@@ -121,7 +122,7 @@ it('says a hidden goal is not shared rather than that there is no race', async (
 
 it('keeps the cards in one order, each with a title', async () => {
     const {html} = await withEli([])
-    const titles = [...html.matchAll(/<h2[^>]*>([^<]+)/g)].map(match => match[1].trim())
+    const titles = [...html.matchAll(/<h2[^>]*>([^<]+)/g)].map(match => must(match[1]).trim())
     expect(titles).toEqual(['Training', 'Goals', 'Group goals', 'Mileage history', 'Fitness, fatigue and form', 'Recent activities', 'This week'])
     expect(html).toContain('>Last 28 days<')
 })

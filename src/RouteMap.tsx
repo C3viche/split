@@ -107,7 +107,7 @@ export function RouteMap({ track, streams, quantities, maxSpeedMps, time, readou
         const element = map.current!
         function measure() {
             const inner = getComputedStyle(drawing.current!)
-            const [left, top, across, down] = [inner.left, inner.top, inner.width, inner.height].map(parseFloat)
+            const [left, top, across, down] = [parseFloat(inner.left), parseFloat(inner.top), parseFloat(inner.width), parseFloat(inner.height)]
             if (across > 0 && down > 0) setCard({ width: element.clientWidth, height: element.clientHeight,
                 x: left + across / 2, y: top + down / 2, scale: Math.min(across / width, down / height),
                 covers: [...element.parentElement!.querySelectorAll<HTMLElement>(':scope > .glass')].map(({ offsetLeft: left, offsetTop: top,
@@ -158,11 +158,12 @@ export function RouteMap({ track, streams, quantities, maxSpeedMps, time, readou
     function move(event: PointerEvent<HTMLDivElement>) {
         const held = pointers.current.get(event.pointerId)
         const now = { x: event.clientX, y: event.clientY }
-        if (held && pointers.current.size > 1) {
+        const other = held && pointers.current.size > 1 ? [...pointers.current].find(([id]) => id !== event.pointerId)?.[1] : undefined
+        if (held && other) {
             // Two fingers hold on to the route: it follows their middle, and grows as they part.
-            const other = [...pointers.current].find(([id]) => id !== event.pointerId)![1]
             const spread = (place: { x: number, y: number }) => Math.max(10, Math.hypot(place.x - other.x, place.y - other.y))
-            const [before, after] = [held, now].map(place => offset((place.x + other.x) / 2, (place.y + other.y) / 2))
+            const middle = (place: { x: number, y: number }) => offset((place.x + other.x) / 2, (place.y + other.y) / 2)
+            const before = middle(held), after = middle(now)
             const factor = spread(now) / spread(held)
             change(camera => panBy(zoomBy(camera, factor, track, before.dx, before.dy), after.dx - before.dx, after.dy - before.dy, track))
         } else if (held && event.pointerType === 'mouse' && camera.zoom > 1) {
@@ -186,11 +187,12 @@ export function RouteMap({ track, streams, quantities, maxSpeedMps, time, readou
         const pans: Record<string, [number, number]> = {
             ArrowLeft: [far, 0], ArrowRight: [-far, 0], ArrowUp: [0, far], ArrowDown: [0, -far],
         }
+        const pan = pans[event.key]
         if (event.key === '+' || event.key === '=') change(camera => zoomBy(camera, zoomStep, track), true)
         else if (event.key === '-') change(camera => zoomBy(camera, 1 / zoomStep, track), true)
         else if (event.key === '0') change(() => fit, true)
         // With the whole route in view there is nowhere to move to, so the arrows scroll the page.
-        else if (event.key in pans && camera.zoom > 1) change(camera => panBy(camera, ...pans[event.key], track), true)
+        else if (pan && camera.zoom > 1) change(camera => panBy(camera, ...pan, track), true)
         else return
         event.preventDefault()
     }

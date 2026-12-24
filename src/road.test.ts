@@ -5,6 +5,7 @@ import type { Category } from './data'
 import { monday, shift } from './metrics'
 import { mockProgress } from './mock'
 import { facts, headingOf, raceAhead, roadOf, weekSentence } from './road'
+import { must } from './testing'
 
 // A Thursday. The sample athlete is fictional and has a marathon, a weekly goal and every series.
 const today = '2026-12-24'
@@ -79,7 +80,7 @@ describe('facts', () => {
 
     it('does not call an old estimate the course', () => {
         const weeks = sample.weeks.map((week, i) => i < sample.weeks.length - 3 ? week : {...week, predictionSec: null})
-        expect(facts({...inDays(100), weeks}, 'mi')[0].label).toBe('Last predicted')
+        expect(must(facts({...inDays(100), weeks}, 'mi')[0]).label).toBe('Last predicted')
     })
 
     it('gives the last full week without a race, when it is shared', () => {
@@ -92,7 +93,7 @@ describe('road', () => {
     it('runs from the chosen range to the week of the race', () => {
         const road = roadOf(inDays(100), '6M')!
         expect(road.slots.findLastIndex(slot => !slot.ahead)).toBe(road.now)
-        expect(road.slots[road.now].week).toBe(thisWeek)
+        expect(must(road.slots[road.now]).week).toBe(thisWeek)
         expect(road.slots.at(-1)).toEqual({week: '2027-03-29', value: null, ahead: true})
         expect(road.slots.filter(slot => slot.ahead)).toHaveLength(14)
         expect(road).toMatchObject({measure: 'distance', goal: 80_000, flag: {label: 'Apr 3', broken: false}})
@@ -131,14 +132,14 @@ describe('road', () => {
     it('leaves room before someone’s first weeks', () => {
         const road = roadOf({...inDays(100), weeks: sample.weeks.slice(-1)}, '6M')!
         expect(road.now).toBe(4)
-        expect(road.slots[0].value).toBeNull()
+        expect(must(road.slots[0]).value).toBeNull()
     })
 
     it('shows training time, without a weekly goal, for someone who does not run', () => {
         const weeks = sample.weeks.map(week => ({...week, distanceM: 0}))
         const road = roadOf({...sample, weeks}, '6M')!
         expect(road).toMatchObject({measure: 'time', goal: null})
-        expect(road.slots[road.now].value).toBe(weeks.at(-1)!.durationSec)
+        expect(must(road.slots[road.now]).value).toBe(weeks.at(-1)!.durationSec)
     })
 
     it('is not there without workouts, or when mileage is not shared', () => {

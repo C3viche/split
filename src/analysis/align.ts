@@ -45,9 +45,11 @@ export function positions(streams: StreamSample[], by: Alignment, maxSpeedMps = 
         if (!gap) meters += (within(sample.speedMps, maxSpeedMps) ?? 0) * seconds
         samples.push({sample, x: meters, gap})
     }
-    if (by === 'percent' && samples.length) {
-        const start = samples[0].sample.elapsedSec
-        const duration = samples.at(-1)!.sample.elapsedSec - start
+    const first = samples[0]
+    const last = samples.at(-1)
+    if (by === 'percent' && first && last) {
+        const start = first.sample.elapsedSec
+        const duration = last.sample.elapsedSec - start
         for (const item of samples) item.x = duration ? (item.sample.elapsedSec - start) / duration * 100 : 0
     }
     return samples
@@ -58,7 +60,8 @@ export function firstFrom<T>(items: T[], value: number, read: (item: T) => numbe
     let low = 0, high = items.length
     while (low < high) {
         const middle = low + high >> 1
-        if (read(items[middle]) < value) low = middle + 1
+        // low <= middle < high <= items.length, so the item exists.
+        if (read(items[middle]!) < value) low = middle + 1
         else high = middle
     }
     return low
@@ -68,9 +71,10 @@ const xOf = (item: Position) => item.x
 const secondsOf = (item: Position) => item.sample.elapsedSec
 function convert(axis: Position[], value: number, from: typeof xOf, to: typeof xOf) {
     const next = firstFrom(axis, value, from)
-    if (next === axis.length) return undefined
-    if (!next) return to(axis[0])
-    const [a, b] = [axis[next - 1], axis[next]]
+    const b = axis[next]
+    if (!b) return undefined
+    const a = axis[next - 1]
+    if (!a) return to(b)
     return to(a) + (to(b) - to(a)) * (value - from(a)) / (from(b) - from(a))
 }
 /** The elapsed time at a place on the axis. Undefined beyond the end of the workout. */
@@ -84,9 +88,11 @@ export const axisAt = (axis: Position[], t: number) => convert(axis, t, secondsO
  */
 export function align(streams: StreamSample[], by: Alignment, maxSpeedMps = Infinity): TracePoint[] {
     const samples = positions(streams, by, maxSpeedMps)
-    if (!samples.length) return []
+    const first = samples[0]
+    const final = samples.at(-1)
+    if (!first || !final) return []
 
-    const end = samples.at(-1)!.x
+    const end = final.x
     const bin = (x: number) => end ? Math.min(most - 1, Math.floor(x / end * most)) : 0
     const points: TracePoint[] = []
     let members: typeof samples = []
@@ -114,8 +120,12 @@ export function align(streams: StreamSample[], by: Alignment, maxSpeedMps = Infi
         members.push(item)
     }
     flush()
-    points[0].x = samples[0].x
-    points.at(-1)!.x = end
+    const firstPoint = points[0]
+    const lastPoint = points.at(-1)
+    if (firstPoint && lastPoint) {
+        firstPoint.x = first.x
+        lastPoint.x = end
+    }
     return points
 }
 
@@ -128,6 +138,7 @@ export function nearest(points: TracePoint[], x: number): TracePoint | undefined
     if (next === 0) return points[0]
     const before = points[next - 1]
     const after = points[next]
+    if (!before || !after) return last
     if (isBlank(before)) return before
     if (isBlank(after)) return after
     return x - before.x <= after.x - x ? before : after
@@ -147,6 +158,7 @@ export function paceScale(paceUnit: SportProfile['paceUnit'], unit: Unit) {
         value: (secondsPerKm: number) => 3600 / secondsPerKm / kmPerUnit,
         format: (value: number) => value.toFixed(1),
         steps: [1, 2, 5, 10, 20],
+        minSpan: 10,
     }
     return {
         name: 'Pace',
@@ -155,6 +167,8 @@ export function paceScale(paceUnit: SportProfile['paceUnit'], unit: Unit) {
         value: (secondsPerKm: number) => paceUnit === 'per_100m' ? secondsPerKm / 10 : secondsPerKm * kmPerUnit,
         format: clock,
         steps: paceUnit === 'per_100m' ? [5, 10, 15, 30, 60, 120] : [10, 15, 30, 60, 120, 300, 600],
+        // The smallest range a chart shows, so that small wobbles do not fill a panel: twice the second step.
+        minSpan: paceUnit === 'per_100m' ? 20 : 30,
     }
 }
 
@@ -168,6 +182,7 @@ export function domain(values: number[], {trim = 0, span}: {trim?: number, span:
     const at = (share: number) => sorted[Math.round((sorted.length - 1) * share)]
     const low = at(trim)
     const high = at(1 - trim)
+    if (low === undefined || high === undefined) return [0, span]
     if (high - low < span) return [(low + high - span) / 2, (low + high + span) / 2]
     const pad = (high - low) * 0.08
     return [low - pad, high + pad]

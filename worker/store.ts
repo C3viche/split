@@ -120,19 +120,21 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
     const user=await db.prepare(`SELECT version,revision,privacy_zone_radius_m radius FROM users
         JOIN athlete_settings USING(athlete_id) WHERE athlete_id=?`).bind(owner).first<Snapshot>()
     if(!user) throw Error('Unavailable')
+    const [head]=items
+    if(!head) return []
     const sql=(q:string,...args:unknown[])=>db.prepare(q).bind(...args)
     const ops=[guard(db,`EXISTS(SELECT 1 FROM users JOIN athlete_settings USING(athlete_id)
         WHERE athlete_id=? AND version=? AND revision=?)`,owner,user.version,user.revision)]
     if(fence) ops.push(leaseGuard(db,owner,fence))
     const results:Result[]=[]
     const seen=new Set<string>()
-    const upstream=items[0].upstream
+    const upstream=head.upstream
     const linked=(session:number)=>sql(`SELECT a.*,x.fingerprint FROM aliases x JOIN activities a ON a.id=x.activity
         WHERE x.owner=? AND source=? AND upstream=? AND session=?`,owner,source,upstream,session).first<Match>()
     // Move all matched provisional identities together. Summary replays from
     // either provider will find session 1 instead of recreating the parent.
     let parents:{source:string,upstream:string}[]=[]
-    if(items[0].session>0){
+    if(head.session>0){
         const parent=await linked(0)
         if(parent){
             const aliases=await sql('SELECT source,upstream,session FROM aliases WHERE owner=? AND activity=?',owner,parent.id)
@@ -214,17 +216,21 @@ export async function save(env:StorageEnv,owner:string,source:string,items:unkno
         // invalid standalone items still receive independent rejection results.
         const raw=identity.safeParse(items[i]).data
         if(!x&&(!raw||raw.session==null||raw.session===0))return
-        const key=x?.upstream??raw!.upstream
+        const key=x?x.upstream:raw?.upstream
+        if(key===undefined) return
         groups.set(key,[...groups.get(key)??[],i])
     })
     for(const indexes of groups.values()){
-        if(indexes.length>20||indexes.some(i=>!parsed[i]))continue
-        const values=indexes.map(i=>parsed[i]!)
+        const values=indexes.flatMap(i=>parsed[i]??[])
+        if(indexes.length>20||values.length!==indexes.length)continue
         if(values.some((x,i)=>x.session!==(values.length===1?0:i+1)))continue
         for(let attempt=0;attempt<3;attempt++){
             try{
                 const outcome=await write(env,owner,source,values,fence)
-                indexes.forEach((index,i)=>{results[index]=outcome[i]})
+                indexes.forEach((index,i)=>{
+                    const result=outcome[i]
+                    if(result) results[index]=result
+                })
                 break
             }catch(error){
                 if(attempt===2||!String(error).includes('CHECK constraint')) throw error

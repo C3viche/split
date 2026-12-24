@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { must } from './testing'
 import { arranged, cardIds, change, gap, LayoutSchema, move, pixels, shownOf, sizeOf, spots, tidy, type Across, type CardId, type Layout,
     type Scene } from './layout'
 
@@ -34,7 +35,7 @@ it('gives a card the height that was picked, and pushes the others exactly as fa
     expect(goals(8)).toMatchObject({goals: [4, 2, 0, pixels(8)], group: [4, 2, pixels(8) + gap, 320], mileage: [0, 2, 848, 475]})
     expect(at(change(arranged(null), 'training', {h: 16}), 'group', 3, real)).toMatchObject({mileage: [4, 2, 687, 475], fitness: [0, 4, 1024, 475]})
     // What it holds comes first.
-    expect(at(change(arranged(null), 'week', {h: 5}), 'group', 3, real).week[3]).toBe(935)
+    expect(must(at(change(arranged(null), 'week', {h: 5}), 'group', 3, real).week)[3]).toBe(935)
 })
 
 it('adds a card from a later release after the one it follows', () => {
@@ -84,7 +85,7 @@ it('never overlaps, and puts each card right under one above it or level with it
             if (pick(3) === 0) cards = change(cards, id, {h: 3 + pick(20)})
             if (pick(5) === 0) cards = change(cards, id, {off: true})
         }
-        const scene = (['group', 'own', 'demo'] as const)[pick(3)], across = ([1, 2, 3] as const)[pick(3)]
+        const scene = must((['group', 'own', 'demo'] as const)[pick(3)]), across = must(([1, 2, 3] as const)[pick(3)])
         const list = spots(shownOf(cards, all), scene, across, id => needs[id]), about = JSON.stringify([cards, needs, list])
         for (const a of list) {
             expect(a.x + a.w).toBeLessThanOrEqual(6)

@@ -110,7 +110,10 @@ const allows = (gate: Gate, ticked: ReadonlySet<Category>, routes: boolean) =>
 function only<T extends object>(value: T, rules: Rules<T>, ticked: ReadonlySet<Category>, routes = false): T {
     const gates = rules as Record<string, Gate>
     return Object.fromEntries(Object.entries(value)
-        .filter(([key]) => Object.hasOwn(gates, key) && allows(gates[key], ticked, routes))) as T
+        .filter(([key]) => {
+            const gate = Object.hasOwn(gates, key) ? gates[key] : undefined
+            return gate !== undefined && allows(gate, ticked, routes)
+        })) as T
 }
 
 /** For a series, whose fields are all present: those not ticked are left blank. */
@@ -250,8 +253,9 @@ export function trimRoute(points: Point[], zones: Zone[], radiusM = 300) {
     const route = z.array(PointSchema).parse(points)
     const excluded = z.array(PointSchema.extend({radiusM:z.number().positive()})).parse(zones)
     z.number().positive().parse(radiusM)
-    if (!route.length) return []
-    excluded.push({...route[0],radiusM},{...route[route.length-1],radiusM})
+    const first = route[0], last = route.at(-1)
+    if (!first || !last) return []
+    excluded.push({...first,radiusM},{...last,radiusM})
     return route.filter(p => !excluded.some(zone => inside(p,zone)))
 }
 
@@ -298,8 +302,9 @@ export function project(input: DashboardData, viewerId: string, policies: Policy
 
 // Keep breaks at each excluded point, including intermediate returns home.
 export function segments<T extends Point>(points:T[],radiusM:number) {
-    if(!points.length) return []
-    const ends=[points[0],points[points.length-1]].map(p=>({...p,radiusM}))
+    const first=points[0], last=points.at(-1)
+    if(!first || !last) return []
+    const ends=[first,last].map(p=>({...p,radiusM}))
     const result:T[][]=[]
     let part:T[]=[]
     for(const point of points) {

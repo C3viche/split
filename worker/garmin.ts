@@ -112,8 +112,10 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
         const items=recorded.map(item=>({...item,sport:known(item.sport),...(run.history?{}:{treadmill:undefined}),
             ...(run.pointTimes?{}:{route:item.route?.map(({lat,lng})=>({lat,lng}))})}))
         if(encode(items).length<2000000)return post('activities',{items},backfill)
-        if(items.length!==1||!items[0].streams?.length)return refuse('size',backfill)
-        const {streams,...item}=items[0]
+        const [only]=items
+        if(items.length!==1||!only)return refuse('size',backfill)
+        const {streams,...item}=only
+        if(!streams?.length)return refuse('size',backfill)
         const transfer=crypto.randomUUID()
         let part=0
         for(let i=0;i<streams.length;i+=2000){
@@ -189,8 +191,9 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
             let sessions:Item[]
             try{
                 sessions=decodeFit(recording(bytes),item.upstream,item.tzOffsetMinutes)
-                if(sessions.length===1){
-                    const measured=Object.fromEntries(Object.entries(sessions[0]).filter(([,value])=>value!=null))
+                const [only]=sessions
+                if(sessions.length===1&&only){
+                    const measured=Object.fromEntries(Object.entries(only).filter(([,value])=>value!=null))
                     sessions=[itemSchema.parse({...item,...measured})]
                 }
             }catch{
@@ -311,7 +314,7 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
                 reached=target
             }else{
                 const oldest=rows.map(row=>summary.parse(row).startTimeLocal.slice(0,10)).sort()[0]
-                reached=oldest>target?oldest:target
+                reached=oldest!==undefined&&oldest>target?oldest:target
                 at.offset+=20
             }
         })

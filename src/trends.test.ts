@@ -3,6 +3,7 @@ import type { Progress, Week } from './analysis/progress'
 import { profiles } from './analysis/sports'
 import { shift } from './metrics'
 import { blockSpans, change, changeSentence, dateTicks, groupChanges, hoursMinutes, inRange, niceScale, paceScale, rollingAverage, hourTick } from './trends'
+import { must } from './testing'
 
 const pace = {name: 'Threshold pace', weeks: 12, better: 'lower' as const, format: (d: number) => Math.round(d) + ' s/km'}
 
@@ -112,7 +113,7 @@ describe('axes', () => {
         expect(labels).toContain('Sep')
 
         const short = dateTicks(days.slice(-5), 6)
-        expect(short.format(short.ticks[0])).toMatch(/^[A-Z][a-z]{2} \d+$/)
+        expect(short.format(must(short.ticks[0]))).toMatch(/^[A-Z][a-z]{2} \d+$/)
 
         const long = dateTicks(['2024-01-01', '2024-07-01', '2025-01-06', '2025-07-07', '2026-01-05', '2026-12-21'], 6)
         expect(long.format('2025-01-06')).toBe('Jan 2025')

@@ -4,6 +4,7 @@ import { buildProgress, ProgressSchema, type Progress, type Week } from './progr
 import type { Row } from './estimates'
 import { thresholdSpeed, vdot } from './sports'
 import type { WorkoutAnalysis } from './workout'
+import { must } from '../testing'
 
 // A Sunday, so the current week is complete.
 const today = '2026-12-20'
@@ -177,11 +178,11 @@ describe('max heart rate and hard running', () => {
         const progress = build({rows, maxHr: 200})
         // 77 to 88% of the way from 60 to 200.
         for (const w of progress.weeks) expect(w).toMatchObject({thresholdHrLow: 168, thresholdHrHigh: 183})
-        expect(progress.weeks[0].zones).not.toBeNull()
+        expect(must(progress.weeks[0]).zones).not.toBeNull()
     })
 
     test('no agreed max leaves everything that needs one blank', () => {
-        const progress = build({rows: [efforts[0], row(10, {...efforts[1].analysis, peakHr: 170, hr: [[150, 600, 0]]})], goal})
+        const progress = build({rows: [must(efforts[0]), row(10, {...must(efforts[1]).analysis, peakHr: 170, hr: [[150, 600, 0]]})], goal})
         expect(progress).toMatchObject({maxHr: null, maxHrSource: null})
         expect(week(progress)).toMatchObject({...blank, zones: null, load: null, lt1: null, thresholdHrLow: null})
     })
@@ -293,10 +294,10 @@ describe('range', () => {
     test('older rows warm up the estimates without appearing', () => {
         const progress = build({rows: [row(1200, {hr: [[120, 3600, 0]]}), row(1, {hr: [[120, 3600, 0]]})], maxHr: 180})
         expect(progress.earliest).toBe(ago(1095))
-        expect(progress.days[0].day).toBe(ago(1095))
+        expect(must(progress.days[0]).day).toBe(ago(1095))
         expect(progress.days).toHaveLength(1096)
-        expect(progress.weeks[0].week <= ago(1095)).toBe(true)
-        expect(progress.days[0].fitness).toBeGreaterThan(0)
+        expect(must(progress.weeks[0]).week <= ago(1095)).toBe(true)
+        expect(must(progress.days[0]).fitness).toBeGreaterThan(0)
         expect(progress.building).toBe(false)
     })
 
@@ -323,8 +324,8 @@ describe('formula set', () => {
     const rows = [row(0, {hr: [[120, 3600, 0]]}), row(200, {hr: [[140, 3600, 0]]})]
 
     test('changes training load over the whole history, and nothing else', () => {
-        const [unset, men, women] = [undefined, 'men', 'women'].map(formulas =>
-            build({rows, maxHr: 180, formulas: formulas as 'men' | 'women' | undefined}))
+        const made = (formulas?: 'men' | 'women') => build({rows, maxHr: 180, formulas})
+        const [unset, men, women] = [made(), made('men'), made('women')]
         expect([unset, men, women].map(p => p.formulas)).toEqual([null, 'men', 'women'])
         expect({...men, formulas: null}).toEqual(unset)
         for (const ago of [0, 200]) expect(week(women, ago).load!).toBeGreaterThan(week(men, ago).load! * 1.1)

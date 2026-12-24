@@ -41,17 +41,21 @@ export function Comparison({ athletes, items, volume = [], today, unit, settings
             ? volumeSeries(volume.filter(day => day.athleteId === person.id), today, days, cumulative)
             : series(items.filter(a => a.athleteId === person.id), today, days, cumulative),
     }))
-    const rows = lines[0].points.map(({day}, index) => ({
-        day, values: lines.map(line => value(line.points[index].total, metric, unit)),
+    const rows = (lines[0]?.points ?? []).map(({day}, index) => ({
+        day, values: lines.map(line => {
+            const point = line.points[index]
+            return point ? value(point.total, metric, unit) : null
+        }),
     }))
     const dateLabel = (date: string) => days === 7 ? formatDay(date,{weekday:'short'}) : formatDay(date)
     const starts = [0, ...rows.flatMap(({day}, i) =>
         cumulative && i > 0 && new Date(day).getUTCDay() === 1 ? [i] : [])]
     const active = cursor === null ? null : Math.min(days - 1, cursor)
     const index = active ?? days - 1
-    const selectedDay = rows[index].day
-    const labels = lines.map(({person, points}) => {
+    const selectedDay = rows[index]?.day ?? today
+    const labels = lines.flatMap(({person, points}) => {
         const point = points[index]
+        if (!point) return []
         // Daily totals name no sport.
         const description = point.sports.map(sport => sportInfo[sport][0]).join(', ')
             || (point.daily.count ? '' : 'No workout')
@@ -63,7 +67,7 @@ export function Comparison({ athletes, items, volume = [], today, unit, settings
             detail.push(duration(point.daily.durationSec))
             if (speed != null) detail.push(pace(speed,unit) + '/' + unit)
         }
-        return { person, detail: detail.join(' · '), amount: measure(point.total,metric,unit) }
+        return [{ person, detail: detail.join(' · '), amount: measure(point.total,metric,unit) }]
     })
     function inspect(event: PointerEvent<HTMLDivElement>) {
         const box = event.currentTarget.getBoundingClientRect()
@@ -118,9 +122,10 @@ export function Comparison({ athletes, items, volume = [], today, unit, settings
                     {lines.flatMap(({ person }, lineIndex) => {
                         return starts.map((start,part) => {
                             const end = starts[part+1] ?? days
+                            const [first, last] = [rows[start]?.day, rows[end-1]?.day]
                             return <Line key={person.id + '-' + part} name={person.name}
                                 dataKey={(row: typeof rows[number]) =>
-                                    row.day >= rows[start].day && row.day <= rows[end-1].day ? row.values[lineIndex] : null}
+                                    first !== undefined && last !== undefined && row.day >= first && row.day <= last ? row.values[lineIndex] : null}
                                 type="linear" isAnimationActive={false} strokeWidth={2.6} stroke={color(person)}
                                 dot={props => {
                                     const {cx,cy,index:i} = props
@@ -145,9 +150,10 @@ export function Comparison({ athletes, items, volume = [], today, unit, settings
                 onKeyDown={event => {
                     if (event.key === 'Escape') return setCursor(null)
                     const keys: Record<string,number> = { ArrowLeft:index-1, ArrowRight:index+1, Home:0, End:days-1 }
-                    if (event.key in keys) {
+                    const next = keys[event.key]
+                    if (next !== undefined) {
                         event.preventDefault()
-                        setCursor(Math.max(0, Math.min(days-1, keys[event.key])))
+                        setCursor(Math.max(0, Math.min(days-1, next)))
                     }
                 }}>
                 {active != null && <span style={{left:(active/(days-1)*100)+'%'}}/>}

@@ -189,6 +189,7 @@ export function CardGrid({contents, scene}: {
         const away = (i: number) => {
             const list = [...others.slice(0, i), card, ...others.slice(i)]
             const spot = spots(list, scene, across, (id, w) => measured?.needs[id + w])[i]
+            if (!spot) return Infinity
             return Math.hypot((spot.x + spot.w / 2) * column - x, spot.top + spot.height / 2 - y) + Math.abs(i - current) * .5
         }
         // A new place has to be clearly nearer, or two cards would keep swapping.
@@ -355,13 +356,14 @@ export function CardGrid({contents, scene}: {
             commit(change(cards, id, across === 1 ? {tall: h} : {h}))
             return setSaid(`${h} tall`)
         }
-        const w = to.w ?? widths[Math.max(0, Math.min(widths.length - 1, widths.indexOf(wide) + (to.by ?? 0)))]
+        const w = to.w ?? widths[Math.max(0, Math.min(widths.length - 1, widths.indexOf(wide) + (to.by ?? 0)))] ?? wide
         // Chosen here, it is the member's own width, even when the card happened to have it.
         if (w !== card.w) commit(change(cards, id, {w: w as Shown['w']}))
         setSaid(widthName(w) + (w === 6 ? ' width' : ''))
     }
     function keys(event: KeyboardEvent) {
-        const by = {ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowDown: [0, 1]}[event.key]
+        const arrows: Record<string, [number, number]> = {ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowDown: [0, 1]}
+        const by = arrows[event.key]
         const target = event.target as Element, id = target.closest<HTMLElement>('.cell')?.dataset.card as CardId
         if (!by || held.current || editing === 'saving') return
         if (target.closest('.tile-grip')) shift(id, by[0] + by[1])

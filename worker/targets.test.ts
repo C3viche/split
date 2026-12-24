@@ -6,6 +6,7 @@ import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
 import { resolveMatch, save } from './store'
 import { recordTargets } from './targets'
+import { must } from '../src/testing'
 
 const origin = 'https://example.org'
 const DB = await database()
@@ -23,8 +24,8 @@ const mile = 1609.344
 /** 1,600 seconds of running at one speed. */
 const recording = (speedMps:number) => Array.from({length:1601},(_,elapsedSec)=>({elapsedSec,speedMps}))
 const add = async (upstream:string, day:string, extra:object={}, owner='mia', source='garmin') =>
-    (await save({DB,STREAMS}, owner, source, [{upstream, sport:'road_run', durationSec:1600, distanceM:5000,
-        startTimeUtc:day+'T12:00:00Z', tzOffsetMinutes:0, ...extra}]))[0].id!
+    must((await save({DB,STREAMS}, owner, source, [{upstream, sport:'road_run', durationSec:1600, distanceM:5000,
+        startTimeUtc:day+'T12:00:00Z', tzOffsetMinutes:0, ...extra}]))[0]).id!
 
 const total = {kind:'milestone', measure:'distance', amount:10_000, start:ago(30)}
 const speed = {kind:'speed', distanceM:mile, seconds:420, start:ago(30)}
@@ -135,7 +136,7 @@ describe('wins', () => {
         const runs = [await add('a',ago(21)),await add('b',ago(14))]
         await recordTargets(DB)
         expect(await row(id)).toMatchObject({streak:2})
-        await forget(runs[0])
+        await forget(must(runs[0]))
         await recordTargets(DB)
         expect(await one(id)).toMatchObject({streak:2,reached:null})
     })

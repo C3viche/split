@@ -12,6 +12,7 @@ import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
 import { healthSwitch } from './privacy'
 import { save } from './store'
+import { must } from '../src/testing'
 
 const origin = 'https://example.org'
 const DB = await database()
@@ -49,8 +50,8 @@ beforeAll(async () => {
     // Easy runs near the first threshold, hard ones at three lengths, over two weeks and more.
     // One today, so that this week's totals have something in them.
     const easy = [0,3,10,17].map((days,i) => workout('easy'+i, days, 3000, 3, 138))
-    const hard = [[5,600,4.4],[12,1200,4.1],[19,1800,3.9],[24,300,4.8]]
-        .map(([days,seconds,speed],i) => workout('hard'+i, days, seconds, speed, 178))
+    const efforts: [number,number,number][] = [[5,600,4.4],[12,1200,4.1],[19,1800,3.9],[24,300,4.8]]
+    const hard = efforts.map(([days,seconds,speed],i) => workout('hard'+i, days, seconds, speed, 178))
     await save({DB,STREAMS}, 'mia', 'garmin', [...easy, ...hard])
     await DB.batch([
         ...Array.from({length:80}, (_,i) => DB.prepare('INSERT INTO daily VALUES(?,?,?,?)').bind('mia','garmin',ago(i),
@@ -199,7 +200,7 @@ describe('sharing categories', () => {
     })
 
     it('sends the times of route points to their owner and to no one else', async () => {
-        const {results:[{id}]} = await DB.prepare("SELECT id FROM activities WHERE owner='mia'").all<{id:string}>()
+        const {id} = must((await DB.prepare("SELECT id FROM activities WHERE owner='mia'").all<{id:string}>()).results[0])
         const route = async (who?:string) => (await (await get('activities/'+id+'/streams', who)).json() as
             {segments?:object[][]}).segments
         await choose(categories, {routes:true})
@@ -328,13 +329,14 @@ describe('sharing categories', () => {
             await choose(['restingHr'])
             const seen = await without(`DELETE FROM daily WHERE owner='mia' AND day<'${ago(10)}'`,
                 async () => await (await get('progress?athlete=mia')).json() as Progress)
-            expect([seen.earliest, seen.days[0].day, seen.weeks]).toEqual([ago(10), ago(10), []])
+            expect([seen.earliest, must(seen.days[0]).day, seen.weeks]).toEqual([ago(10), ago(10), []])
         })
 
         it('sends no trace of a recording that held only heart rate', async () => {
-            const {results:[{id}]} = await save({DB,STREAMS}, 'mia', 'garmin', [{upstream:'gym', sport:'strength', durationSec:600,
+            const {results} = await save({DB,STREAMS}, 'mia', 'garmin', [{upstream:'gym', sport:'strength', durationSec:600,
                 startTimeUtc:ago(2)+'T12:00:00Z', tzOffsetMinutes:0, streams:recording(600,3,120).map(({elapsedSec,hr}) => ({elapsedSec,hr}))}])
                 .then(() => DB.prepare("SELECT id FROM activities WHERE sport='strength'").all<{id:string}>())
+            const {id} = must(results[0])
             const streams = async () => (await (await get('activities/'+id+'/streams')).json() as {streams:object[]}).streams
             await choose(['workouts'])
             expect(await streams()).toEqual([])

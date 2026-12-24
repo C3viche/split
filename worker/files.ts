@@ -91,8 +91,9 @@ function offset(time:number,zone:string|number){
     if(typeof zone==='number')return zone
     const parts=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
         hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(time)
-    const t=Object.fromEntries(parts.map(p=>[p.type,Number(p.value)]))
-    return Math.round((Date.UTC(t.year,t.month-1,t.day,t.hour,t.minute,t.second)-time)/60000)
+    // A part the formatter left out reads as NaN, so the offset is unknown rather than wrong.
+    const part=(type:Intl.DateTimeFormatPartTypes)=>Number(parts.find(p=>p.type===type)?.value)
+    return Math.round((Date.UTC(part('year'),part('month')-1,part('day'),part('hour'),part('minute'),part('second'))-time)/60000)
 }
 
 function fitTime(value:unknown){
@@ -108,7 +109,7 @@ export function fitOffset(bytes:Uint8Array):number|undefined{
     const offsets=new Set((messages.activityMesgs??[]).map(({timestamp,localTimestamp})=>
         typeof timestamp==='number'&&typeof localTimestamp==='number'?(localTimestamp-timestamp)/60:NaN))
     const [minutes]=offsets
-    return offsets.size!==1||minutes%15!==0||minutes< -720||minutes>840?undefined:minutes
+    return offsets.size!==1||minutes===undefined||minutes%15!==0||minutes< -720||minutes>840?undefined:minutes
 }
 export function decodeFit(bytes:Uint8Array,upstream:string,zone:string|number):Item[]{
     if(!bytes.length||bytes.length>maxFile)throw RangeError()
@@ -201,10 +202,11 @@ function gpx(bytes:Uint8Array,upstream:string,zone:string){
         text=''
     })
     parser.write(xml).close()
-    if(points.length<2)throw Error('Missing track')
-    const start=points[0].time
+    const first=points[0],last=points.at(-1)
+    if(!first||!last||points.length<2)throw Error('Missing track')
+    const start=first.time
     return itemSchema.parse({upstream,sport:sportOf(type),startTimeUtc:new Date(start).toISOString(),
-        tzOffsetMinutes:offset(start,zone),distanceM,durationSec:(points.at(-1)!.time-start)/1000,
+        tzOffsetMinutes:offset(start,zone),distanceM,durationSec:(last.time-start)/1000,
         route:segments===1?points.map(({lat,lng,time})=>({lat,lng,t:(time-start)/1000})):undefined,
         streams:points.map(p=>({elapsedSec:(p.time-start)/1000,speedMps:p.speed,altitudeM:p.alt}))})
 }

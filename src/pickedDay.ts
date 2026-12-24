@@ -43,19 +43,23 @@ export function rowOf(starts: string[], picked: string | null): number | null {
     if (picked === null) return null
     const row = starts.findLastIndex(start => start <= picked)
     // This week goes on after the last known day. The weeks after it have nothing to show.
-    return row < 0 || (row === starts.length - 1 && monday(starts[row]) !== monday(picked)) ? null : row
+    const start = starts[row]
+    return start === undefined || (row === starts.length - 1 && monday(start) !== monday(picked)) ? null : row
 }
 
 const none = () => () => {}
 
-/** The row a chart points at, or null for now: the shared one where there is one, and otherwise the chart's own. */
-export function usePointed(starts: string[], dayOf: (row: number) => string) {
+/** The row a chart points at, or null for now (a row with no day is not picked): the shared one where there is one, and otherwise the chart's own. */
+export function usePointed(starts: string[], dayOf: (row: number) => string | undefined) {
     const store = useContext(PickedDay), id = useId()
     const [own, setOwn] = useState<number | null>(null)
     const row = useCallback(() => store ? rowOf(starts, store.day()) : null, [store, starts])
     const shared = useSyncExternalStore(store?.subscribe ?? none, row, row)
     return store ? {
         active: shared, press: store.press, cancel: store.cancel,
-        pick: (row: number) => store.pick(dayOf(row), id), leave: () => store.leave(id),
+        pick: (row: number) => {
+            const day = dayOf(row)
+            if (day !== undefined) store.pick(day, id)
+        }, leave: () => store.leave(id),
     } : {active: own === null ? null : Math.min(starts.length - 1, own), pick: setOwn, leave: () => setOwn(null)}
 }

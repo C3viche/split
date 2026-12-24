@@ -134,5 +134,5 @@ export function weekSentence(progress: Progress, unit: Unit, week: string, block
         ...fitness && fitness.day >= week && fitness.fitness !== null ? ['fitness ' + Math.round(fitness.fitness)] : [],
         ...race && row && row.predictionSec !== null ? ['on course for ' + duration(row.predictionSec)] : [],
     ].join(', ')
-    return `${name}. ${said[0].toUpperCase()}${said.slice(1)}.`
+    return `${name}. ${said.charAt(0).toUpperCase()}${said.slice(1)}.`
 }

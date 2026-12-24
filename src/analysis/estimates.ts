@@ -55,7 +55,10 @@ export const supportBpm = 5
 /** The highest peak of the past year that another workout supports. */
 export function maxHr(rows: {day: string, analysis?: Pick<WorkoutAnalysis, 'peakHr'>}[], asOf: string): number | undefined {
     const peaks = within(rows, asOf, maxHrDays).flatMap(row => row.analysis?.peakHr ?? []).sort((a, b) => b - a)
-    return peaks.find((peak, i) => peak - peaks[i + 1] <= supportBpm)
+    return peaks.find((peak, i) => {
+        const next = peaks[i + 1]
+        return next !== undefined && peak - next <= supportBpm
+    })
 }
 
 declare const passed: unique symbol
@@ -124,7 +127,10 @@ export function zoneSeconds(bins: HrBin[], heart: Heart): number[] {
     const zones = zoneBounds.map(() => 0)
     // Below resting heart rate still counts as the first zone.
     const floors = zoneBounds.map((share, i) => i ? atReserve(heart, share) - 1e-9 : -Infinity)
-    for (const [bpm, seconds] of bins) zones[floors.findLastIndex(floor => bpm >= floor)] += seconds
+    for (const [bpm, seconds] of bins) {
+        const zone = floors.findLastIndex(floor => bpm >= floor)
+        if (zone >= 0) zones[zone] = (zones[zone] ?? 0) + seconds
+    }
     return zones
 }
 
@@ -138,7 +144,7 @@ export const trimpWeights: Variants<LoadWeight> = {
 /** Banister's training impulse, or nothing when there is no heart rate to judge by. */
 export function trimp(row: Row, max: number, restHr: number, {scale, rate}: LoadWeight = trimpWeights[unsetFormulas]): number | undefined {
     if (max <= restHr) return undefined
-    const bins = row.analysis?.hr.length ? row.analysis.hr
+    const bins: (readonly [bpm: number, seconds: number, ...rest: number[]])[] = row.analysis?.hr.length ? row.analysis.hr
         : row.avgHr === undefined ? [] : [[row.avgHr, row.durationSec]]
     if (!bins.length) return undefined
     return bins.reduce((sum, [bpm, seconds]) => {
@@ -160,9 +166,10 @@ export function predictSeconds(efforts: HardEffort[], distanceM: number, profile
 export function parseTarget(target: string, distanceM?: number): number | undefined {
     const match = /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?$/.exec(target.trim())
     if (!match) return undefined
-    const [first, second, third] = match.slice(1).map(Number)
+    // The pattern always captures the first two groups.
+    const [first, second, third] = [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)]
     // Fifty or more cannot be a half marathon in hours, so `95:00` stays minutes.
     const hours = match[3] !== undefined || ((distanceM ?? 0) >= 21000 && first < 50)
-    const seconds = hours ? first * 3600 + second * 60 + (third || 0) : first * 60 + second
+    const seconds = hours ? first * 3600 + second * 60 + third : first * 60 + second
     return seconds || undefined
 }

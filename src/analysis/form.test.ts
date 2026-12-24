@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { StreamSample } from '../data'
 import { formChange } from './form'
 import { profiles } from './sports'
+import { must } from '../testing'
 
 type Values = Omit<StreamSample, 'elapsedSec'>
 
 /** One sample a second for each block in turn, after a first sample at zero. */
 function recording(...blocks: [seconds: number, values: Values][]): StreamSample[] {
-    const samples: StreamSample[] = [{elapsedSec: 0, ...blocks[0][1]}]
+    const samples: StreamSample[] = [{elapsedSec: 0, ...must(blocks[0])[1]}]
     for (const [seconds, values] of blocks) {
         for (let i = 0; i < seconds; i++) samples.push({elapsedSec: samples.length, ...values})
     }

@@ -3,6 +3,7 @@ import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
 import { jpeg, segment } from './jpeg.fixture'
 import { sweep } from './store'
+import { must } from '../src/testing'
 
 const origin = 'https://example.org'
 const DB = await database()
@@ -127,7 +128,7 @@ it('counts the days where the viewer is', async () => {
         expect(await read('progress')).toBe(day)
         return day
     }))
-    expect(days[0] > days[1]).toBe(true)
+    expect(must(days[0]) > must(days[1])).toBe(true)
 })
 
 describe('photos', () => {

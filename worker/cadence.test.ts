@@ -3,6 +3,7 @@ import {zipSync} from 'fflate'
 import {expect,it} from 'vitest'
 import {decodeFit} from './files'
 import {syncGarmin} from './garmin'
+import { firsts, must } from '../src/testing'
 
 // FIT counts a running cadence in strides, one for every two steps, and keeps its fraction apart.
 function fit(sport:string,subSport:string,cadence:number,fraction?:number){
@@ -19,8 +20,8 @@ function fit(sport:string,subSport:string,cadence:number,fraction?:number){
     return encoder.close()
 }
 const cadences=(bytes:Uint8Array)=>{
-    const [item]=decodeFit(bytes,'w','UTC')
-    return [item.avgCadence,item.laps![0].avgCadence,item.streams![0].cadence]
+    const [item]=firsts(decodeFit(bytes,'w','UTC'), 1)
+    return [item.avgCadence,must(item.laps![0]).avgCadence,must(item.streams![0]).cadence]
 }
 
 it.each(['street','trail','track','treadmill','obstacle'])('counts the cadence of a %s run in steps a minute',subSport=>{
@@ -29,7 +30,7 @@ it.each(['street','trail','track','treadmill','obstacle'])('counts the cadence o
 
 it('counts a run cadence that has no fraction, and leaves a missing one missing',()=>{
     expect(cadences(fit('running','street',86))).toEqual([172,172,172])
-    expect(decodeFit(fit('running','street',86,0.5),'w','UTC')[0].streams![1].cadence).toBeUndefined()
+    expect(must(must(decodeFit(fit('running','street',86,0.5),'w','UTC')[0]).streams![1]).cadence).toBeUndefined()
 })
 
 it('leaves a pedal cadence as recorded',()=>{

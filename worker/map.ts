@@ -36,9 +36,9 @@ function reader(bucket:R2Bucket) {
 }
 
 /** Undefined for anything but the plain numbers of a tile that can exist. */
-function place(...numbers:string[]) {
-    if (!numbers.every(number => /^(0|[1-9]\d{0,4})$/.test(number))) return undefined
-    const [z,x,y] = numbers.map(Number)
+function place(...names:[z:string,x:string,y:string]) {
+    if (!names.every(name => /^(0|[1-9]\d{0,4})$/.test(name))) return undefined
+    const [z,x,y] = [Number(names[0]),Number(names[1]),Number(names[2])]
     return z <= closest && x < 2**z && y < 2**z ? {z,x,y} : undefined
 }
 

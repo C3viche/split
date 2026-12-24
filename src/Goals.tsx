@@ -15,9 +15,10 @@ export const dayText = (day: string, today: string) => day === today ? 'today' :
 /** Such as "12 of 20 mi". */
 export function portion(measure: Measure, value: number, amount: number, unit: Unit) {
     // One more decimal tells a near miss from the real thing.
-    const [now, goal] = [1, 2].map(decimals => [amountText(measure, value, unit, false, decimals), amountText(measure, amount, unit, true, decimals)])
-        .find(([now, goal], i) => i === 1 || now !== goal || value >= amount)!
-    return `${measure === 'time' ? now : now.split(' ')[0]} of ${goal}`
+    const texts = (decimals: number) => [amountText(measure, value, unit, false, decimals), amountText(measure, amount, unit, true, decimals)] as const
+    const coarse = texts(1)
+    const [now, goal] = coarse[0] !== coarse[1] || value >= amount ? coarse : texts(2)
+    return `${measure === 'time' ? now : now.replace(/ .*/, '')} of ${goal}`
 }
 
 /** How a goal that is not reached stands, in words, with the part of it that is done. */

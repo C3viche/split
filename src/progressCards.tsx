@@ -48,6 +48,8 @@ const tone = (color: string) => ({'--tone': color}) as CSSProperties
 
 /** Block tints. Each band also carries the block's name, and the key lists its dates. */
 const tints = ['var(--athlete-1)', 'var(--athlete-3)', 'var(--athlete-5)']
+/** The color at a position of a palette, starting over after the last. */
+const cycle = (colors: readonly string[], i: number) => colors[i % colors.length] ?? 'var(--muted)'
 
 /** A band's name, cut to the room it has. */
 function bandLabel(name: string) {
@@ -96,7 +98,7 @@ function prepare<T>({label, rows, day, marks, tick, zero, time, span, reversed, 
     const has = (i: number) => values.some(column => column[i] != null)
     const count = rows.length
     // A comparison opens on the latest point the peers have too.
-    const together = rows.findLastIndex((_, i) => marks.some((mark, m) => mark.peer !== undefined && values[m][i] != null))
+    const together = rows.findLastIndex((_, i) => marks.some((mark, m) => mark.peer !== undefined && values[m]?.[i] != null))
     const compared = marks.some(mark => mark.peer !== undefined)
     const bars = marks.some(mark => mark.kind === 'bar')
     const stacked = marks.some(mark => mark.stack)
@@ -112,10 +114,16 @@ function prepare<T>({label, rows, day, marks, tick, zero, time, span, reversed, 
     const days = rows.map(day)
     const dates = dateTicks(days, 6)
     const data = days.map((date, i) => Object.fromEntries([['day', date], ...values.map((column, m) => ['m' + m, column[i]])]))
-    const text = (mark: number, i: number) => values[mark][i] == null ? null : marks[mark].format(values[mark][i]!)
+    const text = (m: number, i: number) => {
+        const value = values[m]?.[i]
+        return value == null ? null : marks[m]?.format(value) ?? null
+    }
 
     // Bars and bands sit below, then peers, and the viewer's own lines on top.
-    const layer = (m: number) => marks[m].kind !== 'line' ? 0 : marks[m].peer === undefined ? 2 : 1
+    const layer = (m: number) => {
+        const mark = marks[m]
+        return mark?.kind !== 'line' ? 0 : mark.peer === undefined ? 2 : 1
+    }
     const drawn = (bars ? marks.map((_, m) => m) : marks.map((_, m) => m).reverse()).sort((a, b) => layer(a) - layer(b))
 
     const [low, high] = scale.domain
@@ -129,14 +137,15 @@ function prepare<T>({label, rows, day, marks, tick, zero, time, span, reversed, 
             <ComposedChart data={data} margin={edge} accessibilityLayer={false} barCategoryGap={count > 60 ? '12%' : '22%'}>
                 <CartesianGrid {...grid}/>
                 {spans.map((block, i) => <ReferenceArea key={block.id} x1={block.from} x2={block.to} ifOverflow="visible"
-                    fill={tints[i % tints.length]} fillOpacity={0.13} stroke="none" label={bandLabel(block.name)}/>)}
+                    fill={cycle(tints, i)} fillOpacity={0.13} stroke="none" label={bandLabel(block.name)}/>)}
                 <XAxis {...axis} dataKey="day" height={xHeight} ticks={dates.ticks} tickFormatter={dates.format}
                     interval="preserveStartEnd" minTickGap={6}/>
                 <YAxis {...axis} tickMargin={6} width={yWidth} domain={scale.domain} ticks={scale.ticks}
                     reversed={reversed} tickFormatter={tick} interval={0}/>
                 {/* The first mark is the one that matters, so lines draw it on top. */}
                 {drawn.map(m => {
-                    const mark = marks[m]
+                    const mark = marks[m], column = values[m]
+                    if (!mark || !column) return null
                     const key = 'm' + m
                     if (mark.kind === 'bar') return <Bar key={m} dataKey={key} stackId={mark.stack}
                         fill={mark.color} fillOpacity={mark.faint ? 0.38 : 1} maxBarSize={24} isAnimationActive={false}
@@ -147,7 +156,6 @@ function prepare<T>({label, rows, day, marks, tick, zero, time, span, reversed, 
                         fill={mark.color} fillOpacity={0.16} activeDot={false} isAnimationActive={false}/>
                     if (mark.kind === 'dots') return <Line key={m} dataKey={key} stroke="none" isAnimationActive={false}
                         activeDot={false} dot={{r: 1.6, fill: mark.color, fillOpacity: 0.4, strokeWidth: 0}}/>
-                    const column = values[m]
                     const end = column.findLastIndex(value => value != null)
                     const peer = mark.peer
                     return <Line key={m} dataKey={key} type="linear" stroke={mark.color}
@@ -157,7 +165,7 @@ function prepare<T>({label, rows, day, marks, tick, zero, time, span, reversed, 
                         isAnimationActive={false} activeDot={false}
                         // A point with no neighbour has no line, so it needs a dot. The latest gets one too.
                         dot={({cx, cy, index}: {cx?: number, cy?: number, index?: number}) => {
-                            const i = index!
+                            const i = index ?? -1
                             const alone = column[i - 1] == null && column[i + 1] == null
                             return cx == null || cy == null || column[i] == null || (!alone && i !== end) ? <g key={i}/>
                                 : peer !== undefined ? <PeerShape key={i} slot={peer} cx={cx} cy={cy}
@@ -195,17 +203,22 @@ function DrawnChart<T>(props: ChartProps<T>) {
     // The plot is slow to draw and a picked week changes none of it, so what follows the pointer lies over it.
     const {values, has, compared, bars, days, text, place, plot, table, latest, inset} = useMemo(() => prepare(props), [props])
     const data = useMemo(() => open && table(), [open, table])
-    const {active, ...pointed} = usePointed(days, row => through(rows[row]))
+    const {active, ...pointed} = usePointed(days, i => {
+        const item = rows[i]
+        return item === undefined ? undefined : through(item)
+    })
     const shown = active ?? latest
-    const spoken = when(rows[shown]) + ': ' + (has(shown)
+    const row = rows[shown]
+    if (row === undefined) return null
+    const spoken = when(row) + ': ' + (has(shown)
         ? marks.flatMap((mark, m) => text(m, shown) === null ? [] : [mark.name + ' ' + text(m, shown)]).join(', ')
-        : missing(rows[shown]))
+        : missing(row))
 
     return <div className="trend-chart">
         <div className={compared ? 'readout compared' : list ? 'readout list' : 'readout'} data-active={active !== null}
             aria-hidden="true">
-            <span className="readout-when">{when(rows[shown])}</span>
-            {!has(shown) && <span>{missing(rows[shown])}</span>}
+            <span className="readout-when">{when(row)}</span>
+            {!has(shown) && <span>{missing(row)}</span>}
             {has(shown) && marks.map((mark, m) => (list || compared || text(m, shown) !== null) &&
                 <span key={m} className="readout-item" style={tone(mark.color)}>
                     {marks.length > 1 && <>{mark.peer === undefined ? <i className={mark.kind + (mark.dashed ? ' dashed' : '')}/>
@@ -219,7 +232,7 @@ function DrawnChart<T>(props: ChartProps<T>) {
             {active !== null && <div className="plot-mark" style={{inset}} aria-hidden="true"><svg>
                 <line x1={place.x(active) + '%'} x2={place.x(active) + '%'} y1="0" y2="100%" stroke="var(--line-hover)"/>
                 {!bars && marks.map((mark, m) => {
-                    const value = values[m][active]
+                    const value = values[m]?.[active]
                     return mark.kind === 'line' && typeof value === 'number' && <svg key={m}
                         x={place.x(active) + '%'} y={place.y(value) + '%'}>
                         {mark.peer !== undefined ? <PeerShape slot={mark.peer} cx={0} cy={0} r={4} fill={mark.color}/>
@@ -232,7 +245,7 @@ function DrawnChart<T>(props: ChartProps<T>) {
         </div>
         {(reference || spans.length > 0 || caption) && <ul className="chart-key">
             {reference && <li style={tone(metric.baseline)}><i className="dashed" aria-hidden="true"/>{reference.label}</li>}
-            {spans.map((block, i) => <li key={block.id} style={tone(tints[i % tints.length])}>
+            {spans.map((block, i) => <li key={block.id} style={tone(cycle(tints, i))}>
                 <i className="tint" aria-hidden="true"/>{block.name}
                 <span>{formatDay(block.start)} – {formatDay(block.end)}</span>
             </li>)}
@@ -280,9 +293,9 @@ const pastWeek = (context: Context, week: string) => weekName(context, week).rep
 
 /** The last item that has a value. */
 function lastKnown<T>(items: T[], value: (item: T) => number | null) {
-    for (let i = items.length - 1; i >= 0; i--) {
-        const found = value(items[i])
-        if (found !== null) return {item: items[i], value: found, current: i === items.length - 1}
+    for (const [i, item] of [...items.entries()].reverse()) {
+        const found = value(item)
+        if (found !== null) return {item, value: found, current: i === items.length - 1}
     }
 }
 
@@ -844,9 +857,9 @@ function FitnessCard({context}: {context: Context}) {
 
 /** Pfitzinger's six zones in three groups: below 70% of reserve, 70–77%, and 77% or more. */
 const intensities = [
-    {name: 'Easy', zones: [0, 1], color: metric.zones[1]},
-    {name: 'Moderate', zones: [2, 3], color: metric.zones[3]},
-    {name: 'Hard', zones: [4, 5], color: metric.zones[5]},
+    {name: 'Easy', zones: [0, 1], color: cycle(metric.zones, 1)},
+    {name: 'Moderate', zones: [2, 3], color: cycle(metric.zones, 3)},
+    {name: 'Hard', zones: [4, 5], color: cycle(metric.zones, 5)},
 ]
 
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0)
@@ -860,7 +873,8 @@ function shares(seconds: number[]) {
 /** Easy, moderate and hard seconds, or each zone's, over the last four weeks. All zero without any. */
 function recent(weeks: Week[], of: 'split' | 'zones') {
     const found = weeks.slice(-4).flatMap(week => week[of] ? [week[of]] : [])
-    return (of === 'split' ? intensities : zoneNames).map((_, i) => sum(found.map(seconds => seconds[i])))
+    // Every week's list has one entry for each group or zone, so none is missing.
+    return (of === 'split' ? intensities : zoneNames).map((_, i) => sum(found.map(seconds => seconds[i] ?? 0)))
 }
 
 /** Everyone's split, the viewer first. The column heads are the color key. */
@@ -880,7 +894,7 @@ function SplitTable({context}: {context: Context}) {
             const unshared = row.progress.hidden.includes('mileage')
             return <tr key={row.key}>
                 <th scope="row"><span>{row.swatch}{row.name}</span></th>
-                {split ? split.map((share, i) => <td key={intensities[i].name}>{Math.round(share)}%</td>)
+                {split ? intensities.map(({name}, i) => <td key={name}>{Math.round(split[i] ?? 0)}%</td>)
                     : <td colSpan={intensities.length} className="pending">{unshared ? 'Not shared'
                         : lacksMax(row.progress) ? 'No max heart rate' : row.progress.hidden.includes('heartRate') ? 'Not available' : 'No heart rate'}</td>}
             </tr>
@@ -905,34 +919,37 @@ function IntensityCard({context}: {context: Context}) {
     const label = 'Intensity'
     const {levels, zoned} = splits(context)
     const split = levels ? shares(recent(weeks, 'split'))?.map(Math.round) : undefined
+    const [easy = 0, moderate = 0, hard = 0] = split ?? []
     const zones = recent(weeks, 'zones')
-    const most = sum(zones) ? zoneNames[zones.indexOf(Math.max(...zones))] : '—'
+    const most = sum(zones) ? zoneNames[zones.indexOf(Math.max(...zones))] ?? '—' : '—'
     const compared = context.peers.length > 0
     const assumed = context.peers.some(peer => peer.progress.restingAssumed)
     // Whether there were workouts at all is shared with mileage.
     const missing = (week: Week) => week.durationSec === null ? 'No time in zones' : week.durationSec === 0 ? 'No workouts' : 'No heart rate'
     const sentence = !levels ? 'Where most heart-rate time went in the last 4 weeks.'
-        : split ? `Last 4 weeks of heart-rate time: ${split[1]}% moderate and ${split[2]}% hard.`
+        : split ? `Last 4 weeks of heart-rate time: ${moderate}% moderate and ${hard}% hard.`
             : 'No heart rate in the last four weeks.'
 
     const zoneChart = <TimeChart label="Weekly time in each heart-rate zone" small {...weekChart(context)} time list
         tick={hourTick} missing={missing}
         marks={zoneNames.map((name, zone) => ({
-            name, kind: 'bar' as const, stack: 'zones', color: metric.zones[zone],
+            name, kind: 'bar' as const, stack: 'zones', color: cycle(metric.zones, zone),
             value: (w: Week) => w.zones?.[zone] ?? null, format: one(hoursMinutes),
         }))}/>
 
-    return <MetricCard label={label} method={explain(context, 'intensity')} badge="EST" value={!levels ? most : split ? split[0] + '% easy' : '—'}
+    return <MetricCard label={label} method={explain(context, 'intensity')} badge="EST" value={!levels ? most : split ? easy + '% easy' : '—'}
         sentence={sentence}>
         <div className="card-body">
             {split && <>
                 <div className="zone-split" aria-hidden="true">
-                    {intensities.map((group, i) => split[i] > 0 && <span key={group.name}
-                        style={{flexGrow: split[i], background: group.color}}/>)}
+                    {intensities.map((group, i) => {
+                        const share = split[i] ?? 0
+                        return share > 0 && <span key={group.name} style={{flexGrow: share, background: group.color}}/>
+                    })}
                 </div>
                 {!compared && <ul className="split-key" aria-label="Last 4 weeks">
                     {intensities.map((group, i) => <li key={group.name} style={tone(group.color)}>
-                        <i aria-hidden="true"/>{group.name} <b>{split[i]}%</b>
+                        <i aria-hidden="true"/>{group.name} <b>{split[i] ?? 0}%</b>
                     </li>)}
                 </ul>}
             </>}

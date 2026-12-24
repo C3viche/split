@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { trimRoute, project } from './privacy'
 import { MockAdapter } from '../src/mock'
+import { must } from '../src/testing'
 
 const today = '2026-12-21'
 const data = await new MockAdapter().load(today)
@@ -42,7 +43,7 @@ describe('server projection', () => {
         expect(result.activities.every(a=>a.athleteId==='mia')).toBe(true)
         expect(result.goals.some(a=>a.athleteId==='eli')).toBe(true)
         expect(result.athletes.find(a=>a.id==='eli')).toEqual({id:'eli',name:'Eli Brooks',colorIndex:1})
-        expect(result.summaries?.[0].athleteId).toBe('eli')
+        expect(must(result.summaries?.[0]).athleteId).toBe('eli')
         expect(result.dailyMetrics).toEqual([])
     })
     it('filters group membership, health and trimmed routes independently', () => {

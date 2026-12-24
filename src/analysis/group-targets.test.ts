@@ -3,6 +3,7 @@ import { GroupTargetSchema } from '../data'
 import { shift } from '../metrics'
 import { groupStanding, weeksToKeep, type Joined, type Kept } from './group-targets'
 import type { Run } from './targets'
+import { must } from '../testing'
 
 const mile = 1609.344
 /** A Monday. */
@@ -30,7 +31,7 @@ describe('together', () => {
         expect(groupStanding(together, [ada], none, week(0, 3))).toMatchObject({current: 0})
         const short = goal('together', {...habit, weeks: 2})
         const later = [member('ada', [...ada.runs, run(week(1, 2), 15)]), member('ben', [...ben.runs, run(week(1, 4), 5)])]
-        expect(groupStanding(short, later, none, week(1, 5)).win).toMatchObject({day: week(1, 4), run: later[1].runs[1].id})
+        expect(groupStanding(short, later, none, week(1, 5)).win).toMatchObject({day: week(1, 4), run: must(must(later[1]).runs[1]).id})
     })
 
     test('a member who joined late counts from the first day of the goal', () => {
@@ -81,7 +82,7 @@ describe('an Everyone habit', () => {
         const pair = [member('ada', meets(0, 1, 2)), member('ben', meets(0, 1, 2))]
         const left: Kept = {weeks: new Map([[week(0), true], [week(1), true]]), leftAt: Date.parse(week(2, 3) + 'T12:00:00Z')}
         expect(groupStanding(everyone, pair, left, week(2, 4)).win).toBeNull()
-        pair[1].runs.push(run(week(2, 5), 3))
+        must(pair[1]).runs.push(run(week(2, 5), 3))
         expect(groupStanding(everyone, pair, left, week(2, 6)).win).toMatchObject({day: week(2, 5)})
     })
 
@@ -105,7 +106,7 @@ describe('an Everyone goal that is done once', () => {
         expect(two.members).toEqual([{id: 'ada', amount: 350, done: true, day: week(0), starts: null},
             {id: 'ben', amount: 359, done: true, day: week(1), starts: null}, {id: 'cy', amount: 361, done: false, day: null, starts: null}])
         cy.runs.push(timed(week(2), 340))
-        expect(groupStanding(speed, [cy, ada, ben], none, week(3)).win).toEqual({day: week(2), value: 340, run: cy.runs[1].id})
+        expect(groupStanding(speed, [cy, ada, ben], none, week(3)).win).toEqual({day: week(2), value: 340, run: must(cy.runs[1]).id})
     })
 
     test('has no win with one member, however far they are', () => {
@@ -121,7 +122,7 @@ describe('an Everyone goal that is done once', () => {
         // Neither of these can count for a time.
         expect(now(timed(week(2, 1), 400, {treadmill: true}), run(week(2, 1), 0.2)).win).toBeNull()
         // The run that did it last is still the one that is taken back.
-        expect(now(timed(week(2, 2), 500), timed(week(3), 500)).win).toEqual({day: week(2, 2), value: 359, run: ben.runs[1].id})
+        expect(now(timed(week(2, 2), 500), timed(week(3), 500)).win).toEqual({day: week(2, 2), value: 359, run: must(ben.runs[1]).id})
         expect(now(timed(week(2, 2), 500, {startedAt: left.leftAt})).win).toBeNull()
     })
 })

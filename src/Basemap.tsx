@@ -56,7 +56,8 @@ function useTiles(wanted: TileId[], found: BasemapProps['found']) {
                 return tile ? [{ id, tile }] : []
             })
             const done = wanted.every(id => known(id) !== undefined || failed.has(nameOfPlace(id)))
-            setDrawn(old => done ? ready : old.length && old[0].id.z !== wanted[0].z ? old
+            const zoom = wanted[0]?.z
+            setDrawn(old => done ? ready : old[0] && zoom !== undefined && old[0].id.z !== zoom ? old
                 : [...ready, ...old.filter(({ id }) => !ready.some(next => nameOfPlace(next.id) === nameOfPlace(id)))])
             any.current ||= ready.length > 0
             if (done || any.current) report.current(any.current)

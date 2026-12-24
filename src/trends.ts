@@ -2,6 +2,7 @@
 import type { Block, Progress, Week } from './analysis/progress'
 import { profiles, type SportProfile } from './analysis/sports'
 import { duration, shift, type Unit } from './metrics'
+import { pairs } from './pairs'
 
 export interface TrendPoint { day: string, value: number | null }
 
@@ -64,7 +65,8 @@ export type Span = Block & {from: string, to: string}
 export function blockSpans(blocks: Block[], weeks: string[]): Span[] {
     return blocks.flatMap(block => {
         const covered = weeks.filter(week => week <= block.end && shift(week, 6) >= block.start)
-        return covered.length ? [{...block, from: covered[0], to: covered.at(-1)!}] : []
+        const from = covered[0], to = covered.at(-1)
+        return from !== undefined && to !== undefined ? [{...block, from, to}] : []
     })
 }
 
@@ -92,11 +94,12 @@ export function niceScale(values: number[], options: {zero?: boolean, time?: boo
     const power = 10 ** Math.floor(Math.log10(rough))
     const step = options.time
         ? clockSteps.find(s => s >= rough) ?? Math.ceil(rough / 3600) * 3600
-        : [1, 2, 2.5, 5, 10].map(s => s * power).find(s => s >= rough * 0.999)!
+        : [1, 2, 2.5, 5, 10].map(s => s * power).find(s => s >= rough * 0.999) ?? 10 * power
     const first = Math.floor(low / step + 1e-9)
     const last = Math.ceil(high / step - 1e-9)
     const ticks = Array.from({length: last - first + 1}, (_, i) => Number(((first + i) * step).toFixed(6)))
-    return {domain: [ticks[0], ticks.at(-1)!], ticks}
+    const [start] = ticks, end = ticks.at(-1)
+    return {domain: start === undefined || end === undefined ? [low, high] : [start, end], ticks}
 }
 
 const dateText = (day: string, options: Intl.DateTimeFormatOptions) =>
@@ -104,7 +107,8 @@ const dateText = (day: string, options: Intl.DateTimeFormatOptions) =>
 
 /** Ticks for a sorted list of days: days in a short range, otherwise where each month starts. */
 export function dateTicks(days: string[], max: number): {ticks: string[], format: (day: string) => string} {
-    const span = days.length ? (Date.parse(days.at(-1)!) - Date.parse(days[0])) / 86_400_000 : 0
+    const [first] = days, last = days.at(-1)
+    const span = first !== undefined && last !== undefined ? (Date.parse(last) - Date.parse(first)) / 86_400_000 : 0
     if (span <= 62) {
         const step = Math.max(1, Math.ceil(days.length / max))
         return {
@@ -113,7 +117,7 @@ export function dateTicks(days: string[], max: number): {ticks: string[], format
             format: day => dateText(day, {month: 'short', day: 'numeric'}),
         }
     }
-    const starts = days.filter((day, i) => i > 0 && day.slice(0, 7) !== days[i - 1].slice(0, 7))
+    const starts = pairs(days).filter(([before, day]) => day.slice(0, 7) !== before.slice(0, 7)).map(([, day]) => day)
     const every = (months: number) => starts.filter(day => (Number(day.slice(5, 7)) - 1) % months === 0)
     const months = [1, 2, 3, 6].find(m => every(m).length <= max) ?? 12
     return {

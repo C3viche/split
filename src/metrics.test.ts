@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { NormalizedActivity } from './data'
 import { distance, duration, localDay, monday, pace, series, shift, summarize, todayIn } from './metrics'
+import { must } from './testing'
 
 function workout(overrides: Partial<NormalizedActivity> = {}): NormalizedActivity {
     return {
@@ -69,8 +70,8 @@ describe('training summaries', () => {
         const gap = workout({ distanceM: undefined })
         const points = series([gap], '2026-01-05', 5, true)
         expect(points.map(p => p.total.distanceM)).toEqual([null, null, null, null, 0])
-        expect(points[0].daily.durationSec).toBe(300)
-        expect(points[0].daily.paceSecPerKm).toBeNull()
+        expect(must(points[0]).daily.durationSec).toBe(300)
+        expect(must(points[0]).daily.paceSecPerKm).toBeNull()
     })
 })
 
@@ -95,10 +96,10 @@ describe('local calendar and chart totals', () => {
         ]
         const points = series(items, '2026-01-07', 7, true)
         expect(points.map(p => p.total.distanceM)).toEqual([1000, 1000, 1000, 2000, 1000, 1000, 1000])
-        expect(points[0].day).toBe('2026-01-01')
-        expect(points[0].daily.count).toBe(0)
-        expect(points[4].sports).toEqual(['track_run', 'strength'])
-        expect(points[6].total.durationSec).toBe(600)
+        expect(must(points[0]).day).toBe('2026-01-01')
+        expect(must(points[0]).daily.count).toBe(0)
+        expect(must(points[4]).sports).toEqual(['track_run', 'strength'])
+        expect(must(points[6]).total.durationSec).toBe(600)
         const daily = series(items, '2026-01-07', 7, false)
         expect(daily.map(p => p.total)).toEqual(points.map(p => p.daily))
     })

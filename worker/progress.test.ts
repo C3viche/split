@@ -5,6 +5,7 @@ import { monday, shift } from '../src/metrics'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
 import { save } from './store'
+import { firsts, must } from '../src/testing'
 
 const origin = 'https://example.org'
 const DB = await database()
@@ -58,11 +59,11 @@ describe('progress', () => {
     it('counts each reviewed workout once', async () => {
         await add('one', ago(3), {streams:recording(150)})
         // The same workout again from another provider.
-        expect((await add('same', ago(3), {}, 'coros'))[0].status).toBe('duplicate')
+        expect(must((await add('same', ago(3), {}, 'coros'))[0]).status).toBe('duplicate')
         // Two candidates for one upload leave it waiting for review.
         await add('two', ago(2))
         await add('three', ago(2))
-        expect((await add('which', ago(2), {}, 'coros'))[0].status).toBe('review')
+        expect(must((await add('which', ago(2), {}, 'coros'))[0]).status).toBe('review')
         const own = await progress()
         expect(own).toMatchObject({athleteId:'mia', discipline:'run', today})
         expect(distance(own)).toBe(5400)
@@ -84,8 +85,8 @@ describe('progress', () => {
 
     it('takes no estimate from a treadmill run', async () => {
         // A stored row from before the flag was analyzed.
-        const [{id}] = await add('belt', ago(3), {sport:'road_run', durationSec:1800, distanceM:7200,
-            streams:Array.from({length:1801},(_,i)=>({elapsedSec:i,speedMps:4,hr:170}))})
+        const [{id}] = firsts(await add('belt', ago(3), {sport:'road_run', durationSec:1800, distanceM:7200,
+            streams:Array.from({length:1801},(_,i)=>({elapsedSec:i,speedMps:4,hr:170}))}), 1)
         await add('ride', ago(4), {sport:'cycling', distanceM:5000, streams:recording(170)})
         expect((await progress()).weeks.some(week=>week.vo2max !== null)).toBe(true)
         await DB.prepare("UPDATE activities SET summary=json_set(summary,'$.treadmill',json('true')) WHERE id=?").bind(id).run()
@@ -285,7 +286,7 @@ describe('formula set', () => {
         expect(women.formulas).toBe('women')
         const loads = (p:Progress) => p.weeks.flatMap(week => week.load || [])
         expect(loads(women)).toHaveLength(2)
-        loads(women).forEach((value,i) => expect(value).toBeGreaterThan(loads(before)[i]))
+        loads(women).forEach((value,i) => expect(value).toBeGreaterThan(must(loads(before)[i])))
 
         expect((await set(null)).status).toBe(200)
         expect(await progress()).toEqual(before)
@@ -419,6 +420,6 @@ describe('history status', () => {
         expect(mine.find(c=>c.id==='band')?.history).toBeNull()
         expect(mine).toHaveLength(2)
         expect(JSON.stringify(mine)).not.toContain('private')
-        expect((await connections('eli'))[0].history).toEqual({reached:null,done:true})
+        expect(must((await connections('eli'))[0]).history).toEqual({reached:null,done:true})
     })
 })

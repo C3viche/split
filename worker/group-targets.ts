@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { groupStanding, weeksToKeep, type GroupStanding, type Joined } from '../src/analysis/group-targets'
 import { GroupTargetNameSchema, GroupTargetSchema, targetLimit, type GroupTarget } from '../src/data'
 import { shift, todayIn } from '../src/metrics'
+import { batch2, batch3 } from './db'
 import { photoUrl } from './account'
 import type { ContextEnv } from './app'
 import { shareGroupTarget } from './privacy'
@@ -25,7 +26,7 @@ const manages = `${inGroup} AND (creator=?2 OR EXISTS(SELECT 1 FROM users WHERE 
 /** Goals with those who joined. Read as one, so that the people, the weeks and the last departure belong together. */
 async function stored(db:D1Database, where:string, ...values:unknown[]):Promise<Stored[]> {
     const from = `targets t WHERE t.group_id IS NOT NULL AND ${where}`
-    const [goals,people,weeks] = await db.batch<Record<string,unknown>>([
+    const [goals,people,weeks] = await batch3(db,[
         db.prepare(`SELECT t.id,t.mode,t.data,t.creator,t.streak,t.reached,t.run,t.left_at leftAt,
             (SELECT json_group_array(x.run) FROM target_exclusions x WHERE x.target=t.id) excluded
             FROM ${from} ORDER BY t.group_id,t.created,t.id`).bind(...values),
@@ -87,7 +88,8 @@ export async function leaveTargets(db:D1Database, owner:string, {group = null,ta
         AND (?2 IS NULL OR t.group_id=?2) AND (?3 IS NULL OR t.id=?3)`,owner,group,target)
     if (!rows.length) return
     // Whichever day is earlier. A week is owed, and its day of grace is over, once that is so on both clocks.
-    const [today] = [todayIn(undefined,now),todayIn(zone,now)].sort()
+    const [utc,local] = [todayIn(undefined,now),todayIn(zone,now)]
+    const today = utc < local ? utc : local
     const runs = await runsFor(db,rows,ahead(now))
     await db.batch([
         ...rows.flatMap(row => {
@@ -143,7 +145,7 @@ groupTargetWrites.post('/group-targets', async c => {
     // A win that is not saved yet must not take up one of the places.
     await recordGroupTargets(db,undefined,group)
     const id = crypto.randomUUID()
-    const [added] = await db.batch([
+    const [added] = await batch2(db,[
         db.prepare(`INSERT INTO targets(id,group_id,mode,data,created,creator) SELECT ?1,group_id,?4,?5,?6,?2 FROM members
             WHERE owner=?2 AND group_id=?3 AND (SELECT count(*) FROM targets WHERE group_id=?3 AND reached IS NULL)<${targetLimit}`)
             .bind(id,owner,group,mode,JSON.stringify(target),Date.now()),

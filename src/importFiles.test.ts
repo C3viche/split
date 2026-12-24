@@ -2,6 +2,7 @@ import { strToU8, zipSync } from 'fflate'
 import { expect, it, vi } from 'vitest'
 import { RequestFailed } from './client'
 import { importAll, maxFile, recordings, summarize, type Entry, type Outcome } from './importFiles'
+import { must } from './testing'
 
 const zip = (files: Record<string, string>, name = 'export.zip') => {
     const content = Object.fromEntries(Object.entries(files).map(([path, text]) => [path, strToU8(text)]))
@@ -22,7 +23,7 @@ it('finds every recording in an archive, including equal names in different fold
     ])
     expect(entries.map(x => x.name)).toEqual(['run.fit', 'run.fit', 'ride.FIT', 'loose.gpx'])
     expect(await Promise.all(entries.map(async x => (await x.open()).text()))).toEqual(['first', 'second', 'third', 'loose'])
-    expect(entries[1].size).toBe(6)
+    expect(must(entries[1]).size).toBe(6)
     expect({ skipped, unreadable }).toEqual({ skipped: 2, unreadable: [] })
 })
 
@@ -37,7 +38,7 @@ it('reports a refused or oversized file without sending it again, and goes on', 
         if (file.name === 'bad.fit') throw new RequestFailed(400)
         return [{ status: 'created' }]
     })
-    const [large] = named('large.fit')
+    const large = must(named('large.fit')[0])
     const result = await run([...named('bad.fit'), { ...large, size: maxFile + 1 }, ...named('good.fit')], send)
     expect(result.states).toEqual([['bad.fit', 'invalid'], ['large.fit', 'large'], ['good.fit', 'created']])
     expect(send).toHaveBeenCalledTimes(2)

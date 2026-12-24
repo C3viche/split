@@ -8,6 +8,7 @@ import {decodeFit,parseFile} from './files'
 import {syncGarmin} from './garmin'
 import {segments,shareRoute,accessOf} from './privacy'
 import {parseObject,readObject,save} from './store'
+import { firsts, must } from '../src/testing'
 
 const DB=await database(),STREAMS=await bucket()
 const env={DB,STREAMS}
@@ -32,24 +33,24 @@ const timed=async(id:string)=>(await recording(id)).segments.flat().every(p=>p.t
 
 describe('decoding',()=>{
     it('gives each FIT position its seconds since the start, on the clock of the samples',()=>{
-        const [item]=decodeFit(fit(),'w','UTC')
+        const [item]=firsts(decodeFit(fit(),'w','UTC'), 1)
         expect(item.route!.map(p=>p.t).slice(0,4)).toEqual([0,10,30,40])
         const seconds=item.streams!.map(s=>s.elapsedSec)
         expect(item.route!.every(p=>seconds.includes(p.t!))).toBe(true)
-        expect(item.route![1].lat).toBeCloseTo(41.001,6)
+        expect(must(item.route![1]).lat).toBeCloseTo(41.001,6)
     })
     it('counts each session of a FIT file from its own start',()=>{
-        expect(decodeFit(fit(2),'w','UTC').map(item=>item.route![0].t)).toEqual([0,0])
+        expect(decodeFit(fit(2),'w','UTC').map(item=>must(item.route![0]).t)).toEqual([0,0])
     })
     it('gives each GPX point its seconds since the first',async()=>{
         const point=(lat:number,time:string)=>`<trkpt lat="${lat}" lon="1"><time>2026-04-01T01:${time}Z</time></trkpt>`
         const xml=`<gpx><trk><type>running</type><trkseg>${point(10,'00:00')}${point(10.001,'01:00')}</trkseg></trk></gpx>`
-        const [item]=await parseFile(new TextEncoder().encode(xml),'run.gpx','UTC')
+        const [item]=firsts(await parseFile(new TextEncoder().encode(xml),'run.gpx','UTC'), 1)
         expect(item.route).toEqual([{lat:10,lng:1,t:0},{lat:10.001,lng:1,t:60}])
     })
     // Requests of the Garmin Worker have a size limit, which a longer point would reach on a shorter workout.
     it('takes no more room than a position without a time did',()=>{
-        const [item]=decodeFit(fit(),'w','UTC')
+        const [item]=firsts(decodeFit(fit(),'w','UTC'), 1)
         const before=semicircles(41.001)*180/2**31
         expect(JSON.stringify(item.route![1]).length).toBeLessThanOrEqual(JSON.stringify({lat:before,lng:before}).length)
     })
@@ -65,8 +66,9 @@ const workout=(upstream:string,extra:object={})=>({...summary,upstream,
 describe('storing',()=>{
     it('keeps the times of the points that are left after trimming',async()=>{
         hour+=2
-        const [{id}]=await save(env,'mia','fit_upload',[workout('timed',{route:line(true)})])
-        const {segments:[part],...rest}=await recording(id!)
+        const [{id}]=firsts(await save(env,'mia','fit_upload',[workout('timed',{route:line(true)})]), 1)
+        const {segments,...rest}=await recording(id!)
+        const part=must(segments[0])
         expect(part[0]).toEqual({lat:.003,lng:0,t:45})
         expect(part.at(-1)!.t).toBe(36*15)
         expect(rest.streams).toHaveLength(40)
@@ -89,9 +91,9 @@ describe('importing again',()=>{
     const again=async(first:object,second:object,sources=['garmin','garmin'])=>{
         hour+=2
         const name='again'+hour
-        const [{id}]=await save(env,'mia',sources[0],[workout(name,first)])
+        const [{id}]=firsts(await save(env,'mia',must(sources[0]),[workout(name,first)]), 1)
         const before=await row(id!)
-        const [result]=await save(env,'mia',sources[1],[workout(name,second)])
+        const [result]=firsts(await save(env,'mia',must(sources[1]),[workout(name,second)]), 1)
         expect(result.id).toBe(id)
         return {id:id!,before:before!,after:(await row(id!))!,status:result.status}
     }
@@ -131,17 +133,17 @@ describe('importing again',()=>{
     // AGENTS.md: only a stored recording that was actually read may be rewritten.
     it.each(['missing','damaged'])('never replaces a %s recording for its times',async state=>{
         hour+=2
-        const [{id}]=await save(env,'mia','garmin',[workout('lost'+state,{trainingLoad:88})])
+        const [{id}]=firsts(await save(env,'mia','garmin',[workout('lost'+state,{trainingLoad:88})]), 1)
         const {object_key}=(await row(id!))!
         if(state==='missing')await STREAMS.delete(object_key)
         else await STREAMS.put(object_key,strToU8('not a recording'))
-        const [result]=await save(env,'mia','garmin',[workout('lost'+state,{route:line(true)})])
+        const [result]=firsts(await save(env,'mia','garmin',[workout('lost'+state,{route:line(true)})]), 1)
         expect(result.status).toBe('duplicate')
         expect((await row(id!))!.object_key).toBe(object_key)
     })
     it('fails, to be tried again, when storage cannot be read',async()=>{
         hour+=2
-        const [{id}]=await save(env,'mia','garmin',[workout('outage',{trainingLoad:88})])
+        const [{id}]=firsts(await save(env,'mia','garmin',[workout('outage',{trainingLoad:88})]), 1)
         const down={DB,STREAMS:{put:STREAMS.put.bind(STREAMS),delete:STREAMS.delete.bind(STREAMS),
             get:async()=>{throw Error('Storage down')}}} as unknown as typeof env
         await expect(save(down,'mia','garmin',[workout('outage',{route:line(true)})])).rejects.toThrow('Storage down')
@@ -175,7 +177,7 @@ describe('the Garmin Worker',()=>{
                 return Response.json(req.url.endsWith('/start')
                     ?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null,...offer}:{results:[{status:'created'}]})
             }}},provider)
-            return routes[0][0]
+            return must(routes[0])[0]
         }
         expect(await run({})).not.toHaveProperty('t')
         expect(await run({history:{target:'2020-01-01',cursor:null,done:true}})).not.toHaveProperty('t')
@@ -197,7 +199,7 @@ describe('the Garmin Worker',()=>{
             }}},provider)
             const stored=await DB.prepare("SELECT id FROM activities WHERE owner='zoe'").all<{id:string}>()
             expect(stored.results).toHaveLength(1)
-            return stored.results[0].id
+            return must(stored.results[0]).id
         }
         const first=await sync(false)
         expect(await timed(first)).toBe(false)

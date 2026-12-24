@@ -5,6 +5,7 @@ import { expect, it } from 'vitest'
 import { MetricCard, RangeStrip } from './cards'
 import type { Explained } from './MethodLink'
 import { nobody } from './methods'
+import { must } from './testing'
 
 const source = new URL('./', import.meta.url)
 const read = (file: string) => readFileSync(new URL(file, source), 'utf8')
@@ -16,7 +17,7 @@ const exempt = ['theme.css', 'account.ts']
 it('no color literal outside theme.css', () => {
     const variables = new Map<string, string>()
     for (const [, name, value] of read('theme.css').matchAll(/(--[\w-]+):\s*([^;}]+)/g)) {
-        variables.set(value.trim().toLowerCase(), name)
+        variables.set(must(value).trim().toLowerCase(), must(name))
     }
     const files = readdirSync(source, { recursive: true, encoding: 'utf8' }).filter(file =>
         /\.(tsx?|css)$/.test(file) && !/\.test\.tsx?$/.test(file) && !exempt.includes(file))

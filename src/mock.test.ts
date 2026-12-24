@@ -7,6 +7,7 @@ import { formChange } from './analysis/form'
 import { ProgressSchema } from './analysis/progress'
 import { layRoute } from './analysis/routeView'
 import { profiles } from './analysis/sports'
+import { must } from './testing'
 
 const adapter = new MockAdapter()
 const sunday = '2026-12-20'
@@ -18,7 +19,7 @@ describe('mock dashboard', () => {
         expect(data.goals.slice(0, 4).map(goal => goal.date)).toEqual([
             '2027-01-31', '2027-02-28', '2027-02-14', '2027-01-24',
         ])
-        expect((await adapter.load('2026-12-21')).goals[0].date).toBe('2027-02-01')
+        expect(must((await adapter.load('2026-12-21')).goals[0]).date).toBe('2027-02-01')
         expect(data.groups.map(group => group.athleteIds.length)).toEqual([4, 3, 6])
         expect(data.groups.every(group => group.athleteIds.includes(data.viewerId))).toBe(true)
         expect(DashboardDataSchema.safeParse({ ...data, viewerId: 'unknown' }).success).toBe(false)
@@ -41,7 +42,7 @@ describe('mock dashboard', () => {
 
     it('exercises each of the first sports and both rich and sparse summaries within the first group', async () => {
         const data = await adapter.load(sunday)
-        const activities = data.activities.filter(a => data.groups[0].athleteIds.includes(a.athleteId))
+        const activities = data.activities.filter(a => must(data.groups[0]).athleteIds.includes(a.athleteId))
         expect(new Set(activities.map(a => a.sport))).toEqual(new Set(firstSports))
         expect(activities.filter(a => a.sport === 'ocr')).toHaveLength(1)
         expect(activities.some(a => a.avgHr === undefined)).toBe(true)
@@ -67,7 +68,7 @@ describe('mock dashboard', () => {
         expect(mia[1]).toBeLessThan(60_000)
         expect(mia.filter(m => m >= 70_000 && m <= 80_000)).toHaveLength(3)
         const eli = weeklyTotals('eli')
-        expect(eli.every((m, i) => m >= 44_000 && m <= 56_000 && (!i || m > eli[i - 1]))).toBe(true)
+        expect(eli.every((m, i) => m >= 44_000 && m <= 56_000 && (!i || m > must(eli[i - 1])))).toBe(true)
         for (const [id, minimum] of [['zoe', 35_000], ['dev', 40_000]] as const) {
             const weeks = weeklyTotals(id)
             expect(weeks.every(m => m >= minimum && m <= minimum + 10_000)).toBe(true)
@@ -105,14 +106,14 @@ describe('mock trends', () => {
             expect(week.vo2max, week.week).toBeGreaterThan(40)
             expect(week.zones, week.week).not.toBeNull()
         }
-        expect(year.at(-1)!.threshold).toBeGreaterThan(year[0].threshold!)
+        expect(year.at(-1)!.threshold).toBeGreaterThan(must(year[0]).threshold!)
         expect(year.at(-1)).toMatchObject({
             lt1: expect.any(Number), predictionSec: expect.any(Number),
             efficiency: expect.any(Number), decoupling: expect.any(Number), cardiacCost: expect.any(Number),
         })
         expect(progress.days.slice(-364).every(day => day.hrv7 !== null && day.restingHr7 !== null)).toBe(true)
         expect(progress.blocks).toHaveLength(2)
-        const [first, second] = progress.blocks
+        const [first, second] = [must(progress.blocks[0]), must(progress.blocks[1])]
         expect(first.end < second.start).toBe(true)
         expect(progress.goal?.targetSec).toBe(11400)
     })
@@ -180,14 +181,14 @@ describe('mock trends', () => {
             const track = layRoute(segments)!
             expect(track.timed).toBe(true)
             const points = segments.flat()
-            expect(points[0].t).toBeGreaterThan(30)
+            expect(must(points[0]).t).toBeGreaterThan(30)
             expect(points.at(-1)!.t).toBeLessThan(run.durationSec - 30)
             const meters = segments.reduce((sum, part) => sum + part.slice(1).reduce((all, point, i) => all + 111_320
-                * Math.hypot(point.lat - part[i].lat, (point.lng - part[i].lng) * Math.cos(point.lat * Math.PI / 180)), 0), 0)
+                * Math.hypot(point.lat - must(part[i]).lat, (point.lng - must(part[i]).lng) * Math.cos(point.lat * Math.PI / 180)), 0), 0)
             expect(meters / run.distanceM!).toBeGreaterThan(.7)
             expect(meters / run.distanceM!).toBeLessThan(1)
         }
-        expect(mockRoute(runs[0].id)).toEqual(mockRoute(runs[0].id))
+        expect(mockRoute(must(runs[0]).id)).toEqual(mockRoute(must(runs[0]).id))
     })
 
     it('gives another athlete’s route no times, and none to workouts that have no route', async () => {

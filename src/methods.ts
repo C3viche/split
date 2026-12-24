@@ -276,7 +276,7 @@ export const methods = {
                 [symbol('F'), 'share of VO2max that can be held for time t'], [t, 'length of the stretch, min'], euler,
                 [vo2max, 'maximal oxygen uptake, ml/kg/min']],
         }, heartRates],
-        data: 'Device readings, or for the estimate: ' + hardData[0].toLowerCase() + hardData.slice(1),
+        data: 'Device readings, or for the estimate: ' + hardData.charAt(0).toLowerCase() + hardData.slice(1),
         limits: 'The estimate gives everyone the same oxygen cost at a given speed, and ignores hills, wind and heat. Do not compare a DEVICE value with an EST value.',
         differs: ['The formula expects a race run all-out. Split applies it to stretches of training runs, so it can read low.'],
         sources: [['daniels1979', 'Both equations.'], ['smyth2022', 'Prints them with the same numbers.'], ['garmin', 'Where the device value comes from.'],

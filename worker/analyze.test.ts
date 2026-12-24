@@ -8,6 +8,7 @@ import {decodeFit,parseFile} from './files'
 import {database,bucket} from './fixture'
 import {syncGarmin} from './garmin'
 import {readObject,save} from './store'
+import { firsts, must } from '../src/testing'
 
 const DB=await database(),STREAMS=await bucket()
 const env={DB,STREAMS}
@@ -22,9 +23,9 @@ const key=(id:string)=>DB.prepare('SELECT object_key FROM activities WHERE id=?'
 afterEach(async()=>{ await DB.prepare('DELETE FROM activities').run() })
 
 it('analyses a recording when it is saved, once',async()=>{
-    const [{id}]=await save(env,'mia','garmin',[{...run,streams}])
+    const [{id}]=firsts(await save(env,'mia','garmin',[{...run,streams}]), 1)
     expect(await rows()).toMatchObject([{activity:id,version:2,data:{best:{600:3},missing:[]}}])
-    expect((await save(env,'mia','garmin',[{...run,streams}]))[0].status).toBe('duplicate')
+    expect(must((await save(env,'mia','garmin',[{...run,streams}]))[0]).status).toBe('duplicate')
     await save(env,'mia','coros',[{...run,streams:streams.slice(0,100)}])
     await save(env,'mia','garmin',[{...run,streams:streams.map(x=>({...x,speedMps:4}))}])
     expect(await rows()).toMatchObject([{activity:id,data:{best:{600:4}}}])
@@ -33,7 +34,7 @@ it('analyses a recording when it is saved, once',async()=>{
 it('drops the analysis when the replacement has no recording',async()=>{
     await save(env,'mia','garmin',[{...run,streams}])
     await DB.prepare('UPDATE activities SET quality=0').run()
-    expect((await save(env,'mia','garmin',[run]))[0].status).toBe('updated')
+    expect(must((await save(env,'mia','garmin',[run]))[0]).status).toBe('updated')
     expect(await rows()).toEqual([])
 })
 
@@ -71,17 +72,17 @@ it('backfills stored recordings, and again after the analysis changes',async()=>
 
 it('reads version 1 results again and keeps cadence as it is',async()=>{
     const low=streams.map(x=>({...x,cadence:100}))
-    const [{id}]=await save(env,'mia','garmin',[{...run,avgCadence:100,streams:low}])
+    const [{id}]=firsts(await save(env,'mia','garmin',[{...run,avgCadence:100,streams:low}]), 1)
     await DB.prepare("UPDATE analysis SET version=1,data=json_remove(data,'$.bestTimes')").run()
     expect(await backfill(env)).toBe(1)
     expect(await rows()).toMatchObject([{version:2,data:{bestTimes:{400:133.4}}}])
     const summary=await DB.prepare('SELECT summary FROM activities WHERE id=?').bind(id).first<string>('summary')
     expect(JSON.parse(summary!)).toMatchObject({avgCadence:100})
-    expect((await readObject(STREAMS,await key(id!))).streams[5].cadence).toBe(100)
+    expect(must((await readObject(STREAMS,await key(id!))).streams[5]).cadence).toBe(100)
 })
 
 it('keeps an older result when its recording can no longer be read',async()=>{
-    const [{id}]=await save(env,'mia','garmin',[{...run,streams}])
+    const [{id}]=firsts(await save(env,'mia','garmin',[{...run,streams}]), 1)
     await DB.prepare('UPDATE analysis SET version=1').run()
     await STREAMS.delete(await key(id!))
     expect(await backfill(env)).toBe(1)
@@ -90,10 +91,10 @@ it('keeps an older result when its recording can no longer be read',async()=>{
 })
 
 it('reads runs again before other sports, and new recordings before either',async()=>{
-    const [old]=await save(env,'mia','garmin',[{...run,streams}])
+    const [old]=firsts(await save(env,'mia','garmin',[{...run,streams}]), 1)
     await save(env,'mia','garmin',[{...run,upstream:'ride',sport:'cycling',startTimeUtc:'2026-12-20T12:00:00Z',streams}])
     await DB.prepare('UPDATE analysis SET version=1').run()
-    const [fresh]=await save(env,'mia','garmin',[{...run,upstream:'new',startTimeUtc:'2026-12-01T12:00:00Z',streams}])
+    const [fresh]=firsts(await save(env,'mia','garmin',[{...run,upstream:'new',startTimeUtc:'2026-12-01T12:00:00Z',streams}]), 1)
     await DB.prepare('DELETE FROM analysis WHERE activity=?').bind(fresh.id).run()
     const current=async()=>(await rows()).filter(x=>x.version===2).map(x=>x.activity)
     await backfill(env,1)
@@ -103,8 +104,8 @@ it('reads runs again before other sports, and new recordings before either',asyn
 })
 
 it('backfills the newest recordings first, within the limit',async()=>{
-    const [old]=await save(env,'mia','garmin',[{...run,streams}])
-    const [recent]=await save(env,'mia','garmin',[{...run,upstream:'later',startTimeUtc:'2026-12-20T12:00:00Z',streams}])
+    const [old]=firsts(await save(env,'mia','garmin',[{...run,streams}]), 1)
+    const [recent]=firsts(await save(env,'mia','garmin',[{...run,upstream:'later',startTimeUtc:'2026-12-20T12:00:00Z',streams}]), 1)
     await forget()
     expect(await backfill(env,1)).toBe(1)
     expect((await rows()).map(x=>x.activity)).toEqual([recent.id])
@@ -117,7 +118,7 @@ it.each([
     ['unreadable',(object:string)=>STREAMS.put(object,new Uint8Array([1,2,3]))],
     ['misshapen',(object:string)=>STREAMS.put(object,gzipSync(strToU8('{"streams":1}')))],
 ])('records a %s recording and does not retry it',async(_name,damage)=>{
-    const [{id}]=await save(env,'mia','garmin',[{...run,streams}])
+    const [{id}]=firsts(await save(env,'mia','garmin',[{...run,streams}]), 1)
     await forget()
     await damage(await key(id!))
     expect(await backfill(env)).toBe(1)
@@ -126,8 +127,8 @@ it.each([
 })
 
 it('retries a recording that storage could not serve, without holding up the rest',async()=>{
-    const [bad]=await save(env,'mia','garmin',[{...run,streams}])
-    const [good]=await save(env,'mia','garmin',[{...run,upstream:'later',startTimeUtc:'2026-12-20T12:00:00Z',streams}])
+    const [bad]=firsts(await save(env,'mia','garmin',[{...run,streams}]), 1)
+    const [good]=firsts(await save(env,'mia','garmin',[{...run,upstream:'later',startTimeUtc:'2026-12-20T12:00:00Z',streams}]), 1)
     await forget()
     const broken=await key(bad.id!)
     const flaky={put:STREAMS.put.bind(STREAMS),delete:STREAMS.delete.bind(STREAMS),get:(object:string)=>{
@@ -176,16 +177,16 @@ function fit(sport:string,subSport:string){
 it.each(['treadmill','indoorRunning','virtualActivity'])('marks a run recorded as %s as treadmill',async subSport=>{
     const [item]=decodeFit(fit('running',subSport),'t','UTC')
     expect(item).toMatchObject({sport:'road_run',treadmill:true})
-    const [{id}]=await save(env,'mia','fit_upload',[item])
+    const [{id}]=firsts(await save(env,'mia','fit_upload',[item]), 1)
     const summary=await DB.prepare('SELECT summary FROM activities WHERE id=?').bind(id).first<string>('summary')
     expect(JSON.parse(summary!)).toMatchObject({treadmill:true})
     expect(await rows()).toMatchObject([{data:{best:{},bestPower:{}}}])
 })
 
 it('leaves an outdoor run and an indoor or virtual ride unmarked',async()=>{
-    expect(decodeFit(fit('running','street'),'r','UTC')[0].treadmill).toBeUndefined()
+    expect(must(decodeFit(fit('running','street'),'r','UTC')[0]).treadmill).toBeUndefined()
     for(const subSport of ['virtualActivity','indoorCycling'])
-        expect(decodeFit(fit('cycling',subSport),'c','UTC')[0].treadmill).toBeUndefined()
+        expect(must(decodeFit(fit('cycling',subSport),'c','UTC')[0]).treadmill).toBeUndefined()
     await save(env,'mia','fit_upload',decodeFit(fit('cycling','virtualActivity'),'c','UTC'))
     expect(await rows()).toMatchObject([{data:{bestPower:{60:210}}}])
 })
@@ -216,26 +217,26 @@ it('derives GPX speed from the track, except across segment breaks',async()=>{
     // 0.001 degrees of longitude at latitude 10 is 109.5 m.
     const xml='<gpx><trk><type>running</type><trkseg>'+point(1,0,'<ele>5</ele>')+point(1.001,30)+'</trkseg><trkseg>'+
         point(1.002,40)+point(1.003,50)+'</trkseg></trk></gpx>'
-    const [item]=await parseFile(new TextEncoder().encode(xml),'run.gpx','UTC')
+    const [item]=firsts(await parseFile(new TextEncoder().encode(xml),'run.gpx','UTC'), 1)
     expect(item.streams).toEqual([{elapsedSec:0,altitudeM:5},{elapsedSec:30,speedMps:3.65},
         {elapsedSec:40},{elapsedSec:50,speedMps:10.95}])
     expect(item.distanceM).toBeCloseTo(219,0)
-    const [{id}]=await save(env,'mia','gpx_upload',[item])
+    const [{id}]=firsts(await save(env,'mia','gpx_upload',[item]), 1)
     expect((await readObject(STREAMS,await key(id!))).streams).toEqual(item.streams)
 })
 
 
 it('doubles the single-leg cadence of runs saved before analysis existed, once',async()=>{
     const old=streams.map(x=>({...x,cadence:86}))
-    const [saved]=await save(env,'mia','coros',[{...run,avgCadence:86,streams:old,
-        laps:[{distanceM:900,durationSec:300,avgCadence:85},{distanceM:900,durationSec:300}]}])
+    const [saved]=firsts(await save(env,'mia','coros',[{...run,avgCadence:86,streams:old,
+        laps:[{distanceM:900,durationSec:300,avgCadence:85},{distanceM:900,durationSec:300}]}]), 1)
     const id=saved.id!
-    const [ride]=await save(env,'mia','coros',[{...run,upstream:'ride',sport:'cycling',avgCadence:86,streams:old}])
+    const [ride]=firsts(await save(env,'mia','coros',[{...run,upstream:'ride',sport:'cycling',avgCadence:86,streams:old}]), 1)
     const stored=async(activity:string)=>({
         summary:JSON.parse((await DB.prepare('SELECT summary FROM activities WHERE id=?').bind(activity).first<string>('summary'))!) as {avgCadence:number},
         laps:(await DB.prepare('SELECT data FROM laps WHERE activity=? ORDER BY position').bind(activity).all<{data:string}>())
             .results.map(x=>(JSON.parse(x.data) as {avgCadence?:number}).avgCadence),
-        cadence:(await readObject(STREAMS,await key(activity))).streams[0].cadence,
+        cadence:must((await readObject(STREAMS,await key(activity))).streams[0]).cadence,
     })
     const before=await key(id)
     await forget()
@@ -252,7 +253,7 @@ it('doubles the single-leg cadence of runs saved before analysis existed, once',
 })
 
 it('leaves cadence that is already in steps per minute',async()=>{
-    const [saved]=await save(env,'mia','garmin',[{...run,avgCadence:172,streams:streams.map(x=>({...x,cadence:172}))}])
+    const [saved]=firsts(await save(env,'mia','garmin',[{...run,avgCadence:172,streams:streams.map(x=>({...x,cadence:172}))}]), 1)
     const id=saved.id!
     const before=await key(id)
     await forget()
@@ -261,7 +262,7 @@ it('leaves cadence that is already in steps per minute',async()=>{
 })
 
 it('never rewrites a recording it could not read, so the original is kept',async()=>{
-    const [{id}]=await save(env,'mia','coros',[{...run,avgCadence:86,streams}])
+    const [{id}]=firsts(await save(env,'mia','coros',[{...run,avgCadence:86,streams}]), 1)
     const before=await key(id!)
     await STREAMS.put(before,strToU8('not a recording'))
     await forget()
@@ -273,7 +274,7 @@ it('never rewrites a recording it could not read, so the original is kept',async
 })
 
 it('leaves no recording behind when a save lands during the cadence repair',async()=>{
-    const [{id}]=await save(env,'mia','coros',[{...run,avgCadence:86,streams:streams.map(x=>({...x,cadence:86}))}])
+    const [{id}]=firsts(await save(env,'mia','coros',[{...run,avgCadence:86,streams:streams.map(x=>({...x,cadence:86}))}]), 1)
     await forget()
     const original=await key(id!)
     const before=new Set((await STREAMS.list()).objects.map(x=>x.key))
@@ -291,5 +292,5 @@ it('leaves no recording behind when a save lands during the cadence repair',asyn
         .all<{key:string}>()).results.map(x=>x.key))
     const written=(await STREAMS.list()).objects.map(x=>x.key).filter(x=>!before.has(x))
     expect([original,...written].filter(x=>!kept.has(x))).toEqual([])
-    expect((await readObject(STREAMS,await key(id!))).streams[0].cadence).toBe(172)
+    expect(must((await readObject(STREAMS,await key(id!))).streams[0]).cadence).toBe(172)
 })

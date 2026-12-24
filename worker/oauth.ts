@@ -16,7 +16,9 @@ const random=()=>base64url.encode(crypto.getRandomValues(new Uint8Array(32)))
 const ring=(env:Secrets)=>z.object({current:z.string().regex(/^[a-zA-Z0-9_-]+$/),keys:z.record(z.string(),z.string())})
     .parse(JSON.parse(env.COROS_KEYS??'{}'))
 async function key(env:Secrets,id:string){
-    const bytes=Uint8Array.from(atob(ring(env).keys[id]),s=>s.charCodeAt(0))
+    const stored=ring(env).keys[id]
+    if(stored===undefined) throw Error('Invalid key')
+    const bytes=Uint8Array.from(atob(stored),s=>s.charCodeAt(0))
     if(bytes.length!==32) throw Error('Invalid key')
     return crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['encrypt','decrypt'])
 }
@@ -28,6 +30,7 @@ export async function seal(env:Secrets,owner:string,link:string,value:string){
 }
 export async function openSecret(env:Secrets,owner:string,link:string,stored:string){
     const [id,iv,data]=stored.split('.')
+    if(id===undefined||iv===undefined||data===undefined) throw Error('Invalid sealed value')
     return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(base64url.decode(iv)),
         additionalData:aad(owner,link,id)},await key(env,id),new Uint8Array(base64url.decode(data))))
 }

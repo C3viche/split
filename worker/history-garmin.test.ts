@@ -2,6 +2,7 @@ import {beforeEach,expect,it} from 'vitest'
 import {createApp} from './app'
 import {database,bucket,allow,metadata} from './fixture'
 import {syncGarmin} from './garmin'
+import { must } from '../src/testing'
 
 const DB=await database(),STREAMS=await bucket()
 const origin='https://example.org'
@@ -44,7 +45,7 @@ function garmin({incremental=[],history=()=>Response.json([]),health}:Garmin={})
         const [from,to]=url.searchParams.has('startDate')?
             [url.searchParams.get('startDate')!,url.searchParams.get('endDate')!]:path.split('/').slice(-2)
         const past=from!==boundary&&from!==ago(2)
-        if(past&&path.includes('dailysummaries'))windows.push([from,to])
+        if(past&&path.includes('dailysummaries'))windows.push([must(from),must(to)])
         const own=past?health?.(url):undefined
         if(own)return own
         if(path.includes('dailysummaries'))return Response.json({data:[]})
@@ -84,7 +85,7 @@ it('history pages back from before the incremental window',async()=>{
         cursor:{end:boundary,offset:20,healthEnd:ago(28)}})
     expect(await count('7001')).toBe(1)
     await sync(fake)
-    expect(fake.older[1].searchParams.get('start')).toBe('20')
+    expect(must(fake.older[1]).searchParams.get('start')).toBe('20')
     expect(await connection()).toMatchObject({cursor:'',state:'empty'})
 })
 

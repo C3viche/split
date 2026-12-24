@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
+import { must } from '../src/testing'
 
 const read = (file:string) => readFileSync(file, 'utf8')
 
@@ -125,14 +126,15 @@ const settingsOf = (db: DatabaseSync) => Object.fromEntries(db.prepare(`SELECT a
 
 it('leaves every member unconfirmed and starts no health sharing that was not already happening', () => {
     const now = settingsOf(categorised())
+    const who = (name: string) => must(now[name])
     expect(Object.values(now).map(row => row.categories)).toEqual(Array(6).fill(null))
     // Imported health, on a live connection or one since removed, stays shared.
-    expect([now.mia.health, now.dev.health]).toEqual([1, 1])
+    expect([who('mia').health, who('dev').health]).toEqual([1, 1])
     // A switch with nothing behind it, or with Garmin import declined, would share what arrives now.
-    expect([now.eli.health, now.zoe.health, now.ann.health, now.bo.health]).toEqual([0, 0, 0, 0])
+    expect([who('eli').health, who('zoe').health, who('ann').health, who('bo').health]).toEqual([0, 0, 0, 0])
     // A settings form left open cannot switch it back on unseen.
-    expect([now.eli.revision, now.zoe.revision, now.ann.revision].every(x => x !== 'initial')).toBe(true)
-    expect([now.mia.revision, now.dev.revision, now.bo.revision]).toEqual(['initial', 'initial', 'initial'])
+    expect([who('eli').revision, who('zoe').revision, who('ann').revision].every(x => x !== 'initial')).toBe(true)
+    expect([who('mia').revision, who('dev').revision, who('bo').revision]).toEqual(['initial', 'initial', 'initial'])
 })
 
 it('imports health for every connection and reads it again from today', () => {

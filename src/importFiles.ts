@@ -68,8 +68,9 @@ export async function importAll(entries: Entry[], send: (file: File) => Promise<
             for (let attempt = 0; file && !sent && !invalid; attempt++) {
                 try { sent = await send(file) } catch (error) {
                     invalid = refused(error)
-                    if (invalid || attempt >= pauses.length) break
-                    await pause(pauses[attempt])
+                    const delay = pauses[attempt]
+                    if (invalid || delay === undefined) break
+                    await pause(delay)
                 }
             }
             failures = sent || invalid ? 0 : failures + 1

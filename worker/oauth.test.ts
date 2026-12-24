@@ -5,6 +5,7 @@ import {database,allow,metadata} from './fixture'
 import {issuer,revoke} from './oauth'
 import {fingerprint} from './store'
 import type {Connection} from './sync'
+import { must } from '../src/testing'
 
 const DB=await database(),origin='https://example.org',client='synthetic-client'
 const env:Bindings={...metadata,DB,AUTH_LIMIT:allow,INGEST_LIMIT:allow,ACCESS_AUD:'test',ACCESS_ISSUER:origin,
@@ -25,7 +26,7 @@ async function begin(body:object={health:true}){
     const start=await app.request(origin+'/api/coros/start',{method:'POST',headers:{
         origin,'x-split-viewer':'mia','content-type':'application/json'},body:JSON.stringify(body)},env)
     const params=new URL((await start.json() as {url:string}).url).searchParams
-    const cookie=start.headers.get('set-cookie')!.split(';')[0]
+    const cookie=must(start.headers.get('set-cookie')!.split(';')[0])
     const callback=(query='code=synthetic')=>app.request(origin+'/api/coros/callback?state='+params.get('state')+'&'+query,
         {headers:{cookie}},env)
     return {params,callback}
@@ -81,7 +82,7 @@ it('verifies a signed COROS identity and uses Workers-compatible redirects for e
     expect(requests.map(req=>[req.url,req.redirect])).toEqual([
         [issuer+'/oauth2/token','manual'],[issuer+'/oauth2/revoke','manual'],
     ])
-    const form=new URLSearchParams(await requests[0].text())
+    const form=new URLSearchParams(await must(requests[0]).text())
     expect(form.get('redirect_uri')).toBe(params.get('redirect_uri'))
     const verifier=new TextEncoder().encode(form.get('code_verifier')!)
     expect(base64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256',verifier)))).toBe(params.get('code_challenge'))

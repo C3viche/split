@@ -8,6 +8,7 @@ import {Encoder} from '@garmin/fitsdk'
 import {zipSync} from 'fflate'
 import {syncCoros} from './coros'
 import {syncGarmin} from './garmin'
+import { firsts, must } from '../src/testing'
 
 const DB=await database(),STREAMS=await bucket()
 const origin='https://example.org'
@@ -37,13 +38,13 @@ it('keeps the parent intact if any sibling fails validation',async()=>{
     await save(env,'zoe','garmin',[event])
     const broken=[...children,{...children[1],session:3,durationSec:-1}]
     expect((await save(env,'zoe','garmin',broken)).map(x=>x.status)).toEqual(['rejected','rejected','rejected'])
-    expect((await save(env,'zoe','garmin',[children[0]]))[0].status).toBe('rejected')
+    expect(must((await save(env,'zoe','garmin',[children[0]]))[0]).status).toBe('rejected')
     expect(await DB.prepare("SELECT duration FROM activities WHERE owner='zoe'").first('duration')).toBe(3600)
 })
 it('re-trims identical files when the endpoint radius increases',async()=>{
     const route=[0,.004,.01,.02,.004,0].map(lat=>({lat,lng:0}))
     const item={...event,route}
-    const [a]=await save({DB,STREAMS},'dev','fit_upload',[item])
+    const [a]=firsts(await save({DB,STREAMS},'dev','fit_upload',[item]), 1)
     await DB.prepare("UPDATE athlete_settings SET privacy_zone_radius_m=800, revision='new' WHERE athlete_id='dev'").run()
     await save({DB,STREAMS},'dev','fit_upload',[item])
     const row=await DB.prepare('SELECT object_key,radius FROM activities WHERE id=?').bind(a.id).first<{object_key:string,radius:number}>()
@@ -66,7 +67,7 @@ it('disconnect during COROS exchange cancels the final grant',async()=>{
     const res=await api('coros/start',{health:false})
     const params=new URL((await res.json() as {url:string}).url).searchParams
     nonce=params.get('nonce')!
-    const cookie=res.headers.get('set-cookie')!.split(';')[0]
+    const cookie=must(res.headers.get('set-cookie')!.split(';')[0])
     let disconnected=false,revoked=false
     vi.stubGlobal('fetch',async(url:string)=>{
         if(url.endsWith('/revoke')){
@@ -104,9 +105,9 @@ it('subdivides capped COROS windows and resumes the remaining dates',async()=>{
     await syncCoros(env,id)
     expect(ranges).toHaveLength(3)
     expect(redirects).toEqual(new Set(['manual']))
-    expect(ranges[1].startDate).toBe(ranges[0].startDate)
-    expect(Number(ranges[2].startDate)).toBeGreaterThan(Number(ranges[1].endDate))
-    expect(ranges[2].endDate).toBe(ranges[0].endDate)
+    expect(must(ranges[1]).startDate).toBe(must(ranges[0]).startDate)
+    expect(Number(must(ranges[2]).startDate)).toBeGreaterThan(Number(must(ranges[1]).endDate))
+    expect(must(ranges[2]).endDate).toBe(must(ranges[0]).endDate)
 })
 it('identifies unsupported COROS responses without saving any provider text',async({onTestFinished})=>{
     const id=crypto.randomUUID()
@@ -144,7 +145,7 @@ it('bad optional Garmin FIT does not stall later recordings or pages',async()=>{
 })
 it('keeps measured values and laps when richer samples arrive without them',async()=>{
     const a={...event,upstream:'rich',avgHr:130,laps:[{distanceM:10000,durationSec:3600}]}
-    const [row]=await save({DB,STREAMS},'mia','garmin',[a])
+    const [row]=firsts(await save({DB,STREAMS},'mia','garmin',[a]), 1)
     await save({DB,STREAMS},'mia','garmin',[{...event,upstream:'rich',streams:[{elapsedSec:0,hr:122}]}])
     const summary=await DB.prepare('SELECT summary FROM activities WHERE id=?').bind(row.id).first<string>('summary')
     expect(JSON.parse(summary!)).toMatchObject({avgHr:130})

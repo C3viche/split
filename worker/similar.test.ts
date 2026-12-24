@@ -1,9 +1,11 @@
 import {beforeEach,expect,it} from 'vitest'
 import {routeCells} from '../src/analysis/route'
+import {pairs} from '../src/pairs'
 import {backfill} from './analyze'
 import {createApp} from './app'
 import {allow,bucket,database,metadata} from './fixture'
 import {readObject,save} from './store'
+import { firsts, must } from '../src/testing'
 
 const origin='https://example.org'
 const DB=await database(),STREAMS=await bucket()
@@ -14,16 +16,16 @@ const get=(path:string,who='mia')=>createApp(metadata,async()=>who+'@example.org
 
 // A square with 1 km sides near 40° north, a point every 10 m, moved east by `eastM`.
 function loop(eastM=0){
-    const corners=[[0,0],[1000,0],[1000,1000],[0,1000],[0,0]]
-    return corners.slice(1).flatMap(([east,north],i)=>Array.from({length:101},(_,step)=>({
-        lat:40+(corners[i][1]+(north-corners[i][1])*step/100)/111_320,
-        lng:-105+(corners[i][0]+(east-corners[i][0])*step/100+eastM)/85_276,
+    const corners:[number,number][]=[[0,0],[1000,0],[1000,1000],[0,1000],[0,0]]
+    return pairs(corners).flatMap(([[fromEast,fromNorth],[east,north]])=>Array.from({length:101},(_,step)=>({
+        lat:40+(fromNorth+(north-fromNorth)*step/100)/111_320,
+        lng:-105+(fromEast+(east-fromEast)*step/100+eastM)/85_276,
     })))
 }
 async function add(day:number,extra:object={},owner='mia'){
-    const [{id}]=await save({DB,STREAMS},owner,'garmin',[{upstream:owner+day,sport:'road_run',durationSec:1500,
+    const [{id}]=firsts(await save({DB,STREAMS},owner,'garmin',[{upstream:owner+day,sport:'road_run',durationSec:1500,
         distanceM:4000,startTimeUtc:new Date(Date.UTC(2026,0,day,12)).toISOString(),tzOffsetMinutes:0,
-        route:loop(),...extra}])
+        route:loop(),...extra}]), 1)
     return id!
 }
 async function similar(id:string){
@@ -79,7 +81,7 @@ it('finds none for a workout without a route or a distance',async()=>{
 it('lists at most the 20 newest',async()=>{
     const ids=[]
     for(let day=1;day<=23;day++)ids.push(await add(day))
-    expect(await similar(ids[0])).toEqual({ids:ids.slice(3).reverse()})
+    expect(await similar(must(ids[0]))).toEqual({ids:ids.slice(3).reverse()})
 })
 
 it('fingerprints the trimmed route that is stored, not the whole one',async()=>{

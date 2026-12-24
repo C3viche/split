@@ -81,7 +81,10 @@ export function median(values: number[]): number | null {
     if (!values.length) return null
     const sorted = [...values].sort((a, b) => a - b)
     const middle = sorted.length >> 1
-    return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+    const upper = sorted[middle], lower = sorted[middle - 1]
+    if (upper === undefined) return null
+    if (sorted.length % 2) return upper
+    return lower === undefined ? null : (lower + upper) / 2
 }
 
 /** Only a steady run, which is one with an efficiency, says what a kilometre costs. */
@@ -142,7 +145,7 @@ function weekOf(context: Context, week: string, today: string): Week {
         load: known.length ? sum(known) : !all.length && started(loads.keys()) ? 0 : null,
         unknownLoad: all.length - known.length,
         zones,
-        split: zones && [zones[0] + zones[1], zones[2] + zones[3], zones[4] + zones[5]],
+        split: zones && [0, 2, 4].map(i => (zones[i] ?? 0) + (zones[i + 1] ?? 0)),
         threshold: speed ?? null,
         thresholdLow: speed === undefined ? null : Math.min(speed, cross ?? speed),
         thresholdHigh: speed === undefined ? null : Math.max(speed, cross ?? speed),
@@ -229,7 +232,8 @@ export function buildProgress(input: {
     const recorded = [...rows.map(row => row.day), ...health.keys()].filter(day => day <= ahead).sort()
     const today = recorded.at(-1) === ahead ? ahead : input.today
     const horizon = shift(today, -historyDays)
-    const earliest = recorded.length ? recorded[0] > horizon ? recorded[0] : horizon : null
+    const oldest = recorded[0]
+    const earliest = oldest === undefined ? null : oldest > horizon ? oldest : horizon
 
     const max = input.maxHr ?? maxHr(rows, today)
     const resting = median([...health.values()].flatMap(h => h.restingHr ?? []))

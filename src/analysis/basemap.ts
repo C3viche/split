@@ -7,6 +7,7 @@
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile'
 import { PbfReader } from 'pbf'
 import type { Track } from './routeView'
+import { pairs, ringPairs } from '../pairs'
 
 export interface TileId { z: number, x: number, y: number }
 /** Bottom to top. */
@@ -99,11 +100,11 @@ const low = -lip, high = grid + lip
 export function clipLine(line: Spot[]): Spot[][] {
     const pieces: Spot[][] = []
     let piece: Spot[] | undefined
-    for (let i = 1; i < line.length; i++) {
-        const a = line[i - 1], b = line[i]
+    for (const [a, b] of pairs(line)) {
         const dx = b.x - a.x, dy = b.y - a.y
         let from = 0, to = 1
-        for (const [step, room] of [[-dx, a.x - low], [dx, high - a.x], [-dy, a.y - low], [dy, high - a.y]]) {
+        const edges: [step: number, room: number][] = [[-dx, a.x - low], [dx, high - a.x], [-dy, a.y - low], [dy, high - a.y]]
+        for (const [step, room] of edges) {
             if (step === 0) { if (room < 0) to = -1 }
             else if (step < 0) from = Math.max(from, room / step)
             else to = Math.min(to, room / step)
@@ -122,8 +123,7 @@ export function clipRing(ring: Spot[]): Spot[] {
         const inside = (spot: Spot) => (spot[axis] - edge) * side >= 0
         if (ring.every(inside)) continue
         const kept: Spot[] = []
-        for (let i = 0; i < ring.length; i++) {
-            const a = ring.at(i - 1)!, b = ring[i]
+        for (const [a, b] of ringPairs(ring)) {
             if (inside(a) !== inside(b)) {
                 const share = (edge - a[axis]) / (b[axis] - a[axis])
                 kept.push({ x: a.x + share * (b.x - a.x), y: a.y + share * (b.y - a.y) })
@@ -137,9 +137,11 @@ export function clipRing(ring: Spot[]): Spot[] {
 
 /** Path data in whole steps of the grid, which is finer than a pixel. */
 function draw(line: Spot[], closed: boolean) {
-    let [x, y] = [Math.round(line[0].x), Math.round(line[0].y)]
+    const [first, ...rest] = line
+    if (!first) return ''
+    let [x, y] = [Math.round(first.x), Math.round(first.y)]
     let path = `M${x} ${y}`, drawn = false
-    for (const spot of line.slice(1)) {
+    for (const spot of rest) {
         const [nextX, nextY] = [Math.round(spot.x), Math.round(spot.y)]
         if (nextX === x && nextY === y) continue
         path += `${drawn ? ' ' : 'l'}${nextX - x} ${nextY - y}`
@@ -149,15 +151,12 @@ function draw(line: Spot[], closed: boolean) {
     return drawn ? path + (closed ? 'z' : '') : ''
 }
 
-const size = (ring: Spot[]) => Math.abs(ring.reduce((sum, b, i) => {
-    const a = ring.at(i - 1)!
-    return sum + a.x * b.y - b.x * a.y
-}, 0) / 2)
+const size = (ring: Spot[]) => Math.abs(ringPairs(ring).reduce((sum, [a, b]) => sum + a.x * b.y - b.x * a.y, 0) / 2)
 /** Smaller areas are specks: a verge, a pond in a garden. */
 const speck = 40 * 40
 /** Shorter paths are the walks between buildings. */
 const shortWalk = 160
-const length = (line: Spot[]) => line.reduce((sum, b, i) => i ? sum + Math.hypot(b.x - line[i - 1].x, b.y - line[i - 1].y) : 0, 0)
+const length = (line: Spot[]) => pairs(line).reduce((sum, [a, b]) => sum + Math.hypot(b.x - a.x, b.y - a.y), 0)
 
 /** The least of the grid that a name could ever lie along. */
 const leastRoom = 200
@@ -168,13 +167,20 @@ const degrees = (a: Spot, b: Spot) => Math.atan2(b.y - a.y, b.x - a.x) * 180 / M
 /** The stretches of a line that are nearly straight and long enough for a name, each by its middle. */
 export function straights(line: Spot[]) {
     const found: { x: number, y: number, angle: number, room: number }[] = []
-    for (let start = 0, end; start < line.length - 1; start = end) {
-        const first = degrees(line[start], line[start + 1])
-        for (end = start + 1; end < line.length - 1; end++) {
-            const turn = Math.abs(degrees(line[end], line[end + 1]) - first) % 360
-            if (Math.min(turn, 360 - turn) > bend) break
-        }
-        const a = line[start], b = line[end], room = Math.hypot(b.x - a.x, b.y - a.y)
+    const headings = pairs(line).map(([a, b]) => degrees(a, b))
+    let start = 0
+    while (start < headings.length) {
+        const first = headings[start], a = line[start], from = start
+        if (first === undefined || !a) break
+        const turned = headings.findIndex((heading, i) => {
+            const turn = Math.abs(heading - first) % 360
+            return i > from && Math.min(turn, 360 - turn) > bend
+        })
+        const end = turned < 0 ? headings.length : turned
+        const b = line[end]
+        start = end
+        if (!b) break
+        const room = Math.hypot(b.x - a.x, b.y - a.y)
         if (room < leastRoom) continue
         const angle = degrees(a, b)
         found.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, room, angle: angle > 90 ? angle - 180 : angle < -90 ? angle + 180 : angle })
@@ -187,7 +193,7 @@ const inTile = ({ x, y }: Spot) => x >= 0 && x < grid && y >= 0 && y < grid
 function namesOf(feature: VectorTileFeature, kind: NameKind, lines: Spot[][]): Name[] {
     const text = feature.properties.name
     if (typeof text !== 'string' || !text.trim()) return []
-    return feature.type === 1 ? lines[0].filter(inTile).map(({ x, y }) => ({ text, kind, x, y, angle: 0, room: Infinity }))
+    return feature.type === 1 ? (lines[0] ?? []).filter(inTile).map(({ x, y }) => ({ text, kind, x, y, angle: 0, room: Infinity }))
         : lines.flatMap(straights).map(stretch => ({ text, kind, ...stretch }))
 }
 
@@ -243,8 +249,7 @@ export function chooseNames(names: Name[], track: Track, scale: number): PlacedN
     const cell = 6
     const taken = new Set<string>()
     const mark = (x: number, y: number) => taken.add(`${Math.floor(x / cell)},${Math.floor(y / cell)}`)
-    for (const part of track.parts) for (let i = 1; i < part.length; i++) {
-        const a = part[i - 1], b = part[i]
+    for (const part of track.parts) for (const [a, b] of pairs(part)) {
         const pieces = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * scale / cell))
         for (let piece = 0; piece <= pieces; piece++)
             mark((a.x + (b.x - a.x) * piece / pieces) * scale, (a.y + (b.y - a.y) * piece / pieces) * scale)

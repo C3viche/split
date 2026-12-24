@@ -274,7 +274,7 @@ function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
     const trendAthletes = [viewer, ...data.athletes.filter(person => person.id !== viewer.id
         && group?.athleteIds.includes(person.id) && !data.summaries?.some(s => s.athleteId === person.id))]
     const charted = detailed.filter(person => !hides(person,'mileage'))
-    const uncharted = detailed.filter(person => hides(person,'mileage')).map(person => person.name.split(' ')[0])
+    const uncharted = detailed.filter(person => hides(person,'mileage')).map(person => person.name.split(' ')[0] ?? person.name)
     const logged = detailed.filter(person => !hides(person,'workouts'))
     // Drop open details and chart filters when a peer withdraws access.
     const scope = JSON.stringify([personal, group?.id, detailed.map(person => [person.id, person.hidden])])
