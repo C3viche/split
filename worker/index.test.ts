@@ -7,7 +7,7 @@ const uploading = vi.hoisted(() => ({ VERSION: '0.1.0', COMMIT: 'local', DB: {},
 vi.mock('cloudflare:workers', () => ({ env: uploading }))
 
 const context = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext
-const request = () => new Request('https://split.example.org/api/health')
+const request = () => new Request<unknown, IncomingRequestCfProperties>('https://split.example.org/api/health')
 const { default: worker } = await import('./index')
 const given = {
     ...metadata,
