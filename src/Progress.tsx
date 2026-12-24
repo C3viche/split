@@ -10,7 +10,8 @@ import { compareLimit, toggleSlot, usePeers } from './peers'
 import { PickedDay, pickedDay } from './pickedDay'
 import { RaceRoad } from './RaceRoad'
 import { useSeries, type Loader } from './series'
-import { ProgressCards, type Peer } from './progressCards'
+import { ProgressWithLab, type LabLoader } from './labCards'
+import type { Peer } from './progressCards'
 import type { Range } from './trends'
 import { Avatar, color, formatDay, Segments, useRemembered } from './ui'
 import './progress.css'
@@ -54,7 +55,7 @@ function WhileStill({children, ...rest}: ComponentProps<'div'>) {
     return <div {...rest} inert={!!useArranged().editing}>{children}</div>
 }
 
-export function Progress({viewer, group, athletes, unit, demo, loader, edit, back}: {
+export function Progress({viewer, group, athletes, unit, demo, loader, labLoader, edit, back}: {
     viewer: string
     group?: string
     /** The viewer first, then group members who share whole workouts. */
@@ -63,6 +64,8 @@ export function Progress({viewer, group, athletes, unit, demo, loader, edit, bac
     demo: boolean
     /** Where the series come from. Demo mode has no server, so it needs one passed in. */
     loader?: Loader
+    /** The same for cards added from the Lab. */
+    labLoader?: LabLoader
     /** Starts arranging the cards. It is offered on the viewer's own page. */
     edit?: ReactNode
     /** The way back, which sits on the colored top. */
@@ -143,11 +146,12 @@ export function Progress({viewer, group, athletes, unit, demo, loader, edit, bac
                                 </p>}
                                 {!own && !demo && <MemberGoals viewer={viewer} athlete={athleteId} name={firstName ?? 'This athlete'}
                                     group={group} unit={unit} today={progress.today}/>}
-                                <ProgressCards key={athleteId + sport} progress={progress} unit={unit} own={own}
+                                <ProgressWithLab viewer={viewer} load={labLoader} key={athleteId + sport} progress={progress} unit={unit} own={own}
                                     name={athlete?.name ?? 'This athlete'} range={range} blocksOn={blocksOn} toggleBlocks={toggleBlocks}
                                     peers={peers} group={own && <GroupSection members={members} unit={unit} slots={slots}
                                         retry={retryPeers}
                                         toggle={id => setSelection(last => ({scope, slots: toggleSlot(held(last), id)}))}/>}/>
+                                {own && <p className="lab-link">Every statistic, with cycling and swimming, is in the <a href="#lab">Training lab</a>.</p>}
                             </>}
             </div>
         </div>

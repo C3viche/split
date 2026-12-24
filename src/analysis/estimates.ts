@@ -80,8 +80,10 @@ export function hardEfforts(rows: Row[], asOf: string, profile: SportProfile, he
     }))
 }
 
-export function criticalSpeed(efforts: HardEffort[], profile: SportProfile): number | undefined {
-    if (!profile.thresholdSpeed) return undefined
+export const criticalSpeed = (efforts: HardEffort[], profile: SportProfile) => profile.thresholdSpeed && fittedSpeed(efforts)
+
+/** The slope of distance over time through the fastest hard effort of each length. It holds for any sport with a speed. */
+export function fittedSpeed(efforts: HardEffort[]): number | undefined {
     const all = efforts.filter(e => e.seconds >= criticalFit.fromSec && e.seconds <= criticalFit.toSec)
     const fastest = new Map<number, number>()
     for (const {seconds, speed} of all) fastest.set(seconds, Math.max(speed, fastest.get(seconds) ?? 0))

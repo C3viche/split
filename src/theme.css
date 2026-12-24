@@ -68,6 +68,10 @@
     --on-field-line: #ffffff66;
     --on-field-dip: #00000024;
     --swim: #007893;
+    /* The sports of the Lab. Any two can be told apart without seeing red, green or blue. */
+    --sport-run: #2f8a17;
+    --sport-ride: #7a4fd0;
+    --sport-swim: #0a8fb8;
     --hike: #64802c;
     /* The map under a route: few tones, all of them near the card. */
     --map-land: #f3f4f3;
@@ -147,6 +151,9 @@
     --on-field-line: #ffffff40;
     --on-field-dip: #ffffff14;
     --swim: #69dbea;
+    --sport-run: #42af22;
+    --sport-ride: #8f6df0;
+    --sport-swim: #1fa3d1;
     --hike: #b4d77c;
     --map-land: #1b1d1f;
     --map-green: #1d2a20;

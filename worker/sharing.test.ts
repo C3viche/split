@@ -263,7 +263,7 @@ describe('sharing categories', () => {
     it('returns whole health records to no one', async () => {
         await choose(categories, {routes:true})
         expect((await crawl()).text).not.toContain('Secret night')
-        for (const path of ['dashboard','activities','progress','account','settings','connections','review'])
+        for (const path of ['dashboard','activities','progress','lab','account','settings','connections','review'])
             expect(await (await get(path, 'mia')).text(), path).not.toContain('Secret night')
     })
 
@@ -435,6 +435,8 @@ describe('sharing categories', () => {
             '/activities', '/activities/:id/:part?', '/dashboard', '/group-targets', '/progress', '/targets',
             // The viewer's own, refusing anyone else.
             '/activities/:id/similar',
+            // The viewer's own. It takes no athlete, so there is nobody else to ask for.
+            '/lab',
             // The viewer's own, and nothing of another member beyond their name and picture.
             '/account', '/coros/callback', '/connections', '/photos/:key', '/review', '/settings',
             // The same public map for every member, and nothing of anyone's.

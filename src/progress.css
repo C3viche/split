@@ -382,3 +382,6 @@
     .skeleton span, .field, .road[data-drawing] .road-bar { animation: none }
     .field { transition: none }
 }
+
+.lab-link { padding-top: 44px; font-size: .9rem; color: var(--muted) }
+.lab-link a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px }

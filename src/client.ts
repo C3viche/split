@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LabSchema, type Lab } from './analysis/lab'
 import { ProgressSchema, type Progress } from './analysis/progress'
 import type { Discipline } from './analysis/sports'
 import { GroupTargetStatusSchema } from './analysis/group-targets'
@@ -80,6 +81,8 @@ export async function loadProgress(viewer:string,athlete?:string,group?:string,d
     const query=new URLSearchParams(Object.entries({athlete,group,discipline}).flatMap(([k,v])=>v?[[k,v]]:[])).toString()
     return ProgressSchema.parse(await request('progress'+(query?'?'+query:''),{headers:{'X-Split-Viewer':viewer}}))
 }
+/** Every sport of the viewer. */
+export const loadLab=async(viewer:string):Promise<Lab>=>LabSchema.parse(await request('lab',{headers:{'X-Split-Viewer':viewer}}))
 const targets=z.object({targets:z.array(TargetStatusSchema),
     /** Whether the viewer sees how far along they are. */
     standing:z.boolean()})
