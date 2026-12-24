@@ -113,7 +113,7 @@ They sit straight on the page, without a box: a title, a large number, its chang
 - Six athlete colors get a deep version for the top, for light and dark, in `src/theme.css`. White text on it has a contrast of at least 4.5:1, the bars at least 3:1.
 - Inter, the logo, the bar above and the controls stay Split's.
 - One moment of motion: the road's bars draw themselves in about a second when the page opens, and again for each athlete that is picked, while the color fades to theirs. The owner likes this. With reduced motion the bars are simply there.
-- The filters stay in reach while scrolling, as today, on the page's normal background.
+- The filters stay in reach while scrolling, as today, and keep the athlete's color. It says whose page this is.
 - On a phone the top shows the countdown, the facts and the whole road without scrolling sideways, and the cards are one column.
 
 ## Rules it must keep

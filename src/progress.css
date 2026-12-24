@@ -27,8 +27,7 @@
 .progress-back:hover { text-decoration: underline; text-underline-offset: 3px }
 
 /* One row of filters, above everything it scopes. It stays in reach while scrolling. */
-.progress-tools { position: sticky; top: 0; z-index: 5; background: var(--canvas); transition: background-color .25s }
-.progress-tools.field { background: var(--field) }
+.progress-tools { position: sticky; top: 0; z-index: 5 }
 .progress-tools > .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-block: 12px }
 /* Keyboard focus must not end up under the pinned filters. */
 .progress-page :focus-visible { scroll-margin-top: 72px }
@@ -83,9 +82,9 @@
 .road-flag svg { position: absolute; right: 0; top: 0; width: 28px; fill: var(--on-field) }
 .road-break { position: absolute; bottom: -5px; width: 9px; translate: -50% 0; fill: var(--field); stroke: var(--on-field-soft); stroke-width: 2 }
 .road-break path + path { fill: none }
-.road-month { position: absolute; bottom: 0; font-size: .8125rem; line-height: 20px; white-space: nowrap; color: var(--muted) }
+.road-month { position: absolute; bottom: 0; font-size: .8125rem; line-height: 20px; white-space: nowrap; color: var(--muted); transform: translateX(-50%) }
 .road-month[data-only=narrow] { display: none }
-.road-day { right: 0; font-weight: 650; color: var(--on-field) }
+.road-day { right: 0; transform: none; font-weight: 650; color: var(--on-field) }
 /* A training block spans its weeks, above the bars. */
 .road-block {
     position: absolute; top: 0; padding: 0 6px 1px 0; border-bottom: 2px solid var(--on-field-fill); overflow: hidden; text-overflow: ellipsis;
@@ -349,5 +348,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
     .skeleton span, .field, .road[data-drawing] .road-bar { animation: none }
-    .field, .progress-tools { transition: none }
+    .field { transition: none }
 }

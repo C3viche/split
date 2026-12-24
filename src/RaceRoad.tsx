@@ -53,7 +53,7 @@ const Behind = memo(function Behind({road, spans, goalText}: {
                 <path d="M1 16 6 0h7L8 16z"/><path d="M1 16 6 0M8 16l5-16"/></svg>}
         </div>
         {monthsOf(flag?.broken ? weeks.slice(0, -1) : weeks, count, !!flag).map(({week, text, only}) => <span key={week} className="road-month"
-            data-only={only} style={{left: percent(weeks.indexOf(week) / count)}}>{text}</span>)}
+            data-only={only} style={{left: center(weeks.indexOf(week), count)}}>{text}</span>)}
         {flag && <b className="road-month road-day">{flag.label}</b>}
     </>
 })

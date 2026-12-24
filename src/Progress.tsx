@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { profiles, type Discipline } from './analysis/sports'
 import { loadProgress } from './client'
 import type { Athlete } from './data'
@@ -46,22 +46,6 @@ function Loading() {
             </div>)}
         </div>
     </div>
-}
-
-/** The filters sit on the colored top, and on the page once that has scrolled away beneath them. Charts are not drawn again for it. */
-function Filtered({filters, top}: {filters: ReactNode, top: ReactNode}) {
-    const tools = useRef<HTMLDivElement>(null), field = useRef<HTMLDivElement>(null)
-    const [onField, setOnField] = useState(true)
-    useEffect(() => {
-        const observer = new IntersectionObserver(entries => setOnField(entries.at(-1)!.isIntersecting),
-            {rootMargin: `-${tools.current!.offsetHeight}px 0px 0px`})
-        observer.observe(field.current!)
-        return () => observer.disconnect()
-    }, [])
-    return <>
-        <div ref={tools} className={onField ? 'progress-tools field' : 'progress-tools'}><div className="wrap">{filters}</div></div>
-        <div ref={field}>{top}</div>
-    </>
 }
 
 export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
@@ -119,7 +103,8 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
                     {profiles[sport].label} · through {formatDay(progress.today, {month: 'short', day: 'numeric', year: 'numeric'})}
                 </p>}
             </div></div>
-            <Filtered filters={<>
+            {/* It keeps the color while it is pinned, and so says whose page this is. */}
+            <div className="progress-tools field"><div className="wrap">
                 {athletes.length > 1 && <div className="keys" role="group" aria-label="Athlete">
                     {athletes.map(person => <button key={person.id} type="button" aria-pressed={person.id === athleteId}
                         style={{'--tone': color(person)} as CSSProperties} onClick={() => { picked.pick(null, ''); setChosen(person.id) }}>
@@ -131,8 +116,9 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
                         selected={sport} select={setSport}/>}
                     <Segments label="Date range" options={ranges} selected={range} select={setRange}/>
                 </div>
-            </>} top={<RaceRoad title={title} progress={progress} failed={failed || !load} unit={unit} own={own} range={range}
-                blocks={blocks} roadless={!own && !!athlete?.hidden?.includes('mileage')}/>}/>
+            </div></div>
+            <RaceRoad title={title} progress={progress} failed={failed || !load} unit={unit} own={own} range={range}
+                blocks={blocks} roadless={!own && !!athlete?.hidden?.includes('mileage')}/>
             <div className="wrap progress-body">
                 {!load ? <p className="progress-message">Trends need your own workouts, so the demo does not include them.</p>
                     : failed ? <div className="progress-message" role="alert">
