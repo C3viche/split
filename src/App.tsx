@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ArrowLeft, Check, ChevronDown, LayoutDashboard, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, FlaskConical, LayoutDashboard, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { parseTab, Settings, type Tab } from './Settings'
 import { deviceZone, distance, duration, localDay, monday, pace, series, shift, summarize, totalDays, volumeSeries,
@@ -13,6 +13,7 @@ import { GroupGoals } from './GroupGoals'
 import { loadProgress, update } from './client'
 import { Arranging, demoLayout, useArranged } from './arrangement'
 import { CardGrid } from './CardGrid'
+import { Lab } from './Lab'
 import { cardNames, overviewBoards, progressBoard, type CardId, type Layout } from './layout'
 import { TrendCard, Trends } from './OverviewTrends'
 import { Progress } from './Progress'
@@ -178,6 +179,8 @@ function watchScheme(changed: () => void) {
     return () => media.removeEventListener('change',changed)
 }
 
+type Place = 'progress' | 'lab'
+
 /** The open page lives in the address, so reload and Back keep their meaning. */
 function useRoute() {
     const read = () => typeof location === 'undefined' ? '' : location.hash
@@ -191,13 +194,13 @@ function useRoute() {
             window.removeEventListener('hashchange',changed)
         }
     },[])
-    function open(next: Tab|'progress'|null) {
-        const target = !next ? '' : next === 'progress' ? '#progress' : '#settings/' + next
+    function open(next: Tab|Place|null) {
+        const target = !next ? '' : next === 'progress' || next === 'lab' ? '#' + next : '#settings/' + next
         history.pushState(null,'',target || location.pathname)
         setHash(target)
         window.scrollTo(0,0)
     }
-    return [parseTab(hash),hash === '#progress',open] as const
+    return [parseTab(hash),hash === '#progress' ? 'progress' : hash === '#lab' ? 'lab' : null,open] as const
 }
 
 /** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
@@ -210,6 +213,7 @@ export function demoLoaders(today: string) {
     }
     return {
         progress: async (viewer: string, athlete?: string) => (await sample()).mockProgress(today, athlete ?? viewer),
+        lab: async (viewer: string) => (await sample()).mockLab(today, viewer),
         streams: async (id: string) => {
             const mock = await sample()
             return {streams: mock.mockStreams(id), segments: mock.mockRoute(id)}
@@ -271,7 +275,7 @@ function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
     const { unit, theme } = chosen ?? preferences ?? { unit: 'mi' as const, theme: 'system' as const }
     const systemDark = useSyncExternalStore(watchScheme, () => matchMedia(darkQuery).matches, () => false)
     const dark = theme === 'dark' || (theme === 'system' && systemDark)
-    const [tab, progress, open] = useRoute()
+    const [tab, page, open] = useRoute()
     const [asking, setAsking] = useState(false)
     const loaders = useMemo(() => demo ? demoLoaders(today) : undefined, [demo, today])
     const [chart, setChart] = useState<ChartSettings>({days:14, metric:'distance', mode:'weekly'})
@@ -295,6 +299,10 @@ function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
     const logged = detailed.filter(person => !hides(person,'workouts'))
     // Drop open details and chart filters when a peer withdraws access.
     const scope = JSON.stringify([personal, group?.id, detailed.map(person => [person.id, person.hidden])])
+    const back = <>
+        <button type="button" className="progress-back" onClick={() => open(null)}><ArrowLeft size={15} aria-hidden="true"/>Overview</button>
+        {demo && <span className="demo-badge">Demo data</span>}
+    </>
     return <div className="dashboard" data-theme={dark ? 'dark' : 'light'}>
         <header>
             <nav className="between wrap" aria-label="Training views">
@@ -308,26 +316,25 @@ function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
                         choose={id => { setGroupId(id); setPersonal(false); if (tab) open(null) }}/>
                 </div>
                 <div className="flex items-center gap-3 preferences">
-                    <button className="personal" aria-label="Progress" aria-pressed={progress}
-                        onClick={() => open(progress ? null : 'progress')}><TrendingUp size={18} aria-hidden="true"/><span>Progress</span></button>
+                    <button className="personal" aria-label="Progress" aria-pressed={page === 'progress'}
+                        onClick={() => open(page === 'progress' ? null : 'progress')}><TrendingUp size={18} aria-hidden="true"/><span>Progress</span></button>
+                    <button className="personal" aria-label="Training lab" aria-pressed={page === 'lab'}
+                        onClick={() => open(page === 'lab' ? null : 'lab')}><FlaskConical size={18} aria-hidden="true"/><span>Lab</span></button>
                     <button className="icon" aria-label="Settings" aria-pressed={!!tab} onClick={() => open(tab ? null : 'profile')}>
                         <Gear size={19}/>
                     </button>
-                    <button className="personal" aria-label="My training" aria-pressed={personal && !tab && !progress}
-                        onClick={() => { setPersonal(!!tab || progress || !personal || !group); if (tab || progress) open(null) }}><Avatar person={viewer}/><span>My training</span></button>
+                    <button className="personal" aria-label="My training" aria-pressed={personal && !tab && !page}
+                        onClick={() => { setPersonal(!!tab || !!page || !personal || !group); if (tab || page) open(null) }}><Avatar person={viewer}/><span>My training</span></button>
                 </div>
             </nav>
         </header>
         {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)}/>}
         {tab ? <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)}
-            unit={unit} saved={setChosen}/> : progress ? <main>
+            unit={unit} saved={setChosen}/> : page === 'lab' ? <main>
+            <Lab viewer={viewer.id} unit={unit} demo={demo} loader={loaders?.lab} back={back}/>
+        </main> : page === 'progress' ? <main>
             <Progress viewer={viewer.id} group={group?.id} athletes={trendAthletes} unit={unit} demo={demo}
-                loader={loaders?.progress} edit={<EditLayout/>} back={<>
-                    <button type="button" className="progress-back" onClick={() => open(null)}>
-                        <ArrowLeft size={15} aria-hidden="true"/>Overview
-                    </button>
-                    {demo && <span className="demo-badge">Demo data</span>}
-                </>}/>
+                loader={loaders?.progress} labLoader={loaders?.lab} edit={<EditLayout/>} back={back}/>
         </main> : <main className="wrap">
             <div className="between page-title">
                 <div className="flex items-center gap-3">

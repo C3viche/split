@@ -9,7 +9,7 @@ import { profiles } from './analysis/sports'
 import { MetricCard, RangeStrip } from './cards'
 import { axis, grid, metric } from './chartTheme'
 import type { Athlete, Category } from './data'
-import { change as changeCard, progressBoard, type ProgressCard } from './layout'
+import { change as changeCard, progressBoard, type LabCard, type ProgressCard } from './layout'
 import { distance, duration, shift, type Unit } from './metrics'
 import { color, formatDay, gain, lengthText, Segments } from './ui'
 import { maxHrLink } from './MaxHr'
@@ -24,7 +24,7 @@ import { blockSpans, change, changeSentence, dateTicks, hoursMinutes, hourTick, 
 
 type Value = number | [number, number]
 
-interface Mark<T> {
+export interface Mark<T> {
     name: string
     kind: 'line' | 'bar' | 'band' | 'dots'
     color: string
@@ -44,7 +44,7 @@ export interface Peer {
     slot: number
 }
 
-const one = (format: (value: number) => string) => (value: Value) =>
+export const one = (format: (value: number) => string) => (value: Value) =>
     Array.isArray(value) ? format(value[0]) + ' to ' + format(value[1]) : format(value)
 
 const tone = (color: string) => ({'--tone': color}) as CSSProperties
@@ -187,7 +187,7 @@ function prepare<T>({label, rows, day, marks, tick, zero, time, span, reversed, 
         inset: `${edge.top}px ${edge.right}px ${xHeight}px ${yWidth}px`}
 }
 
-function TimeChart<T>(props: ChartProps<T>) {
+export function TimeChart<T>(props: ChartProps<T>) {
     return props.rows.some(row => props.marks.some(mark => mark.value(row) != null)) ? <DrawnChart {...props}/>
         : <p className="chart-empty">Nothing to show in this range. Try a longer one.</p>
 }
@@ -997,8 +997,18 @@ const cards = {
     restingHr: {card: RestingCard, blank: restingBlank},
     hrv: {card: HrvCard, blank: hrvBlank},
     mileage: {card: MileageCard, blank: mileageBlank},
-} satisfies Record<Exclude<ProgressCard, 'change' | 'group'>, {card: Drawn, blank: (context: Context) => Blank | undefined}>
-type Waited = Blank & {id: ProgressCard}
+} satisfies Record<Exclude<ProgressCard, 'change' | 'group' | LabCard>, {card: Drawn, blank: (context: Context) => Blank | undefined}>
+export type Waited = Blank & {id: ProgressCard}
+/** Cards made somewhere else: what they show, and those with nothing to show. */
+export interface More { contents: Partial<Record<ProgressCard, ReactNode>>, blanks: Waited[] }
+
+/** One of these cards by itself, the same as on the viewer's Progress. Without data it is what the card waits for. */
+export function soleCard(id: keyof typeof cards, progress: Progress, unit: Unit, range: Range): {blank: Blank} | {card: ReactNode} {
+    const context = contextOf(progress, unit, true, '', range), {card: Card, blank} = cards[id], missing = blank(context)
+    return missing ? {blank: missing} : {card: <Card context={context} blocks={{on: false, toggle: () => {}}}/>}
+}
+export type SoleCard = Parameters<typeof soleCard>[0]
+
 /** What the page has nothing to show for, each with what it needs or that it is not shared. A card that was hidden is not missed. */
 function Waiting({blanks}: {blanks: Waited[]}) {
     const {cards, editing, change} = useArranged()
@@ -1017,7 +1027,7 @@ function Waiting({blanks}: {blanks: Waited[]}) {
 }
 
 /** Every card in the member's order, each with an explanation. The ones without data are named at the end. */
-export function ProgressCards({progress, unit, own, name, range, blocksOn, toggleBlocks, peers = [], group}: {
+export function ProgressCards({progress, unit, own, name, range, blocksOn, toggleBlocks, peers = [], group, more}: {
     progress: Progress
     unit: Unit
     own: boolean
@@ -1029,14 +1039,15 @@ export function ProgressCards({progress, unit, own, name, range, blocksOn, toggl
     peers?: Peer[]
     /** The group section, on the viewer's own page. */
     group?: ReactNode
+    more?: More
 }) {
     const context = contextOf(progress, unit, own, name, range, peers)
     const blocks = {on: blocksOn, toggle: toggleBlocks}
     const markers = markersOf(context)
     const contents: Partial<Record<ProgressCard, ReactNode>> = {
-        ...markers.length > 0 && {change: <Markers items={markers}/>}, ...group && {group},
+        ...markers.length > 0 && {change: <Markers items={markers}/>}, ...group && {group}, ...more?.contents,
     }
-    const blanks: Waited[] = []
+    const blanks: Waited[] = [...more?.blanks ?? []]
     for (const [name, {card: Card, blank}] of Object.entries(cards)) {
         const id = name as keyof typeof cards, missing = blank(context)
         if (missing) blanks.push({...missing, id})

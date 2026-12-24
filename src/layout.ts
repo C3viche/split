@@ -5,11 +5,20 @@ export const cardNames = {
     training: 'Training', goals: 'Goals', group: 'Group goals', mileage: 'Mileage history',
     fitness: 'Fitness, fatigue and form', activities: 'Recent activities', week: 'This week',
 } as const
+/** Statistics of the Lab that can be put on Progress. They are hidden there until a member asks for them. */
+export const labNames = {
+    load: 'Training load', time: 'Training time', workouts: 'Workouts', longest: 'Longest run', runTime: 'Run time',
+    ridePower: 'Threshold power', rideBest: 'Best 5-minute power', rideDistance: 'Ride distance', rideTime: 'Ride time',
+    rideSpeed: 'Ride speed', rideClimbing: 'Ride climbing', swimThreshold: 'Swim threshold pace', swimPace: 'Swim pace',
+    swimDistance: 'Swim distance', swimTime: 'Swim time',
+} as const
+export type LabCard = keyof typeof labNames
+export const isLabCard = (id: string): id is LabCard => Object.hasOwn(labNames, id)
 /** The cards of Progress, in their standard order. */
 export const progressNames = {
     predicted: 'Predicted finish', threshold: 'Threshold pace', fitness: 'Fitness, fatigue and form', vo2max: 'VO2max',
     intensity: 'Intensity', climbing: 'Weekly climbing', change: 'Since 12 weeks ago', group: 'Group',
-    efficiency: 'Aerobic efficiency', restingHr: 'Resting HR', hrv: 'HRV', mileage: 'Mileage history',
+    efficiency: 'Aerobic efficiency', restingHr: 'Resting HR', hrv: 'HRV', mileage: 'Mileage history', ...labNames,
 } as const
 export type CardId = keyof typeof cardNames
 export type ProgressCard = keyof typeof progressNames
@@ -79,11 +88,12 @@ export const overviewBoards = {
     demo: {...overview, sizes: {training: [6, 7], goals: [2, 5], group: [2, 5], mileage: [2, 7], fitness: [4, 7], activities: [3, 17], week: [3, 14]}},
 } satisfies Record<string, Board>
 export const progressBoard: Board = {
-    names: progressNames, off: ['mileage'], charts: Object.keys(progressNames).filter(id => id !== 'change' && id !== 'group'),
+    names: progressNames, off: ['mileage', ...Object.keys(labNames)], charts: Object.keys(progressNames).filter(id => id !== 'change' && id !== 'group'),
     // Room for the outlines that the open cards get while editing.
     gap: {x: 44, y: 52}, fills: true, widths: {change: [3, 4, 6], group: [4, 6]}, narrow: {change: [6, 3], group: [6, 7]},
     sizes: {predicted: [4, 10], threshold: [2, 10], fitness: [4, 7], vo2max: [2, 7], intensity: [3, 9], climbing: [3, 9], change: [6, 3],
-        group: [6, 7], efficiency: [2, 7], restingHr: [2, 7], hrv: [2, 7], mileage: [6, 7]},
+        group: [6, 7], efficiency: [2, 7], restingHr: [2, 7], hrv: [2, 7], mileage: [6, 7],
+        ...Object.fromEntries(Object.keys(labNames).map(id => [id, [2, 7] as const]))},
 }
 
 function standard(id: string, {sizes, narrow}: Board, across: Across): Size {

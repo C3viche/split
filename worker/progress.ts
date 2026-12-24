@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Row } from '../src/analysis/estimates'
+import { buildLab, LabSchema } from '../src/analysis/lab'
 import { buildProgress, ProgressSchema } from '../src/analysis/progress'
 import { profiles, type Discipline } from '../src/analysis/sports'
 import { BlockInputSchema, GoalSchema, type DailyMetrics, type NormalizedActivity, type Sport } from '../src/data'
@@ -48,7 +49,31 @@ function mainGoal(stored:string|null, today:string) {
     return goal && GoalSchema.omit({athleteId:true,others:true}).parse(goal)
 }
 
+/** What the trends of one athlete are worked out from. `seen` says whether tomorrow, which some already have, may be used. */
+async function recorded(db:D1Database, athlete:string, today:string, goal:string|null,
+    seen:(day:string,rows:Row[],readings:Awaited<ReturnType<typeof dailyHealth>>)=>boolean) {
+    // An athlete's local day can be a day ahead.
+    const from = shift(today,-rowDays), to = shift(today,1)
+    const rows = await workouts(db,athlete,from,to), readings = await dailyHealth(db,athlete,from,to)
+    const last = seen(to,rows,readings) ? to : today
+    const until = <T extends {day:string}>(list:T[]) => list.filter(({day}) => day <= last)
+    return {
+        athleteId:athlete, today, rows:until(rows), health:until(readings), goal:mainGoal(goal,today),
+        blocks:await blocksOf(db,athlete),
+        maxHr:await setMaxHr(db,athlete) ?? undefined,
+        formulas:await formulasOf(db,athlete) ?? undefined,
+    }
+}
+
 export const progressReads = new Hono<ContextEnv>()
+
+/** Every sport of the viewer. It takes no athlete, so nobody else's lab can be asked for. */
+progressReads.get('/lab', async c => {
+    const viewer = c.var.athleteId, db = c.env.DB, scope = await roster(db,viewer,undefined)
+    const own = scope?.members.find(m => m.id === viewer)
+    if (!own) return c.json(missing,404)
+    return c.json(LabSchema.parse(buildLab(await recorded(db,viewer,todayIn(c.req.header('X-Split-Zone')),own.goal,() => true))))
+})
 
 progressReads.get('/progress', async c => {
     const viewer = c.var.athleteId, db = c.env.DB
@@ -61,20 +86,9 @@ progressReads.get('/progress', async c => {
     if (!member || (!member.access.own && member.visibility !== 'group')) return c.json(missing,404)
 
     const today = todayIn(c.req.header('X-Split-Zone'))
-    // An athlete's local day can be a day ahead.
-    const from = shift(today,-rowDays), to = shift(today,1)
-    const rows = await workouts(db,athlete,from,to), readings = await dailyHealth(db,athlete,from,to)
-    const last = seesDay(member.access,to,rows,readings) ? to : today
-    const until = <T extends {day:string}>(list:T[]) => list.filter(({day}) => day <= last)
     // Estimates use all of the athlete's real data. What the viewer may not see is blanked afterwards.
-    const progress = buildProgress({
-        athleteId:athlete, today, discipline:discipline as Discipline, rows:until(rows),
-        health:until(readings),
-        goal:mainGoal(member.goal,today),
-        blocks:await blocksOf(db,athlete),
-        maxHr:await setMaxHr(db,athlete) ?? undefined,
-        formulas:await formulasOf(db,athlete) ?? undefined,
-    })
+    const input = await recorded(db,athlete,today,member.goal,(day,rows,readings) => seesDay(member.access,day,rows,readings))
+    const progress = buildProgress({...input,discipline:discipline as Discipline})
     return c.json(ProgressSchema.parse(shareProgress(progress,member.access)))
 })
 

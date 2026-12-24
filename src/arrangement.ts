@@ -34,6 +34,25 @@ function useArrangement(board: Pick<Board, 'names' | 'off'>, sent: Layout | null
     const cards = editing?.cards ?? arranged(kept, board)
     return {
         cards,
+        /** As it is without the changes being made. */
+        saved: arranged(kept, board),
+        /** Changes one thing at once, without the edit mode. While the page is being edited, it joins those changes. */
+        async keep(next: Layout): Promise<'saved' | 'draft' | 'failed'> {
+            if (editing) {
+                if (editing.state === 'saving') return 'failed'
+                setEditing({...editing, cards: next, state: 'open'})
+                return 'draft'
+            }
+            const layout = tidy(next, board)
+            setMine({layout, over: now})
+            try {
+                await save(layout)
+                return 'saved'
+            } catch {
+                setMine({layout: kept, over: now})
+                return 'failed'
+            }
+        },
         order: editing?.order ?? cards.map(card => card.id),
         editing: editing?.state,
         start: () => setEditing({cards, order: cards.map(card => card.id), state: 'open'}),

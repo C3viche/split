@@ -25,11 +25,11 @@ interface Person {
     /** Monday first. */
     week: Kind[][]
 }
-type Kind = 'easy' | 'long' | 'tempo' | 'intervals' | 'trail' | 'ride' | 'hardRide' | 'swim' | 'strength' | 'hike'
+type Kind = 'easy' | 'long' | 'tempo' | 'intervals' | 'trail' | 'ride' | 'hardRide' | 'swim' | 'hardSwim' | 'strength' | 'hike'
 
 export const people: Record<string, Person> = {
     mia: {name:'Mia Chen', speed:3.98, max:188, rest:46, weightKg:57, weekKm:76,
-        week:[['easy'],['intervals'],['easy'],['tempo'],['swim'],['easy'],['long']]},
+        week:[['easy'],['intervals'],['easy'],['tempo'],['swim'],['easy','hardRide'],['long']]},
     eli: {name:'Eli Brooks', speed:3.62, max:190, rest:52, weightKg:74, weekKm:52, away:[31,28],
         week:[['easy'],['hardRide'],['intervals'],[],['tempo'],['ride'],['long']]},
     zoe: {name:'Zoe Grant', speed:3.5, max:191, rest:50, weightKg:61, weekKm:44,
@@ -103,6 +103,12 @@ function session(kind: Kind, person: Person, day: string, today: string, random:
         case 'trail': return {sport:'trail_run', parts:[run(total * .3, .66)], climbM: 260 + 260 * random()}
         case 'hike': return {sport:'hiking', parts:[{seconds: 6600 + 2400 * random(), speed: 1.25}], climbM: 220 + 200 * random()}
         case 'swim': return {sport:'swimming', climbM: 0, parts:[{seconds: 1500 + 600 * random(), speed: .9 + .28 * (threshold / 5)}]}
+        // Every other swim has two hard sets.
+        case 'hardSwim': {
+            const pace = .98 + .28 * (threshold / 5)
+            return {sport:'swimming', climbM: 0, parts:[{seconds: 420, speed: .88 * pace}, {seconds: 200, speed: 1.1 * pace, share: .9},
+                {seconds: 240, speed: .8 * pace}, {seconds: 620, speed: 1.03 * pace, share: .86}, {seconds: 300, speed: .82 * pace}]}
+        }
         case 'strength': return {sport:'strength', climbM: 0, parts:[{seconds: 2400 + 900 * random(), speed: 0}]}
         case 'ride': return {sport:'cycling', parts:[{seconds: 5400 * size, speed: 8.1 * shape(person, day, today)}], climbM: 180 + 160 * random()}
         case 'hardRide': return {sport:'cycling', climbM: 90 + 60 * random(), parts:[{seconds: 900, speed: 7.8},
@@ -145,7 +151,7 @@ function record({sport, parts, climbM}: Session, person: Person, day: string, to
                 verticalOscillationMm: Math.round(84 + 5 * done + 2 * random()),
                 powerW: Math.round(person.weightKg * speed * 1.04),
             }),
-            ...(sport === 'cycling' && {cadence: Math.round(86 + 4 * random()), powerW: Math.round(.42 * speed ** 3 * .62 + 22 + 14 * random())}),
+            ...(sport === 'cycling' && {cadence: Math.round(86 + 4 * random()), powerW: Math.round((.26 * speed ** 3 + 22 + 14 * random()) * person.weightKg / 74)}),
         })
         if (t >= total) return streams
     }
@@ -182,7 +188,7 @@ export function practiceDay(owner: string, day: string, today: string): Item[] {
     const person = people[owner]!, random = seeded(`${owner} ${day}`)
     const ago = weeksBetween(monday(day), monday(today))
     if (person.away && ago <= person.away[0] && ago >= person.away[1]) return []
-    const kinds = person.week[(new Date(day).getUTCDay() + 6) % 7]!
+    const kinds = person.week[(new Date(day).getUTCDay() + 6) % 7]!.map(kind => kind === 'swim' && weekNumber(day) % 2 ? 'hardSwim' as const : kind)
     return kinds.flatMap((kind, index): Item[] => {
         // A day is missed now and then, and never a race.
         if (random() < .05 && !(kind === 'tempo' && isRace(day))) return []
