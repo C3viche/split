@@ -39,7 +39,7 @@ The overview shows every member the same cards in the same order, in one plain c
 | Training chart | Yes, untitled, `Comparison` in `src/Chart.tsx` | Half | 3 months, 6 months and 1 year by week | Two thirds, tall |
 | Goals | Yes, `src/Goals.tsx` | A third | All goals, with reached ones | A third |
 | Group goals | Coming, `src/GroupGoals.tsx` | A third | All goals of the group | A third |
-| Weekly mileage | New here. The member's own, from Progress | A third | 1 year | A third |
+| Mileage history | New here. The member's own, from Progress | A third | 1 year | A third |
 | Fitness, fatigue and form | New here. The member's own, from Progress | A third | 1 year | Two thirds |
 | Recent activities | Yes, `src/Activities.tsx` | A third | Everything Split has, with the filters | Half |
 | This week | Yes, `SummaryTable` in `src/App.tsx` | A third | All nine columns | Half |
@@ -73,8 +73,8 @@ Laptop                                      Phone
 │                         │ ┌─ Group ──┐    ┌─ Goals ──────┐
 │                         │ │  goals   │    └──────────────┘
 └─────────────────────────┘ └──────────┘    ┌─ Group goals ┐
-┌─ Weekly ─┐ ┌─ Fitness, fatigue ──────┐    └──────────────┘
-│  mileage │ │  and form               │           …
+┌─ Mileage ┐ ┌─ Fitness, fatigue ──────┐    └──────────────┘
+│  history │ │  and form               │           …
 └──────────┘ └─────────────────────────┘
 ┌─ Recent activities ┐ ┌─ This week ───┐
 └────────────────────┘ └───────────────┘
@@ -169,7 +169,7 @@ Each is its own pull request and goes live when approved. The first starts after
 These are my calls. Say so if one is wrong.
 
 - The mixed grid becomes the standard layout for everyone, not only for those who edit.
-- Weekly mileage and Fitness, fatigue and form are on the overview as standard. Each member can hide them.
+- Mileage history and Fitness, fatigue and form are on the overview as standard. Each member can hide them.
 - One layout for all groups and for My training.
 - Changes are saved with Done, not one by one, so that Cancel can exist.
 
