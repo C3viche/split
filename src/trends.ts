@@ -18,6 +18,7 @@ export function change(points: TrendPoint[], weeks: number): number | undefined 
     return before == null ? undefined : latest.value - before
 }
 
+/** Such as "Threshold pace is 6 s/km faster than 12 weeks ago". Undefined while either end is unknown. A change that reads the same as zero is "unchanged". */
 export function changeSentence(points: TrendPoint[], o: {
     name: string
     weeks: number

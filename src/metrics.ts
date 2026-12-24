@@ -78,6 +78,10 @@ export function pace(secondsPerKm: number, unit: Unit): string {
     return minutesAndSeconds(Math.round(secondsPerKm * metersPerUnit[unit] / 1000))
 }
 
+/**
+ * Totals of some workouts. Distance, pace and elevation count runs only. A run without a distance makes the distance null,
+ * and some runs without elevation make the climb partial.
+ */
 export function summarize(items: NormalizedActivity[]): Summary {
     let durationSec = 0
     let runningSeconds = 0
@@ -132,6 +136,10 @@ function points<T>(entries: T[], dayOf: (entry: T) => string, total: (entries: T
     return result
 }
 
+/**
+ * One point for each of the `days` days that end today. `daily` is that day's totals, and when `cumulative` is set `total` is
+ * the week so far, which starts again each Monday.
+ */
 export function series(items: NormalizedActivity[], today: string, days: number, cumulative: boolean): Point[] {
     return points(items, localDay, summarize, found => [...new Set(found.map(item => item.sport))],
         today, days, cumulative)

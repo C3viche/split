@@ -59,6 +59,7 @@ export function positions(streams: StreamSample[], by: Alignment, maxSpeedMps = 
 export function firstFrom<T>(items: T[], value: number, read: (item: T) => number) {
     let low = 0, high = items.length
     while (low < high) {
+        // Halves the sum and rounds down.
         const middle = low + high >> 1
         // low <= middle < high <= items.length, so the item exists.
         if (read(items[middle]!) < value) low = middle + 1
@@ -69,6 +70,7 @@ export function firstFrom<T>(items: T[], value: number, read: (item: T) => numbe
 
 const xOf = (item: Position) => item.x
 const secondsOf = (item: Position) => item.sample.elapsedSec
+/** Reads one axis at a value of the other, between the two samples that surround it. */
 function convert(axis: Position[], value: number, from: typeof xOf, to: typeof xOf) {
     const next = firstFrom(axis, value, from)
     const b = axis[next]
@@ -132,6 +134,7 @@ export function align(streams: StreamSample[], by: Alignment, maxSpeedMps = Infi
 /** The point to read at `x`: blank inside a gap, and nothing beyond the end of a shorter trace. */
 export function nearest(points: TracePoint[], x: number): TracePoint | undefined {
     const last = points.at(-1)
+    // Up to half a percent past its end still reads the last point.
     if (!last || x > last.x * 1.005) return undefined
     const next = points.findIndex(point => point.x >= x)
     if (next < 0) return last

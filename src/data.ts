@@ -196,6 +196,7 @@ export const NormalizedActivitySchema = z.object({
     /** Its speed is a wrist estimate, so no effort is taken from it. */
     treadmill: z.boolean().optional(),
     startTimeUtc: z.iso.datetime(),
+    /** Minutes that local time is ahead of UTC at the start. Adding it to the start gives the workout's own day. */
     tzOffsetMinutes: z.int().min(-720).max(840),
     durationSec: positive,
     distanceM: measurement.optional(),
@@ -205,6 +206,7 @@ export const NormalizedActivitySchema = z.object({
     elevationLossM: measurement.optional(),
     avgHr: positive.optional(),
     maxHr: positive.optional(),
+    /** For runs, steps a minute with both legs counted. A FIT file's strides are doubled on the way in. */
     avgCadence: positive.optional(),
     avgPaceSecPerKm: positive.optional(),
     route: z.array(RoutePointSchema).optional(),
@@ -223,6 +225,7 @@ export const DashboardDataSchema = z.object({
     activities: z.array(NormalizedActivitySchema),
     viewerId: id,
     dailyMetrics: z.array(DailyMetricsSchema).optional(),
+    /** This week's totals of members who share a summary and not their workouts. */
     summaries: z.array(z.object({
         athleteId: id, distanceM: measurement.nullable(), durationSec: measurement,
         count: z.int().nonnegative(), elevationM: measurement.nullable(), partialElevation: z.boolean(),

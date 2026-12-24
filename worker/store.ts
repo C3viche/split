@@ -11,6 +11,7 @@ import { defined, present } from './present'
 export interface StorageEnv {DB:D1Database, STREAMS?:ObjectBucket}
 export interface Fence {id:string,lease:string}
 export interface Result {status:'created'|'updated'|'duplicate'|'review'|'rejected',id?:string,reason?:string}
+// A workout of a measured sport needs a distance. No more than a week, 60 000 route points or samples, and 500 laps.
 export const itemSchema=z.strictObject({
     ...z.object(NormalizedActivitySchema.shape).omit({id:true,source:true,athleteId:true}).shape,
     upstream:z.string().trim().regex(/^[\w.:-]{1,150}$/),
@@ -64,11 +65,16 @@ export async function replaceRecording({DB,STREAMS}:Required<StorageEnv>,old:{id
         DB.prepare('DELETE FROM guards'),
     ])
 }
+/** Hex SHA-256 of the bytes. */
 export async function fingerprint(bytes:Uint8Array<ArrayBuffer>){
     const hash=await crypto.subtle.digest('SHA-256',bytes)
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
 }
 type Match={id:string,sport:Sport,radius:number,quality:number,pending:number,object_key:string|null,summary:string,fingerprint?:string}
+/**
+ * Workouts of the owner that may be the same one as a new item: starting within two minutes, lasting within 3 percent,
+ * not yet linked to this source, and of the same sport or an unknown one. At most 20.
+ */
 export function candidates(db:D1Database,owner:string,source:string,start:number,duration:number,sport:string){
     // One provider may name a sport that another left unknown, as Split itself did before it knew the name.
     return db.prepare(`SELECT a.* FROM activities a WHERE owner=?1 AND pending=0
@@ -76,6 +82,10 @@ export function candidates(db:D1Database,owner:string,source:string,start:number
         AND NOT EXISTS (SELECT 1 FROM aliases x WHERE x.activity=a.id AND source=?6)
         ORDER BY start LIMIT 20`).bind(owner,start-120000,start+120000,sport,duration,source)
 }
+/**
+ * A statement for a batch that fails, and so rolls the whole batch back, unless the condition holds: the guards table only accepts 1.
+ * Every batch that uses it ends by emptying that table.
+ */
 export function guard(db:D1Database,condition:string,...values:unknown[]){
     return db.prepare('INSERT INTO guards SELECT CASE WHEN ('+condition+') THEN 1 ELSE 0 END').bind(...values)
 }
@@ -85,6 +95,7 @@ export function leaseGuard(db:D1Database,owner:string,fence:Fence){
 export function discard(db:D1Database,key:string){
     return db.prepare('INSERT OR REPLACE INTO cleanup VALUES(?,?)').bind(key,Date.now())
 }
+/** Deletes up to 100 stored objects that are due. A row leaves the list only after its object is gone. */
 export async function sweep({DB,STREAMS}:StorageEnv){
     if(!STREAMS) return
     const {results}=await DB.prepare('SELECT key FROM cleanup WHERE due<=? LIMIT 100').bind(Date.now()).all<{key:string}>()
@@ -167,6 +178,7 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
         const pending=old?.pending??Number(matches.length>1)
         const cleaned=segments(route,user.radius)
         const measured=Object.fromEntries(Object.entries(fields).filter(([,v])=>present(v)))
+        // Ranks the versions of one workout: a recording counts most, then laps, then a route, then one for each measured field.
         const quality=(streams.length?100:0)+(laps.length?50:0)+(cleaned.length?20:0)+Object.keys(measured).length
         const previous=old?NormalizedActivitySchema.parse(JSON.parse(old.summary)):undefined
         const replace=!old||quality>old.quality||(quality===old.quality&&(!!existing||old.sport==='unknown'&&item.sport!=='unknown'))||
@@ -206,6 +218,10 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
     return results
 }
 
+/**
+ * Stores workouts from one source and answers for each item, in order. Items with the same upstream id are one atomic group
+ * (a workout with numbered sessions). A write that a concurrent change trips up is tried three times.
+ */
 export async function save(env:StorageEnv,owner:string,source:string,items:unknown[],fence?:Fence):Promise<Result[]>{
     const groups=new Map<string,number[]>()
     const parsed=items.map(item=>itemSchema.safeParse(item).data)
@@ -241,6 +257,10 @@ export async function save(env:StorageEnv,owner:string,source:string,items:unkno
     return results
 }
 
+/**
+ * Settles a workout that waits for review. With a target it is merged into that match, keeping the one with more detail.
+ * Without one it stays as its own workout. False when there is nothing to settle.
+ */
 export async function resolveMatch(db:D1Database,owner:string,id:string,target:string|null){
     const row=await db.prepare('SELECT * FROM activities WHERE id=? AND owner=? AND pending=1').bind(id,owner).first<Match>()
     if(!row) return false

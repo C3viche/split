@@ -81,6 +81,10 @@ export function peerStore(load: (id: string) => Promise<Progress>, limit = 3) {
     }
 }
 
+/**
+ * Trends of the members `ids` for one sport, each loading, failed or in. They are asked again when the window gets focus or
+ * a refresh is announced, and nothing is held once the page is left.
+ */
 export function usePeers(load: typeof loadProgress | undefined, viewer: string, group: string | undefined,
     sport: Discipline, ids: string[]) {
     const store = useMemo(() => peerStore(id => load ? load(viewer, id, group, sport) : Promise.reject(Error('No source'))),

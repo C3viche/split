@@ -7,6 +7,7 @@ import { disciplineOf, profiles, raceDistance, type Discipline, type SportProfil
 
 /** How far back the series reaches. Older rows still warm up the estimates. */
 const historyDays = 1095
+/** Beats per minute, used while the athlete has no resting heart rate readings. */
 export const assumedRestingHr = 60
 /** Weekly efficiency, decoupling and cardiac cost are medians of the steady workouts this far back. */
 export const steadyDays = 42
@@ -164,6 +165,7 @@ function weekOf(context: Context, week: string, today: string): Week {
 }
 
 /** Fitness, fatigue and form for every day from the first known load. */
+/** Fitness and fatigue are the daily load averaged over 42 and 7 days. Form is fitness minus fatigue as the day began, and null on the first day. */
 export function training(loads: Map<Row, number>, today: string) {
     const daily = new Map<string, number>()
     for (const [row, load] of loads) daily.set(row.day, (daily.get(row.day) ?? 0) + load)
@@ -183,6 +185,7 @@ export function training(loads: Map<Row, number>, today: string) {
     return {first, days}
 }
 
+/** The HRV band is one standard deviation either side of the mean of the 60 days before the averaged week. */
 function dayOf(health: Map<string, Health>, day: string): Omit<Day, 'fitness' | 'fatigue' | 'form'> {
     const average = (key: Reading) => {
         const values = readings(health, key, day, averaged.days)
@@ -249,6 +252,10 @@ export function basis(input: Omit<ProgressInput, 'discipline'>) {
     }
     return {health, today, earliest, max, resting, heart, loads}
 }
+/**
+ * One athlete's weekly and daily series for a discipline, from the first day with data and up to three years back. A number the data
+ * cannot give is null. `hidden` is left empty here: the Worker fills it in for what a viewer may not see.
+ */
 export function buildProgress(input: ProgressInput): Progress {
     const {athleteId, discipline, rows, goal, blocks} = input
     const profile = profiles[discipline]

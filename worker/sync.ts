@@ -7,6 +7,10 @@ export type Connection={id:string,owner:string,source:'garmin'|'coros',health:nu
     /** As stored. finish() keeps it when given none, so pass finish() the new one instead of assigning here. */
     readonly cursor:string|null,
     checked:number|null,state:string,lease:string|null,expires:number|null,failures:number}
+/**
+ * Takes the lease for a five minute run. Returns nothing while another run holds a live lease, while a retry time
+ * has not come, or while the member has to reconnect or confirm.
+ */
 export async function start(db:D1Database,id:string){
     const now=Date.now()
     return db.prepare(`UPDATE connections SET lease=?,expires=?,state='checking'
@@ -19,6 +23,8 @@ export async function finish(db:D1Database,run:Connection,state:string,cursor?:s
     // keep the partial badge without exponentially backing off a healthy feed.
     const progressed=state==='partial'&&cursor!==undefined
     const good=state==='current'||state==='empty'||(progressed&&cursor==='')
+    // A healthy or progressing run comes back in 30 s. Otherwise wait for the larger of retryMs and a backoff that doubles
+    // from 60 s up to a day, with up to the same again added at random.
     const delay=good||progressed?30000:Math.max(retryMs,Math.min(86400000,60000*2**Math.min(run.failures,10))*(1+Math.random()))
     return db.prepare(`UPDATE connections SET lease=NULL,expires=NULL,state=?,checked=?,cursor=?,retry=?,failures=?
         WHERE id=? AND lease=? AND expires>?`)
@@ -26,6 +32,10 @@ export async function finish(db:D1Database,run:Connection,state:string,cursor?:s
         Date.now()+delay,good||progressed?0:run.failures+1,run.id,run.lease,Date.now()).run()
 }
 const day=z.strictObject({...DailyMetricsSchema.omit({athleteId:true}).shape})
+/**
+ * Merges one day of health readings for each item: a field that is sent replaces the stored one and others stay.
+ * Each result is created, updated, duplicate or rejected (nothing but the date). Throws without the member's consent.
+ */
 export async function daily(db:D1Database,run:Connection&Fence,items:unknown[]){
     if(!run.health)throw Error('No consent')
     const results=[]

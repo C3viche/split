@@ -11,12 +11,14 @@ const StoredSchema = RaceSchema.partial().extend({
     weeklyDistanceM: z.number().optional(), id: z.string().default('first'), others: z.array(OwnRaceSchema).default([]),
 })
 
+/** Reads users.goal. Nothing stored is an empty plan. The main race sits at the top level of the stored text and the others under `others`. */
 export function readPlan(json: string | null): Plan {
     if (!json) return {races: []}
     const {weeklyDistanceM, others, event, ...rest} = StoredSchema.parse(JSON.parse(json))
     return {...(weeklyDistanceM ? {weeklyDistanceM} : {}), races: [...(event ? [{...rest, event}] : []), ...others]}
 }
 
+/** The text to store, or null when no race and no weekly distance is left. The first race becomes the main one. */
 export function writePlan({weeklyDistanceM, races: [main, ...others]}: Plan): string | null {
     if (!weeklyDistanceM && !main) return null
     return JSON.stringify({weeklyDistanceM, ...main, ...(others.length ? {others} : {})})

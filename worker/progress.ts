@@ -75,6 +75,10 @@ progressReads.get('/lab', async c => {
     return c.json(LabSchema.parse(buildLab(await recorded(db,viewer,todayIn(c.req.header('X-Split-Zone')),own.goal,() => true))))
 })
 
+/**
+ * Trends of one athlete and discipline, the viewer and running when not named. Worked out from all of the athlete's data
+ * and blanked afterwards to what the viewer may see.
+ */
 progressReads.get('/progress', async c => {
     const viewer = c.var.athleteId, db = c.env.DB
     const discipline = c.req.query('discipline') ?? 'run'

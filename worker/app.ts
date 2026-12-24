@@ -45,6 +45,7 @@ const access: Identity = async (req,env) => {
     return verifyAccess(jwt,who.issuer,who.audience)
 }
 
+/** Builds the Worker. `identify` gives the email of whoever is signed in, or throws. The ingest path skips it and takes a bearer token instead. */
 export function createApp(env: unknown, identify:Identity = access) {
     settingsFor(requireRelease(env))
     const app = new Hono<ContextEnv>()
@@ -58,6 +59,7 @@ export function createApp(env: unknown, identify:Identity = access) {
         c.header('Referrer-Policy', 'no-referrer')
         c.header('X-Robots-Tag', 'noindex, nofollow')
         c.header('Cross-Origin-Resource-Policy','same-origin')
+        // Built assets carry a hash in their name, so they can be kept for a year.
         const hashed = /^\/assets\/[\w.-]+-[\w-]{8}\.\w+$/.test(c.req.path)
         // Map tiles are the same for every member, and are the only data a browser may keep.
         const tile = c.req.path.startsWith('/api/map/') && c.res.ok && c.res.headers.get('Cache-Control')

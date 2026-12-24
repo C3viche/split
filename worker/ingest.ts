@@ -11,9 +11,14 @@ const complete=z.strictObject({lease:z.uuid(),state:z.enum(['current','empty','p
     cursor:z.string().max(500).optional(),retryMs:z.int().nonnegative().max(604800000).optional(),
     history:z.strictObject({cursor:z.string().max(500),reached:z.iso.date().nullable(),done:z.boolean()}).optional()})
 const historyDays=1095
+// A long recording comes in up to 30 parts of at most 2000 samples. Each part carries its hash, and publish joins them.
 const chunk=z.strictObject({lease:z.uuid(),transfer:z.uuid(),part:z.int().min(0).max(29),hash:z.string().regex(/^[a-f0-9]{64}$/),
     samples:z.array(StreamSampleSchema.strict()).min(1).max(2000)})
 const publish=z.strictObject({lease:z.uuid(),transfer:z.uuid(),total:z.int().min(1).max(30),item:z.record(z.string(),z.unknown())})
+/**
+ * Handles the Garmin Worker's calls under /api/ingest/. Every step but start needs the lease that start gave out,
+ * and a missing or expired lease is a 409. Failures carry no detail.
+ */
 export async function ingest(env:StorageEnv,request:Request,id:string){
     const {DB}=env
     const fail=(status:number)=>Response.json({error:'Import unavailable'},{status})

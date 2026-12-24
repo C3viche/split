@@ -40,6 +40,7 @@ export async function uploadPhoto(viewer:string,picture:Blob) {
     if (!res.ok) throw Error('Request failed')
 }
 
+/** The centered square of a picture, and the edge in pixels it is redrawn at: no more than 256. */
 export function squareCrop(width:number,height:number) {
     const side = Math.min(width,height)
     return {x:Math.round((width-side)/2),y:Math.round((height-side)/2),side,size:Math.min(256,side)}

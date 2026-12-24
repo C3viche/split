@@ -39,6 +39,7 @@ const kindOf=(error:unknown)=>error instanceof Failure?error.kind:
 // This many failed downloads one after another are an outage, not bad recordings. After as many
 // failed runs the import moves on without them.
 const outageLimit=3
+/** Garmin writes times as 'YYYY-MM-DD HH:MM:SS' without a zone. Read as UTC, the local and GMT start times differ by the zone's offset. */
 function utc(value:string){
     return Date.parse(value.replace(' ','T').replace(/Z$/,'')+'Z')
 }
@@ -55,6 +56,7 @@ function normalize(row:unknown){
 }
 
 // Never extract filenames or trust declared decompressed sizes.
+/** The one FIT file inside the zip of a Garmin download. */
 export function recording(bytes:Uint8Array){
     let size=0,files=0,complete=false as boolean
     const chunks:Uint8Array[]=[]

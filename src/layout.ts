@@ -51,8 +51,10 @@ export interface Board {
 /** Heights go in steps of 64 px: a row of 48 and the gap of 16 below it. */
 const rowGap = 16
 export const step = 64
+/** The fewest and the most steps high a card can be made. */
 export const lowest = 3
 export const highest = 24
+/** The last step has no gap below it, which is why a card is a gap shorter than its steps. */
 export const pixels = (steps: number) => steps * step - rowGap
 export const steps = (px: number) => (px + rowGap) / step
 

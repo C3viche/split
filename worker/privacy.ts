@@ -50,6 +50,10 @@ export interface Access {
 const before: Category[] = ['workouts','mileage','goal','fitness','heartRate']
 const beforeWithHealth: Category[] = ['vo2max','restingHr','hrvSleep']
 
+/**
+ * What `viewerId` may see of the athlete behind `policy`. Their own data is always shown in full. Another member's only counts
+ * when the athlete shares with the group, and routes need the workouts category as well as the routes switch.
+ */
 export function accessOf(policy: Policy, viewerId: string): Access {
     const radiusM = policy.privacyZoneRadiusM
     const all = new Set<Category>(categories)
@@ -242,6 +246,7 @@ function volumeOf(athleteId: string, activities: NormalizedActivity[]) {
     })
 }
 
+/** True when the point lies within the zone's radius. Great circle distance in meters (12 742 000 is the earth's mean diameter). */
 function inside(point: Point, center: Zone) {
     const rad = Math.PI / 180
     const a = Math.sin((point.lat-center.lat)*rad/2)**2 +
@@ -260,6 +265,10 @@ export function trimRoute(points: Point[], zones: Zone[], radiusM = 300) {
     return route.filter(p => !excluded.some(zone => inside(p,zone)))
 }
 
+/**
+ * Everything one viewer may receive: their own data in full, and what each group peer shares, cut down by that peer's choices.
+ * Private members are left out. A summary only member gives this week's totals and goals and nothing else.
+ */
 export function project(input: DashboardData, viewerId: string, policies: Policy[], today: string) {
     // Strip unknown fields before considering a record for sharing.
     const data = DashboardDataSchema.parse(input)

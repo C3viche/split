@@ -29,7 +29,9 @@ export interface Track {
     extentM: number
 }
 
+/** The longer side of the route is this many local units, unless it is shorter than the least size. */
 export const unitsAcross = 1000
+/** The length of the equator in meters. With the latitude it gives how many meters a map unit is. */
 const equatorM = 40_075_016.686
 /** As in alignment: a longer interval is a recording gap. Watches that save power record less often. */
 const gapSec = 15
@@ -46,6 +48,7 @@ export function mercator(lat: number, lng: number) {
     return { x: lng / 360 + 0.5, y: 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI) }
 }
 
+/** Sorts the list in place. For an even count this is the upper one of the two middle values. */
 function median(values: number[]) {
     return values.sort((a, b) => a - b)[values.length >> 1] ?? 0
 }

@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 const issuerSchema = z.string().regex(/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/)
 const audienceSchema = z.string().regex(/^[0-9a-f]{64}$/)
+// The key set is kept for the issuer, so a sign-in does not fetch the keys again.
 let cached: { issuer: string, keys: ReturnType<typeof createRemoteJWKSet> } | undefined
 
 function teamKeys(issuer: string) {
@@ -12,6 +13,10 @@ function teamKeys(issuer: string) {
     return cached.keys
 }
 
+/**
+ * Returns the lowercased email of a valid Cloudflare Access token, and throws for anything else.
+ * Issuer and audience must have the expected shape first, so a mistaken setting fails loudly.
+ */
 export async function verifyAccess(jwt: string, issuer: string, audience: string, keys?: JWTVerifyGetKey) {
     issuerSchema.parse(issuer)
     audienceSchema.parse(audience)

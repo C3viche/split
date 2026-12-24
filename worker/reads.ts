@@ -36,6 +36,10 @@ export async function roster(db:D1Database,viewer:string,group?:string) {
     return {members,selected,groups:groups.map(g=>({...g,athleteIds:g.id===selected?members.map(x=>x.id):[viewer]}))}
 }
 
+/**
+ * The viewer's overview of one group: workouts and health readings from 34 days back through tomorrow, cut down by what each member shares.
+ * Answers 413 beyond 2000 workouts.
+ */
 reads.get('/dashboard',async c=>{
     const viewer=c.var.athleteId, db=c.env.DB
     const scope=await roster(db,viewer,c.req.query('group'))
@@ -67,6 +71,7 @@ reads.get('/dashboard',async c=>{
     // Beside the preferences and not inside them: a page that is already open refuses fields there that it does not know.
     return c.json({today,demo:false,preferences:own&&{unit:own.unit,theme:own.theme},layout:readLayout(own?.layout??null),progressLayout:readLayout(own?.progress_layout??null),data:project(data,viewer,members.map(m=>m.policy),today)})
 })
+/** A page of 50 workouts, newest first, from members whose workouts the viewer may see. `next` is the offset of the following page, or null. */
 reads.get('/activities',async c=>{
     const scope=await roster(c.env.DB,c.var.athleteId,c.req.query('group'))
     if(!scope)return c.json(missing,404)
@@ -75,6 +80,7 @@ reads.get('/activities',async c=>{
         return c.json({error:'Invalid range'},400)
     const listed=new Map(scope.members.filter(m=>(m.access.own||m.access.shown.has('workouts'))&&(!athlete||athlete===m.id))
         .map(m=>[m.id,m.access]))
+    // One row more than a page, to learn whether there is a next page.
     const {results}=await c.env.DB.prepare(`SELECT summary FROM activities WHERE pending=0 AND owner IN (SELECT value FROM json_each(?))
         AND day BETWEEN ? AND ? AND (?='' OR sport=?) ORDER BY start DESC,id LIMIT 51 OFFSET ?`)
         .bind(JSON.stringify([...listed.keys()]),from,to,sport,sport,Number(offset)).all<{summary:string}>()
@@ -103,6 +109,7 @@ reads.get('/activities/:id/similar',async c=>{
     const cells=JSON.parse(own.route) as string[]
     return c.json({ids:results.filter(x=>sameRoute(cells,JSON.parse(x.route) as string[])).slice(0,listed).map(x=>x.id)})
 })
+/** A workout with its laps, or with `streams` its samples and route. Not found when the viewer may not see it. */
 reads.get('/activities/:id/:part?',async c=>{
     const {id,part}=c.req.param()
     const scope=await roster(c.env.DB,c.var.athleteId,c.req.query('group'))
@@ -121,6 +128,7 @@ reads.get('/activities/:id/:part?',async c=>{
     const activity=NormalizedActivitySchema.parse({...JSON.parse(row.summary) as object,laps:laps.results.map(l=>JSON.parse(l.data) as unknown)})
     return c.json(shareActivity(activity,member.access))
 })
+/** The viewer's workouts that wait for review, at most 10, each with the workouts it may be the same as. */
 reads.get('/review',async c=>{
     const {results}=await c.env.DB.prepare('SELECT summary FROM activities WHERE pending=1 AND owner=? LIMIT 10')
         .bind(c.var.athleteId).all<{summary:string}>()

@@ -70,6 +70,7 @@ export function SportLabel({ sport }: { sport: Sport }) {
     return <span className="flex items-center gap-2"><Icon size={18} className={sport} />{label}</span>
 }
 
+/** A YYYY-MM-DD day as text. It is read and shown in UTC, so the label never moves with the viewer's time zone. */
 export function formatDay(day: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) {
     return new Date(day).toLocaleDateString('en-US', { ...options, timeZone: 'UTC' })
 }
@@ -78,14 +79,17 @@ export function lengthText(meters: number | undefined | null, unit: Unit) {
     return meters == null ? '—' : distance(meters, unit).toFixed(1) + ' ' + unit
 }
 
+/** Elevation gain: feet with miles, meters with kilometers. */
 export function gain(meters: number, unit: Unit) {
     return unit === 'mi' ? Math.round(meters / 0.3048) + ' ft' : Math.round(meters) + ' m'
 }
 
+/** One of six athlete colors, which repeat past the sixth. */
 export function color(person: Athlete) {
     return 'var(--athlete-' + person.colorIndex % 6 + ')'
 }
 
+/** A photo, else a picture from the sheet for a color index below 6, else the first letter of the name. */
 export function Avatar({ person }: { person: Athlete }) {
     if ('photo' in person && person.photo) return <img alt="" className="avatar photo" src={person.photo}/>
     const i = person.colorIndex

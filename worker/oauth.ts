@@ -23,7 +23,9 @@ async function key(env:Secrets,id:string){
     if(bytes.length!==32) throw Error('Invalid key')
     return crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['encrypt','decrypt'])
 }
+// Ties a sealed value to its owner, link and key, so one copied to another row will not open.
 function aad(owner:string,link:string,id:string){return encode(JSON.stringify(['coros',owner,link,id]))}
+/** Encrypts with the current key of the ring (AES-GCM, a new 12 byte iv each time). The result is key id, iv and data, joined by dots. */
 export async function seal(env:Secrets,owner:string,link:string,value:string){
     const id=ring(env).current, iv=crypto.getRandomValues(new Uint8Array(12))
     const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(owner,link,id)},await key(env,id),encode(value))
@@ -43,6 +45,7 @@ const tokens=z.object({access_token:z.string().min(1),refresh_token:z.string().m
     expires_in:z.number().positive().default(300)})
 const grant=tokens.extend({expires:z.number()})
 export class Reconnect extends Error {}
+// A 400 or 401 means the provider no longer honors the grant, so the member must reconnect. Any other failure is tried again later.
 async function exchange(env:Secrets,params:Record<string,string>){
     const res=await fetch(issuer+'/oauth2/token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(12000),
         body:new URLSearchParams({...params,client_id:env.COROS_CLIENT_ID!,resource:issuer+'/mcp'})})
@@ -51,12 +54,20 @@ async function exchange(env:Secrets,params:Record<string,string>){
     const data=tokens.parse(JSON.parse(new TextDecoder().decode(await bounded(res,65536))))
     return {...data,expires:Date.now()+data.expires_in*1000}
 }
+/**
+ * A hash of issuer and subject, so the COROS account is recognized again without storing the provider's own id.
+ * Throws Reconnect when the nonce or the authorized party is not ours.
+ */
 async function subject(jwt:string,env:Secrets,nonce?:string){
     const {payload}=await jwtVerify(jwt,keys,{issuer,audience:env.COROS_CLIENT_ID,algorithms:['RS256'],requiredClaims:['exp','iat','sub']})
     if((nonce&&payload.nonce!==nonce)||(payload.azp&&payload.azp!==env.COROS_CLIENT_ID))throw new Reconnect()
     return fingerprint(encode(issuer+'|'+z.string().min(1).parse(payload.sub)))
 }
 type C=Context<ContextEnv>
+/**
+ * Starts the COROS sign-in (authorization code with PKCE). Answers with the provider address. A one time browser cookie
+ * ties the callback to this browser, and the pending sign-in expires after ten minutes.
+ */
 export async function authorize(c:C){
     if(!enabled(c.env)||new URL(c.req.url).origin!==c.env.SPLIT_ORIGIN)return c.json({error:'Unavailable'},503)
     // Health is always imported. An older page may still send its choice, which is ignored.
@@ -75,6 +86,10 @@ export async function authorize(c:C){
         code_challenge:base64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256',encode(verifier))))})
     return c.json({url:issuer+'/oauth2/authorize?'+query.toString()})
 }
+/**
+ * Finishes the sign-in. Every outcome is a redirect to /?connection=..., naming at most the step that failed.
+ * On success the new link waits in the confirm state until the member confirms it.
+ */
 export async function callback(c:C){
     const {state,iss,code,error}=c.req.query(),browser=getCookie(c,cookie),owner=c.var.athleteId
     const fail=()=>c.json({error:'Restart connection'},403)
@@ -116,6 +131,10 @@ export async function callback(c:C){
     }
 }
 
+/**
+ * A usable access token, refreshed when under a minute is left. The refreshed grant is stored only while this run still holds
+ * its lease and the stored credential is the one it read. Otherwise the member must reconnect.
+ */
 export async function accessToken(env:Bindings,run:Connection){
     const current=grant.parse(JSON.parse(await openSecret(env,run.owner,run.id,run.credential!)))
     if(current.expires>Date.now()+60000)return current.access_token
@@ -129,6 +148,7 @@ export async function accessToken(env:Bindings,run:Connection){
     if(!change.meta.changes)throw new Reconnect()
     return next.access_token
 }
+/** Best effort. True only when the provider accepted the revocation. */
 export async function revoke(env:Bindings,row:Connection){
     try{
         const current=grant.parse(JSON.parse(await openSecret(env,row.owner,row.id,row.credential!)))

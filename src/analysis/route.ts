@@ -1,7 +1,4 @@
-/**
- * A compact fingerprint of where a route went, for finding the same route again. It is made
- * from places, so it is as private as the route: it stays on the server.
- */
+/** A place on the earth in degrees. */
 export interface Position { lat: number, lng: number }
 
 const cellM = 150
@@ -12,12 +9,16 @@ const stepM = 50
 const jumpM = 500
 /** Fewer cells are too little to tell one route from another. */
 const minCells = 5
+/** The share of all the cells of both routes that they must have in common. */
 const overlap = 0.7
 
 const metersPerDegree = 111_320
 const radians = Math.PI / 180
 
-/** The cells of about 150 m the route passes through. Nothing is filled in between segments. */
+/**
+ * The cells of about 150 m the route passes through: a compact fingerprint for finding the same route again.
+ * It is made from places, so it is as private as the route and stays on the server. Nothing is filled in between segments.
+ */
 export function routeCells(segments: Position[][]): string[] | undefined {
     const cells = new Set<string>()
     const add = (lat: number, lng: number) => {

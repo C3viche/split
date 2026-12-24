@@ -14,6 +14,7 @@ export class RequestFailed extends Error {
     constructor(readonly status: number) { super('Request failed') }
 }
 
+/** A same-origin JSON call. A 409 is raised as SettingsConflict, whatever it was about, and any other failure as RequestFailed. */
 async function request(path:string, init:RequestInit = {}):Promise<unknown> {
     // The server works out which day it is where the viewer is. The zone is used for the answer and not stored.
     const headers = {...init.headers as Record<string,string>,'X-Split-Zone':deviceZone()}
@@ -40,12 +41,14 @@ const profile = z.object({athleteId:z.string(),revision:z.string(),confirmed:z.b
     tokens:z.array(token)})
 export type Profile = z.infer<typeof profile>
 
+/** Throws when the signed-in member is not `viewer`, so a page never shows settings of someone else. */
 export async function loadSettings(viewer:string) {
     const result = profile.parse(await request('settings'))
     if (result.athleteId !== viewer) throw Error('Session changed')
     return result
 }
 
+/** Posts a JSON change as the viewer. Saving settings also needs the `revision` that loadSettings gave: a stale one is a SettingsConflict. */
 export async function update(viewer:string, path:string, body:unknown, revision?:string) {
     return request(path,{
         method:'POST', headers:{'Content-Type':'application/json','X-Split-Viewer':viewer,
@@ -54,6 +57,7 @@ export async function update(viewer:string, path:string, body:unknown, revision?
     })
 }
 
+/** Sends a FIT or GPX file. `zone` is a time zone name, used for a file that does not tell its own offset. Answers each workout in it. */
 export async function upload(viewer:string,file:File,zone:string){
     const data=new FormData()
     data.append('file',file)

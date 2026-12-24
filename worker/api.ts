@@ -34,6 +34,7 @@ const fields = {id:tokens.id,label:tokens.label,createdAt:tokens.createdAt,
     revokedAt:tokens.revokedAt,lastUsedAt:tokens.lastUsedAt}
 
 const hex = (bytes:Uint8Array) => Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+/** Hex SHA-256 of an import token. Only this hash is stored. */
 export async function digest(secret:string) {
     return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret))))
 }
@@ -55,6 +56,7 @@ api.get('/connections',async c=>{
     return c.json({coros:enabled(c.env),garmin:settingsFor(c.env).garmin,connections:links})
 })
 
+/** The member's own sharing choices. `revision` goes back in X-Split-Revision when they are saved. */
 api.get('/settings',async c=>{
     const {db,athleteId} = c.var
     const [profile] = await db.select().from(settings).where(eq(settings.athleteId,athleteId))
@@ -84,6 +86,7 @@ api.post('/activities/upload',async c=>{
     return c.json({results:await save(c.env,c.var.athleteId,/\.fit$/i.test(file.name)?'fit_upload':'gpx_upload',items)})
 })
 
+// JSON changes are small. The upload route above is registered first, so it keeps its own larger limit.
 api.use('*',bodyLimit({maxSize:4096,onError:c=>c.json({error:'Request too large'},413)}))
 api.use('*',async(c,next)=>{
     if(c.req.method !== 'POST') return c.json({error:'Not found'},404)

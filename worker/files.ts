@@ -81,6 +81,7 @@ const sportNames:[RegExp,Sport][]=[
     [/gaming|\be ?sports?\b/,'gaming'],
     [/cardio|jump ?rop|fitness equipment/,'cardio'],
 ]
+/** Maps a provider's activity type text to a sport, or to 'unknown' when no name fits. Unmapped names are counted in the log. */
 export function sportOf(input:string):Sport {
     const words=input.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/[^a-z]+/g,' ').trim()
     const found=sportNames.find(([name])=>name.test(words))?.[1]
@@ -88,6 +89,7 @@ export function sportOf(input:string):Sport {
     return found??'unknown'
 }
 
+/** Minutes that local time is ahead of UTC at `time` (ms). A number as `zone` is already that offset. */
 function offset(time:number,zone:string|number){
     if(typeof zone==='number')return zone
     const parts=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
@@ -97,6 +99,7 @@ function offset(time:number,zone:string|number){
     return Math.round((Date.UTC(part('year'),part('month')-1,part('day'),part('hour'),part('minute'),part('second'))-time)/60000)
 }
 
+/** FIT counts seconds from 1989-12-31 UTC. Returns Unix milliseconds. */
 function fitTime(value:unknown){
     if(typeof value!=='number')throw Error('Missing FIT time')
     return (value+631065600)*1000
@@ -112,6 +115,10 @@ export function fitOffset(bytes:Uint8Array):number|undefined{
     const [minutes]=offsets
     return offsets.size!==1||minutes===undefined||minutes%15!==0||minutes< -720||minutes>840?undefined:minutes
 }
+/**
+ * One item for each session of a FIT file, numbered from 1 when there are several and 0 when there is one.
+ * `zone` is a time zone name or a fixed offset in minutes. Throws for a file that is empty, too large or damaged.
+ */
 export function decodeFit(bytes:Uint8Array,upstream:string,zone:string|number):Item[]{
     if(!bytes.length||bytes.length>maxFile)throw RangeError()
     const decoder=new Decoder(Stream.fromByteArray(bytes))
@@ -157,6 +164,7 @@ export function decodeFit(bytes:Uint8Array,upstream:string,zone:string|number):I
 }
 
 type Point={lat:number,lng:number,time:number,alt?:number,speed?:number}
+// Haversine distance in meters. 12 742 000 is the earth's mean diameter in meters.
 function length(a:Point,b:Point){
     const r=Math.PI/180
     return 12742000*Math.asin(Math.sqrt(Math.min(1,Math.sin((a.lat-b.lat)*r/2)**2+
@@ -164,6 +172,7 @@ function length(a:Point,b:Point){
 }
 function gpx(bytes:Uint8Array,upstream:string,zone:string){
     const xml=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
+    // Refused up front, so a file cannot expand into something huge.
     if(/<!\s*(DOCTYPE|ENTITY)/i.test(xml)) throw Error('Unsupported XML')
     const parser=new SaxesParser({xmlns:true})
     const stack:string[]=[],points:Point[]=[]
@@ -193,6 +202,7 @@ function gpx(bytes:Uint8Array,upstream:string,zone:string){
             if(previous){
                 const step=length(point,previous)
                 distanceM+=step
+                // Meters per second since the previous point, to two decimals.
                 point.speed=Math.round(step*1e5/(point.time-previous.time))/100
             }
             points.push(point)
@@ -212,6 +222,10 @@ function gpx(bytes:Uint8Array,upstream:string,zone:string){
         streams:points.map(p=>({elapsedSec:(p.time-start)/1000,speedMps:p.speed,altitudeM:p.alt}))})
 }
 
+/**
+ * The items of an uploaded FIT or GPX file. Its upstream id is a hash of its bytes, so the same file sent twice is a duplicate.
+ * A FIT file's own offset wins over `zone`, which is a time zone name.
+ */
 export async function parseFile(bytes:Uint8Array,name:string,zone:string){
     if(bytes.length>maxFile||!zone)throw RangeError()
     const id=await fingerprint(new Uint8Array(bytes))

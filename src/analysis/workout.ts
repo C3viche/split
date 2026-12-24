@@ -31,6 +31,7 @@ export interface WorkoutAnalysis {
 /** A longer interval between samples is a recording gap, and a longer standstill is a stop. */
 export const breakSec = 15
 export const stoppedMps = 0.5
+/** A reading above this is not a heart rate and is left out. */
 const maxHrBpm = 220
 export const peakSec = 30
 /** The largest coefficient of variation, over stretches this long, of a steady workout. */
@@ -246,6 +247,10 @@ function isSteady(line: (Moving | null)[], skip: number): boolean {
     return Math.sqrt(variance) / mean <= steady.variation
 }
 
+/**
+ * Efficiency needs 20 minutes and decoupling 45 minutes of moving time with both speed and heart rate, and a steady pace once
+ * the start is skipped. Decoupling is the percent that efficiency falls from the first half to the second.
+ */
 function aerobic(line: Timeline): Pick<WorkoutAnalysis, 'efficiency' | 'decoupling'> {
     const moving = line.map(item => item?.speed !== undefined && item.hr !== undefined
         ? {seconds: item.seconds, speed: item.speed, hr: item.hr} : null)
@@ -321,6 +326,10 @@ function fastest(streams: StreamSample[], maxSpeedMps: number): Partial<Record<n
     return result
 }
 
+/**
+ * Everything worked out from one recording. `missing` says what could not be read. Best efforts and efficiency are skipped for
+ * a treadmill run, whose speed is a wrist estimate, and for sports that have no efforts.
+ */
 export function analyzeWorkout(input: {sport: Sport, treadmill?: boolean, streams: StreamSample[]}): WorkoutAnalysis {
     const {sport, treadmill, streams} = input
     const empty: WorkoutAnalysis = {version: analysisVersion, best: {}, bestHr: {}, bestPower: {}, hr: [], missing: []}

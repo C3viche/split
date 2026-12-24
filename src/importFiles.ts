@@ -1,6 +1,7 @@
 import { unzipSync } from 'fflate'
 import { RequestFailed } from './client'
 
+/** The same limit as the Worker's upload. */
 export const maxFile = 10 * 1024 * 1024
 /** One recording, unpacked only when its turn comes so a long history does not fill the memory. */
 export type Entry = { name: string, size: number, open: () => Promise<File> }
@@ -49,6 +50,7 @@ export async function recordings(input: File[]) {
 
 // The server answers these about the file itself, so sending it again cannot help.
 const refused = (error: unknown) => error instanceof RequestFailed && [400, 413].includes(error.status)
+// Milliseconds to wait before the second and the third try.
 const pauses = [2000, 8000]
 const wait = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
 
@@ -84,6 +86,7 @@ export async function importAll(entries: Entry[], send: (file: File) => Promise<
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+/** One line of counts for an import. Anything that was not created, updated or already there needs attention. */
 export function summarize(outcomes: Outcome[], skipped: number) {
     const count = (...states: string[]) => outcomes.filter(x => states.includes(x.status)).length
     const settled = count('created', 'updated', 'duplicate')

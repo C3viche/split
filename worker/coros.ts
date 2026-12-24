@@ -16,6 +16,7 @@ class Throttled extends Error {
 class Unsupported extends Error {
     constructor(readonly shape:string){super('Unsupported')}
 }
+// Recognizable parts of a text reply. Only their names are kept, never the text.
 const markers:[string,RegExp][]=[['list',/^Sport Records\b/],['none',/^No sport records found\b/],
     ['anomaly',/^Tool call anomalies detected\b/],['identity',/\bidentity mismatched\b/],
     ['duration',/^\s*Duration: [\d:]+/m],['distance',/\bDistance: [\d.]+ k?m\b/],
@@ -48,6 +49,7 @@ async function client(token:string){
                 ...(session?{'mcp-session-id':session}:{}),...(id>1?{'mcp-protocol-version':version}:{})},
             body:JSON.stringify({jsonrpc:'2.0',method,params,...(notify?{}:{id})})})
         if(res.status===401||res.status===403)throw new Reconnect()
+        // Retry-After is seconds or a date. Wait for it, but never less than a minute.
         if(res.status===429){
             const retry=res.headers.get('retry-after')??'60'
             throw new Throttled(Math.max(60000,Number(retry)*1000||Date.parse(retry)-Date.now()||60000))

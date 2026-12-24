@@ -48,6 +48,7 @@ function sportWeek(rows: Row[], from: string, to: string): z.infer<typeof SportW
     }
 }
 
+/** Every sport week by week. `progress` is the running one. The weekly `fitness` is split by sport, and the parts add up to the whole. */
 export function buildLab(input: Omit<ProgressInput, 'discipline'>): Lab {
     const progress = buildProgress({...input, discipline: 'run'})
     const {rows} = input, {today, heart, loads} = basis(input)
