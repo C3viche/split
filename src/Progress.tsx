@@ -1,4 +1,5 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
+import { ProgressArranged, useArranged } from './arrangement'
 import { profiles, type Discipline } from './analysis/sports'
 import { loadProgress } from './client'
 import type { Athlete } from './data'
@@ -9,7 +10,8 @@ import { compareLimit, toggleSlot, usePeers } from './peers'
 import { PickedDay, pickedDay } from './pickedDay'
 import { RaceRoad } from './RaceRoad'
 import { useSeries, type Loader } from './series'
-import { ProgressCards, type Peer } from './progressCards'
+import { ProgressWithLab, type LabLoader } from './labCards'
+import type { Peer } from './progressCards'
 import type { Range } from './trends'
 import { Avatar, color, formatDay, Segments, useRemembered } from './ui'
 import './progress.css'
@@ -48,7 +50,12 @@ function Loading() {
     </div>
 }
 
-export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
+/** Who the page is about cannot change while its cards are being arranged. */
+function WhileStill({children, ...rest}: ComponentProps<'div'>) {
+    return <div {...rest} inert={!!useArranged().editing}>{children}</div>
+}
+
+export function Progress({viewer, group, athletes, unit, demo, loader, labLoader, edit, back}: {
     viewer: string
     group?: string
     /** The viewer first, then group members who share whole workouts. */
@@ -57,6 +64,10 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
     demo: boolean
     /** Where the series come from. Demo mode has no server, so it needs one passed in. */
     loader?: Loader
+    /** The same for cards added from the Lab. */
+    labLoader?: LabLoader
+    /** Starts arranging the cards. It is offered on the viewer's own page. */
+    edit?: ReactNode
     /** The way back, which sits on the colored top. */
     back?: ReactNode
 }) {
@@ -95,7 +106,7 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
     const blocks = {on: blocksOn, toggle: toggleBlocks}
     const shade = (athlete?.colorIndex ?? 0) % 6
 
-    return <PickedDay value={picked}>
+    return <ProgressArranged><PickedDay value={picked}>
         <div className="progress-page" style={{'--field': `var(--field-${shade})`, '--mine': `var(--athlete-${shade})`} as CSSProperties}>
             <div className="field"><div className="wrap field-row">
                 {back}
@@ -105,16 +116,17 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
             </div></div>
             {/* It keeps the color while it is pinned, and so says whose page this is. */}
             <div className="progress-tools field"><div className="wrap">
-                {athletes.length > 1 && <div className="keys" role="group" aria-label="Athlete">
+                {athletes.length > 1 && <WhileStill className="keys" role="group" aria-label="Athlete">
                     {athletes.map(person => <button key={person.id} type="button" aria-pressed={person.id === athleteId}
                         style={{'--tone': color(person)} as CSSProperties} onClick={() => { picked.pick(null, ''); setChosen(person.id) }}>
                         <Avatar person={person}/><span>{person.id === viewer ? 'Me' : person.name.split(' ')[0]}</span>
                     </button>)}
-                </div>}
+                </WhileStill>}
                 <div className="progress-scope">
                     {sports.length > 0 && <Segments label="Sport" options={sports.map(d => [d, profiles[d].label] as const)}
                         selected={sport} select={setSport}/>}
                     <Segments label="Date range" options={ranges} selected={range} select={setRange}/>
+                    {own && progress && progress.earliest !== null && edit}
                 </div>
             </div></div>
             <RaceRoad title={title} progress={progress} failed={failed || !load} unit={unit} own={own} range={range}
@@ -134,13 +146,14 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
                                 </p>}
                                 {!own && !demo && <MemberGoals viewer={viewer} athlete={athleteId} name={firstName ?? 'This athlete'}
                                     group={group} unit={unit} today={progress.today}/>}
-                                <ProgressCards key={athleteId + sport} progress={progress} unit={unit} own={own}
+                                <ProgressWithLab viewer={viewer} load={labLoader} key={athleteId + sport} progress={progress} unit={unit} own={own}
                                     name={athlete?.name ?? 'This athlete'} range={range} blocksOn={blocksOn} toggleBlocks={toggleBlocks}
                                     peers={peers} group={own && <GroupSection members={members} unit={unit} slots={slots}
                                         retry={retryPeers}
                                         toggle={id => setSelection(last => ({scope, slots: toggleSlot(held(last), id)}))}/>}/>
+                                {own && <p className="lab-link">Every statistic, with cycling and swimming, is in the <a href="#lab">Training lab</a>.</p>}
                             </>}
             </div>
         </div>
-    </PickedDay>
+    </PickedDay></ProgressArranged>
 }

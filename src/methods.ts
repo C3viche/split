@@ -8,6 +8,7 @@ import { criticalFit, effortDays, lt1Band, lt1Reserve, maxHrDays, predictMinSec,
     vo2maxMinSec, zoneBounds, atReserve, type Heart } from './analysis/estimates'
 import { singleLegBelow } from './analysis/form'
 import type { FormulaSet, Variants } from './analysis/formulas'
+import { thresholdPower } from './analysis/lab'
 import { assumedRestingHr, averaged, baseline, fatigueDays, fitnessDays, median, steadyDays, type Progress } from './analysis/progress'
 import { cost, enduranceExponent, formMinSec, sustained, thresholdShare, type Discipline } from './analysis/sports'
 import { bestWindows, breakSec, decouplingSpan, efficiencySpan, peakSec, steady } from './analysis/workout'
@@ -105,6 +106,10 @@ export const references = {
         title: 'The effects of training on heart rate; a longitudinal study',
         where: 'Annales Medicinae Experimentalis et Biologiae Fenniae 35(3):307–315', url: 'https://pubmed.ncbi.nlm.nih.gov/13470504/',
         note: 'We have not read this paper. Later studies credit it with the method.'},
+    klitzke2019: {authors: 'Klitzke Borszcz F, Ferreira Tramontin A, Pereira Costa V', year: 2019,
+        title: 'Is the functional threshold power interchangeable with the maximal lactate steady state in trained cyclists?',
+        where: 'International Journal of Sports Physiology and Performance 14(8):1029–1035', url: doi('10.1123/ijspp.2018-0572'),
+        note: 'We have read the abstract, not the whole paper.'},
     kiviniemi2007: {authors: 'Kiviniemi AM, Hautala AJ, Kinnunen H, Tulppo MP', year: 2007,
         title: 'Endurance training guided individually by daily heart rate variability measurements',
         where: 'European Journal of Applied Physiology 101(6):743–751', url: doi('10.1007/s00421-007-0552-2')},
@@ -131,6 +136,10 @@ export const references = {
     smyth2022: {authors: 'Smyth B, Lawlor A, Berndsen J, Feely C', year: 2022,
         title: 'Recommendations for marathon runners: on the application of recommender systems and machine learning to support recreational marathon runners',
         where: 'User Modeling and User-Adapted Interaction 32(5):787–838', url: doi('10.1007/s11257-021-09299-3')},
+    wakayoshi1992: {authors: 'Wakayoshi K, Yoshida T, Udo M, Kasai T, Moritani T, Mutoh Y, Miyashita M', year: 1992,
+        title: 'A simple method for determining critical speed as swimming fatigue threshold in competitive swimming',
+        where: 'International Journal of Sports Medicine 13(5):367–371', url: doi('10.1055/s-2007-1021282'),
+        note: 'We have read the abstract, not the whole paper.'},
 } satisfies Record<string, Reference>
 export type ReferenceId = keyof typeof references
 
@@ -412,6 +421,54 @@ export const methods = {
         data: 'The elevation gain each device or file reports.',
         limits: 'Devices smooth elevation differently, so the same hill can give different totals. Workouts without elevation count as nothing.',
         sources: [],
+    },
+    totals: {
+        title: 'How weekly totals are calculated',
+        summary: `Every workout of the week added up, from Monday to Sunday. The number shown is the average of the last ${averagedWeeks} full weeks.`,
+        steps: [weekly('total', 'per week')],
+        data: 'The time, distance, climbing and count of each workout. Training load is worked out from heart rate.',
+        limits: 'A workout without a value adds nothing. The longest run is the longest of the four weeks, not an average.',
+        sources: [],
+    },
+    average: {
+        title: 'How average speed and pace are calculated',
+        summary: `All the distance of ${averagedWeeks} weeks over all the time it took, so a long workout counts for more than a short one.`,
+        steps: [{
+            title: 'Average speed',
+            equations: [[v, '=', over(['Σ', d], ['Σ', t])]],
+            where: [[v, 'average speed'], [d, 'distance of each workout'], [t, 'duration of each workout']],
+            ownRule: `The ${averagedWeeks} weeks, which end with the week shown.`,
+        }],
+        data: 'Workouts of the sport that have a distance.',
+        limits: 'Hills, wind and rests at the wall change it as much as fitness does. It is not a sign of fitness by itself.',
+        sources: [],
+    },
+    power: {
+        title: 'How cycling power is calculated',
+        summary: `The highest average power held in the last ${effortDays} days. Threshold power is ${percent(thresholdPower.share)} of the best ${minutes(thresholdPower.seconds)} minutes.`,
+        steps: [{
+            title: 'Threshold power',
+            equations: [[symbol('P', 'threshold'), '=', thresholdPower.share, '×', symbol('P', String(minutes(thresholdPower.seconds)))]],
+            where: [[symbol('P', 'threshold'), 'threshold power, W'],
+                [symbol('P', String(minutes(thresholdPower.seconds))), `best average power over ${minutes(thresholdPower.seconds)} minutes, W`]],
+            ownRule: `The ${effortDays} days, the same as for running.`,
+        }],
+        data: 'Rides recorded with a power meter or a trainer that reports power.',
+        limits: 'It expects one all-out effort of that length. Without one it reads low, because nothing here can tell a hard ride from an easy one. Two power meters can also differ.',
+        sources: [['klitzke2019', `Tests ${percent(thresholdPower.share)} of 20 minutes against the lactate steady state. They agreed to within 2% on average, and to within about 9% for most single riders.`]],
+    },
+    swimThreshold: {
+        title: 'How swim threshold pace is calculated',
+        summary: 'A line through the best distances over time. Its slope is critical speed, the pace that can be held for long.',
+        steps: [{...hardStretches, text: hardStretches.text!.replace('each run', 'each swim')}, {
+            title: 'Critical speed',
+            text: `The line needs at least ${criticalFit.lengths} lengths between ${minutes(criticalFit.fromSec)} and ${minutes(criticalFit.toSec)} minutes, from ${criticalFit.workouts} swims.`,
+            equations: [[d, '=', symbol('CS'), '×', t, '+', symbol('D′')]],
+            where: [[d, 'distance of the stretch, m'], [symbol('CS'), 'critical speed, m/s'], [t, 'its duration, s'], [symbol('D′'), 'the distance that can be swum above it, m']],
+        }, heartRates],
+        data: `Swims of the last ${effortDays} days with speed and heart rate.`,
+        limits: `Heart rate runs lower in water and wrist sensors often miss it there, so hard swims can be left out. A rest of more than ${breakSec} seconds at the wall ends a stretch.`,
+        sources: [['wakayoshi1992', 'Critical speed in swimming, from distance over time.'], ['monod1965', 'The line itself.']],
     },
     change: {
         title: `How change over ${since} weeks is calculated`,

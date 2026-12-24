@@ -93,7 +93,7 @@ it('adds group goals beside solo ones, and lets go of whoever leaves', () => {
     expect(db.prepare('SELECT count(*) n FROM targets').get()).toEqual({n: 0})
 })
 
-it('adds an empty layout, and the deployed Worker keeps writing members', () => {
+it('adds an empty layout for each page, and the deployed Worker keeps writing members', () => {
     const db = upgraded()
     for (const file of ['0006_trends', '0007_miles', '0008_sharing_categories', '0009_max_hr', '0010_formulas', '0011_targets', '0012_group_targets'])
         db.exec(read('migrations/' + file + '.sql'))
@@ -103,6 +103,10 @@ it('adds an empty layout, and the deployed Worker keeps writing members', () => 
     db.exec("INSERT INTO users(athlete_id,email,role) VALUES('new','new@example.com','member'); UPDATE users SET unit='km' WHERE athlete_id='new'")
     expect(db.prepare('SELECT count(*) n FROM users WHERE layout IS NOT NULL').get()).toEqual({n: 0})
     expect(() => db.exec("UPDATE users SET layout='" + 'x'.repeat(4097) + "'")).toThrow(/CHECK/)
+    db.exec("UPDATE users SET layout='[]' WHERE athlete_id='mia'")
+    db.exec(read('migrations/0014_progress_layout.sql'))
+    expect(db.prepare("SELECT layout,progress_layout FROM users WHERE athlete_id='mia'").get()).toEqual({layout: '[]', progress_layout: null})
+    expect(() => db.exec("UPDATE users SET progress_layout='" + 'x'.repeat(4097) + "'")).toThrow(/CHECK/)
 })
 
 /** Production as it is, with members in each state of health import and sharing, then the unreleased migrations. */

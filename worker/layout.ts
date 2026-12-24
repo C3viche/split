@@ -1,4 +1,4 @@
-/** How the athlete arranged the overview. Only they are ever sent it. */
+/** How the athlete arranged the overview and Progress. Only they are ever sent it. */
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { LayoutSchema, type Layout } from '../src/layout'
@@ -18,10 +18,11 @@ export function readLayout(text: string | null): Layout | null {
 export const layoutWrites = new Hono<ContextEnv>()
 
 layoutWrites.post('/layout', async c => {
-    const body = z.strictObject({layout:LayoutSchema.nullable()}).safeParse(c.var.input)
+    // A page from before Progress could be arranged names none, and means the overview.
+    const body = z.strictObject({page:z.enum(['overview','progress']).default('overview'),layout:LayoutSchema.nullable()}).safeParse(c.var.input)
     if (!body.success) return c.json({error:'Invalid request'},400)
-    const {layout} = body.data
-    await c.env.DB.prepare('UPDATE users SET layout=? WHERE athlete_id=?')
+    const {page,layout} = body.data
+    await c.env.DB.prepare(`UPDATE users SET ${page==='progress' ? 'progress_layout' : 'layout'}=? WHERE athlete_id=?`)
         .bind(layout && JSON.stringify(layout),c.var.athleteId).run()
     return c.json({ok:true})
 })

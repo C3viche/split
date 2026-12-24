@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import { Arranging } from './arrangement'
+import { overviewBoards } from './layout'
 import { mockProgress } from './mock'
 import { TrendCard, Trends } from './OverviewTrends'
 import { OverviewCard } from './progressCards'
@@ -12,7 +13,7 @@ const card = (which: 'mileage' | 'fitness', data = progress) => renderToStaticMa
 
 it('keeps the place of both charts while they load, and says so once', () => {
     const load = vi.fn()
-    const html = renderToStaticMarkup(<Arranging sent={null} save={async () => {}}><Trends viewer="mia" load={load}>
+    const html = renderToStaticMarkup(<Arranging page="overview" board={overviewBoards.own} sent={null} save={async () => {}}><Trends viewer="mia" load={load}>
         {(['mileage', 'fitness'] as const).map(card => <TrendCard key={card} card={card} viewer={viewer} unit="mi" open={() => {}}/>)}</Trends></Arranging>)
     expect(html.match(/<h2/g)).toHaveLength(2)
     expect(html).toContain('Mileage history')

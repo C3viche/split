@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import type { Lab } from '../src/analysis/lab'
 import type { Block, Progress } from '../src/analysis/progress'
 import { categories, defaultCategories } from '../src/data'
 import { monday, shift } from '../src/metrics'
@@ -126,6 +127,25 @@ describe('progress', () => {
     it('requires a signed-in member who is the viewer named', async () => {
         expect((await get('progress','unknown')).status).toBe(403)
         expect((await get('progress','mia',{'x-split-viewer':'eli'})).status).toBe(403)
+    })
+})
+
+describe('the lab', () => {
+    const lab = async (query='', who='mia') => (await get('lab'+query, who)).json<Lab>()
+    it('has every sport of the viewer, with the same numbers as Progress', async () => {
+        await add('run', ago(20), {streams:recording(150)})
+        await add('ride', ago(10), {sport:'cycling',distanceM:20000,streams:recording(140).map(s=>({...s,powerW:200}))})
+        const found = await lab()
+        expect(found.progress).toEqual(await progress())
+        expect(found.weeks.map(w => w.ride.distanceM).reduce<number>((sum,v)=>sum+(v??0),0)).toBe(20000)
+        expect(found.weeks.at(-1)!.power5).toBeCloseTo(200)
+    })
+    it('answers only for the viewer, whoever is asked for', async () => {
+        await share('eli')
+        await add('theirs', ago(3), {sport:'cycling',distanceM:9000}, 'garmin', 'eli')
+        for (const query of ['','?athlete=eli','?athlete=eli&group=club']) expect(await lab(query)).toMatchObject({progress:{athleteId:'mia'},weeks:[]})
+        expect((await get('lab','mia',{'x-split-viewer':'eli'})).status).not.toBe(200)
+        expect((await get('lab','stranger')).status).not.toBe(200)
     })
 })
 

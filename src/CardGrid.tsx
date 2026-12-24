@@ -3,12 +3,12 @@ import { flushSync } from 'react-dom'
 import { GripVertical, Plus, SlidersHorizontal, X } from 'lucide-react'
 import { useArranged } from './arrangement'
 import { CardRoom } from './cardRoom'
-import { acrossAt, arranged, cardNames, change, gap, highest, lowest, move, pixels, shownOf, spots, step, steps, widthName, widthsOf,
-    type Across, type CardId, type Layout, type Scene, type Shown } from './layout'
+import { acrossAt, arranged, change, highest, lowest, move, pixels, shownOf, spots, step, steps, widthName, widthsOf,
+    type Across, type Board, type Layout, type StoredCard } from './layout'
 
 type Rect = {x: number, y: number, w: number, h: number}
 type Held = {
-    id: CardId, stretch: boolean, pointer: number
+    id: string, stretch: boolean, pointer: number
     /** The layout to return to, where the card was, and how many sixths wide. */
     before: Layout, from: Rect, wide: number
     /** From the pointer to the corner that follows it. */
@@ -26,29 +26,34 @@ const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 /** The list shows fewer rows in a lower card, so its content does not set its height. */
 const shortest = 7
 /** The cards below the races. Measured before they are first shown, each is put right under the one above it. */
-export function CardGrid({contents, scene}: {
+export function CardGrid({contents, board, waiting}: {
     /** The cards that have something to show in this view. */
-    contents: Partial<Record<CardId, ReactNode>>
-    scene: Scene
+    contents: Partial<Record<string, ReactNode>>
+    board: Board
+    /** Cards that belong to this view and have nothing to show yet. They can be hidden and brought back as well. */
+    waiting?: string[]
 }) {
     const arrangement = useArranged()
     const {cards, order, editing} = arrangement
-    const here = (id: CardId) => contents[id] !== undefined
-    const shown = shownOf(cards, here), hidden = shownOf(cards.map(card => ({...card, off: card.off ? undefined : true})), here)
+    const here = (id: string) => contents[id] !== undefined, gap = board.gap.x, nameOf = (id: string) => board.names[id] ?? id
+    const shown = shownOf(cards, board, here)
+    const hidden = shownOf(cards.map(card => ({...card, off: card.off ? undefined : true})), board, id => here(id) || !!waiting?.includes(id))
+    // What is hidden from the start is nothing to remind of.
+    const missed = hidden.filter(({id}) => !board.off?.includes(id)).length
     const [measured, setMeasured] = useState<Measured>()
     const across = measured?.across ?? 3
-    const placed = spots(shown, scene, across, (id, w) => measured?.needs[id + w]), spotOf = new Map(placed.map(spot => [spot.id, spot]))
-    const [menu, setMenu] = useState<CardId>()
+    const placed = spots(shown, board, across, (id, w) => measured?.needs[id + w]), spotOf = new Map(placed.map(spot => [spot.id, spot]))
+    const [menu, setMenu] = useState<string>()
     const [said, setSaid] = useState('')
     const grid = useRef<HTMLDivElement>(null), tag = useRef<HTMLDivElement>(null), finish = useRef<HTMLButtonElement>(null)
-    const faces = useRef(new Map<CardId, HTMLElement>())
-    const running = useRef(new Map<CardId, Animation>())
+    const faces = useRef(new Map<string, HTMLElement>())
+    const running = useRef(new Map<string, Animation>())
     const held = useRef<Held>(null), at = useRef({x: 0, y: 0}), frame = useRef(0)
-    const left = useRef<Map<CardId, Rect>>(null)
+    const left = useRef<Map<string, Rect>>(null)
     // What the pointer and the scrolling frames work with, which outlive one drawing of the page.
     /** Measures again once nothing moves, because nothing is measured while something does. */
     const calm = useRef(() => {})
-    const latest = useRef({cards, shown, scene, arrangement, measured, spotOf})
+    const latest = useRef({cards, shown, board, arrangement, measured, spotOf})
 
     const rectOf = useCallback((face: Element): Rect => {
         const box = face.getBoundingClientRect(), base = grid.current!.getBoundingClientRect()
@@ -56,14 +61,14 @@ export function CardGrid({contents, scene}: {
     }, [])
     const rects = useCallback(() => new Map([...faces.current].map(([id, face]) => [id, rectOf(face)])), [rectOf])
     /** Ends a card's movement where the layout has it. */
-    const rest = useCallback((id: CardId) => {
+    const rest = useCallback((id: string) => {
         const animation = running.current.get(id), cell = faces.current.get(id)?.parentElement
         running.current.delete(id)
         animation?.cancel()
         if (cell) cell.style.zIndex = ''
     }, [])
     /** Moves each card from where it was to where it is now. */
-    const travel = useCallback((from: Map<CardId, Rect>, top?: CardId) => {
+    const travel = useCallback((from: Map<string, Rect>, top?: string) => {
         const moving = [...faces.current].filter(([id]) => id !== held.current?.id)
         for (const [id] of moving) rest(id)
         if (still()) return
@@ -88,18 +93,18 @@ export function CardGrid({contents, scene}: {
 
     /** Measures what each card needs at its width. Returns whether something changed, and the page is to be drawn again. */
     const measure = useCallback(() => {
-        const {shown, scene, measured, spotOf} = latest.current, width = grid.current!.clientWidth, across = acrossAt(width)
+        const {shown, board, measured, spotOf} = latest.current, gap = board.gap.x, width = grid.current!.clientWidth, across = acrossAt(width)
         // Off the page, as while Settings is opening.
         if (!width) return false
         const old = measured?.width === width ? measured.needs : {}, column = (width + gap) / 6
-        const now = measured?.across === across ? [...spotOf.values()] : spots(shown, scene, across, (id, w) => old[id + w])
+        const now = measured?.across === across ? [...spotOf.values()] : spots(shown, board, across, (id, w) => old[id + w])
         const list = now.flatMap(({id, w}) => { const face = faces.current.get(id); return face ? [{id, w, face, was: face.style.cssText}] : [] })
         // All are changed before any is read, so the browser lays the page out once.
         for (const {w, face} of list) face.style.cssText += `;width:${w * column - gap}px;height:0;min-height:min-content`
         const fresh = list.map(({id, w, face}) => {
             const card = shown.find(card => card.id === id), picked = across === 1 ? card?.tall : card?.h
             // The list shows as many rows as fit the height that was picked, down to two, until more are asked for.
-            const fits = id === 'activities' && picked && !face.querySelector('[data-more]') && face.querySelectorAll('tbody tr').length > 2
+            const fits = id === board.list && picked && !face.querySelector('[data-more]') && face.querySelectorAll('tbody tr').length > 2
             return [id + w, fits ? pixels(shortest) : face.offsetHeight] as const
         })
         for (const {face, was} of list) face.style.cssText = was
@@ -114,9 +119,9 @@ export function CardGrid({contents, scene}: {
     }, [rects])
 
     /** The least height a member can give a card at its width. */
-    const floorOf = (id: CardId) => {
-        const {measured, spotOf} = latest.current
-        return id === 'activities' ? pixels(shortest) : Math.max(pixels(lowest), measured?.needs[id + spotOf.get(id)?.w] ?? 0)
+    const floorOf = (id: string) => {
+        const {board, measured, spotOf} = latest.current
+        return id === board.list ? pixels(shortest) : Math.max(pixels(lowest), measured?.needs[id + spotOf.get(id)?.w] ?? 0)
     }
 
     /** Draws the held card for this moment, whatever its cell does. The cell is where it will be once it is let go. */
@@ -161,7 +166,7 @@ export function CardGrid({contents, scene}: {
     const aim = useCallback(() => {
         const hold = held.current
         if (!hold?.moved) return
-        const {cards, shown, scene, measured} = latest.current, base = grid.current!.getBoundingClientRect(), width = base.width
+        const {cards, shown, board, measured} = latest.current, gap = board.gap.x, base = grid.current!.getBoundingClientRect(), width = base.width
         const across = acrossAt(width), column = (width + gap) / 6, card = shown.find(card => card.id === hold.id)
         if (!card) return
         const px = at.current.x - base.left, py = at.current.y - base.top
@@ -170,7 +175,7 @@ export function CardGrid({contents, scene}: {
             const start = hold.before.find(card => card.id === hold.id)!, room = width - hold.from.x
             const near = (list: number[]) => list.reduce((a, b) =>
                 Math.abs(b * column - gap - hold.size.w) < Math.abs(a * column - gap - hold.size.w) ? b : a)
-            const widths = widthsOf(hold.id, across), fits = widths.filter(w => w * column - gap <= room + 1)
+            const widths = widthsOf(hold.id, board, across), fits = widths.filter(w => w * column - gap <= room + 1)
             const wider = widths.filter(w => !fits.includes(w)), over = hold.size.w - room
             // Pulled past the edge of the page, a card grows on its other side.
             const w = across === 1 ? 6 : wider.length && (over > 12 || !fits.length)
@@ -179,7 +184,7 @@ export function CardGrid({contents, scene}: {
             const tallKey = across === 1 ? 'tall' : 'h'
             // Pulled back to where it started, it is as it was, and not a size that was picked.
             const same = Math.abs(hold.size.h - hold.from.h) < step / 2 || h > highest || (h === highest && hold.from.h > pixels(highest))
-            const next = {w: w === hold.wide ? start.w : w as Shown['w'], [tallKey]: same ? start[tallKey] : h}
+            const next = {w: w === hold.wide ? start.w : w as StoredCard['w'], [tallKey]: same ? start[tallKey] : h}
             if (next.w !== card.w || next[tallKey] !== card[tallKey]) commit(change(cards, hold.id, next))
             return
         }
@@ -188,7 +193,7 @@ export function CardGrid({contents, scene}: {
         const x = px - hold.dx + hold.from.w / 2, y = py - hold.dy + hold.from.h / 2
         const away = (i: number) => {
             const list = [...others.slice(0, i), card, ...others.slice(i)]
-            const spot = spots(list, scene, across, (id, w) => measured?.needs[id + w])[i]
+            const spot = spots(list, board, across, (id, w) => measured?.needs[id + w])[i]
             if (!spot) return Infinity
             return Math.hypot((spot.x + spot.w / 2) * column - x, spot.top + spot.height / 2 - y) + Math.abs(i - current) * .5
         }
@@ -200,7 +205,7 @@ export function CardGrid({contents, scene}: {
         }
         if (best !== current) {
             commit(move(cards, shown, hold.id, best))
-            setSaid(`${cardNames[hold.id]}, ${best + 1} of ${shown.length}`)
+            setSaid(`${board.names[hold.id]}, ${best + 1} of ${shown.length}`)
         }
     }, [commit, follow])
 
@@ -233,7 +238,7 @@ export function CardGrid({contents, scene}: {
 
     const passes = useRef(0)
     useLayoutEffect(() => {
-        latest.current = {cards, shown, scene, arrangement, measured, spotOf}
+        latest.current = {cards, shown, board, arrangement, measured, spotOf}
         const from = left.current
         if (from) for (const id of faces.current.keys()) if (id !== held.current?.id) rest(id)
         // A new width can need a new height, which can need a new place. All of it happens before anything is painted.
@@ -316,7 +321,7 @@ export function CardGrid({contents, scene}: {
     }, [aim, follow, settle])
 
     function pick(event: PointerEvent<HTMLDivElement>) {
-        const target = event.target as Element, cell = target.closest<HTMLElement>('.cell'), id = cell?.dataset.card as CardId
+        const target = event.target as Element, cell = target.closest<HTMLElement>('.cell'), id = cell?.dataset.card as string
         if (!editing || editing === 'saving' || held.current || event.button || !cell || target.closest('.tile-tools, .tile-menu')) return
         const stretch = !!target.closest('.tile-corner')
         // A finger scrolls the page everywhere but on the title and the corner.
@@ -336,50 +341,50 @@ export function CardGrid({contents, scene}: {
         frame.current = requestAnimationFrame(each)
     }
 
-    function shift(id: CardId, by: number) {
+    function shift(id: string, by: number) {
         const from = shown.findIndex(card => card.id === id), to = Math.max(0, Math.min(shown.length - 1, from + by))
         if (to !== from) {
             commit(move(cards, shown, id, to))
             requestAnimationFrame(() => faces.current.get(id)?.scrollIntoView({block: 'nearest', behavior: still() ? 'instant' : 'smooth'}))
         }
-        setSaid(`${cardNames[id]}, ${to + 1} of ${shown.length}`)
+        setSaid(`${nameOf(id)}, ${to + 1} of ${shown.length}`)
     }
-    function resize(id: CardId, to: {w?: number, by?: number, taller?: number}) {
-        const wide = spotOf.get(id)!.w, card = shown.find(card => card.id === id)!, widths = widthsOf(id, across)
+    function resize(id: string, to: {w?: number, by?: number, taller?: number}) {
+        const wide = spotOf.get(id)!.w, card = shown.find(card => card.id === id)!, widths = widthsOf(id, board, across)
         if (to.taller) {
             // From the height it is drawn at, so that one press always shows.
             const now = Math.round(steps(spotOf.get(id)!.height)), least = Math.ceil(steps(floorOf(id)) - .02)
             const h = Math.max(least, Math.min(highest, now + to.taller))
             // A long list can be past the limit by itself. Taller must not make it lower.
             if (h > highest || (to.taller > 0 ? h <= now : h >= now))
-                return setSaid(`${cardNames[id]} cannot be ${to.taller > 0 ? 'taller' : 'shorter'}`)
+                return setSaid(`${nameOf(id)} cannot be ${to.taller > 0 ? 'taller' : 'shorter'}`)
             commit(change(cards, id, across === 1 ? {tall: h} : {h}))
             return setSaid(`${h} tall`)
         }
         const w = to.w ?? widths[Math.max(0, Math.min(widths.length - 1, widths.indexOf(wide) + (to.by ?? 0)))] ?? wide
         // Chosen here, it is the member's own width, even when the card happened to have it.
-        if (w !== card.w) commit(change(cards, id, {w: w as Shown['w']}))
+        if (w !== card.w) commit(change(cards, id, {w: w as StoredCard['w']}))
         setSaid(widthName(w) + (w === 6 ? ' width' : ''))
     }
     function keys(event: KeyboardEvent) {
         const arrows: Record<string, [number, number]> = {ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowDown: [0, 1]}
         const by = arrows[event.key]
-        const target = event.target as Element, id = target.closest<HTMLElement>('.cell')?.dataset.card as CardId
+        const target = event.target as Element, id = target.closest<HTMLElement>('.cell')?.dataset.card as string
         if (!by || held.current || editing === 'saving') return
         if (target.closest('.tile-grip')) shift(id, by[0] + by[1])
         else if (target.closest('.tile-corner')) resize(id, by[0] ? {by: by[0]} : {taller: by[1]})
         else return
         event.preventDefault()
     }
-    function hide(id: CardId) {
+    function hide(id: string) {
         setMenu(undefined)
         commit(change(cards, id, {off: true}))
-        setSaid(cardNames[id] + ' hidden')
+        setSaid(nameOf(id) + ' hidden')
         finish.current?.focus({preventScroll: true})
     }
-    function show(id: CardId) {
+    function show(id: string) {
         commit(change(cards, id, {off: undefined}))
-        setSaid(cardNames[id] + ' is back')
+        setSaid(nameOf(id) + ' is back')
         requestAnimationFrame(() => {
             const face = faces.current.get(id)
             face?.scrollIntoView({block: 'center', behavior: still() ? 'instant' : 'smooth'})
@@ -403,7 +408,7 @@ export function CardGrid({contents, scene}: {
                 onPointerUp={event => { if (held.current?.pointer === event.pointerId) drop(false) }}
                 onPointerCancel={event => { if (held.current?.pointer === event.pointerId) drop(true) }}>
                 {drawn.map(card => {
-                    const {id} = card, spot = spotOf.get(id)!, title = cardNames[id]
+                    const {id} = card, spot = spotOf.get(id)!, title = nameOf(id)
                     return <div key={id} className="cell" data-card={id} role={active ? 'group' : undefined} aria-label={active ? title : undefined}
                         data-menu={menu === id || undefined} style={measured && {top: spot.top, height: spot.height,
                             left: `calc((100% + ${gap}px) * ${spot.x / 6})`, width: `calc((100% + ${gap}px) * ${spot.w / 6} - ${gap}px)`}}>
@@ -436,7 +441,7 @@ export function CardGrid({contents, scene}: {
                                         <button type="button" onClick={() => shift(id, 1)}>Later</button>
                                     </div>
                                     {across > 1 && <><small>Width</small>
-                                        <div className="segments">{widthsOf(id, across).map(w => <button type="button" key={w}
+                                        <div className="segments">{widthsOf(id, board, across).map(w => <button type="button" key={w}
                                             aria-pressed={spot.w === w} aria-label={widthName(w)} onClick={() => resize(id, {w})}>
                                             {({2: '⅓', 3: '½', 4: '⅔'})[w] ?? 'Full'}</button>)}</div></>}
                                     <small>Height</small>
@@ -453,19 +458,19 @@ export function CardGrid({contents, scene}: {
                 })}
                 {active && <div ref={tag} className="size-tag" aria-hidden="true"/>}
             </div>
-            {!active && hidden.length > 0 && <p className="subnote">{hidden.length === 1 ? '1 card' : hidden.length + ' cards'} hidden</p>}
+            {!active && missed > 0 && <p className="subnote">{missed === 1 ? '1 card' : missed + ' cards'} hidden</p>}
         </div>
         <div className="sr-only" role="status">{said}</div>
         {active && <section className="edit-bar" aria-label="Edit layout">
             {editing === 'failed' && <p role="alert">Could not save the layout. Try again.</p>}
-            {editing !== 'failed' && hidden.some(card => card.id === 'group') &&
-                <p>You are still in any goals you joined. To leave one, show Group goals again.</p>}
+            {editing !== 'failed' && board.warning && hidden.some(card => card.id === board.warning!.id) &&
+                <p>{board.warning.text}</p>}
             <div className="edit-row">
                 <div className="edit-hidden">{hidden.length ? hidden.map(({id}) => <button type="button" key={id} className="edit-chip"
-                    aria-label={`Show ${cardNames[id]}`} disabled={busy} onClick={() => show(id)}><Plus size={15} aria-hidden="true"/>{cardNames[id]}</button>)
+                    aria-label={`Show ${nameOf(id)}`} disabled={busy} onClick={() => show(id)}><Plus size={15} aria-hidden="true"/>{nameOf(id)}</button>)
                     : <small>Drag a card to move it, or its corner to stretch it</small>}</div>
                 <button type="button" className="text-btn" disabled={busy}
-                    onClick={() => { setMenu(undefined); commit(arranged(null)); setSaid('Standard layout') }}>Reset</button>
+                    onClick={() => { setMenu(undefined); commit(arranged(null, board)); setSaid('Standard layout') }}>Reset</button>
                 <button type="button" className="text-btn" disabled={busy}
                     onClick={() => { drop(false); left.current = rects(); arrangement.cancel() }}>Cancel</button>
                 <button type="button" ref={finish} className="primary" aria-disabled={busy}

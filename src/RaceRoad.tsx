@@ -141,7 +141,7 @@ export function RaceRoad({title, progress, failed, roadless, unit, own, range, b
         <div className="lead">
             <div>
                 <h1 className="lead-big" data-name={name}>{big !== title && <span className="sr-only">{title}: </span>}{big}</h1>
-                <p className="lead-under">{under && <span>{under} </span>}
+                <p className="lead-under">{under && <span>{under.replace(/ (\d+(, \d{4})?)$/, '\u00a0$1')} </span>}
                     {own && <a href={goalsLink}>{raceAhead(progress) ? 'Edit goal' : 'Add a race'}</a>}</p>
             </div>
             {known.length > 0 && <dl className="facts">{known.map(({label, value}) =>

@@ -7,6 +7,7 @@ import { isRun, localDay, monday, shift } from './metrics'
 import type { Row } from './analysis/estimates'
 import { buildProgress, type Progress } from './analysis/progress'
 import { positions } from './analysis/align'
+import { buildLab, type Lab } from './analysis/lab'
 import { analysisVersion, bestWindows, type HrBin, type WorkoutAnalysis } from './analysis/workout'
 
 const athletes: z.infer<typeof AthleteSchema>[] = [
@@ -268,18 +269,20 @@ function blocks(today: string, goal: Goal) {
 }
 
 /** Sample trends for one athlete, estimated the same way the server estimates them. */
-export function mockProgress(today: string, athleteId: string): Progress {
+export const mockProgress = (today: string, athleteId: string): Progress => buildProgress({...sample(today, athleteId), discipline: 'run'})
+export const mockLab = (today: string, athleteId: string): Lab => buildLab(sample(today, athleteId))
+function sample(today: string, athleteId: string) {
     const goal = goals(today).find(item => item.athleteId === athleteId)
     if (!goal) throw Error('Unknown athlete')
     const recent = activities(today).filter(activity => activity.athleteId === athleteId)
     const { event, date, target, weeklyDistanceM } = goal
-    return buildProgress({
-        athleteId, today, discipline: 'run',
+    return {
+        athleteId, today,
         rows: [...history(today, athleteId), ...recent].map(activity => row(activity, today)),
         health: healthDays(today, athleteId),
         goal: { event, date, target, weeklyDistanceM },
         blocks: blocks(today, goal),
-    })
+    }
 }
 
 /** Seconds between samples, short enough that none of them reads as a recording gap. */

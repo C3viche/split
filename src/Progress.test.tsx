@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { buildProgress, type Progress as ProgressData } from './analysis/progress'
@@ -7,8 +8,10 @@ import { accessOf, shareProgress } from '../worker/privacy'
 import { GroupSection, type Member } from './Group'
 import { nobody, subjectOf } from './methods'
 import { shift } from './metrics'
-import { Progress } from './Progress'
-import { fillRows, ProgressCards, standardCards, type Peer } from './progressCards'
+import { Progress as Page } from './Progress'
+import { Arranging } from './arrangement'
+import { progressBoard, type Layout } from './layout'
+import { ProgressCards as Cards, type Peer } from './progressCards'
 import type { Range } from './trends'
 import { must } from './testing'
 
@@ -49,12 +52,17 @@ function full(): ProgressData {
     return {...progress, weeks}
 }
 
-/** Mileage history is off the page until members choose their own cards, and is checked here with the rest. */
-const everyCard = [...standardCards, 'mileage' as const]
+/** The cards as their member arranged them. Mileage history is off the page until members ask for it, and is checked here with the rest. */
+function ProgressCards({layout = [{id: 'hrv'}, {id: 'mileage'}], ...props}: ComponentProps<typeof Cards> & {layout?: Layout | null}) {
+    return <Arranging page="overview" board={progressBoard} sent={layout} save={async () => {}}><Cards {...props}/></Arranging>
+}
+
+const Progress = (props: ComponentProps<typeof Page>) =>
+    <Arranging page="progress" board={progressBoard} sent={null} save={async () => {}}><Page {...props}/></Arranging>
 
 function render(progress: ProgressData, more: {unit?: 'km' | 'mi', own?: boolean, range?: Range, blocksOn?: boolean} = {}) {
     return renderToStaticMarkup(<ProgressCards progress={progress} unit={more.unit ?? 'km'} own={more.own ?? true}
-        name="Mia Chen" range={more.range ?? '6M'} blocksOn={more.blocksOn ?? true} toggleBlocks={() => {}} shown={everyCard}/>)
+        name="Mia Chen" range={more.range ?? '6M'} blocksOn={more.blocksOn ?? true} toggleBlocks={() => {}}/>)
 }
 
 /** One card's markup, or its line while it waits for data, found by its heading. */
@@ -102,18 +110,22 @@ describe('cards', () => {
     })
 
     it('leads with the race and leaves the mileage to the road', () => {
-        const html = renderToStaticMarkup(<ProgressCards progress={full()} unit="km" own name="Mia Chen" range="6M"
+        const html = renderToStaticMarkup(<ProgressCards layout={null} progress={full()} unit="km" own name="Mia Chen" range="6M"
             blocksOn toggleBlocks={() => {}} group={<h2>Group</h2>}/>)
         expect([...html.matchAll(/<h2[^>]*>([^<]+)</g)].map(match => match[1])).toEqual(['Predicted finish', 'Threshold pace',
             'Fitness, fatigue and form', 'VO2max', 'Intensity', 'Weekly climbing', 'Since 12 weeks ago', 'Group',
             'Aerobic efficiency', 'Resting HR', 'HRV'])
     })
 
-    it('gives the room of a missing card to those beside it', () => {
-        expect(fillRows([4, 2, 4, 2, 3, 3, 6, 6, 2, 2, 2], 6)).toEqual([4, 2, 4, 2, 3, 3, 6, 6, 2, 2, 2])
-        expect(fillRows([2, 4, 2, 3, 3, 6, 2, 2], 6)).toEqual([2, 4, 2, 4, 6, 6, 3, 3])
-        expect(fillRows([1, 1, 1, 2, 1], 2)).toEqual([1, 1, 2, 2, 2])
-        expect(fillRows([], 6)).toEqual([])
+    it('draws the cards in the member’s order, and does not miss what they hid', () => {
+        const layout: Layout = [{id: 'hrv'}, {id: 'predicted', off: true}, {id: 'threshold'}, {id: 'later'}]
+        const drawn = (progress: ProgressData) => renderToStaticMarkup(<ProgressCards layout={layout} progress={progress} unit="km" own name="Mia Chen" range="6M"
+            blocksOn toggleBlocks={() => {}}/>)
+        expect([...drawn(full()).matchAll(/<h2[^>]*>([^<]+)</g)].map(match => match[1]).slice(0, 2)).toEqual(['HRV', 'Threshold pace'])
+        expect(drawn(full())).toContain('1 card hidden')
+        const html = drawn(build())
+        expect(html).toContain('>HRV</h3>')
+        expect(html).not.toMatch(/>(Predicted finish|Mileage history)</)
     })
 
     it('says next to an estimate that it comes from hard runs', () => {
@@ -395,7 +407,7 @@ describe('group', () => {
 describe('compared cards', () => {
     const peers: Peer[] = [{person: eli, progress: friend(), slot: 0}]
     const compared = (list: Peer[] = peers) => renderToStaticMarkup(<ProgressCards progress={full()} unit="km" own
-        name="Mia Chen" range="6M" blocksOn toggleBlocks={() => {}} peers={list} shown={everyCard}/>)
+        name="Mia Chen" range="6M" blocksOn toggleBlocks={() => {}} peers={list}/>)
 
     it('draws chosen peers beside the viewer on comparable markers only', () => {
         const html = compared()

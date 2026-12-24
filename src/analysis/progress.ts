@@ -164,7 +164,7 @@ function weekOf(context: Context, week: string, today: string): Week {
 }
 
 /** Fitness, fatigue and form for every day from the first known load. */
-function training(loads: Map<Row, number>, today: string) {
+export function training(loads: Map<Row, number>, today: string) {
     const daily = new Map<string, number>()
     for (const [row, load] of loads) daily.set(row.day, (daily.get(row.day) ?? 0) + load)
     const first = [...daily.keys()].sort()[0]
@@ -208,7 +208,7 @@ function dayOf(health: Map<string, Health>, day: string): Omit<Day, 'fitness' | 
     }
 }
 
-export function buildProgress(input: {
+export interface ProgressInput {
     athleteId: string
     today: string
     discipline: Discipline
@@ -220,10 +220,11 @@ export function buildProgress(input: {
     maxHr?: number
     /** The athlete's own choice of constants, where a source gives one set for women and one for men. */
     formulas?: FormulaSet
-}): Progress {
-    const {athleteId, discipline, rows, goal, blocks} = input
-    const profile = profiles[discipline]
+}
 
+/** What every series starts from: the days there are, the heart rates, and the load of each workout. */
+export function basis(input: Omit<ProgressInput, 'discipline'>) {
+    const {rows} = input
     // Two sources may each report part of a day.
     const health = new Map<string, Health>()
     for (const reading of input.health) health.set(reading.day, {...health.get(reading.day), ...reading})
@@ -246,7 +247,13 @@ export function buildProgress(input: {
         const load = trimp(row, heart.max, rest, weight)
         if (load !== undefined) loads.set(row, load)
     }
+    return {health, today, earliest, max, resting, heart, loads}
+}
+export function buildProgress(input: ProgressInput): Progress {
+    const {athleteId, discipline, rows, goal, blocks} = input
+    const profile = profiles[discipline]
 
+    const {health, today, earliest, max, resting, heart, loads} = basis(input)
     const raceDistanceM = goal?.raceDistanceM ?? (goal?.event ? raceDistance(goal.event) : undefined) ?? null
     const context: Context = {
         rows, health: [...health.values()], loads, profile, heart, raceDistanceM,

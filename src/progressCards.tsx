@@ -1,11 +1,14 @@
 /** The Progress page's cards. They all draw with the chart in progressChart.tsx. */
-import { useState, type CSSProperties, type ReactNode } from 'react'
-import { Layers } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Layers, X } from 'lucide-react'
+import { useArranged } from './arrangement'
+import { CardGrid } from './CardGrid'
 import type { Progress, Week } from './analysis/progress'
 import { profiles } from './analysis/sports'
 import { MetricCard, RangeStrip } from './cards'
 import { metric } from './chartTheme'
 import type { Athlete, Category } from './data'
+import { change as changeCard, progressBoard, type LabCard, type ProgressCard } from './layout'
 import { distance, duration, shift, type Unit } from './metrics'
 import { color, formatDay, gain, lengthText, Segments } from './ui'
 import { maxHrLink } from './MaxHr'
@@ -573,7 +576,7 @@ function EfficiencyCard({context}: {context: Context}) {
     </MetricCard>
 }
 
-const whole = (v: number) => String(Math.round(v)).replace('-', '−')
+const whole = (v: number) => String(Math.round(v) || 0).replace('-', '−')
 
 const fitnessLabel = 'Fitness, fatigue and form'
 function fitnessBlank(context: Context): Blank | undefined {
@@ -763,56 +766,49 @@ export function OverviewCard({card, progress, unit, name, more}: {
 }
 
 type Drawn = (props: {context: Context, blocks: Blocks}) => ReactNode
-/** Each card with its share of six columns and what to say while it is blank. */
+/** Each card with what to say while it is blank. The change over the last weeks and the group are not among them. */
 const cards = {
-    predicted: {width: 4, card: PredictedCard, blank: predictedBlank},
-    threshold: {width: 2, card: ThresholdCard, blank: thresholdBlank},
-    fitness: {width: 4, card: FitnessCard, blank: fitnessBlank},
-    vo2max: {width: 2, card: Vo2Card, blank: vo2Blank},
-    intensity: {width: 3, card: IntensityCard, blank: intensityBlank},
-    climbing: {width: 3, card: ClimbingCard, blank: climbingBlank},
-    efficiency: {width: 2, card: EfficiencyCard, blank: efficiencyBlank},
-    restingHr: {width: 2, card: RestingCard, blank: restingBlank},
-    hrv: {width: 2, card: HrvCard, blank: hrvBlank},
-    mileage: {width: 6, card: MileageCard, blank: mileageBlank},
-} satisfies Record<string, {width: number, card: Drawn, blank: (context: Context) => Blank | undefined}>
-/** The change over the last weeks and the group are strips over the whole width. */
-export type ProgressCard = keyof typeof cards | 'change' | 'group'
+    predicted: {card: PredictedCard, blank: predictedBlank},
+    threshold: {card: ThresholdCard, blank: thresholdBlank},
+    fitness: {card: FitnessCard, blank: fitnessBlank},
+    vo2max: {card: Vo2Card, blank: vo2Blank},
+    intensity: {card: IntensityCard, blank: intensityBlank},
+    climbing: {card: ClimbingCard, blank: climbingBlank},
+    efficiency: {card: EfficiencyCard, blank: efficiencyBlank},
+    restingHr: {card: RestingCard, blank: restingBlank},
+    hrv: {card: HrvCard, blank: hrvBlank},
+    mileage: {card: MileageCard, blank: mileageBlank},
+} satisfies Record<Exclude<ProgressCard, 'change' | 'group' | LabCard>, {card: Drawn, blank: (context: Context) => Blank | undefined}>
+export type Waited = Blank & {id: ProgressCard}
+/** Cards made somewhere else: what they show, and those with nothing to show. */
+export interface More { contents: Partial<Record<ProgressCard, ReactNode>>, blanks: Waited[] }
 
-/** The road shows the mileage, so its card is left out until members choose their own. */
-export const standardCards: ProgressCard[] = ['predicted', 'threshold', 'fitness', 'vo2max', 'intensity', 'climbing', 'change', 'group',
-    'efficiency', 'restingHr', 'hrv']
-
-/** Cards beside each other share what is left of their row, so that a missing card leaves no hole. */
-export function fillRows(widths: number[], columns: number): number[] {
-    const rows: number[][] = []
-    for (const width of widths) {
-        const row = rows.at(-1)
-        if (row && row.reduce((sum, w) => sum + w, width) <= columns) row.push(width)
-        else rows.push([width])
-    }
-    return rows.flatMap(row => {
-        const left = columns - row.reduce((sum, w) => sum + w, 0)
-        return row.every(width => width === row[0]) && left % row.length === 0 ? row.map(width => width + left / row.length)
-            : row.map((width, i) => i === row.length - 1 ? width + left : width)
-    })
+/** One of these cards by itself, the same as on the viewer's Progress. Without data it is what the card waits for. */
+export function soleCard(id: keyof typeof cards, progress: Progress, unit: Unit, range: Range): {blank: Blank} | {card: ReactNode} {
+    const context = contextOf(progress, unit, true, '', range), {card: Card, blank} = cards[id], missing = blank(context)
+    return missing ? {blank: missing} : {card: <Card context={context} blocks={{on: false, toggle: () => {}}}/>}
 }
+export type SoleCard = Parameters<typeof soleCard>[0]
 
-/** What the page has nothing to show for, each with what it needs or that it is not shared. */
-function Waiting({blanks}: {blanks: Blank[]}) {
-    const lists = [['Waiting for data', blanks.filter(blank => !blank.unshared)], ['Not shared', blanks.filter(blank => blank.unshared)]] as const
+/** What the page has nothing to show for, each with what it needs or that it is not shared. A card that was hidden is not missed. */
+function Waiting({blanks}: {blanks: Waited[]}) {
+    const {cards, editing, change} = useArranged()
+    const missed = blanks.filter(({id}) => !cards.some(card => card.id === id && card.off))
+    const lists = [['Waiting for data', missed.filter(blank => !blank.unshared)], ['Not shared', missed.filter(blank => blank.unshared)]] as const
     return lists.map(([title, items]) => items.length > 0 && <section key={title} className="waiting" aria-label={title}>
         <h2 className="micro">{title}</h2>
-        <ul>{items.map(({label, text, action, method}) => <li key={label} className="waiting-item">
+        <ul>{items.map(({id, label, text, action, method}) => <li key={id} className="waiting-item">
             <h3>{label}</h3>
             <p className="card-empty">{text}{action && <> {action}</>}</p>
-            {method && <MethodLink {...method} about={label}/>}
+            {editing ? <button type="button" className="icon waiting-hide" aria-label={`Hide ${label}`} disabled={editing === 'saving'}
+                onClick={() => change(changeCard(cards, id, {off: true}))}><X size={18} aria-hidden="true"/></button>
+                : method && <MethodLink {...method} about={label}/>}
         </li>)}</ul>
     </section>)
 }
 
-/** The cards straight on the page, and at the end those that have nothing to show yet. */
-export function ProgressCards({progress, unit, own, name, range, blocksOn, toggleBlocks, peers = [], group, shown = standardCards}: {
+/** Every card in the member's order, each with an explanation. The ones without data are named at the end. */
+export function ProgressCards({progress, unit, own, name, range, blocksOn, toggleBlocks, peers = [], group, more}: {
     progress: Progress
     unit: Unit
     own: boolean
@@ -824,24 +820,23 @@ export function ProgressCards({progress, unit, own, name, range, blocksOn, toggl
     peers?: Peer[]
     /** The group section, on the viewer's own page. */
     group?: ReactNode
-    shown?: ProgressCard[]
+    more?: More
 }) {
     const context = contextOf(progress, unit, own, name, range, peers)
     const blocks = {on: blocksOn, toggle: toggleBlocks}
     const markers = markersOf(context)
-    const blanks: Blank[] = []
-    const placed = shown.flatMap((id): {id: string, width: number, content: ReactNode}[] => {
-        if (id === 'change') return markers.length ? [{id, width: 6, content: <Markers items={markers}/>}] : []
-        if (id === 'group') return group ? [{id, width: 6, content: group}] : []
-        const {width, card: Card, blank} = cards[id], missing = blank(context)
-        if (missing) blanks.push(missing)
-        return missing ? [] : [{id, width, content: <Card context={context} blocks={blocks}/>}]
-    })
-    const wide = fillRows(placed.map(({width}) => width), 6), pairs = fillRows(placed.map(({width}) => width === 6 ? 2 : 1), 2)
+    const contents: Partial<Record<ProgressCard, ReactNode>> = {
+        ...markers.length > 0 && {change: <Markers items={markers}/>}, ...group && {group}, ...more?.contents,
+    }
+    const blanks: Waited[] = [...more?.blanks ?? []]
+    for (const [name, {card: Card, blank}] of Object.entries(cards)) {
+        const id = name as keyof typeof cards, missing = blank(context)
+        if (missing) blanks.push({...missing, id})
+        else contents[id] = <Card context={context} blocks={blocks}/>
+    }
     return <>
         <MaxNote {...context}/>
-        <div className="open-grid">{placed.map(({id, content}, i) =>
-            <div key={id} className="open-cell" style={{'--wide': wide[i], '--pair': pairs[i]} as CSSProperties}>{content}</div>)}</div>
+        <CardGrid board={progressBoard} contents={contents} waiting={blanks.map(({id}) => id)}/>
         <Waiting blanks={blanks}/>
     </>
 }

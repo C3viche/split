@@ -4,7 +4,7 @@ Read [Access and D1 setup](ACCESS_SETUP.md) before merging M3. Until that config
 
 ## Verification
 
-Use Node 24 and npm. Run `npm ci`, `npm run lint`, `npm test`, `npm run build`, then `npm run dev`. The [local dashboard](http://127.0.0.1:8787/) runs with a local identity and D1. Restart after frontend edits. Never expose the development server to the Internet.
+Use Node 24 and npm. Run `npm ci`, `npm run lint`, `npm test`, `npm run build`, then `npm run dev`. The [local dashboard](http://127.0.0.1:8787/) runs with a local identity and D1. Restart after frontend edits. To fill it with two years of made-up training for four athletes, stop the server and run `npm run db:practice`. Never expose the development server to the Internet.
 
 The Hosting workflow uses the project-pinned Cloudflare CLI (`cf`) to package both Workers and verify PRs with isolated local bindings. Wrangler remains the bundler and supports the operator commands below. Automatic PR deployments are disabled until they have independent Access applications, audiences and databases. A push to main runs verification again, validates the protected production environment inputs and deploys the current branch tip with `cf deploy --no-provision --mode production`. GitHub never runs remote migrations or invitation scripts. The Worker serves assets after authentication, which counts toward Worker usage.
 
@@ -74,6 +74,8 @@ Running cadence read from recordings before this release is half the real value:
 `migrations/0012_group_targets.sql` adds group goals: two columns on `targets`, the tables `target_members` and `target_weeks`, and three triggers that take a member out of a group's goals when they leave the group and delete an open goal that nobody is in any more. Apply it **before** merging, after `0011_targets.sql`. It is additive, so the previously deployed Worker keeps working. Without it the new Worker shows that group goals could not be loaded, and everything else works, including the other goals. No recording is analysed again. Nobody is in a group goal until they join or add one.
 
 `migrations/0013_layout.sql` adds a nullable `layout` column to `users`: how the member arranged the overview, or null for the standard layout. Apply it **before** merging, after `0012_group_targets.sql`. It is additive, so the previously deployed Worker keeps working. The new Worker cannot load the overview without it. Nobody's page changes until they edit it.
+
+`migrations/0014_progress_layout.sql` adds a nullable `progress_layout` column to `users`, the same for the Progress page. Apply it **before** merging, after `0013_layout.sql`. It is additive, so the running version keeps working with it.
 
 ## Route lines
 
