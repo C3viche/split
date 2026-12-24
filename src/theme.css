@@ -71,6 +71,9 @@
     --glass-line: #17181b1a;
     --glass-light: #ffffffd9;
     --glass-shadow: 0 1px 2px #17181b0d, 0 6px 20px #17181b14;
+    /* A card held in the hand, and what opens over the page. */
+    --lift: 0 2px 6px #17181b1f, 0 18px 44px #17181b2e;
+    --pop: 0 2px 6px #17181b14, 0 14px 38px #17181b26;
     /* The same surface, for a dialog inside a card that has changed its own. */
     --sheet: var(--surface);
 }
@@ -137,6 +140,9 @@
     --glass-line: #ffffff1f;
     --glass-light: #ffffff14;
     --glass-shadow: 0 1px 2px #0000004d, 0 6px 20px #00000059;
+    /* A card held in the hand, and what opens over the page. */
+    --lift: 0 2px 6px #00000066, 0 18px 44px #000000a6;
+    --pop: 0 2px 6px #00000059, 0 14px 38px #0000008c;
 }
 /* Mostly the surface itself, so that text on it reads over any map. */
 .glass {

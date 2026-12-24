@@ -99,28 +99,42 @@ export function move(cards: Layout, shown: Shown[], id: CardId, to: number): Lay
 export const change = (cards: Layout, id: CardId, to: Partial<StoredCard>) =>
     cards.map(card => card.id === id ? {...card, ...to} : card)
 
-type Box = {id: CardId, w: number, h: number}
-export type Placed = Box & {x: number, y: number}
+type Box = {id: CardId, w: number, h: number
+    /** The width it may take instead, to sit beside a card rather than below it. */
+    slim?: number}
+export type Placed = {id: CardId, w: number, h: number, x: number, y: number}
+/** What `place` needs to know. A card whose width the member has not picked may be one step narrower. */
+export function boxOf(card: Shown, scene: Scene, across: Across): Box & {picked: boolean} {
+    const widths = widthsOf(card.id, across), size = sizeOf(card, scene, across)
+    return {id: card.id, ...size, slim: !card.w ? widths[widths.indexOf(size.w) - 1] : undefined}
+}
 /** Each card in turn takes the highest free place it fits, and the leftmost of those. */
 export function place(list: Box[]): Placed[] {
     const top = [0, 0, 0, 0, 0, 0]
-    return list.map(({id, w, h}) => {
+    const highest = (w: number) => {
         const at = (x: number) => Math.max(...top.slice(x, x + w))
         let x = 0
         for (let i = 1; i + w <= 6; i++) if (at(i) < at(x)) x = i
-        const y = at(x)
+        return {x, y: at(x), w}
+    }
+    return list.map(({id, w: wanted, h, slim}) => {
+        const usual = highest(wanted), narrow = slim ? highest(slim) : usual
+        const {x, y, w} = narrow.y < usual.y ? narrow : usual
         top.fill(y + h, x, x + w)
         return {id, w, h, x, y}
     })
 }
 
-/** The cells of the grid. A card that has not picked its height reaches down to the next one, so no hole is left. */
+/** How far a card reaches down to close a gap below it. A chart uses the room, and a list would only be empty there. */
+const reach = (id: CardId) => id === 'training' || id === 'mileage' || id === 'fitness' ? 6 : 2
+/** The cells of the grid. A card that has not picked its height closes a small gap below it. */
 export function cells(shown: Shown[], scene: Scene, across: Across) {
-    const sizes = shown.map(card => ({id: card.id, ...sizeOf(card, scene, across)}))
+    const sizes = shown.map(card => boxOf(card, scene, across))
     const placed = place(sizes)
     return placed.map((box, i) => {
         const below = placed.filter(other => other.y >= box.y + box.h && other.x < box.x + box.w && box.x < other.x + other.w)
         const next = Math.min(...below.map(other => other.y))
-        return {...box, h: below.length && !sizes[i].picked ? next - box.y : box.h, picked: sizes[i].picked, last: !below.length}
+        const fills = below.length > 0 && !sizes[i].picked && next - box.y - box.h <= reach(box.id)
+        return {...box, h: fills ? next - box.y : box.h, picked: sizes[i].picked, last: !below.length}
     })
 }

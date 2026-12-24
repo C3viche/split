@@ -54,7 +54,7 @@ it('keeps a phone height apart, and a width that fits the screen', () => {
     expect(sizeOf({id: 'training', w: 2}, 'group', 3).w).toBe(3)
 })
 
-it('never overlaps, and leaves no hole under a card that has not picked its height', () => {
+it('never overlaps, and closes small gaps under a card that has not picked its height', () => {
     let seed = 7
     const pick = (n: number) => (seed = seed * 48271 % 2147483647) % n
     for (let round = 0; round < 400; round++) {
@@ -74,9 +74,24 @@ it('never overlaps, and leaves no hole under a card that has not picked its heig
                 taken.set(x + ',' + y, box.id)
             }
         }
-        for (const box of placed.filter(b => !b.picked && !b.last))
-            expect(Array.from({length: box.w}, (_, i) => taken.has(box.x + i + ',' + (box.y + box.h))).some(Boolean)).toBe(true)
+        for (const box of placed.filter(b => !b.picked && !b.last)) {
+            const free = (row: number) => Array.from({length: box.w}, (_, i) => !taken.has(box.x + i + ',' + row)).every(Boolean)
+            if (free(box.y + box.h)) expect(free(box.y + box.h + 1) && free(box.y + box.h + 2), box.id).toBe(true)
+        }
     }
+})
+
+it('does not stretch a list over a tall gap, and lets a chart have it', () => {
+    const under = (id: CardId) => cells([{id, w: 2}, {id: 'activities', w: 4, h: 9}, {id: 'week', w: 6}], 'group', 3)[0].h
+    expect(under('goals')).toBe(4)
+    expect(under('mileage')).toBe(9)
+})
+
+it('narrows a card by one step to sit beside another, unless its width was picked', () => {
+    const wider = change(arranged(null), 'mileage', {w: 3})
+    expect(boxes(wider, 'group', 3)).toMatchObject({mileage: [0, 8, 3, 7], fitness: [3, 8, 3, 7], activities: [0, 15, 3, 8]})
+    expect(boxes(change(arranged(null), 'activities', {w: 4}), 'group', 3)).toMatchObject({activities: [0, 15, 4, 8], week: [4, 15, 2, 8]})
+    expect(boxes(change(wider, 'fitness', {w: 4}), 'group', 3)).toMatchObject({fitness: [0, 15, 4, 7]})
 })
 
 it('fills the highest free place first, then the leftmost', () => {

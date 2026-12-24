@@ -1,5 +1,6 @@
 import {loadSimilar, loadRecording, workout} from './client'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type RefObject } from 'react'
+import { CardRoom } from './cardRoom'
 import { ChevronRight } from 'lucide-react'
 import { needsDistance, SportSchema, type Athlete, type Lap, type NormalizedActivity, type Sport } from './data'
 import { distance, duration, isRun, localDay, type Unit } from './metrics'
@@ -89,6 +90,30 @@ export function Workout({ item, person, unit, close, others, load, sameRoute }: 
     </Modal>
 }
 
+/** How many rows fit the height the member gave the card, or undefined when they gave it none. */
+function useRowsThatFit(body: RefObject<HTMLTableSectionElement | null>, count: number) {
+    const room = useContext(CardRoom)
+    const [rows, setRows] = useState<number>()
+    const tall = room?.tall, high = room?.high, some = count > 0
+    useEffect(() => {
+        const list = body.current, section = list?.closest('section'), card = section?.closest('.tile')
+        if (!list || !section || !card) return
+        const fit = () => {
+            const wanted = (section.closest('.overview')?.clientWidth ?? 0) < 680 ? tall : high
+            if (!wanted || !list.rows.length) return setRows(undefined)
+            const style = getComputedStyle(card), row = list.offsetHeight / list.rows.length
+            // The button below the list needs its place too.
+            const around = section.offsetHeight - list.offsetHeight + (list.rows.length < count ? 0 : 60)
+                + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 2
+            setRows(Math.max(2, Math.floor((wanted - around) / row)))
+        }
+        const watch = new ResizeObserver(fit)
+        watch.observe(section)
+        return () => watch.disconnect()
+    }, [body, tall, high, some, count])
+    return tall || high ? rows : undefined
+}
+
 export function Activities({ viewer, athletes, items, unit, group, demo, streamLoader, similarLoader }: {
     viewer:string, group?:string, demo?:boolean,
     /** Where recordings come from instead of the server, such as sample data in demo mode. */
@@ -99,7 +124,6 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
 }) {
     const [athlete, setAthlete] = useState('')
     const [sport, setSport] = useState('')
-    const [limit, setLimit] = useState(pageSize)
     const [selectedId, setSelected] = useState<string | null>(null)
     const selected = items.find(item => item.id === selectedId)
     const [detail,setDetail]=useState<NormalizedActivity>()
@@ -122,19 +146,22 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
     }, [viewer, demo, similarLoader])
     const opener = useRef<HTMLButtonElement>(null)
     const body = useRef<HTMLTableSectionElement>(null)
+    const [more, setMore] = useState(0)
     const roster = new Map(athletes.map(person => [person.id, person]))
     // Only what is there to find, and the current choice even when a new range has none of it.
     const sports = SportSchema.options.filter(key => key === sport || items.some(item => item.sport === key))
     const matches = items.filter(item => (!athlete || athlete === item.athleteId) && (!sport || sport === item.sport))
 
+    const limit = (useRowsThatFit(body, matches.length) ?? pageSize) + more
+
     function filters(nextAthlete: string, nextSport: string) {
         setAthlete(nextAthlete)
         setSport(nextSport)
-        setLimit(pageSize)
+        setMore(0)
     }
 
     function showMore() {
-        setLimit(limit + pageSize)
+        setMore(more + pageSize)
         requestAnimationFrame(() => body.current?.rows[limit]?.querySelector('button')?.focus())
     }
 
