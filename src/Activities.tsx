@@ -1,6 +1,7 @@
 import {loadSimilar, loadRecording, workout} from './client'
-import { useCallback, useContext, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { CardRoom } from './cardRoom'
+import { pixels } from './layout'
 import { ChevronRight } from 'lucide-react'
 import { needsDistance, SportSchema, type Athlete, type Lap, type NormalizedActivity, type Sport } from './data'
 import { distance, duration, isRun, localDay, type Unit } from './metrics'
@@ -92,26 +93,31 @@ export function Workout({ item, person, unit, close, others, load, sameRoute }: 
 
 /** How many rows fit the height the member gave the card, or undefined when they gave it none. */
 function useRowsThatFit(body: RefObject<HTMLTableSectionElement | null>, count: number) {
-    const room = useContext(CardRoom)
+    const {tall, h} = useContext(CardRoom) ?? {}
     const [rows, setRows] = useState<number>()
-    const tall = room?.tall, high = room?.high, some = count > 0
-    useEffect(() => {
+    const some = count > 0
+    useLayoutEffect(() => {
         const list = body.current, section = list?.closest('section'), card = section?.closest('.tile')
         if (!list || !section || !card) return
+        let row = 0, width = 0
         const fit = () => {
-            const wanted = (section.closest('.overview')?.clientWidth ?? 0) < 680 ? tall : high
+            const wanted = (section.closest('.overview')?.clientWidth ?? 0) < 680 ? tall : h
             if (!wanted || !list.rows.length) return setRows(undefined)
-            const style = getComputedStyle(card), row = list.offsetHeight / list.rows.length
-            // The button below the list needs its place too.
-            const around = section.offsetHeight - list.offsetHeight + (list.rows.length < count ? 0 : 60)
-                + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 2
-            setRows(Math.max(2, Math.floor((wanted - around) / row)))
+            if (section.offsetWidth !== width) [row, width] = [0, section.offsetWidth]
+            // The tallest seen so far. With an average, a long name coming into view would send it out again.
+            row = Math.max(row, ...[...list.rows].map(row => row.offsetHeight))
+            const style = getComputedStyle(card)
+            const above = list.closest('table')!.getBoundingClientRect().bottom - section.getBoundingClientRect().top - list.offsetHeight
+            const room = pixels(wanted) - above - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 2
+            // The button below the list needs its place, unless every row fits.
+            setRows(room >= count * row ? count : Math.max(2, Math.floor((room - 64) / row)))
         }
+        fit()
         const watch = new ResizeObserver(fit)
         watch.observe(section)
         return () => watch.disconnect()
-    }, [body, tall, high, some, count])
-    return tall || high ? rows : undefined
+    }, [body, tall, h, some, count])
+    return tall || h ? rows : undefined
 }
 
 export function Activities({ viewer, athletes, items, unit, group, demo, streamLoader, similarLoader }: {
@@ -171,7 +177,7 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
         requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }))
     }
 
-    return <section aria-labelledby="activities-title">
+    return <section aria-labelledby="activities-title" data-more={more || undefined}>
         <div className="between mb-4 flex-wrap gap-3">
             <div><h2 id="activities-title">Recent activities</h2><small>Last 28 days</small></div>
             <div className="flex w-full gap-2 @[460px]:w-auto">

@@ -139,5 +139,4 @@ it('shows the cards as the member arranged them, and says how many are hidden', 
     expect(mine.order).toEqual(['week', 'activities', 'training', 'goals', 'group'])
     expect(mine.html).toContain('2 cards hidden')
     expect(mine.html).not.toContain('Loading trends')
-    expect(mine.html).toContain('--high:560px')
 })

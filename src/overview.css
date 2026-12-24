@@ -1,7 +1,8 @@
 /* The overview: one grid of cards. Each card follows its own width, which may be a third of the page. */
 .overview { container: overview / inline-size; margin: 16px 0 48px }
-.tiles { position: relative; display: grid; grid-template-columns: minmax(0,1fr); gap: 16px }
-.cell { position: relative; display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; order: var(--n) }
+/* src/CardGrid.tsx places the cells. */
+.tiles { position: relative }
+.cell { position: absolute }
 .tile {
     position: relative;
     container: tile / inline-size;
@@ -12,6 +13,7 @@
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 12px;
+    height: 100%;
     /* A card is never lower than what it holds. */
     min-height: min-content;
 }
@@ -37,23 +39,6 @@
 .tile-training .plot { flex: 1 1 230px; min-height: 230px; max-height: 680px; margin-inline: -6px -12px }
 .tile-training .plot > .recharts-responsive-container { position: absolute; inset: 0 }
 
-/* On a phone the cards are one column, and a height picked there stays there. */
-@container overview (max-width: 679.98px) {
-    .cell[data-tall] > .tile { height: var(--tall) }
-}
-/* Sixths of the width, and rows of 48 px that grow when a card needs more. src/layout.ts picks the places. */
-@container overview (min-width: 680px) {
-    .tiles { grid-template-columns: repeat(6,minmax(0,1fr)); grid-auto-rows: minmax(48px,auto) }
-    .cell { grid-area: var(--two); order: 0 }
-    .cell[data-end-two] > .tile { align-self: start }
-    .cell[data-high] > .tile { height: var(--high); align-self: start }
-}
-@container overview (min-width: 980px) {
-    .cell { grid-area: var(--three) }
-    .cell[data-end-two] > .tile { align-self: stretch }
-    .cell[data-end-three] > .tile, .cell[data-high] > .tile { align-self: start }
-}
-
 /* Editing */
 .edit-layout {
     display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
@@ -61,7 +46,7 @@
 }
 .edit-layout:hover { border-color: var(--line-hover) }
 .edit-layout[data-editing] { visibility: hidden }
-.tiles[data-editing] { padding-bottom: 96px }
+.tiles[data-editing] { margin-bottom: 110px }
 [data-editing] .tile { border-color: var(--line-hover); cursor: grab; transition: box-shadow .2s, border-color .2s }
 [data-editing] .tile-body { opacity: .62; user-select: none; -webkit-user-select: none }
 /* What hangs below a title would show under the bar in half. */
@@ -85,10 +70,9 @@
 /* Where the held card will land. */
 .cell[data-held] { z-index: 5 }
 .cell[data-held]::before { content: ""; position: absolute; inset: 0; border: 2px dashed var(--mark); border-radius: 12px; background: var(--tint) }
-.tile[data-held] { cursor: grabbing; border-color: var(--line-hover); box-shadow: var(--lift); will-change: transform }
-.tile[data-loose] { position: absolute; top: 0; left: 0; align-self: start; height: 100%; width: 100% }
+.tile[data-held] { cursor: grabbing; transition: none; border-color: var(--line-hover); box-shadow: var(--lift); will-change: transform }
 .tile[data-held=stretch] { cursor: nwse-resize }
-.tile-activities[data-loose] { min-height: 0; overflow: clip }
+.tile-activities[data-held=stretch] { min-height: 0; overflow: clip }
 .tiles[data-held], .tiles[data-held] * { user-select: none; -webkit-user-select: none }
 .tiles[data-held=move] * { cursor: grabbing }
 .size-tag {
@@ -121,7 +105,7 @@
 .edit-hidden small { padding: 0 10px }
 .edit-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 9px; background: var(--tint); color: var(--accent); font-size: .875rem; font-weight: 600; white-space: nowrap }
 .edit-row .primary { padding: 0 20px; border-radius: 9px; background: var(--ink); color: var(--surface); font-weight: 600 }
-.edit-row button:disabled { opacity: .55 }
+.edit-row button:is(:disabled, [aria-disabled=true]) { opacity: .55 }
 
 @keyframes edit-in { from { opacity: 0 } }
 @keyframes menu-in { from { opacity: 0; transform: scale(.95) } }
@@ -134,7 +118,7 @@
     .edit-row { flex-wrap: wrap; justify-content: flex-end }
     .edit-hidden { flex-basis: 100%; padding-right: 0 }
     .edit-hidden small { display: none }
-    .tiles[data-editing] { padding-bottom: 150px }
+    .tiles[data-editing] { margin-bottom: 170px }
     .tile-bar { height: 58px; padding: 8px 4px 4px 8px }
 }
 @media (max-width: 640px) {

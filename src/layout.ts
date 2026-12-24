@@ -13,7 +13,7 @@ const known = (id: string): id is CardId => id in cardNames
 export const gap = 16
 export const step = 64
 export const lowest = 3
-export const highest = 16
+export const highest = 24
 export const pixels = (steps: number) => steps * step - gap
 export const steps = (px: number) => (px + gap) / step
 
@@ -42,9 +42,9 @@ export type Scene = 'group' | 'own' | 'demo'
 
 type Size = {w: number, h: number}
 const wide: Record<Scene, Partial<Record<CardId, [number, number]>>> = {
-    group: {training: [4, 8], goals: [2, 4], group: [2, 4], mileage: [2, 7], fitness: [4, 7], activities: [3, 8], week: [3, 8]},
-    own: {training: [4, 11], goals: [2, 4], mileage: [2, 7], fitness: [6, 7], activities: [4, 8], week: [2, 6]},
-    demo: {training: [6, 7], mileage: [2, 7], fitness: [4, 7], activities: [3, 8], week: [3, 8]},
+    group: {training: [4, 10], goals: [2, 5], group: [2, 5], mileage: [2, 7], fitness: [4, 7], activities: [3, 17], week: [3, 14]},
+    own: {training: [4, 12], goals: [2, 5], mileage: [2, 7], fitness: [6, 7], activities: [4, 12], week: [2, 6]},
+    demo: {training: [6, 7], mileage: [2, 7], fitness: [4, 7], activities: [3, 17], week: [3, 14]},
 }
 function standard(id: CardId, scene: Scene, across: Across): Size {
     const [w, h] = wide[scene][id] ?? wide.group[id]!
@@ -108,33 +108,60 @@ export function boxOf(card: Shown, scene: Scene, across: Across): Box & {picked:
     const widths = widthsOf(card.id, across), size = sizeOf(card, scene, across)
     return {id: card.id, ...size, slim: !card.w ? widths[widths.indexOf(size.w) - 1] : undefined}
 }
+/** Places this close in height count as level, so rows line up, and no card leaves its row for a sliver of room elsewhere. */
+const level = 3
 /** Each card in turn takes the highest free place it fits, and the leftmost of those. */
 export function place(list: Box[]): Placed[] {
     const top = [0, 0, 0, 0, 0, 0]
     const highest = (w: number) => {
         const at = (x: number) => Math.max(...top.slice(x, x + w))
-        let x = 0
-        for (let i = 1; i + w <= 6; i++) if (at(i) < at(x)) x = i
-        return {x, y: at(x), w}
+        const places = Array.from({length: 7 - w}, (_, x) => ({x, y: at(x), w})), first = Math.min(...places.map(({y}) => y))
+        return places.find(({y}) => y < first + level)!
     }
     return list.map(({id, w: wanted, h, slim}) => {
         const usual = highest(wanted), narrow = slim ? highest(slim) : usual
-        const {x, y, w} = narrow.y < usual.y ? narrow : usual
+        const {x, y: own, w} = narrow.y <= usual.y - level ? narrow : usual
+        const y = Math.max(...top.filter(other => other >= own && other < own + level))
         top.fill(y + h, x, x + w)
         return {id, w, h, x, y}
     })
 }
 
-/** How far a card reaches down to close a gap below it. A chart uses the room, and a list would only be empty there. */
-const reach = (id: CardId) => id === 'training' || id === 'mileage' || id === 'fitness' ? 6 : 2
-/** The cells of the grid. A card that has not picked its height closes a small gap below it. */
-export function cells(shown: Shown[], scene: Scene, across: Across) {
+/** Where a card goes, in sixths across and pixels down. */
+export type Spot = {id: CardId, x: number, w: number, top: number, height: number}
+
+/** The room a card may take below itself so that the next row is level: a chart uses it, a list would be empty there. */
+const spare = (id: CardId, picked: boolean) => picked ? step : id === 'training' || id === 'mileage' || id === 'fitness' ? 480 : 160
+
+/**
+ * The whole page. The usual sizes decide which card goes under which, so nothing changes places while data loads.
+ * The heights the cards really need then decide how far down each one is: right under the lowest card above it.
+ * @param needs The least height of a card at a width, in pixels, once it is known.
+ */
+export function spots(shown: Shown[], scene: Scene, across: Across, needs: (id: CardId, w: number) => number | undefined): Spot[] {
     const sizes = shown.map(card => boxOf(card, scene, across))
-    const placed = place(sizes)
-    return placed.map((box, i) => {
-        const below = placed.filter(other => other.y >= box.y + box.h && other.x < box.x + box.w && box.x < other.x + other.w)
-        const next = Math.min(...below.map(other => other.y))
-        const fills = below.length > 0 && !sizes[i].picked && next - box.y - box.h <= reach(box.id)
-        return {...box, h: fills ? next - box.y : box.h, picked: sizes[i].picked, last: !below.length}
+    // A card made a little taller or lower pushes the ones below it, and sends none to another column.
+    const usual = shown.map((card, i) => {
+        const {h} = standard(card.id, scene, across)
+        return Math.abs(sizes[i].h - h) <= level ? {...sizes[i], h} : sizes[i]
+    })
+    const placed = place(usual).map((box, i) => {
+        const least = needs(box.id, box.w), {picked, h} = sizes[i]
+        return {...box, picked, top: 0, height: picked ? Math.max(pixels(h), least ?? 0) : least ?? pixels(h)}
+    })
+    const shares = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w
+    for (const y of [...new Set(placed.map(box => box.y))].sort((a, b) => a - b)) {
+        const row = placed.filter(box => box.y === y).map(box => {
+            const above = placed.filter(other => other.y < y && shares(box, other)).map(other => ({other, end: other.top + other.height + gap}))
+            const own = Math.max(0, ...above.map(({end}) => end))
+            // How much lower it may go before the card above it is left with a hole.
+            return {box, own, slack: Math.min(...above.filter(({end}) => end === own).map(({other}) => spare(other.id, other.picked)))}
+        })
+        for (const {box, own, slack} of row) box.top = Math.max(...row.map(other => other.own).filter(top => top === own || (top > own && top - own <= slack)))
+    }
+    return placed.map(({id, x, y, w, top, height, picked}, i) => {
+        const next = Math.min(...placed.filter(other => other.y > y && shares(placed[i], other)).map(other => other.top)) - gap
+        const free = next - top - height
+        return {id, x, w, top, height: free > 0 && free <= spare(id, picked) ? next - top : height}
     })
 }

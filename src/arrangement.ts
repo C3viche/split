@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from 'react'
 import { arranged, LayoutSchema, tidy, type Layout } from './layout'
 
 const key = 'split-layout'
@@ -25,11 +25,12 @@ type Editing = {
 }
 
 /** The member's layout, and the changes to it until they are saved. `sent` is what the account has. */
-export function useArrangement(sent: Layout | null, save: (layout: Layout | null) => Promise<unknown>) {
+function useArrangement(sent: Layout | null, save: (layout: Layout | null) => Promise<unknown>) {
     // Holds until the account sends something else, so a refresh that began before the save cannot undo it.
     const [mine, setMine] = useState<{layout: Layout | null, over: string}>()
     const [editing, setEditing] = useState<Editing>()
     const now = JSON.stringify(sent)
+    if (mine && mine.over !== now) setMine(undefined)
     const kept = mine?.over === now ? mine.layout : sent
     const cards = editing?.cards ?? arranged(kept)
     return {
@@ -37,9 +38,10 @@ export function useArrangement(sent: Layout | null, save: (layout: Layout | null
         order: editing?.order ?? cards.map(card => card.id),
         editing: editing?.state,
         start: () => setEditing({cards, order: cards.map(card => card.id), state: 'open'}),
-        change: (next: Layout) => setEditing(current => current && {...current, cards: next, state: 'open'}),
+        /** Nothing changes while a save is under way: it would be lost when the save ends. */
+        change: (next: Layout) => setEditing(current => current && current.state !== 'saving'
+            ? {...current, cards: next, state: 'open'} : current),
         cancel: () => setEditing(undefined),
-        /** Resolves to whether editing ended. */
         async done() {
             const layout = tidy(cards)
             if (JSON.stringify(layout) !== JSON.stringify(kept && tidy(arranged(kept)))) {
@@ -47,14 +49,29 @@ export function useArrangement(sent: Layout | null, save: (layout: Layout | null
                 try {
                     await save(layout)
                 } catch {
-                    setEditing(current => current && {...current, state: 'failed'})
-                    return false
+                    return setEditing(current => current && {...current, state: 'failed'})
                 }
                 setMine({layout, over: now})
             }
             setEditing(undefined)
-            return true
         },
     }
 }
 export type Arrangement = ReturnType<typeof useArrangement>
+
+const Arranged = createContext<Arrangement | null>(null)
+export const useArranged = () => useContext(Arranged)!
+/** Keeps the layout apart from the page inside it, so that moving a card draws no chart again. */
+export function Arranging({sent, save, watch, children}: {
+    sent: Layout | null, save: (layout: Layout | null) => Promise<unknown>
+    /** Told when editing starts and ends. */
+    watch?: (editing: boolean) => void
+    children: ReactNode
+}) {
+    const arrangement = useArrangement(sent, save), editing = !!arrangement.editing
+    useEffect(() => {
+        watch?.(editing)
+        return () => watch?.(false)
+    }, [watch, editing])
+    return createElement(Arranged, {value: arrangement}, children)
+}

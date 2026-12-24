@@ -1,4 +1,5 @@
 import { createContext } from 'react'
+import type { StoredCard } from './layout'
 
-/** The height the member picked for the card around this, on a phone and on larger screens, in pixels. */
-export const CardRoom = createContext<{tall?: number, high?: number} | null>(null)
+/** The card around this, with the heights its member picked. */
+export const CardRoom = createContext<StoredCard | null>(null)
