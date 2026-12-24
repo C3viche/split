@@ -126,7 +126,7 @@ export function GroupSection({members, unit, slots, toggle, retry}: {
             })}</div>
             <p id={hint} className="compare-hint">{full
                 ? 'Three chosen, the most the charts can carry. Turn one off to add another.'
-                : 'Draws them beside you on mileage, climbing, threshold, VO2max and intensity below.'}</p>
+                : 'Draws them beside you on threshold, VO2max, intensity and climbing.'}</p>
         </div>}
         <MethodLink id="change" about="group change"/>
     </section>

@@ -303,13 +303,14 @@ function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
         </header>
         {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)}/>}
         {tab ? <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)}
-            unit={unit} saved={setChosen}/> : progress ? <main className="wrap">
-            <button type="button" className="progress-back" onClick={() => open(null)}>
-                <ArrowLeft size={15} aria-hidden="true"/>Overview
-            </button>
-            {demo && <span className="demo-badge">Demo data</span>}
+            unit={unit} saved={setChosen}/> : progress ? <main>
             <Progress viewer={viewer.id} group={group?.id} athletes={trendAthletes} unit={unit} demo={demo}
-                loader={loaders?.progress}/>
+                loader={loaders?.progress} back={<>
+                    <button type="button" className="progress-back" onClick={() => open(null)}>
+                        <ArrowLeft size={15} aria-hidden="true"/>Overview
+                    </button>
+                    {demo && <span className="demo-badge">Demo data</span>}
+                </>}/>
         </main> : <main className="wrap">
             <div className="between page-title">
                 <div className="flex items-center gap-3">
