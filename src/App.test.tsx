@@ -118,8 +118,9 @@ it('says a hidden goal is not shared rather than that there is no race', async (
     expect(race).not.toContain('No upcoming race')
 })
 
-it('keeps the workout log above the weekly table', async () => {
+it('keeps the cards in one order, each with a title', async () => {
     const {html} = await withEli([])
-    expect(html.indexOf('>Recent activities</h2>')).toBeGreaterThan(html.indexOf('aria-label="Training comparison"'))
-    expect(html.indexOf('>Recent activities</h2>')).toBeLessThan(html.indexOf('>This week</h2>'))
+    const titles = [...html.matchAll(/<h2[^>]*>([^<]+)/g)].map(match => match[1].trim())
+    expect(titles).toEqual(['Training', 'Goals', 'Group goals', 'Mileage history', 'Fitness, fatigue and form', 'Recent activities', 'This week'])
+    expect(html).toContain('>Last 28 days<')
 })

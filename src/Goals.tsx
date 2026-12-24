@@ -200,9 +200,13 @@ export function Goals({viewer, unit, today, title, raceSaved}: {
         }).catch((error: unknown) => setMessage(error instanceof SettingsConflict
             ? 'Newer workouts have changed this goal. Look again before you change it.' : 'Could not save that. Try again.')).finally(reload)
     }
-    if (failed) return <section className="goals" aria-label="Goals"><p role="alert">Couldn’t load your goals.
-        <button type="button" className="text-btn" onClick={() => void reload()}>Try again</button></p></section>
-    if (!data) return null
+    if (!data) return <section className="goals" aria-label={title ?? 'Goals'} aria-busy={!failed}>
+        <div className="between"><h2>{title ?? 'Goals'}</h2></div>
+        {failed ? <p role="alert" className="goal-empty">Couldn’t load your goals.
+            <button type="button" className="text-btn" onClick={() => void reload()}>Try again</button></p>
+            : <div role="status"><span className="sr-only">Loading goals…</span>
+                <div className="goal-ghost" aria-hidden="true"><span/><span/><span/></div></div>}
+    </section>
     return <>
         <GoalList title={title} targets={data.targets} unit={unit} today={today} act={act} add={() => setAdding(true)}/>
         <p className="goal-message" role="status">{message}</p>

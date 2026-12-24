@@ -146,14 +146,14 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
 
     return <section aria-labelledby="activities-title">
         <div className="between mb-4 flex-wrap gap-3">
-            <h2 id="activities-title">Recent activities</h2>
-            <div className="flex w-full gap-2 sm:w-auto">
-                {athletes.length > 1 && <select aria-label="Filter by athlete" className="min-w-0 flex-1 sm:flex-none"
+            <div><h2 id="activities-title">Recent activities</h2><small>Last 28 days</small></div>
+            <div className="flex w-full gap-2 @[460px]:w-auto">
+                {athletes.length > 1 && <select aria-label="Filter by athlete" className="min-w-0 flex-1 @[460px]:flex-none"
                     value={athlete} onChange={e => filters(e.target.value, sport)}>
                     <option value="">All athletes</option>
                     {athletes.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
                 </select>}
-                <select aria-label="Filter by sport" className="min-w-0 flex-1 sm:flex-none"
+                <select aria-label="Filter by sport" className="min-w-0 flex-1 @[460px]:flex-none"
                     value={sport} onChange={e => filters(athlete, e.target.value)}>
                     <option value="">All sports</option>
                     {sports.map(key => <option key={key} value={key}>{sportInfo[key][0]}</option>)}
@@ -164,20 +164,20 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
             {athlete || sport ? <>No activities match your filters.
                 <button className="text-btn" onClick={() => filters('', '')}>Clear filters</button>
             </> : 'No activities in this period.'}
-        </div> : <table className="block w-full text-left text-sm tabular-nums md:table">
-            <thead className="hidden text-[var(--muted)] md:table-header-group">
+        </div> : <table className="block w-full text-left text-sm tabular-nums @[640px]:table">
+            <thead className="hidden text-[var(--muted)] @[640px]:table-header-group">
                 <tr className="[&>th]:pb-2 [&>th]:font-medium">
                     <th>Activity</th><th>Athlete</th><th>Date</th>
                     <th className="text-right">Distance</th><th className="text-right">Duration</th>
                     <th className="text-right">Avg. pace</th><th aria-label="Open activity" />
                 </tr>
             </thead>
-            <tbody ref={body} className="block md:table-row-group">
+            <tbody ref={body} className="block @[640px]:table-row-group">
                 {matches.slice(0, limit).map(item => {
                     const person = roster.get(item.athleteId)!
                     const day = formatDay(localDay(item))
-                    return <tr key={item.id} className="relative grid grid-cols-6 items-center gap-y-2 border-t border-[var(--line)] py-3 hover:bg-[var(--soft)] md:table-row">
-                        <td className="col-span-3 font-medium md:py-4">
+                    return <tr key={item.id} className="relative grid grid-cols-6 items-center gap-y-2 border-t border-[var(--line)] py-3 hover:bg-[var(--soft)] @[640px]:table-row">
+                        <td className="col-span-3 font-medium @[640px]:py-4">
                             <button aria-haspopup="dialog" aria-label={`${sportInfo[item.sport][0]} · ${person.name} · ${day}`}
                                 className="after:absolute after:inset-0" onClick={event => {
                                     opener.current = event.currentTarget
@@ -185,18 +185,18 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
                                 }}>
                                 <SportLabel sport={item.sport} />
                             </button>
-                            <span className="block pl-[26px] text-[var(--muted)] md:hidden">{day}</span>
+                            <span className="block pl-[26px] text-[var(--muted)] @[640px]:hidden">{day}</span>
                         </td>
                         <td className="col-span-3">
-                            <span className="flex items-center justify-end gap-2 md:justify-start">
+                            <span className="flex items-center justify-end gap-2 @[640px]:justify-start">
                                 <Avatar person={person} />{person.name}
                             </span>
                         </td>
-                        <td className="hidden text-[var(--muted)] md:table-cell">{day}</td>
-                        <td className="col-span-2 md:text-right">{coversGround(item) ? lengthText(item.distanceM, unit) : '—'}</td>
-                        <td className="col-span-2 text-center md:text-right">{duration(item.durationSec)}</td>
+                        <td className="hidden text-[var(--muted)] @[640px]:table-cell">{day}</td>
+                        <td className="col-span-2 @[640px]:text-right">{coversGround(item) ? lengthText(item.distanceM, unit) : '—'}</td>
+                        <td className="col-span-2 text-center @[640px]:text-right">{duration(item.durationSec)}</td>
                         <td className="col-span-2 text-right">{averagePace(item, unit) ?? '—'}</td>
-                        <td className="hidden w-9 text-[var(--muted)] md:table-cell"><ChevronRight size={16} className="ml-auto" /></td>
+                        <td className="hidden w-9 text-[var(--muted)] @[640px]:table-cell"><ChevronRight size={16} className="ml-auto" /></td>
                     </tr>
                 })}
             </tbody>

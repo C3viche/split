@@ -12,6 +12,13 @@
 
 **Start:** only after group goals is merged. Rebase on `origin/main` first.
 
+## Changed while building
+
+- **CSS places the cards, not `layout.ts` and `CardGrid.tsx`.** Everyone has the same layout in this step, so the rows are named areas in `src/overview.css`, and cards in a row share one height. Nothing is measured, nothing moves after loading, and a long goals card leaves no hole. Placing cards by size belongs to edit mode, which starts from the sizes on the page.
+- Each card keeps its own heading, because the buttons beside it need what the card knows.
+- **My training** has no group goals, so Mileage history sits under Goals, and Recent activities is wider than This week.
+- This week shows every fact at every width. In a narrow card each athlete is a block, and no column is dropped until the full view exists.
+
 ## Global Constraints
 
 - `AGENTS.md` applies. Screens follow the `build-polished-ui` skill, as a redesign of the overview that keeps Split's colors, typeface, wording and behaviour.

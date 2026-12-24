@@ -10,8 +10,11 @@ import { Activities } from './Activities'
 import { Comparison, type ChartSettings } from './Chart'
 import { Goals } from './Goals'
 import { GroupGoals } from './GroupGoals'
+import { loadProgress } from './client'
+import { OverviewTrends } from './OverviewTrends'
 import { Progress } from './Progress'
 import { SharingPrompt } from './Sharing'
+import './overview.css'
 
 function GroupPicker({ groups, current, choose }: {
     groups: Group[], current?: Group, choose: (id: string) => void
@@ -136,8 +139,8 @@ function Trend({person, values}: {person: Athlete, values: (number | null)[]}) {
 }
 
 function SummaryTable({ rows, today, unit }: { rows: Week[], today: string, unit: Unit }) {
-    return <section className="weekly">
-        <div className="between mb-4"><h2>This week</h2><span className="date">
+    return <section className="weekly" aria-labelledby="week-title">
+        <div className="tile-head"><h2 id="week-title">This week</h2><span className="date">
             {formatDay(monday(today))} – {formatDay(shift(monday(today),6))}</span></div>
         <table>
             <thead><tr><th>Athlete</th><th>Run distance</th><th>vs. last week</th><th>Training time</th>
@@ -304,18 +307,26 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                     {group.quiet === 1 ? '1 member is' : group.quiet + ' members are'} not sharing with {group.name} yet.
                     <button className="text-btn" onClick={()=>open('groups')}>See members</button>
                 </p>}
-                {!demo && <Goals viewer={viewer.id} unit={unit} today={today}/>}
-                {!demo && !personal && group && <GroupGoals key={group.id} viewer={viewer.id} group={group} unit={unit} today={today}/>}
-                <Comparison key={scope} athletes={charted} items={items} volume={data.volume} today={today}
-                    unit={unit} settings={chart} update={setChart}/>
-                {uncharted.length > 0 && <p className="subnote">Not charted: {new Intl.ListFormat('en-US').format(uncharted)} {
-                    uncharted.length === 1 ? 'does' : 'do'} not share mileage.</p>}
-                <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={logged}
-                    streamLoader={loaders?.streams} similarLoader={loaders?.similar}
-                    items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
-                <SummaryTable rows={weeks} today={today} unit={unit}/>
+                <div className="overview"><div className="tiles" data-goals={demo ? 'none' : personal || !group ? 'own' : 'group'}
+                    data-alone={athletes.length === 1 || undefined}>
+                    <div className="tile tile-training">
+                        <Comparison key={scope} athletes={charted} items={items} volume={data.volume} today={today}
+                            unit={unit} settings={chart} update={setChart} note={uncharted.length ? `Not charted: ${
+                                new Intl.ListFormat('en-US').format(uncharted)} ${uncharted.length === 1 ? 'does' : 'do'} not share mileage.` : undefined}/>
+                    </div>
+                    {!demo && <div className="tile tile-goals"><Goals viewer={viewer.id} unit={unit} today={today}/></div>}
+                    {!demo && !personal && group && <div className="tile tile-group">
+                        <GroupGoals key={group.id} viewer={viewer.id} group={group} unit={unit} today={today}/>
+                    </div>}
+                    <OverviewTrends viewer={viewer} unit={unit} load={loaders?.progress ?? loadProgress} open={() => open('progress')}/>
+                    <div className="tile tile-activities">
+                        <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={logged}
+                            streamLoader={loaders?.streams} similarLoader={loaders?.similar}
+                            items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
+                    </div>
+                    <div className="tile tile-week"><SummaryTable rows={weeks} today={today} unit={unit}/></div>
+                </div></div>
             </> : <div className="empty">No athletes in this view.</div>}
-            <footer>Last 28 days</footer>
         </main>}
     </div>
 }

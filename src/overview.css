@@ -1,0 +1,63 @@
+/* The overview: one grid of cards. Each card follows its own width, which may be a third of the page. */
+.overview { container: overview / inline-size; margin: 16px 0 48px }
+.tiles { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px }
+.tile {
+    container: tile / inline-size;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 20px 24px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+/* The card is the surface, so what it holds is flat. */
+.tile > section, .tile > .group-goals { margin: 0; padding: 0; border: 0; border-radius: 0; background: none }
+.tile #activities-title { line-height: 38px }
+.tile #activities-title + small { display: block; margin-top: -8px }
+.tile :is(.goals, .group-goals) { margin: 0; padding: 0; border: 0; background: none }
+.tile > .card { flex: 1; display: flex; flex-direction: column; overflow-wrap: normal }
+.tile-head { min-height: 38px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px }
+.tile .card-head { min-height: 38px }
+.tile .micro { font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; text-transform: none; color: var(--ink) }
+.tile .card-value { margin-top: 4px }
+.tile .card-value ~ :not(.card-sentence) { margin-top: 12px }
+.tile > .card > .method-link { right: -10px; bottom: -8px }
+.tile-more { margin-right: -10px; padding: 6px 10px; min-height: 36px }
+.tile-ghost { flex: 1; display: flex; flex-direction: column; margin-top: 12px; min-height: 300px }
+
+/* The chart takes whatever height its row leaves it. */
+.tile-training .comparison { flex: 1; display: flex; flex-direction: column }
+.tile-training .plot { flex: 1 1 230px; min-height: 230px; max-height: 680px; margin-inline: -6px -12px }
+.tile-training .plot > .recharts-responsive-container { position: absolute; inset: 0 }
+
+@container overview (min-width: 680px) {
+    .tiles { grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-areas: "training training" "mileage fitness" "activities week" }
+    .tiles[data-goals=own] { grid-template-areas: "training training" "goals goals" "mileage fitness" "activities week" }
+    .tiles[data-goals=group] { grid-template-areas: "training training" "goals group" "mileage fitness" "activities week" }
+    .tile-training { grid-area: training }
+    .tile-goals { grid-area: goals }
+    .tile-group { grid-area: group }
+    .tile-mileage { grid-area: mileage }
+    .tile-fitness { grid-area: fitness }
+    /* The list and the week differ too much in length to be stretched to one height. */
+    .tile-activities { grid-area: activities; align-self: start }
+    .tile-week { grid-area: week; align-self: start }
+}
+@container overview (min-width: 980px) {
+    .tiles { grid-template-columns: repeat(6,minmax(0,1fr)); grid-template-areas: "training training training training training training" "mileage mileage fitness fitness fitness fitness"
+        "activities activities activities week week week" }
+    .tiles[data-goals=group] { grid-template-areas: "training training training training goals goals" "training training training training group group"
+        "mileage mileage fitness fitness fitness fitness" "activities activities activities week week week" }
+    .tiles[data-goals=own] { grid-template-areas: "training training training training goals goals" "training training training training mileage mileage"
+        "fitness fitness fitness fitness fitness fitness" "activities activities activities activities week week" }
+    /* One athlete's week is short, and their list has room for a table beside it. */
+    .tiles[data-goals=none][data-alone] { grid-template-areas: "training training training training training training"
+        "mileage mileage fitness fitness fitness fitness" "activities activities activities activities week week" }
+}
+@media (max-width: 640px) {
+    .tile { padding: 16px }
+}
+@media (pointer: coarse) {
+    .tile-more { min-height: 44px }
+}
