@@ -1,6 +1,6 @@
 # A dashboard you can arrange
 
-Status: draft, waiting for approval. The owner has tried and liked a clickable prototype, and this document describes the same thing.
+Status: approved on December 24, 2026, after the owner tried a clickable prototype of it.
 
 ## Intent
 
