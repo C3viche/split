@@ -180,6 +180,8 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
     .glass { background: var(--surface); border-color: var(--line-hover); -webkit-backdrop-filter: none; backdrop-filter: none }
 }
+/* The room of the scrollbar is always kept, so that a long page and a short one start at the same place. */
+html { scrollbar-gutter: stable }
 body { background: var(--canvas); color: var(--ink) }
 .dashboard { color: var(--ink); background: var(--canvas); min-height: 100dvh; line-height: 1.45 }
 .road_run { color: var(--athlete-0) }
@@ -457,10 +459,8 @@ body:has(dialog[open]) { overflow: hidden }
 }
 
 /* Metric cards. */
-.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px }
 .card { min-width: 0; padding: 20px; overflow-wrap: anywhere; transition: border-color .15s }
 .card:hover { border-color: var(--line-hover) }
-.card.wide { grid-column: 1 / -1 }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 30px }
 .micro { font-size: .6875rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted) }
 .badge {

@@ -8,7 +8,7 @@ import { GroupSection, type Member } from './Group'
 import { nobody, subjectOf } from './methods'
 import { shift } from './metrics'
 import { Progress } from './Progress'
-import { ProgressCards, type Peer } from './progressCards'
+import { fillRows, ProgressCards, standardCards, type Peer } from './progressCards'
 import type { Range } from './trends'
 
 // Fictional athlete and synthetic workouts. A Sunday, so the last week is complete.
@@ -48,26 +48,31 @@ function full(): ProgressData {
     return {...progress, weeks}
 }
 
+/** Mileage history is off the page until members choose their own cards, and is checked here with the rest. */
+const everyCard = [...standardCards, 'mileage' as const]
+
 function render(progress: ProgressData, more: {unit?: 'km' | 'mi', own?: boolean, range?: Range, blocksOn?: boolean} = {}) {
     return renderToStaticMarkup(<ProgressCards progress={progress} unit={more.unit ?? 'km'} own={more.own ?? true}
-        name="Mia Chen" range={more.range ?? '6M'} blocksOn={more.blocksOn ?? true} toggleBlocks={() => {}}/>)
+        name="Mia Chen" range={more.range ?? '6M'} blocksOn={more.blocksOn ?? true} toggleBlocks={() => {}} shown={everyCard}/>)
 }
 
-/** One card's markup, found by its heading. */
+/** One card's markup, or its line while it waits for data, found by its heading. */
 function card(html: string, label: string) {
-    const found = html.split('<section').find(part => part.includes('>' + label + '</h3>'))
+    const found = html.split(/<section|<li class="waiting-item"/).find(part => new RegExp(`>${label}</h[23]>`).test(part))
     expect(found, label).toBeDefined()
     return found!
 }
 
-const titles = ['Goal', 'Mileage history', 'Threshold pace', 'VO2max', 'Weekly climbing', 'Intensity',
-    'Fitness, fatigue and form', 'Aerobic efficiency', 'Resting HR', 'HRV']
+const titles = ['Predicted finish', 'Threshold pace', 'Fitness, fatigue and form', 'VO2max', 'Intensity', 'Weekly climbing',
+    'Aerobic efficiency', 'Resting HR', 'HRV', 'Mileage history']
 
 describe('cards', () => {
-    it('shows every card with an empty line, and no chart, when there is nothing yet', () => {
+    it('names every card in one list, and draws none, when there is nothing yet', () => {
         const html = render(build())
         expect(html.match(/class="card-empty"/g)).toHaveLength(titles.length)
-        expect(html).not.toContain('class="trend-chart')
+        expect(html).not.toMatch(/class="(trend-chart|card)"/)
+        expect(html).toContain('>Waiting for data</h2>')
+        expect(html).not.toContain('Not shared')
         expect(html).not.toMatch(/NaN|undefined|Infinity/)
         const at = titles.map(title => html.indexOf('>' + title + '</h3>'))
         expect(at.every(index => index >= 0)).toBe(true)
@@ -76,7 +81,7 @@ describe('cards', () => {
 
     it('fills every card from workouts and health', () => {
         const html = render(full())
-        expect(html).not.toContain('class="card-empty"')
+        expect(html).not.toMatch(/class="card-empty"|Waiting for data/)
         expect(html).not.toMatch(/NaN|undefined|Infinity/)
         expect(card(html, 'Threshold pace')).toMatch(/\d:\d\d \/km/)
         expect(card(html, 'Threshold pace')).toContain('faster than 12 weeks ago')
@@ -95,16 +100,24 @@ describe('cards', () => {
         expect(card(html, 'Weekly climbing')).toMatch(/\d ft/)
     })
 
-    it('keeps race, mileage and fitness above the supporting signals', () => {
-        const html = render(full())
-        const divide = html.indexOf('>Supporting signals</h2>')
-        expect(divide).toBeGreaterThan(html.indexOf('>VO2max</h3>'))
-        expect(divide).toBeLessThan(html.indexOf('>Weekly climbing</h3>'))
+    it('leads with the race and leaves the mileage to the road', () => {
+        const html = renderToStaticMarkup(<ProgressCards progress={full()} unit="km" own name="Mia Chen" range="6M"
+            blocksOn toggleBlocks={() => {}} group={<h2>Group</h2>}/>)
+        expect([...html.matchAll(/<h2[^>]*>([^<]+)</g)].map(match => match[1])).toEqual(['Predicted finish', 'Threshold pace',
+            'Fitness, fatigue and form', 'VO2max', 'Intensity', 'Weekly climbing', 'Since 12 weeks ago', 'Group',
+            'Aerobic efficiency', 'Resting HR', 'HRV'])
+    })
+
+    it('gives the room of a missing card to those beside it', () => {
+        expect(fillRows([4, 2, 4, 2, 3, 3, 6, 6, 2, 2, 2], 6)).toEqual([4, 2, 4, 2, 3, 3, 6, 6, 2, 2, 2])
+        expect(fillRows([2, 4, 2, 3, 3, 6, 2, 2], 6)).toEqual([2, 4, 2, 4, 6, 6, 3, 3])
+        expect(fillRows([1, 1, 1, 2, 1], 2)).toEqual([1, 1, 2, 2, 2])
+        expect(fillRows([], 6)).toEqual([])
     })
 
     it('says next to an estimate that it comes from hard runs', () => {
         const html = render(full())
-        for (const title of ['Goal', 'Threshold pace', 'VO2max']) expect(card(html, title)).toContain('hard runs from the 90 days before')
+        for (const title of ['Predicted finish', 'Threshold pace', 'VO2max']) expect(card(html, title)).toContain('hard runs from the 90 days before')
         const worn = render(build({rows, health: [{day: today, vo2Max: 55}]}))
         expect(card(worn, 'VO2max')).not.toContain('hard runs')
     })
@@ -117,15 +130,15 @@ describe('cards', () => {
         }))
         const old = rows.map(row => ({...row, day: shift(row.day, -100)}))
         const stopped = render(build({rows: [...old, ...easy], goal}))
-        expect(card(stopped, 'Goal')).toMatch(/No hard run in the last 90 days\. Predicted from the week of [A-Z]/)
+        expect(card(stopped, 'Predicted finish')).toMatch(/No hard run in the last 90 days\. Predicted from the week of [A-Z]/)
         expect(card(stopped, 'Threshold pace')).toMatch(/No hard run in the last 90 days\. Last estimated in the week of/)
         expect(card(stopped, 'VO2max')).toMatch(/No hard run in the last 90 days\. Last known in the week of/)
-        for (const title of ['Goal', 'Threshold pace', 'VO2max']) expect(card(stopped, title)).not.toContain('than 12 weeks')
+        for (const title of ['Predicted finish', 'Threshold pace', 'VO2max']) expect(card(stopped, title)).not.toContain('than 12 weeks')
         expect(stopped).not.toContain('Slipping')
 
         // Never run hard since setting a max: nothing to show, and what would fill it.
         const never = render(build({rows: easy, goal, maxHr: 190}))
-        expect(card(never, 'Goal')).toContain('No hard run in the last 90 days')
+        expect(card(never, 'Predicted finish')).toContain('No hard run in the last 90 days')
         for (const title of ['Threshold pace', 'VO2max']) {
             expect(card(never, title)).toContain('class="card-empty"')
             expect(card(never, title)).toMatch(/[Nn]o hard run in the last 90 days/)
@@ -155,8 +168,7 @@ describe('cards', () => {
         expect(text).toContain('188 bpm')
         expect(text).toMatch(/wrong if you have not run hard/)
         expect(text).toContain('href="#settings/goals/max-hr"')
-        expect(html.indexOf(note)).toBeLessThan(html.indexOf('>Threshold pace</h3>'))
-        expect(html.indexOf(note)).toBeGreaterThan(html.indexOf('Change over 12 weeks'))
+        expect(html.indexOf(note)).toBeLessThan(html.indexOf('class="card"'))
         for (const quiet of [render(full(), {own: false}), render({...full(), maxHrSource: 'SET'}),
             render({...full(), maxHrSource: null}), render(build())]) expect(quiet).not.toContain(note)
     })
@@ -199,26 +211,22 @@ describe('cards', () => {
     })
 
     it('shows a predicted time against the target', () => {
-        const goalCard = card(render(full()), 'Goal')
-        expect(goalCard).toContain('Predicted')
-        expect(goalCard).toContain('3:10:00')
-        expect(goalCard).toContain('100 days')
-        expect(goalCard).toMatch(/than target|on target/)
+        const predicted = card(render(full()), 'Predicted finish')
+        expect(predicted).toContain('Target 3:10:00')
+        expect(predicted).toMatch(/\d (faster|slower) than target\.|On target\./)
     })
 
     it('shows no predicted time for a goal without a distance', () => {
         const spartan = {event: 'Spartan', date: shift(today, 30), target: '1:45:00', weeklyDistanceM: 45_000}
-        const goalCard = card(render(build({rows, health, goal: spartan})), 'Goal')
-        expect(goalCard).not.toContain('Predicted')
-        expect(goalCard).toContain('30 days')
-        expect(goalCard).toContain('1:45:00')
-        expect(goalCard).toContain('race distance')
+        const predicted = card(render(build({rows, health, goal: spartan})), 'Predicted finish')
+        expect(predicted).toContain('class="card-empty"')
+        expect(predicted).toContain('race distance')
     })
 
     it('asks for a race when the goal is only a weekly distance', () => {
-        const goalCard = card(render(build({rows, goal: {weeklyDistanceM: 50_000}})), 'Goal')
-        expect(goalCard).toContain('class="card-empty"')
-        expect(goalCard).toContain('#settings/goals')
+        const predicted = card(render(build({rows, goal: {weeklyDistanceM: 50_000}})), 'Predicted finish')
+        expect(predicted).toContain('class="card-empty"')
+        expect(predicted).toContain('#settings/goals')
     })
 
     it('says heart rate is needed for a threshold', () => {
@@ -386,7 +394,7 @@ describe('group', () => {
 describe('compared cards', () => {
     const peers: Peer[] = [{person: eli, progress: friend(), slot: 0}]
     const compared = (list: Peer[] = peers) => renderToStaticMarkup(<ProgressCards progress={full()} unit="km" own
-        name="Mia Chen" range="6M" blocksOn toggleBlocks={() => {}} peers={list}/>)
+        name="Mia Chen" range="6M" blocksOn toggleBlocks={() => {}} peers={list} shown={everyCard}/>)
 
     it('draws chosen peers beside the viewer on comparable markers only', () => {
         const html = compared()
@@ -394,7 +402,7 @@ describe('compared cards', () => {
             expect(card(html, title), title).toContain('>Eli<')
             expect(card(html, title), title).toContain('>You<')
         }
-        for (const title of ['Goal', 'Fitness, fatigue and form', 'Aerobic efficiency', 'Resting HR', 'HRV']) {
+        for (const title of ['Predicted finish', 'Fitness, fatigue and form', 'Aerobic efficiency', 'Resting HR', 'HRV']) {
             expect(card(html, title), title).not.toContain('Eli')
         }
         // The viewer's LT2 band would crowd the other lines.
@@ -439,22 +447,22 @@ function seen(...ticked: Category[]) {
 const peerView = (...ticked: Category[]) => render(seen(...ticked), {own: false})
 
 describe('what a member does not share', () => {
-    it('says so on every card, and never draws it as nothing or zero', () => {
+    it('is named for every card, and never drawn as nothing or zero', () => {
         const html = peerView()
         for (const title of titles) {
             const part = card(html, title)
             expect(part, title).toContain('Mia Chen does not share')
             expect(part, title).not.toContain('class="trend-chart')
         }
+        expect(html).toContain('>Not shared</h2>')
+        expect(html).not.toContain('Waiting for data')
         expect(html).not.toMatch(/NaN|undefined|Infinity|has no |No workouts|\byour\b/i)
     })
 
     it('shows the goal without predictions, and predictions without the goal', () => {
-        const goalOnly = card(peerView('goal'), 'Goal')
-        expect(goalOnly).toContain('Marathon')
+        const goalOnly = card(peerView('goal'), 'Predicted finish')
         expect(goalOnly).toContain('does not share race predictions')
-        expect(goalOnly).not.toContain('recent effort')
-        const predictionOnly = card(peerView('predictions'), 'Goal')
+        const predictionOnly = card(peerView('predictions'), 'Predicted finish')
         expect(predictionOnly).toMatch(/\d:\d\d:\d\d/)
         expect(predictionOnly).toContain('The race is not shared.')
         expect(predictionOnly).not.toContain('Marathon')
@@ -520,12 +528,6 @@ describe('what a member does not share', () => {
         expect(card(render({...quiet, weeks: quiet.weeks.slice(0, -1)}, {own: false}), 'Intensity')).not.toMatch(/No workouts|No heart rate/)
     })
 
-    it('puts the goal above the group', () => {
-        const html = renderToStaticMarkup(<ProgressCards progress={full()} unit="km" own name="Mia Chen" range="6M"
-            blocksOn toggleBlocks={() => {}} group={<p>group goes here</p>}/>)
-        expect(html.indexOf('>Goal</h3>')).toBeLessThan(html.indexOf('group goes here'))
-        expect(html.indexOf('group goes here')).toBeLessThan(html.indexOf('>Mileage history</h3>'))
-    })
 })
 
 it('splits each week into easy, moderate and hard from its six zones', () => {
@@ -550,14 +552,14 @@ describe('how each number is made', () => {
 
     it('is not linked where something is not shared', () => {
         expect(peerView()).not.toContain(link)
-        expect(card(peerView('goal'), 'Goal')).not.toContain(link)
-        expect(card(peerView('predictions'), 'Goal')).toContain(link)
+        expect(card(peerView('goal'), 'Predicted finish')).not.toContain(link)
+        expect(card(peerView('predictions'), 'Predicted finish')).toContain(link)
         expect(card(peerView('lt1'), 'LT1 pace')).toContain(link)
     })
 
     it('is not linked for an estimate the sport does not have', () => {
         const ride = render(build({discipline: 'ride', goal}))
-        for (const title of ['Goal', 'Threshold speed', 'VO2max']) expect(card(ride, title), title).not.toContain(link)
+        for (const title of ['Predicted finish', 'Threshold speed', 'VO2max']) expect(card(ride, title), title).not.toContain(link)
         expect(card(ride, 'Mileage history')).toContain(link)
     })
 

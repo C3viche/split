@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { profiles, type Discipline } from './analysis/sports'
 import { loadProgress } from './client'
 import type { Athlete } from './data'
@@ -6,6 +6,8 @@ import { GroupSection, type Member } from './Group'
 import { MemberGoals } from './Goals'
 import type { Unit } from './metrics'
 import { compareLimit, toggleSlot, usePeers } from './peers'
+import { PickedDay, pickedDay } from './pickedDay'
+import { RaceRoad } from './RaceRoad'
 import { useSeries, type Loader } from './series'
 import { ProgressCards, type Peer } from './progressCards'
 import type { Range } from './trends'
@@ -38,15 +40,28 @@ function useSports(load: Loader | undefined, viewer: string, athlete: string, gr
 function Loading() {
     return <div role="status">
         <span className="sr-only">Loading trends…</span>
-        <div className="card-grid progress-grid primary-grid" aria-hidden="true">
-            {[true, true, false, false].map((wide, i) => <div key={i} className={wide ? 'card wide skeleton' : 'card skeleton'}>
+        <div className="open-grid" aria-hidden="true">
+            {[4, 2, 4, 2].map((wide, i) => <div key={i} className="open-cell skeleton" style={{'--wide': wide, '--pair': 1} as CSSProperties}>
                 <span/><span/><span/>
             </div>)}
         </div>
     </div>
 }
 
-export function Progress({viewer, group, athletes, unit, demo, loader}: {
+/** The filters sit on the colored top, and on the page once it has scrolled away beneath them. */
+function useOnField() {
+    const tools = useRef<HTMLDivElement>(null), top = useRef<HTMLDivElement>(null)
+    const [onField, setOnField] = useState(true)
+    useEffect(() => {
+        const observer = new IntersectionObserver(([entry]) => setOnField(entry.isIntersecting),
+            {rootMargin: `-${tools.current!.offsetHeight}px 0px 0px`})
+        observer.observe(top.current!)
+        return () => observer.disconnect()
+    }, [])
+    return {tools, top, onField}
+}
+
+export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
     viewer: string
     group?: string
     /** The viewer first, then group members who share whole workouts. */
@@ -55,6 +70,8 @@ export function Progress({viewer, group, athletes, unit, demo, loader}: {
     demo: boolean
     /** Where the series come from. Demo mode has no server, so it needs one passed in. */
     loader?: Loader
+    /** The way back, which sits on the colored top. */
+    back?: ReactNode
 }) {
     const [chosen, setChosen] = useState(viewer)
     const [sport, setSport] = useState<Discipline>('run')
@@ -86,45 +103,56 @@ export function Progress({viewer, group, athletes, unit, demo, loader}: {
     const slots = held(selection)
     const peers: Peer[] = slots.flatMap((id, slot) => id ? [{...loaded.get(id)!, slot}] : [])
 
-    return <div className="progress-page">
-        <div className="progress-title">
-            <h1>{own ? 'My progress' : firstName + '’s progress'}</h1>
-            <p className="date">
-                {profiles[sport].label}{progress && ` · through ${formatDay(progress.today, {month: 'short', day: 'numeric', year: 'numeric'})}`}
-            </p>
-        </div>
-        <div className="progress-tools">
-            {athletes.length > 1 && <div className="keys" role="group" aria-label="Athlete">
-                {athletes.map(person => <button key={person.id} type="button" aria-pressed={person.id === athleteId}
-                    style={{color: person.id === athleteId ? color(person) : undefined}} onClick={() => setChosen(person.id)}>
-                    <Avatar person={person}/><span>{person.id === viewer ? 'Me' : person.name.split(' ')[0]}</span>
-                </button>)}
-            </div>}
-            <div className="progress-scope">
-                {sports.length > 0 && <Segments label="Sport" options={sports.map(d => [d, profiles[d].label] as const)}
-                    selected={sport} select={setSport}/>}
-                <Segments label="Date range" options={ranges} selected={range} select={setRange}/>
+    const {tools, top, onField} = useOnField()
+    const [picked] = useState(() => pickedDay())
+    const title = own ? 'My progress' : firstName + '’s progress'
+    const blocks = {on: blocksOn, toggle: toggleBlocks}
+    const shade = (athlete?.colorIndex ?? 0) % 6
+
+    return <PickedDay value={picked}>
+        <div className="progress-page" style={{'--field': `var(--field-${shade})`, '--mine': `var(--athlete-${shade})`} as CSSProperties}>
+            <div className="field"><div className="wrap field-row">
+                {back}
+                <p className="date">{profiles[sport].label}{progress
+                    && ` · through ${formatDay(progress.today, {month: 'short', day: 'numeric', year: 'numeric'})}`}</p>
+            </div></div>
+            <div ref={tools} className={onField ? 'progress-tools field' : 'progress-tools'}><div className="wrap">
+                {athletes.length > 1 && <div className="keys" role="group" aria-label="Athlete">
+                    {athletes.map(person => <button key={person.id} type="button" aria-pressed={person.id === athleteId}
+                        style={{'--tone': color(person)} as CSSProperties} onClick={() => { picked.pick(null, ''); setChosen(person.id) }}>
+                        <Avatar person={person}/><span>{person.id === viewer ? 'Me' : person.name.split(' ')[0]}</span>
+                    </button>)}
+                </div>}
+                <div className="progress-scope">
+                    {sports.length > 0 && <Segments label="Sport" options={sports.map(d => [d, profiles[d].label] as const)}
+                        selected={sport} select={setSport}/>}
+                    <Segments label="Date range" options={ranges} selected={range} select={setRange}/>
+                </div>
+            </div></div>
+            <div ref={top}><RaceRoad title={title} progress={progress} failed={failed || !load} unit={unit} own={own} range={range}
+                blocks={blocks} roadless={!own && !!athlete?.hidden?.includes('mileage')}/></div>
+            <div className="wrap progress-body">
+                {!load ? <p className="progress-message">Trends need your own workouts, so the demo does not include them.</p>
+                    : failed ? <div className="progress-message" role="alert">
+                        <p>Couldn’t load {own ? 'your' : firstName + '’s'} trends. Check your connection, then try again.</p>
+                        <button type="button" className="text-btn" onClick={retry}>Try again</button>
+                    </div>
+                        : !progress ? <Loading/>
+                            : <>
+                                {progress.earliest === null && <p className="progress-message">
+                                    {own ? 'No workouts yet. Connect a watch or upload a file from the overview, and your trends start here.'
+                                        : progress.hidden.length ? `No trends from ${firstName} to show yet.`
+                                            : `${firstName} has no workouts yet.`}
+                                </p>}
+                                {!own && !demo && <MemberGoals viewer={viewer} athlete={athleteId} name={firstName ?? 'This athlete'}
+                                    group={group} unit={unit} today={progress.today}/>}
+                                <ProgressCards key={athleteId + sport} progress={progress} unit={unit} own={own}
+                                    name={athlete?.name ?? 'This athlete'} range={range} blocksOn={blocksOn} toggleBlocks={toggleBlocks}
+                                    peers={peers} group={own && <GroupSection members={members} unit={unit} slots={slots}
+                                        retry={retryPeers}
+                                        toggle={id => setSelection(last => ({scope, slots: toggleSlot(held(last), id)}))}/>}/>
+                            </>}
             </div>
         </div>
-        {!load ? <p className="progress-message">Trends need your own workouts, so the demo does not include them.</p>
-            : failed ? <div className="progress-message" role="alert">
-                <p>Couldn’t load {own ? 'your' : firstName + '’s'} trends. Check your connection, then try again.</p>
-                <button type="button" className="text-btn" onClick={retry}>Try again</button>
-            </div>
-                : !progress ? <Loading/>
-                    : <>
-                        {progress.earliest === null && <p className="progress-message">
-                            {own ? 'No workouts yet. Connect a watch or upload a file from the overview, and your trends start here.'
-                                : progress.hidden.length ? `No trends from ${firstName} to show yet.`
-                                    : `${firstName} has no workouts yet.`}
-                        </p>}
-                        {!own && !demo && <MemberGoals viewer={viewer} athlete={athleteId} name={firstName ?? 'This athlete'}
-                            group={group} unit={unit} today={progress.today}/>}
-                        <ProgressCards key={athleteId + sport} progress={progress} unit={unit} own={own}
-                            name={athlete?.name ?? 'This athlete'} range={range} blocksOn={blocksOn} toggleBlocks={toggleBlocks}
-                            peers={peers} group={own && <GroupSection members={members} unit={unit} slots={slots}
-                                retry={retryPeers}
-                                toggle={id => setSelection(last => ({scope, slots: toggleSlot(held(last), id)}))}/>}/>
-                    </>}
-    </div>
+    </PickedDay>
 }
