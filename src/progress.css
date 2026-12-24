@@ -54,18 +54,19 @@
 .lead-under { min-height: 1.5em; margin-top: 10px; font-size: 1.125rem; line-height: 1.5; text-wrap: pretty }
 .field-lead a { font-weight: 600; font-size: .875rem; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--on-field-fill) }
 .field-lead a:hover { text-decoration-color: currentColor }
-.lead-under a { display: inline-block; margin-left: 10px; white-space: nowrap }
+.lead-under a { display: inline-block; white-space: nowrap }
+.lead-under span + a { margin-left: 10px }
 .facts { display: flex; gap: 36px }
 .facts dt { font-size: .875rem; color: var(--muted) }
 .facts dd { font-size: 1.625rem; font-weight: 650; line-height: 1.3; letter-spacing: -.025em }
 
 /* The road: a bar for every week behind, the weeks ahead, and a flag at the end. */
-.road-head { display: flex; align-items: center; gap: 6px 24px; min-height: 34px; margin-top: 22px }
+.road-head { display: flex; align-items: center; gap: 6px 24px; min-height: 44px; margin-top: 14px }
 .road-week { flex: 1; min-width: 0; font-size: .9375rem; font-weight: 570; text-wrap: pretty }
 .road-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: .8125rem }
 .road-key span { display: flex; align-items: center; gap: 7px }
 .road-key span i { width: 16px; border-top: 2px dotted currentColor }
-.road { position: relative; container: road / inline-size; height: 214px; margin-top: 4px }
+.road { position: relative; container: road / inline-size; height: 212px; margin-top: 2px }
 .road-plot { position: absolute; inset: 50px 0 24px; border-bottom: 1px solid var(--line) }
 .road-plot + .road-plot { border-color: transparent }
 .road-bar { position: absolute; bottom: 0; width: min(var(--bar), 36px); min-height: 2px; translate: -50% 0; border-radius: 3px 3px 0 0; background: var(--on-field-fill) }
@@ -80,7 +81,7 @@
 .road-goal > span { position: absolute; left: 4px; bottom: 4px; white-space: nowrap; font-size: .8125rem; color: var(--muted) }
 .road-flag { position: absolute; right: 0; top: -28px; bottom: 0; width: 2.5px; border-radius: 2px; background: var(--on-field) }
 .road-flag svg { position: absolute; right: 0; top: 0; width: 28px; fill: var(--on-field) }
-.road-break { position: absolute; bottom: -8px; width: 14px; translate: -50% 0; fill: var(--field); stroke: var(--on-field-soft); stroke-width: 1.5 }
+.road-break { position: absolute; bottom: -5px; width: 9px; translate: -50% 0; fill: var(--field); stroke: var(--on-field-soft); stroke-width: 2 }
 .road-break path + path { fill: none }
 .road-month { position: absolute; bottom: 0; font-size: .8125rem; line-height: 20px; white-space: nowrap; color: var(--muted) }
 .road-month[data-only=narrow] { display: none }
@@ -92,9 +93,11 @@
 }
 .road .probe { inset: 0; border-radius: 6px }
 
-.ghost i { display: block; width: 7ch; height: .72em; margin-block: .14em; border-radius: 6px; background: var(--on-field-dip) }
-.ghost .lead-under i { width: 16ch }
-.ghost .road-week i { width: 28ch }
+/* Text still on its way: a line of its own height, with a bar for the words. */
+.ghost :is(p, dd) { position: relative }
+.ghost :is(p, dd)::after { content: ''; position: absolute; left: 0; top: .18em; width: 5ch; height: .72em; border-radius: 6px; background: var(--on-field-dip) }
+.ghost .lead-under::after { width: 16ch }
+.ghost .road-week::after { width: 28ch }
 
 /* The cards sit straight on the page: six columns, two, or one. */
 .progress-body { container: cards / inline-size; padding-block: 36px 72px }
@@ -309,7 +312,7 @@
     .field-row { padding-top: 10px }
     .field-lead { padding-block: 10px 14px }
     .lead-under { margin-top: 6px }
-    .facts { gap: 28px }
+    .facts { flex-basis: 100%; gap: 28px }
     .facts dd { font-size: 1.375rem }
     /* Two lines for the week, so that the road stays in place under a finger. */
     .road-head { flex-direction: column; align-items: stretch; margin-top: 14px }

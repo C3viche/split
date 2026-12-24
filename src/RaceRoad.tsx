@@ -11,9 +11,9 @@ import { blockSpans, dateTicks, type Range, type Span } from './trends'
 const goalsLink = '#settings/goals'
 const percent = (share: number) => 100 * share + '%'
 
-/** Where months start. A phone has room for about half as many. */
+/** Where months start. A phone has room for about half as many, and so has a range whose months need their year. */
 function monthsOf(weeks: string[], count: number, flagged: boolean) {
-    const [many, few] = [12, 6].map(most => dateTicks(weeks, most))
+    const [many, few] = (weeks.length > 54 ? [8, 3] : [12, 6]).map(most => dateTicks(weeks, most))
     // The last label has to end before the flag's date, or before the edge.
     const fits = (week: string, end: number) => weeks.indexOf(week) / count < end
     const wide = many.ticks.filter(week => fits(week, flagged ? .93 : .97)), narrow = few.ticks.filter(week => fits(week, flagged ? .78 : .9))
@@ -99,11 +99,11 @@ function Weeks({road, progress, unit, own, range, blocks}: {
 function Ghost({roadless}: {roadless: boolean}) {
     return <>
         <div className="lead ghost" aria-hidden="true">
-            <div><p className="lead-big"><i/></p><p className="lead-under"><i/></p></div>
-            <dl className="facts"><div><dt>&nbsp;</dt><dd><i/></dd></div></dl>
+            <div><p className="lead-big">&nbsp;</p><p className="lead-under">&nbsp;</p></div>
+            <dl className="facts"><div><dt>&nbsp;</dt><dd>&nbsp;</dd></div></dl>
         </div>
         {!roadless && <div className="ghost" aria-hidden="true">
-            <div className="road-head"><p className="road-week"><i/></p><div className="road-key"/></div>
+            <div className="road-head"><p className="road-week">&nbsp;</p><div className="road-key"/></div>
             <div className="road"><div className="road-plot"/></div>
         </div>}
     </>
@@ -135,8 +135,8 @@ export function RaceRoad({title, progress, failed, roadless, unit, own, range, b
         <div className="lead">
             <div>
                 <h1 className="lead-big" data-name={name}>{big !== title && <span className="sr-only">{title}: </span>}{big}</h1>
-                <p className="lead-under">{under}{own && <>{' '}
-                    <a href={goalsLink}>{raceAhead(progress) ? 'Edit goal' : 'Add a race'}</a></>}</p>
+                <p className="lead-under">{under && <span>{under} </span>}
+                    {own && <a href={goalsLink}>{raceAhead(progress) ? 'Edit goal' : 'Add a race'}</a>}</p>
             </div>
             {known.length > 0 && <dl className="facts">{known.map(({label, value}) =>
                 <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}

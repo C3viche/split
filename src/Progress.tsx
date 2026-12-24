@@ -48,17 +48,20 @@ function Loading() {
     </div>
 }
 
-/** The filters sit on the colored top, and on the page once it has scrolled away beneath them. */
-function useOnField() {
-    const tools = useRef<HTMLDivElement>(null), top = useRef<HTMLDivElement>(null)
+/** The filters sit on the colored top, and on the page once that has scrolled away beneath them. Charts are not drawn again for it. */
+function Filtered({filters, top}: {filters: ReactNode, top: ReactNode}) {
+    const tools = useRef<HTMLDivElement>(null), field = useRef<HTMLDivElement>(null)
     const [onField, setOnField] = useState(true)
     useEffect(() => {
-        const observer = new IntersectionObserver(([entry]) => setOnField(entry.isIntersecting),
+        const observer = new IntersectionObserver(entries => setOnField(entries.at(-1)!.isIntersecting),
             {rootMargin: `-${tools.current!.offsetHeight}px 0px 0px`})
-        observer.observe(top.current!)
+        observer.observe(field.current!)
         return () => observer.disconnect()
     }, [])
-    return {tools, top, onField}
+    return <>
+        <div ref={tools} className={onField ? 'progress-tools field' : 'progress-tools'}><div className="wrap">{filters}</div></div>
+        <div ref={field}>{top}</div>
+    </>
 }
 
 export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
@@ -103,7 +106,6 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
     const slots = held(selection)
     const peers: Peer[] = slots.flatMap((id, slot) => id ? [{...loaded.get(id)!, slot}] : [])
 
-    const {tools, top, onField} = useOnField()
     const [picked] = useState(() => pickedDay())
     const title = own ? 'My progress' : firstName + '’s progress'
     const blocks = {on: blocksOn, toggle: toggleBlocks}
@@ -113,10 +115,11 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
         <div className="progress-page" style={{'--field': `var(--field-${shade})`, '--mine': `var(--athlete-${shade})`} as CSSProperties}>
             <div className="field"><div className="wrap field-row">
                 {back}
-                <p className="date">{profiles[sport].label}{progress
-                    && ` · through ${formatDay(progress.today, {month: 'short', day: 'numeric', year: 'numeric'})}`}</p>
+                {progress && <p className="date">
+                    {profiles[sport].label} · through {formatDay(progress.today, {month: 'short', day: 'numeric', year: 'numeric'})}
+                </p>}
             </div></div>
-            <div ref={tools} className={onField ? 'progress-tools field' : 'progress-tools'}><div className="wrap">
+            <Filtered filters={<>
                 {athletes.length > 1 && <div className="keys" role="group" aria-label="Athlete">
                     {athletes.map(person => <button key={person.id} type="button" aria-pressed={person.id === athleteId}
                         style={{'--tone': color(person)} as CSSProperties} onClick={() => { picked.pick(null, ''); setChosen(person.id) }}>
@@ -128,9 +131,8 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
                         selected={sport} select={setSport}/>}
                     <Segments label="Date range" options={ranges} selected={range} select={setRange}/>
                 </div>
-            </div></div>
-            <div ref={top}><RaceRoad title={title} progress={progress} failed={failed || !load} unit={unit} own={own} range={range}
-                blocks={blocks} roadless={!own && !!athlete?.hidden?.includes('mileage')}/></div>
+            </>} top={<RaceRoad title={title} progress={progress} failed={failed || !load} unit={unit} own={own} range={range}
+                blocks={blocks} roadless={!own && !!athlete?.hidden?.includes('mileage')}/>}/>
             <div className="wrap progress-body">
                 {!load ? <p className="progress-message">Trends need your own workouts, so the demo does not include them.</p>
                     : failed ? <div className="progress-message" role="alert">

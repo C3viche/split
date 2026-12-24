@@ -22,6 +22,7 @@ export interface Heading {
     name?: boolean
 }
 
+/** The large words at the top. `title` is what is left when nothing is known or shared. */
 export function headingOf(progress: Progress, unit: Unit, title: string): Heading {
     const {today, weeks, days, building} = progress
     const race = raceAhead(progress)
@@ -52,6 +53,7 @@ export function headingOf(progress: Progress, unit: Unit, title: string): Headin
 
 export interface Fact { label: string, value: string }
 
+/** What stands beside the heading, each only when known. */
 export function facts(progress: Progress, unit: Unit): Fact[] {
     const {weeks, today} = progress
     const race = raceAhead(progress)
@@ -85,6 +87,7 @@ const aheadShare = .4
 /** The fewest weeks behind, so that someone's first week is not a wall. */
 const fewest = 5
 
+/** The weeks to draw, or null when there is nothing to draw or it is not shared. */
 export function roadOf(progress: Progress, range: Range): Road | null {
     const {weeks, today, goal, hidden} = progress
     if (!weeks.length || hidden.includes('mileage')) return null
