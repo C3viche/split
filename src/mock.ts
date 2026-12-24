@@ -20,7 +20,8 @@ const athletes: z.infer<typeof AthleteSchema>[] = [
 
 function goals(today: string): Goal[] {
     return [
-        { athleteId: 'mia', event: 'Marathon', date: shift(today, 42), target: '3:10:00', weeklyDistanceM: 80_000 },
+        { athleteId: 'mia', event: 'Marathon', date: shift(today, 42), target: '3:10:00', weeklyDistanceM: 80_000,
+            others: [{ event: 'Harbor 10K', date: shift(today, 14), target: '39:30' }, { event: 'Trail 50K', date: shift(today, 160) }] },
         { athleteId: 'eli', event: 'Marathon', date: shift(today, 70), target: '3:40:00', weeklyDistanceM: 55_000 },
         { athleteId: 'zoe', event: 'Spartan', date: shift(today, 56), target: '1:45:00', weeklyDistanceM: 45_000 },
         { athleteId: 'dev', event: '1500 m', date: shift(today, 35), target: '4:12', weeklyDistanceM: 50_000 },

@@ -2,6 +2,7 @@ import type { FormEvent } from 'react'
 import type { Account } from './account'
 import type { Block } from './analysis/progress'
 import { deviceZone, shift, todayIn } from './metrics'
+import { mainRace } from './races'
 import type { Run } from './Settings'
 import { formatDay } from './ui'
 
@@ -9,13 +10,13 @@ import { formatDay } from './ui'
 const limit = 50
 const offerWeeks = 16
 
-/** The build-up to the goal race, offered until race day passes, unless a block already covers some of it. */
+/** The build-up to the main race, offered until race day passes, unless a block already covers some of it. */
 export function offeredBlock(goal:Account['goal'],blocks:Block[],today:string):Omit<Block,'id'>|undefined {
-    const end = goal?.date
+    const race = mainRace(goal.races,today), end = race?.date
     if (!end || end < today) return undefined
     const start = shift(end,1-offerWeeks*7)
     if (blocks.some(block => block.start <= end && block.end >= start)) return undefined
-    return {name:(goal.event ?? 'Race build-up').slice(0,40).trim(),start,end}
+    return {name:race.event.slice(0,40).trim(),start,end}
 }
 
 const date = (day:string) => formatDay(day,{month:'short',day:'numeric',year:'numeric'})

@@ -80,6 +80,20 @@ function weekly(person: Athlete, sessions: NormalizedActivity[], today: string, 
 
 type Week = ReturnType<typeof weekly>
 
+const daysTo = (date: string, today: string) => {
+    const days = (Date.parse(date) - Date.parse(today)) / 86400000
+    return days === 0 ? 'today' : days + (days === 1 ? ' day' : ' days')
+}
+/** The races around the main one, soonest first. Two are enough here, and Settings has them all. */
+function OtherRaces({goal, today}: {goal?: Goal, today: string}) {
+    const others = goal?.others ?? []
+    return others.length > 0 && <>
+        {others.slice(0, 2).map((race, i) => <small key={i}>{i === 0 && race.date && goal?.date && race.date < goal.date ? 'Next' : 'Also'}: {
+            race.event}{race.date && <> · <span className="countdown">{daysTo(race.date, today)}</span></>}</small>)}
+        {others.length > 2 && <small>{others.length - 2} more</small>}
+    </>
+}
+
 function Race({ row, today, unit }: {row: Week, today: string, unit: Unit}) {
     const { person, goal, now } = row
     const progress = goal?.weeklyDistanceM && now.distanceM != null ? Math.round(100 * now.distanceM / goal.weeklyDistanceM) : null
@@ -88,8 +102,9 @@ function Race({ row, today, unit }: {row: Week, today: string, unit: Unit}) {
     return <div className="race">
         <div className="race-title"><Avatar person={person} />
             <div><b>{person.name}</b>
-                <small>{goal?.event ? <>{goal.event} · <span className="countdown">{countdown}</span></>
+                <small className={goal?.event ? 'main-race' : undefined}>{goal?.event ? <>{goal.event}{countdown && <> · <span className="countdown">{countdown}</span></>}</>
                     : hides(person,'goal') ? 'Goal not shared' : 'No upcoming race'}</small>
+                <OtherRaces goal={goal} today={today}/>
             </div>
         </div>
         {goal && (goal.weeklyDistanceM || goal.target) && <div className="target">

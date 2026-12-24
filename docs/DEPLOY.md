@@ -95,6 +95,8 @@ For local development run `npm run map:local` after `npm run db:local`, with `pm
 
 A goal can be saved with only a race, or only a weekly distance, from this release on. It needs no migration. An older Worker cannot read a goal that has no weekly distance, and the training overview then fails to load for everyone in that member's groups. Before rolling the dashboard back, count such goals and ask their owners to add a weekly distance:
 
+A member can keep several races from this release on. It needs no migration: the main race stays where the only race was in `users.goal`, and the others sit beside it. An older Worker shows the main race and ignores the others, so it can be rolled back to, but a goal saved while it runs drops the other races.
+
 ```sql
 SELECT count(*) FROM users WHERE goal IS NOT NULL AND json_extract(goal,'$.weeklyDistanceM') IS NULL;
 ```

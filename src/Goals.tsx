@@ -184,7 +184,11 @@ export function useFresh<T>(load: () => Promise<T>) {
 const useTargets = (viewer: string, athlete?: string, group?: string) =>
     useFresh(useCallback(() => loadTargets(viewer, athlete, group), [viewer, athlete, group]))
 
-export function Goals({viewer, unit, today, title}: {viewer: string, unit: Unit, today: string, title?: string}) {
+export function Goals({viewer, unit, today, title, raceSaved}: {
+    viewer: string, unit: Unit, today: string, title?: string
+    /** Races are shown elsewhere, so by default everything on the page is told to read again. */
+    raceSaved?: () => void
+}) {
     const {data, failed, reload} = useTargets(viewer)
     const [adding, setAdding] = useState(false)
     const [message, setMessage] = useState('')
@@ -203,7 +207,8 @@ export function Goals({viewer, unit, today, title}: {viewer: string, unit: Unit,
         <GoalList title={title} targets={data.targets} unit={unit} today={today} act={act} add={() => setAdding(true)}/>
         <p className="goal-message" role="status">{message}</p>
         {adding && <GoalForm viewer={viewer} unit={unit} today={today} close={() => setAdding(false)}
-            added={() => { setAdding(false); void reload() }}/>}
+            added={() => { setAdding(false); void reload() }}
+            raceSaved={() => { setAdding(false); (raceSaved ?? (() => window.dispatchEvent(new Event('split-refresh'))))() }}/>}
     </>
 }
 

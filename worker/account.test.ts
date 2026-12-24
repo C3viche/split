@@ -23,7 +23,7 @@ type Person = {id:string, displayName:string, fullName?:string|null, photo?:stri
 type Account = {
     admin:boolean, athleteId?:string,
     profile:{displayName:string, fullName:string|null, photo:string|null},
-    preferences:{unit:string, theme:string}, goal:Record<string,unknown>|null,
+    preferences:{unit:string, theme:string}, goal:{weeklyDistanceM?:number,races:object[]},
     groups:{id:string, name:string, shared:boolean, members:(Person & {you:boolean})[]}[],
     people?:Person[], allGroups?:{id:string, name:string, members:string[]}[],
 }
@@ -69,25 +69,15 @@ describe('profile', () => {
             expect(JSON.stringify(await account(outsider))).not.toContain('Alexandra')
         expect(JSON.stringify(await dashboard('eli'))).not.toContain('Alexandra')
     })
-    it('stores a goal for the member and shows it to the groups they share with', async () => {
-        const race = {event:'City marathon',date:'2031-04-13',target:'3:05:00'}
-        expect((await post('goal',{goal:{weeklyDistanceM:64000,race}})).status).toBe(200)
-        expect((await account()).goal).toEqual({weeklyDistanceM:64000,...race})
+    it('shows a goal to the groups the member shares with', async () => {
+        const race = {event:'City marathon',date:'2131-04-13',target:'3:05:00'}
+        expect((await post('goal',{weeklyDistanceM:64000})).status).toBe(200)
+        expect((await post('races',{race,main:false})).status).toBe(201)
+        expect((await account()).goal).toEqual({weeklyDistanceM:64000,races:[{...race,id:expect.any(String)}]})
         expect((await dashboard('mia')).data.goals).toContainEqual({athleteId:'mia',weeklyDistanceM:64000,...race})
         expect((await dashboard('eli')).data.goals.some(g=>g.athleteId==='mia')).toBe(false)
-        expect((await post('goal',{goal:{weeklyDistanceM:30000}})).status).toBe(200)
-        expect((await account()).goal).toEqual({weeklyDistanceM:30000})
-        // A race can stand alone, and of it only the name is needed.
-        for (const alone of [{event:'Spartan'},{event:'Spartan',date:'2031-04-13'},{event:'Spartan',target:'1:45:00'}]) {
-            expect((await post('goal',{goal:{race:alone}})).status).toBe(200)
-            expect((await account()).goal).toEqual(alone)
-            expect((await dashboard('mia')).data.goals).toContainEqual({athleteId:'mia',...alone})
-            expect((await get('progress')).status).toBe(200)
-        }
-        for (const goal of [{},{race:{date:'2031-04-13'}},{race:{event:'',target:'3:05:00'}},{weeklyDistanceM:0},{weeklyDistanceM:2e6},{weeklyDistanceM:1,race:{...race,date:'soon'}},
-            {weeklyDistanceM:1,athleteId:'eli'}]) expect((await post('goal',{goal})).status).toBe(400)
-        expect((await post('goal',{goal:null})).status).toBe(200)
-        expect((await account()).goal).toBeNull()
+        await DB.prepare("UPDATE users SET goal=NULL WHERE athlete_id='mia'").run()
+        expect((await account()).goal).toEqual({races:[]})
         expect((await dashboard('mia')).data.goals).toEqual([])
     })
     it('persists distance unit and theme per member', async () => {

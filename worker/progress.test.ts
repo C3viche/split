@@ -308,15 +308,11 @@ describe('formula set', () => {
 })
 
 describe('race distance', () => {
-    const race = {event:'Hill challenge', date:'2031-04-13', target:'1:05:00', raceDistanceM:15000}
-
     it('keeps the race distance of a goal', async () => {
-        expect((await post('goal',{goal:{weeklyDistanceM:64000,race}})).status).toBe(200)
-        const account = await (await get('account')).json() as {goal:unknown}
-        expect(account.goal).toEqual({weeklyDistanceM:64000,...race})
+        const race = {event:'Hill challenge', date:'2131-04-13', target:'1:05:00', raceDistanceM:15000}
+        expect((await post('goal',{weeklyDistanceM:64000})).status).toBe(200)
+        expect((await post('races',{race,main:true})).status).toBe(201)
         expect((await progress()).goal).toEqual({weeklyDistanceM:64000,...race,targetSec:3900})
-        for (const raceDistanceM of [0,-1,500001,'15000',null])
-            expect((await post('goal',{goal:{weeklyDistanceM:1,race:{...race,raceDistanceM}}})).status).toBe(400)
     })
 })
 

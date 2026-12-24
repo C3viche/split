@@ -11,7 +11,7 @@ const headings = ['Training', 'Performance', 'Heart and recovery'] as const
 const listed: Record<Category, {under: typeof headings[number], label: string, detail: string}> = {
     workouts: {under: 'Training', label: 'Workouts', detail: 'Each session: distance, time, pace, climbing, splits and traces.'},
     mileage: {under: 'Training', label: 'Mileage', detail: 'Weekly and daily totals of distance, time and climbing, and the easy, moderate and hard split. Single workouts still show their own while Workouts is ticked.'},
-    goal: {under: 'Training', label: 'Goal and blocks', detail: 'Your race, target, weekly goal, other goals and training blocks. A group goal you join always shows that group how far you are on it.'},
+    goal: {under: 'Training', label: 'Goal and blocks', detail: 'Your races and targets, weekly goal, other goals and training blocks. A group goal you join always shows that group how far you are on it.'},
     lt1: {under: 'Performance', label: 'LT1', detail: 'First threshold: pace and heart rate.'},
     lt2: {under: 'Performance', label: 'LT2', detail: 'Threshold: pace and heart rate.'},
     vo2max: {under: 'Performance', label: 'VO2max', detail: 'Split’s estimate and your watch’s own reading.'},

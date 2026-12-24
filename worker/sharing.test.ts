@@ -40,7 +40,8 @@ const workout = (upstream:string, days:number, seconds:number, speed:number, hr:
     laps:[{distanceM:1000, durationSec:250, avgHr:hr, avgCadence:176, offsetSec:1}],
     route:Array.from({length:40}, (_,i) => ({lat:0, lng:i/1000, t:i*7})), streams:recording(seconds,speed,hr)})
 
-const goal = {event:'Secret Marathon', date:ago(-90), target:'3:11:00', raceDistanceM:42195, weeklyDistanceM:77000}
+const goal = {event:'Secret Marathon', date:ago(-90), target:'3:11:00', raceDistanceM:42195, weeklyDistanceM:77000,
+    others:[{id:'secret-id',event:'Secret 10K',date:ago(-20),target:'41:00',raceDistanceM:10000},{id:'gone',event:'Past Secret',date:ago(20)}]}
 
 const groupGoal = {kind:'milestone',measure:'distance',amount:40_000_000,start:ago(40)}
 
@@ -111,6 +112,9 @@ async function crawl() {
 
 const under = (prefixes:string[], fields:string[]) => prefixes.flatMap(prefix => fields.map(field => prefix+'.'+field))
 const activities = ['dashboard.activities[]','list[]','detail']
+/** Races still to come go with the main one. Past ones and ids stay with their owner. */
+const goalFields = [...under(['dashboard.goals[]'], ['athleteId','event','date','target','raceDistanceM','weeklyDistanceM']),
+    ...under(['dashboard.goals[].others[]'], ['event','date','target','raceDistanceM'])]
 
 /** What a full sharing member who has chosen `ticked` shows. */
 function expected(ticked:ReadonlySet<Category>, {routes=false, confirmed=true, health=false} = {}) {
@@ -133,7 +137,7 @@ function expected(ticked:ReadonlySet<Category>, {routes=false, confirmed=true, h
     } else if (has('mileage')) {
         out.push(...under(['dashboard.volume[]'], ['athleteId','date','distanceM','durationSec','elevationM','partialElevation']))
     }
-    if (has('goal')) out.push(...under(['dashboard.goals[]'], ['athleteId','event','date','target','raceDistanceM','weeklyDistanceM']))
+    if (has('goal')) out.push(...goalFields)
     if (trend('goal')) out.push(...under(['progress.goal'], ['event','date','target','raceDistanceM','weeklyDistanceM','targetSec']),
         ...under(['progress.blocks[]'], ['id','name','start','end']))
     if (trend('goal')) out.push('targets[].id', ...under(['targets[].target'],
@@ -224,7 +228,7 @@ describe('sharing categories', () => {
         for (const ticked of [[], categories, null] as const) {
             await choose(ticked, {visibility:'summary_only', routes:true, health:true})
             expect((await crawl()).seen.filter(path => !path.startsWith('dashboard.athletes'))).toEqual([
-                ...under(['dashboard.goals[]'], ['athleteId','date','event','raceDistanceM','target','weeklyDistanceM']),
+                ...goalFields,
                 ...under(['dashboard.summaries[]'], ['athleteId','count','distanceM','durationSec','elevationM',
                     'paceSecPerKm','partialElevation']),
             ].sort())

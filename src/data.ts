@@ -44,14 +44,19 @@ export const GroupSchema = z.object({
 })
 export type Group = z.infer<typeof GroupSchema>
 
-export const GoalSchema = z.object({
-    athleteId: id,
-    // A weekly distance or a race can stand alone. Of a race only the name is certain.
-    event: z.string().min(1).optional(),
+/** Of a race only the name is certain. */
+export const RaceSchema = z.object({
+    event: z.string().min(1),
     date: z.iso.date().optional(),
     target: z.string().min(1).optional(),
     raceDistanceM: positive.max(500_000).optional(),
+})
+/** What an athlete is after. The main race and a weekly distance can each stand alone. */
+export const GoalSchema = RaceSchema.partial().extend({
+    athleteId: id,
     weeklyDistanceM: positive.optional(),
+    /** The other races still to come, soonest first. */
+    others: z.array(RaceSchema).optional(),
 })
 export type Goal = z.infer<typeof GoalSchema>
 
@@ -158,11 +163,11 @@ export const GroupNameSchema = text(48).min(1)
 export const EmailSchema = z.string().trim().toLowerCase().pipe(
     z.email().max(254).refine(email => !email.endsWith('@example.org')),
 )
-export const GoalInputSchema = z.strictObject({
-    weeklyDistanceM: positive.max(1_000_000).optional(),
-    race: z.strictObject({event: text(60).min(1), date: z.iso.date().optional(), target: text(30).min(1).optional(),
-        raceDistanceM: positive.max(500_000).optional()}).optional(),
-}).refine(goal => goal.weeklyDistanceM !== undefined || goal.race !== undefined)
+export const WeeklyInputSchema = z.strictObject({weeklyDistanceM: positive.max(1_000_000).nullable()})
+export const RaceInputSchema = z.strictObject({event: text(60).min(1), date: z.iso.date().optional(),
+    target: text(30).min(1).optional(), raceDistanceM: positive.max(500_000).optional()})
+/** Races one member can keep, past ones included. */
+export const raceLimit = 20
 /** Together, what members run adds up. For everyone, each of them does it. */
 export const TargetModeSchema = z.enum(['together', 'everyone'])
 export type TargetMode = z.infer<typeof TargetModeSchema>
