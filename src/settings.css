@@ -31,7 +31,7 @@
 }
 .settings-form input[type=checkbox] { accent-color: var(--mark); margin-right: 8px }
 .settings-form label.row { font-weight: 500 }
-.settings-form button:not(.segments button), .settings-form .button {
+.settings-form button:not(.segments button, .goals button), .settings-form .button {
     display: inline-block; margin: 12px 8px 0 0; padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; cursor: pointer;
 }
 .settings-form button:disabled { opacity: .6 }
