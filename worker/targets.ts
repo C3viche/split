@@ -30,16 +30,16 @@ async function stored(db:D1Database, where:string, ...values:unknown[]):Promise<
 
 /** Runs from a day on, oldest first. Those still waiting for review do not count. */
 async function runsOf(db:D1Database, owner:string, from:string, to:string):Promise<Counted[]> {
-    const {results} = await db.prepare(`SELECT a.id,a.day,a.duration durationSec,
+    const {results} = await db.prepare(`SELECT a.id,a.day,a.start startedAt,a.duration durationSec,
         json_extract(a.summary,'$.distanceM') distanceM,json_extract(a.summary,'$.elevationGainM') climbM,
         json_extract(a.summary,'$.treadmill') treadmill,json_extract(n.data,'$.bestTimes') bestTimes,
         a.object_key IS NOT NULL AND coalesce(n.version,0)<? waiting
         FROM activities a LEFT JOIN analysis n ON n.activity=a.id WHERE a.owner=? AND a.pending=0 AND a.day BETWEEN ? AND ?
         AND a.sport IN (SELECT value FROM json_each(?)) ORDER BY a.day,a.start,a.id`)
         .bind(analysisVersion,owner,from,to,JSON.stringify(runSports))
-        .all<{id:string,day:string,durationSec:number,distanceM:number|null,climbM:number|null,treadmill:number|null,
+        .all<{id:string,day:string,startedAt:number,durationSec:number,distanceM:number|null,climbM:number|null,treadmill:number|null,
             bestTimes:string|null,waiting:number}>()
-    return results.map(({id,day,durationSec,distanceM,climbM,treadmill,bestTimes,waiting}) => ({id,day,durationSec,
+    return results.map(({id,day,startedAt,durationSec,distanceM,climbM,treadmill,bestTimes,waiting}) => ({id,day,startedAt,durationSec,
         distanceM:distanceM ?? undefined, climbM:climbM ?? undefined, treadmill:!!treadmill, waiting:!!waiting,
         ...(bestTimes ? {bestTimes:JSON.parse(bestTimes) as Run['bestTimes']} : {})}))
 }

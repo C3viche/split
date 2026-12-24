@@ -6,6 +6,8 @@ import { distance, duration, monday, shift, type Unit } from '../metrics'
 export interface Run {
     id: string
     day: string
+    /** In milliseconds. */
+    startedAt: number
     durationSec: number
     distanceM?: number
     climbM?: number
@@ -33,55 +35,86 @@ export interface Standing {
 /** Adding many distances can fall short by a rounding error. */
 const meets = (value: number, amount: number) => value >= amount * (1 - 1e-9)
 
-const measured = (run: Run, measure: Measure) =>
-    ({distance: run.distanceM ?? 0, time: run.durationSec, climb: run.climbM ?? 0, runs: 1})[measure]
+/** What a run gives a goal, or nothing when it does not count for it. */
+export function measured(run: Run, target: Target): number | undefined {
+    // Treadmill speed is a wrist estimate.
+    if (target.kind === 'speed') return run.treadmill ? undefined : run.bestTimes?.[target.distanceM]
+    return {distance: run.distanceM, time: run.durationSec, climb: run.climbM, runs: 1}[target.measure]
+}
+
+/** The runs from the goal's first day to its last. */
+export function within(target: Target, runs: Run[]): Run[] {
+    const end = target.kind === 'habit' ? undefined : target.end
+    return runs.filter(({day}) => day >= target.start && (!end || day <= end))
+}
+
+type Habit = Extract<Target, {kind: 'habit'}>
 
 /** The habit starts with the first full week on or after its first day. */
 export const firstWeek = (start: string) => monday(start) === start ? start : shift(monday(start), 7)
 
-function habit(target: Extract<Target, {kind: 'habit'}>, runs: Run[], today: string): Standing {
+/** What each week adds up to, and the run that met its amount. */
+export function weekly(target: Habit, runs: Run[]) {
     const totals = new Map<string, number>()
     const metBy = new Map<string, Run>()
     for (const run of runs) {
-        const week = monday(run.day), sum = (totals.get(week) ?? 0) + measured(run, target.measure)
+        const week = monday(run.day), sum = (totals.get(week) ?? 0) + (measured(run, target) ?? 0)
         totals.set(week, sum)
         if (meets(sum, target.amount) && !metBy.has(week)) metBy.set(week, run)
     }
-    const first = firstWeek(target.start), last = monday(today)
-    let streak = 0, bestStreak = 0, win: Win | null = null
-    for (let week = first; week <= last; week = shift(week, 7)) {
-        const run = metBy.get(week)
-        if (run) {
-            bestStreak = Math.max(bestStreak, ++streak)
-            if (streak === target.weeks) win ??= {day: run.day, value: null, run: run.id}
+    return {totals, metBy}
+}
+
+/** A finished week has one more day, for a watch that syncs late. */
+export const graceOver = (week: string, today: string) => today >= shift(week, 8)
+
+/** How a week went: what met it, `missed` when that is settled, or `open` while nothing has met it. */
+export type Outcome = Win | 'missed' | 'open'
+
+/** Counts the weeks in a row up to today. */
+export function inARow(target: Habit, today: string, outcome: (week: string) => Outcome) {
+    let current = 0, bestStreak = 0, win: Win | null = null
+    for (let week = firstWeek(target.start); week <= today; week = shift(week, 7)) {
+        const found = outcome(week)
+        if (typeof found === 'object') {
+            bestStreak = Math.max(bestStreak, ++current)
+            if (current === target.weeks) win ??= found
         }
-        // A finished week has one more day, for a watch that syncs late. Nothing after an open week counts yet.
-        else if (today >= shift(week, 8)) streak = 0
+        else if (found === 'missed' || graceOver(week, today)) current = 0
+        // Nothing after an open week counts yet.
         else break
     }
-    return {current: streak, week: first <= last ? totals.get(last) ?? 0 : null, bestStreak, win}
+    return {current, bestStreak, win}
+}
+
+function habit(target: Habit, runs: Run[], today: string): Standing {
+    const {totals, metBy} = weekly(target, runs)
+    return {
+        ...inARow(target, today, week => {
+            const run = metBy.get(week)
+            return run ? {day: run.day, value: null, run: run.id} : 'open'
+        }),
+        week: firstWeek(target.start) <= today ? totals.get(monday(today)) ?? 0 : null,
+    }
 }
 
 /** Works out from the runs alone where a goal stands. `today` is the day it is for the viewer. */
 export function standing(target: Target, all: Run[], today: string): Standing {
-    const end = target.kind === 'habit' ? undefined : target.end
-    const runs = all.filter(({day}) => day >= target.start && (!end || day <= end))
+    const runs = within(target, all)
     if (target.kind === 'habit') return habit(target, runs, today)
     let current: number | null = target.kind === 'speed' ? null : 0
     let win: Win | null = null
     for (const run of runs) {
+        const value = measured(run, target)
         if (target.kind === 'speed') {
-            // Treadmill speed is a wrist estimate.
-            const seconds = run.treadmill ? undefined : run.bestTimes?.[target.distanceM]
-            if (seconds === undefined) continue
-            current = Math.min(current ?? Infinity, seconds)
-            if (seconds <= target.seconds) win ??= {day: run.day, value: seconds, run: run.id}
+            if (value === undefined) continue
+            current = Math.min(current ?? Infinity, value)
+            if (value <= target.seconds) win ??= {day: run.day, value, run: run.id}
             continue
         }
-        const value = measured(run, target.measure)
         const total = target.kind === 'milestone'
-        current = total ? current! + value : Math.max(current!, value)
-        if (meets(current, target.amount)) win ??= {day: run.day, value: total ? null : value, run: run.id}
+        current = total ? current! + (value ?? 0) : Math.max(current!, value ?? 0)
+        if (meets(current, target.amount)) win ??= {day: run.day, value: total ? null : value ?? 0, run: run.id}
     }
     return {current, win}
 }

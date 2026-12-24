@@ -163,6 +163,15 @@ export const GoalInputSchema = z.strictObject({
     race: z.strictObject({event: text(60).min(1), date: z.iso.date().optional(), target: text(30).min(1).optional(),
         raceDistanceM: positive.max(500_000).optional()}).optional(),
 }).refine(goal => goal.weeklyDistanceM !== undefined || goal.race !== undefined)
+/** Together, what members run adds up. For everyone, each of them does it. */
+export const TargetModeSchema = z.enum(['together', 'everyone'])
+export type TargetMode = z.infer<typeof TargetModeSchema>
+export const GroupTargetSchema = z.strictObject({mode: TargetModeSchema, target: TargetSchema})
+    // A time and one big run cannot be added up.
+    .refine(({mode, target}) => mode === 'everyone' || target.kind === 'habit' || target.kind === 'milestone')
+    // Others read this name.
+    .refine(({target}) => target.name === undefined || text(40).safeParse(target.name).success)
+export type GroupTarget = z.infer<typeof GroupTargetSchema>
 /** Heart rates a person can reach. Recordings above the top are already treated as sensor errors. */
 export const maxHrRange = {min: 100, max: 220} as const
 /** Null goes back to the estimate. */
