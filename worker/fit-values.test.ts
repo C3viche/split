@@ -13,7 +13,15 @@ const write = (encoder: Encoder, message: object) => encoder.writeMesg(message a
 function recording(records: object[], session: object = {}) {
     const encoder = new Encoder()
     for (const record of records) write(encoder, { mesgNum: 20, ...record })
-    write(encoder, { mesgNum: 18, timestamp: start + 60, startTime: start, sport: 'running', totalTimerTime: 60, totalDistance: 200, ...session })
+    write(encoder, {
+        mesgNum: 18,
+        timestamp: start + 60,
+        startTime: start,
+        sport: 'running',
+        totalTimerTime: 60,
+        totalDistance: 200,
+        ...session,
+    })
     return decodeFit(encoder.close(), 'w', 'UTC')
 }
 
@@ -27,21 +35,32 @@ describe('FIT time', () => {
     })
 
     it('gives each sample its seconds since the start, and drops a sample outside the workout', () => {
-        const [item] = firsts(recording([
-            { timestamp: start - 5, heartRate: 100 }, { timestamp: start, heartRate: 110 },
-            { timestamp: start + 30, heartRate: 120 }, { timestamp: start + 61, heartRate: 130 },
-        ]), 1)
-        expect(item.streams?.map(sample => [sample.elapsedSec, sample.hr])).toEqual([[0, 110], [30, 120]])
+        const [item] = firsts(
+            recording([
+                { timestamp: start - 5, heartRate: 100 },
+                { timestamp: start, heartRate: 110 },
+                { timestamp: start + 30, heartRate: 120 },
+                { timestamp: start + 61, heartRate: 130 },
+            ]),
+            1,
+        )
+        expect(item.streams?.map(sample => [sample.elapsedSec, sample.hr])).toEqual([
+            [0, 110],
+            [30, 120],
+        ])
     })
 })
 
 describe('FIT values that are marked as missing', () => {
     it('leaves out a heart rate, power and cadence of the largest value, and reads zero heart rate as none', () => {
-        const [item] = firsts(recording([
-            { timestamp: start, heartRate: 0xFF, power: 0xFFFF, cadence: 0xFF },
-            { timestamp: start + 1, heartRate: 0, power: 250, cadence: 80 },
-            { timestamp: start + 2, heartRate: 150, power: 0xFFFF },
-        ]), 1)
+        const [item] = firsts(
+            recording([
+                { timestamp: start, heartRate: 0xff, power: 0xffff, cadence: 0xff },
+                { timestamp: start + 1, heartRate: 0, power: 250, cadence: 80 },
+                { timestamp: start + 2, heartRate: 150, power: 0xffff },
+            ]),
+            1,
+        )
         const [first, second, third] = [must(item.streams?.[0]), must(item.streams?.[1]), must(item.streams?.[2])]
         expect(first.hr).toBeUndefined()
         expect(first.powerW).toBeUndefined()
@@ -54,21 +73,28 @@ describe('FIT values that are marked as missing', () => {
     })
 
     it('leaves out a position of the largest value, and keeps the route to the points that have both', () => {
-        const north = Math.round(40 * 2 ** 31 / 180), east = Math.round(-105 * 2 ** 31 / 180)
-        const [item] = firsts(recording([
-            { timestamp: start, positionLat: 0x7FFFFFFF, positionLong: 0x7FFFFFFF },
-            { timestamp: start + 1, positionLat: north, positionLong: 0x7FFFFFFF },
-            { timestamp: start + 2, positionLat: north, positionLong: east },
-        ]), 1)
+        const north = Math.round((40 * 2 ** 31) / 180),
+            east = Math.round((-105 * 2 ** 31) / 180)
+        const [item] = firsts(
+            recording([
+                { timestamp: start, positionLat: 0x7fffffff, positionLong: 0x7fffffff },
+                { timestamp: start + 1, positionLat: north, positionLong: 0x7fffffff },
+                { timestamp: start + 2, positionLat: north, positionLong: east },
+            ]),
+            1,
+        )
         expect(item.route).toHaveLength(1)
         expect(item.route?.[0]).toMatchObject({ lat: 40, lng: -105, t: 2 })
     })
 
     // The encoder takes the scaled value: a distance of 0xFFFFFFFF hundredths of a meter is the mark.
-    const marks = { totalDistance: 0xFFFFFFFF / 100, totalAscent: 0xFFFF, avgSpeed: 0xFFFF / 1000 }
+    const marks = { totalDistance: 0xffffffff / 100, totalAscent: 0xffff, avgSpeed: 0xffff / 1000 }
 
     it('leaves out a session distance, ascent and pace that were never recorded', () => {
-        const [item] = firsts(recording([{ timestamp: start, heartRate: 150 }], { sport: 'training', subSport: 'strengthTraining', ...marks }), 1)
+        const [item] = firsts(
+            recording([{ timestamp: start, heartRate: 150 }], { sport: 'training', subSport: 'strengthTraining', ...marks }),
+            1,
+        )
         expect(item.sport).toBe('strength')
         expect(item.distanceM).toBeUndefined()
         expect(item.elevationGainM).toBeUndefined()

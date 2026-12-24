@@ -23,7 +23,15 @@ describe('heart-rate reserve', () => {
 
     test('puts a reading below rest in the first zone and ignores one that is not a number', () => {
         // The first zone starts at rest, so 30 bpm is still counted. NaN belongs to no zone.
-        expect(zoneSeconds([[30, 10, 0], [Number.NaN, 99, 0]], heart)).toEqual([10, 0, 0, 0, 0, 0])
+        expect(
+            zoneSeconds(
+                [
+                    [30, 10, 0],
+                    [Number.NaN, 99, 0],
+                ],
+                heart,
+            ),
+        ).toEqual([10, 0, 0, 0, 0, 0])
         expect(zoneSeconds([], heart)).toEqual([0, 0, 0, 0, 0, 0])
     })
 
@@ -36,7 +44,12 @@ describe('heart-rate reserve', () => {
     })
 
     test('training load is unknown for a workout with neither bins nor an average heart rate', () => {
-        const none: Row = { day: '2026-12-20', sport: 'road_run', durationSec: 3600, analysis: { version: 2, best: {}, bestHr: {}, bestPower: {}, hr: [], missing: ['hr'] } }
+        const none: Row = {
+            day: '2026-12-20',
+            sport: 'road_run',
+            durationSec: 3600,
+            analysis: { version: 2, best: {}, bestHr: {}, bestPower: {}, hr: [], missing: ['hr'] },
+        }
         expect(trimp(none, 190, 50)).toBeUndefined()
     })
 })
@@ -103,7 +116,13 @@ describe('a route with too little in it', () => {
     })
 
     test('has no place at a time before it starts or after it ends', () => {
-        const track = layRoute([[{ lat: 40, lng: -105, t: 0 }, { lat: 40.001, lng: -105, t: 10 }, { lat: 40.002, lng: -105, t: 20 }]])
+        const track = layRoute([
+            [
+                { lat: 40, lng: -105, t: 0 },
+                { lat: 40.001, lng: -105, t: 10 },
+                { lat: 40.002, lng: -105, t: 20 },
+            ],
+        ])
         expect(track?.timed).toBe(true)
         expect(pointAt(track!, -5)).toBeUndefined()
         expect(pointAt(track!, 21)).toBeUndefined()

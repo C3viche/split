@@ -1,13 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import type { StreamSample } from '../data'
-import { fit, layRoute, mercator, nearestOn, panBy, pointAt, ramp, smoothed, strokes, toLocal, unitsAcross, zoomBy,
-    type Track } from './routeView'
+import {
+    fit,
+    layRoute,
+    mercator,
+    nearestOn,
+    panBy,
+    pointAt,
+    ramp,
+    smoothed,
+    strokes,
+    toLocal,
+    unitsAcross,
+    zoomBy,
+    type Track,
+} from './routeView'
 import { must } from '../testing'
 
 /** A line heading east from `lng`, a point every `step` degrees and second. */
 const east = (lat: number, lng: number, count: number, step = 0.0001, from = 0, seconds = 1) =>
     Array.from({ length: count }, (_, i) => ({ lat, lng: lng + i * step, t: from + i * seconds }))
-const bare = (part: { lat: number, lng: number }[]) => part.map(({ lat, lng }) => ({ lat, lng }))
+const bare = (part: { lat: number; lng: number }[]) => part.map(({ lat, lng }) => ({ lat, lng }))
 const box = (track: Track): [number, number] => {
     const points = track.parts.flat()
     const span = (key: 'x' | 'y') => Math.max(...points.map(p => p[key])) - Math.min(...points.map(p => p[key]))
@@ -26,16 +39,32 @@ describe('projection', () => {
 
     it('keeps the shape of a square at any latitude', () => {
         for (const lat of [0, 45, 65]) {
-            const side = 0.004, wide = side / Math.cos((lat + side / 2) * Math.PI / 180)
-            const track = layRoute([[{ lat, lng: 10 }, { lat, lng: 10 + wide }, { lat: lat + side, lng: 10 + wide },
-                { lat: lat + side, lng: 10 }]])!
+            const side = 0.004,
+                wide = side / Math.cos(((lat + side / 2) * Math.PI) / 180)
+            const track = layRoute([
+                [
+                    { lat, lng: 10 },
+                    { lat, lng: 10 + wide },
+                    { lat: lat + side, lng: 10 + wide },
+                    { lat: lat + side, lng: 10 },
+                ],
+            ])!
             const [width, height] = box(track)
             expect(width / height, String(lat)).toBeCloseTo(1, 3)
         }
     })
 
     it('puts north up and the middle of the route at the origin', () => {
-        const part = must(must(layRoute([[{ lat: 10, lng: 20 }, { lat: 10.001, lng: 20.001 }]])).parts[0])
+        const part = must(
+            must(
+                layRoute([
+                    [
+                        { lat: 10, lng: 20 },
+                        { lat: 10.001, lng: 20.001 },
+                    ],
+                ]),
+            ).parts[0],
+        )
         const [a, b] = [must(part[0]), must(part[1])]
         expect(b.y).toBeLessThan(a.y)
         expect(b.x).toBeGreaterThan(a.x)
@@ -105,7 +134,8 @@ describe('finding a place', () => {
     })
 
     it('stays on the same leg of an out-and-back', () => {
-        const out = east(0, 0, 101), back = east(0, 0.01, 101, -0.0001, 101)
+        const out = east(0, 0, 101),
+            back = east(0, 0.01, 101, -0.0001, 101)
         const there = layRoute([[...out, ...back]])!
         const { x, y } = pointAt(there, 30)!
         expect(nearestOn(there, x, y, 10)).toBeCloseTo(30, 6)
@@ -119,11 +149,17 @@ describe('coloring', () => {
         Array.from({ length: count }, (_, i) => ({ elapsedSec: i, ...sample(i) }))
 
     it('smooths second-to-second noise, and leaves out standstills and dropouts', () => {
-        const even = smoothed(streams(100, i => ({ speedMps: i % 2 ? 4 : 2, hr: 150 })), 12)
+        const even = smoothed(
+            streams(100, i => ({ speedMps: i % 2 ? 4 : 2, hr: 150 })),
+            12,
+        )
         expect(even(50)!.paceSecPerKm).toBeCloseTo(1000 / 3, -1)
         expect(even(50)!.hr).toBe(150)
         expect(even(50)!.altitudeM).toBeNull()
-        const mixed = smoothed(streams(100, i => ({ speedMps: i % 3 ? 4 : i % 2 ? 0 : 50 })), 12)
+        const mixed = smoothed(
+            streams(100, i => ({ speedMps: i % 3 ? 4 : i % 2 ? 0 : 50 })),
+            12,
+        )
         expect(mixed(50)!.paceSecPerKm).toBeCloseTo(250, 6)
         expect(even(130)).toBeUndefined()
     })
@@ -147,7 +183,7 @@ describe('coloring', () => {
 
     it('draws each step as one path, never across a gap', () => {
         const track = layRoute([[...east(0, 0, 6), ...east(0, 0.002, 6, 0.0001, 60)]])!
-        const paths = strokes(track, t => t < 3 ? 0 : t < 60 ? 1 : null)
+        const paths = strokes(track, t => (t < 3 ? 0 : t < 60 ? 1 : null))
         expect([...paths.keys()]).toEqual([0, 1, null])
         expect([...paths.values()].join('').match(/M/g)).toHaveLength(3)
         expect(paths.get(0)!.match(/L/g)).toHaveLength(3)
@@ -160,7 +196,10 @@ describe('coloring', () => {
         const long = Array.from({ length: 57600 }, (_, i) => ({ lat: 40 + i * 2e-5, lng: Math.sin(i / 900) / 50, t: i }))
         const began = performance.now()
         const track = layRoute([long])!
-        const read = smoothed(streams(57600, i => ({ speedMps: 3, hr: 140 + i % 9 })), 12)
+        const read = smoothed(
+            streams(57600, i => ({ speedMps: 3, hr: 140 + (i % 9) })),
+            12,
+        )
         strokes(track, t => Math.round(read(t)!.hr! % 5))
         expect(performance.now() - began).toBeLessThan(1000)
         const search = performance.now()

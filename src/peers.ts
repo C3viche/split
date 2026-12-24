@@ -49,7 +49,9 @@ export function peerStore(load: (id: string) => Promise<Progress>, limit = 3) {
     return {
         subscribe: (listener: () => void) => {
             listeners.add(listener)
-            return () => { listeners.delete(listener) }
+            return () => {
+                listeners.delete(listener)
+            }
         },
         snapshot: () => entries,
         want: (ids: string[]) => {
@@ -69,7 +71,7 @@ export function peerStore(load: (id: string) => Promise<Progress>, limit = 3) {
             ask([...entries.keys()])
         },
         retry: () => {
-            const failed = [...entries].flatMap(([id, entry]) => entry === 'failed' ? [id] : [])
+            const failed = [...entries].flatMap(([id, entry]) => (entry === 'failed' ? [id] : []))
             publish(next => failed.forEach(id => next.set(id, 'loading')))
             ask(failed)
         },
@@ -85,12 +87,21 @@ export function peerStore(load: (id: string) => Promise<Progress>, limit = 3) {
  * Trends of the members `ids` for one sport, each loading, failed or in. They are asked again when the window gets focus or
  * a refresh is announced, and nothing is held once the page is left.
  */
-export function usePeers(load: typeof loadProgress | undefined, viewer: string, group: string | undefined,
-    sport: Discipline, ids: string[]) {
-    const store = useMemo(() => peerStore(id => load ? load(viewer, id, group, sport) : Promise.reject(Error('No source'))),
-        [load, viewer, group, sport])
+export function usePeers(
+    load: typeof loadProgress | undefined,
+    viewer: string,
+    group: string | undefined,
+    sport: Discipline,
+    ids: string[],
+) {
+    const store = useMemo(
+        () => peerStore(id => (load ? load(viewer, id, group, sport) : Promise.reject(Error('No source')))),
+        [load, viewer, group, sport],
+    )
     const wanted = JSON.stringify(ids)
-    useEffect(() => { store.want(JSON.parse(wanted) as string[]) }, [store, wanted])
+    useEffect(() => {
+        store.want(JSON.parse(wanted) as string[])
+    }, [store, wanted])
     useEffect(() => {
         window.addEventListener('focus', store.refresh)
         window.addEventListener('split-refresh', store.refresh)
@@ -100,7 +111,7 @@ export function usePeers(load: typeof loadProgress | undefined, viewer: string, 
             store.clear()
         }
     }, [store])
-    return {entries: useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot), retry: store.retry}
+    return { entries: useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot), retry: store.retry }
 }
 
 /** How many peers one chart can carry and stay readable. */
@@ -110,5 +121,5 @@ export const compareLimit = 3
 export function toggleSlot(slots: (string | null)[], id: string): (string | null)[] {
     const at = slots.indexOf(id)
     const to = at >= 0 ? at : slots.indexOf(null)
-    return slots.map((held, i) => i !== to ? held : at >= 0 ? null : id)
+    return slots.map((held, i) => (i !== to ? held : at >= 0 ? null : id))
 }

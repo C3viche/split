@@ -18,7 +18,7 @@ export const most = 600
 const gapSec = 15
 const stoppedMps = 0.5
 
-const blank = (x: number): TracePoint => ({x, paceSecPerKm: null, hr: null, altitudeM: null})
+const blank = (x: number): TracePoint => ({ x, paceSecPerKm: null, hr: null, altitudeM: null })
 const isBlank = (point: TracePoint) => point.paceSecPerKm === null && point.hr === null && point.altitudeM === null
 
 function mean(values: (number | undefined)[]): number | null {
@@ -27,9 +27,13 @@ function mean(values: (number | undefined)[]): number | null {
 }
 
 /** A sample and where it lies on the axis. `gap` marks the first one after a break in the recording. */
-export interface Position { sample: StreamSample, x: number, gap: boolean }
+export interface Position {
+    sample: StreamSample
+    x: number
+    gap: boolean
+}
 
-const within = (speed: number | undefined, most: number) => speed !== undefined && speed <= most ? speed : undefined
+const within = (speed: number | undefined, most: number) => (speed !== undefined && speed <= most ? speed : undefined)
 
 /** Every sample on the axis, in order. By distance needs speed, and is empty without it. */
 export function positions(streams: StreamSample[], by: Alignment, maxSpeedMps = Infinity): Position[] {
@@ -43,24 +47,25 @@ export function positions(streams: StreamSample[], by: Alignment, maxSpeedMps = 
         previous = sample.elapsedSec
         const gap = seconds > gapSec
         if (!gap) meters += (within(sample.speedMps, maxSpeedMps) ?? 0) * seconds
-        samples.push({sample, x: meters, gap})
+        samples.push({ sample, x: meters, gap })
     }
     const first = samples[0]
     const last = samples.at(-1)
     if (by === 'percent' && first && last) {
         const start = first.sample.elapsedSec
         const duration = last.sample.elapsedSec - start
-        for (const item of samples) item.x = duration ? (item.sample.elapsedSec - start) / duration * 100 : 0
+        for (const item of samples) item.x = duration ? ((item.sample.elapsedSec - start) / duration) * 100 : 0
     }
     return samples
 }
 
 /** The first index whose value is at least `value`, in a list sorted by it. */
 export function firstFrom<T>(items: T[], value: number, read: (item: T) => number) {
-    let low = 0, high = items.length
+    let low = 0,
+        high = items.length
     while (low < high) {
         // Halves the sum and rounds down.
-        const middle = low + high >> 1
+        const middle = (low + high) >> 1
         // low <= middle < high <= items.length, so the item exists.
         if (read(items[middle]!) < value) low = middle + 1
         else high = middle
@@ -77,7 +82,7 @@ function convert(axis: Position[], value: number, from: typeof xOf, to: typeof x
     if (!b) return undefined
     const a = axis[next - 1]
     if (!a) return to(b)
-    return to(a) + (to(b) - to(a)) * (value - from(a)) / (from(b) - from(a))
+    return to(a) + ((to(b) - to(a)) * (value - from(a))) / (from(b) - from(a))
 }
 /** The elapsed time at a place on the axis. Undefined beyond the end of the workout. */
 export const timeAt = (axis: Position[], x: number) => convert(axis, x, xOf, secondsOf)
@@ -95,15 +100,17 @@ export function align(streams: StreamSample[], by: Alignment, maxSpeedMps = Infi
     if (!first || !final) return []
 
     const end = final.x
-    const bin = (x: number) => end ? Math.min(most - 1, Math.floor(x / end * most)) : 0
+    const bin = (x: number) => (end ? Math.min(most - 1, Math.floor((x / end) * most)) : 0)
     const points: TracePoint[] = []
     let members: typeof samples = []
     const flush = () => {
         if (!members.length) return
-        const speed = mean(members.map(item => {
-            const value = within(item.sample.speedMps, maxSpeedMps)
-            return value !== undefined && value >= stoppedMps ? value : undefined
-        }))
+        const speed = mean(
+            members.map(item => {
+                const value = within(item.sample.speedMps, maxSpeedMps)
+                return value !== undefined && value >= stoppedMps ? value : undefined
+            }),
+        )
         points.push({
             x: mean(members.map(item => item.x))!,
             paceSecPerKm: speed === null ? null : 1000 / speed,
@@ -154,20 +161,21 @@ export function paceScale(paceUnit: SportProfile['paceUnit'], unit: Unit) {
         const rounded = Math.round(seconds)
         return Math.floor(rounded / 60) + ':' + String(rounded % 60).padStart(2, '0')
     }
-    if (paceUnit === 'speed') return {
-        name: 'Speed',
-        suffix: unit === 'mi' ? 'mph' : 'km/h',
-        fasterIsLower: false,
-        value: (secondsPerKm: number) => 3600 / secondsPerKm / kmPerUnit,
-        format: (value: number) => value.toFixed(1),
-        steps: [1, 2, 5, 10, 20],
-        minSpan: 10,
-    }
+    if (paceUnit === 'speed')
+        return {
+            name: 'Speed',
+            suffix: unit === 'mi' ? 'mph' : 'km/h',
+            fasterIsLower: false,
+            value: (secondsPerKm: number) => 3600 / secondsPerKm / kmPerUnit,
+            format: (value: number) => value.toFixed(1),
+            steps: [1, 2, 5, 10, 20],
+            minSpan: 10,
+        }
     return {
         name: 'Pace',
         suffix: paceUnit === 'per_100m' ? '/100 m' : '/' + unit,
         fasterIsLower: true,
-        value: (secondsPerKm: number) => paceUnit === 'per_100m' ? secondsPerKm / 10 : secondsPerKm * kmPerUnit,
+        value: (secondsPerKm: number) => (paceUnit === 'per_100m' ? secondsPerKm / 10 : secondsPerKm * kmPerUnit),
         format: clock,
         steps: paceUnit === 'per_100m' ? [5, 10, 15, 30, 60, 120] : [10, 15, 30, 60, 120, 300, 600],
         // The smallest range a chart shows, so that small wobbles do not fill a panel: twice the second step.
@@ -179,7 +187,7 @@ export function paceScale(paceUnit: SportProfile['paceUnit'], unit: Unit) {
  * The range an axis covers. `trim` leaves that share of outliers off each end,
  * and `span` is the smallest range, so small wobbles do not fill a panel.
  */
-export function domain(values: number[], {trim = 0, span}: {trim?: number, span: number}): [number, number] {
+export function domain(values: number[], { trim = 0, span }: { trim?: number; span: number }): [number, number] {
     if (!values.length) return [0, span]
     const sorted = [...values].sort((a, b) => a - b)
     const at = (share: number) => sorted[Math.round((sorted.length - 1) * share)]

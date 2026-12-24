@@ -5,21 +5,34 @@ import type { Discipline } from './analysis/sports'
 import { GroupTargetStatusSchema } from './analysis/group-targets'
 import { TargetStatusSchema } from './analysis/targets'
 import { deviceZone } from './metrics'
-import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, RoutePointSchema, SettingsSchema,
-    StreamSampleSchema } from './data'
+import {
+    NormalizedActivitySchema,
+    DashboardDataSchema,
+    PreferencesSchema,
+    RoutePointSchema,
+    SettingsSchema,
+    StreamSampleSchema,
+} from './data'
 import { LayoutSchema } from './layout'
 
 export class SettingsConflict extends Error {}
 export class RequestFailed extends Error {
-    constructor(readonly status: number) { super('Request failed') }
+    constructor(readonly status: number) {
+        super('Request failed')
+    }
 }
 
 /** A same-origin JSON call. A 409 is raised as SettingsConflict, whatever it was about, and any other failure as RequestFailed. */
-async function request(path:string, init:RequestInit = {}):Promise<unknown> {
+async function request(path: string, init: RequestInit = {}): Promise<unknown> {
     // The server works out which day it is where the viewer is. The zone is used for the answer and not stored.
-    const headers = {...init.headers as Record<string,string>,'X-Split-Zone':deviceZone()}
-    const res = await fetch('/api/'+path, {
-        ...init, headers, cache:'no-store', credentials:'same-origin', mode:'same-origin', redirect:'error',
+    const headers = { ...(init.headers as Record<string, string>), 'X-Split-Zone': deviceZone() }
+    const res = await fetch('/api/' + path, {
+        ...init,
+        headers,
+        cache: 'no-store',
+        credentials: 'same-origin',
+        mode: 'same-origin',
+        redirect: 'error',
         // WebKit sends Origin: null on same-origin POSTs under the page's no-referrer policy.
         referrerPolicy: init.method === 'POST' ? 'strict-origin' : 'no-referrer',
     })
@@ -28,91 +41,139 @@ async function request(path:string, init:RequestInit = {}):Promise<unknown> {
     return res.json()
 }
 
-export const snapshot = z.object({data:DashboardDataSchema, demo:z.boolean(), today:z.iso.date(),
-    preferences:PreferencesSchema.optional(),
+export const snapshot = z.object({
+    data: DashboardDataSchema,
+    demo: z.boolean(),
+    today: z.iso.date(),
+    preferences: PreferencesSchema.optional(),
     /** One this page cannot read counts as the standard layout. */
-    layout:LayoutSchema.nullable().catch(null), progressLayout:LayoutSchema.nullable().catch(null)})
-export const loadDashboard = async (group?:string) => snapshot.parse(await request('dashboard'+(group?'?group='+encodeURIComponent(group):'')))
+    layout: LayoutSchema.nullable().catch(null),
+    progressLayout: LayoutSchema.nullable().catch(null),
+})
+export const loadDashboard = async (group?: string) =>
+    snapshot.parse(await request('dashboard' + (group ? '?group=' + encodeURIComponent(group) : '')))
 
 const token = z.object({
-    id:z.uuid(),label:z.string(),createdAt:z.int(),lastUsedAt:z.int().nullable(),revokedAt:z.int().nullable(),
+    id: z.uuid(),
+    label: z.string(),
+    createdAt: z.int(),
+    lastUsedAt: z.int().nullable(),
+    revokedAt: z.int().nullable(),
 })
-const profile = z.object({athleteId:z.string(),revision:z.string(),confirmed:z.boolean(),settings:SettingsSchema,
-    tokens:z.array(token)})
+const profile = z.object({
+    athleteId: z.string(),
+    revision: z.string(),
+    confirmed: z.boolean(),
+    settings: SettingsSchema,
+    tokens: z.array(token),
+})
 export type Profile = z.infer<typeof profile>
 
 /** Throws when the signed-in member is not `viewer`, so a page never shows settings of someone else. */
-export async function loadSettings(viewer:string) {
+export async function loadSettings(viewer: string) {
     const result = profile.parse(await request('settings'))
     if (result.athleteId !== viewer) throw Error('Session changed')
     return result
 }
 
 /** Posts a JSON change as the viewer. Saving settings also needs the `revision` that loadSettings gave: a stale one is a SettingsConflict. */
-export async function update(viewer:string, path:string, body:unknown, revision?:string) {
-    return request(path,{
-        method:'POST', headers:{'Content-Type':'application/json','X-Split-Viewer':viewer,
-            ...(revision ? {'X-Split-Revision':revision} : {})},
-        body:JSON.stringify(body),
+export async function update(viewer: string, path: string, body: unknown, revision?: string) {
+    return request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Split-Viewer': viewer, ...(revision ? { 'X-Split-Revision': revision } : {}) },
+        body: JSON.stringify(body),
     })
 }
 
 /** Sends a FIT or GPX file. `zone` is a time zone name, used for a file that does not tell its own offset. Answers each workout in it. */
-export async function upload(viewer:string,file:File,zone:string){
-    const data=new FormData()
-    data.append('file',file)
-    data.append('zone',zone)
-    return z.object({results:z.array(z.object({status:z.string(),id:z.string().optional()}))}).parse(
-        await request('activities/upload',{method:'POST',headers:{'X-Split-Viewer':viewer},body:data}))
+export async function upload(viewer: string, file: File, zone: string) {
+    const data = new FormData()
+    data.append('file', file)
+    data.append('zone', zone)
+    return z
+        .object({ results: z.array(z.object({ status: z.string(), id: z.string().optional() })) })
+        .parse(await request('activities/upload', { method: 'POST', headers: { 'X-Split-Viewer': viewer }, body: data }))
 }
-const accounts=z.object({garmin:z.boolean(),coros:z.boolean(),connections:z.array(z.object({
-    source:z.enum(['garmin','coros']),state:z.string(),checked:z.number().nullable(),id:z.string(),health:z.number(),
-    history:z.object({reached:z.iso.date().nullable(),done:z.boolean()}).nullable(),
-}))})
-export async function loadConnections(viewer:string){
-    const init={headers:{'X-Split-Viewer':viewer}}
-    const [status,review]=await Promise.all([request('connections',init),request('review',init)])
-    return {...accounts.parse(status),review:z.array(z.object({
-        activity:NormalizedActivitySchema,matches:z.array(NormalizedActivitySchema),
-    })).parse(review)}
+const accounts = z.object({
+    garmin: z.boolean(),
+    coros: z.boolean(),
+    connections: z.array(
+        z.object({
+            source: z.enum(['garmin', 'coros']),
+            state: z.string(),
+            checked: z.number().nullable(),
+            id: z.string(),
+            health: z.number(),
+            history: z.object({ reached: z.iso.date().nullable(), done: z.boolean() }).nullable(),
+        }),
+    ),
+})
+export async function loadConnections(viewer: string) {
+    const init = { headers: { 'X-Split-Viewer': viewer } }
+    const [status, review] = await Promise.all([request('connections', init), request('review', init)])
+    return {
+        ...accounts.parse(status),
+        review: z
+            .array(
+                z.object({
+                    activity: NormalizedActivitySchema,
+                    matches: z.array(NormalizedActivitySchema),
+                }),
+            )
+            .parse(review),
+    }
 }
-export async function workout(viewer:string,id:string,group?:string){
-    return NormalizedActivitySchema.parse(await request('activities/'+encodeURIComponent(id)+
-        (group?'?group='+encodeURIComponent(group):''),{headers:{'X-Split-Viewer':viewer}}))
+export async function workout(viewer: string, id: string, group?: string) {
+    return NormalizedActivitySchema.parse(
+        await request('activities/' + encodeURIComponent(id) + (group ? '?group=' + encodeURIComponent(group) : ''), {
+            headers: { 'X-Split-Viewer': viewer },
+        }),
+    )
 }
 /** Trends for the viewer, or for a group member who shares whole workouts. */
-export async function loadProgress(viewer:string,athlete?:string,group?:string,discipline?:Discipline):Promise<Progress>{
-    const query=new URLSearchParams(Object.entries({athlete,group,discipline}).flatMap(([k,v])=>v?[[k,v]]:[])).toString()
-    return ProgressSchema.parse(await request('progress'+(query?'?'+query:''),{headers:{'X-Split-Viewer':viewer}}))
+export async function loadProgress(viewer: string, athlete?: string, group?: string, discipline?: Discipline): Promise<Progress> {
+    const query = new URLSearchParams(Object.entries({ athlete, group, discipline }).flatMap(([k, v]) => (v ? [[k, v]] : []))).toString()
+    return ProgressSchema.parse(await request('progress' + (query ? '?' + query : ''), { headers: { 'X-Split-Viewer': viewer } }))
 }
 /** Every sport of the viewer. */
-export const loadLab=async(viewer:string):Promise<Lab>=>LabSchema.parse(await request('lab',{headers:{'X-Split-Viewer':viewer}}))
-const targets=z.object({targets:z.array(TargetStatusSchema),
+export const loadLab = async (viewer: string): Promise<Lab> =>
+    LabSchema.parse(await request('lab', { headers: { 'X-Split-Viewer': viewer } }))
+const targets = z.object({
+    targets: z.array(TargetStatusSchema),
     /** Whether the viewer sees how far along they are. */
-    standing:z.boolean()})
-export type Targets=z.infer<typeof targets>
+    standing: z.boolean(),
+})
+export type Targets = z.infer<typeof targets>
 /** Goals other than the race, of the viewer or of a group member who shares whole workouts. */
-export async function loadTargets(viewer:string,athlete?:string,group?:string):Promise<Targets>{
-    const query=new URLSearchParams(Object.entries({athlete,group}).flatMap(([k,v])=>v?[[k,v]]:[])).toString()
-    return targets.parse(await request('targets'+(query?'?'+query:''),{headers:{'X-Split-Viewer':viewer}}))
+export async function loadTargets(viewer: string, athlete?: string, group?: string): Promise<Targets> {
+    const query = new URLSearchParams(Object.entries({ athlete, group }).flatMap(([k, v]) => (v ? [[k, v]] : []))).toString()
+    return targets.parse(await request('targets' + (query ? '?' + query : ''), { headers: { 'X-Split-Viewer': viewer } }))
 }
-const groupTargets=z.object({group:z.string(),targets:z.array(GroupTargetStatusSchema)})
+const groupTargets = z.object({ group: z.string(), targets: z.array(GroupTargetStatusSchema) })
 /** Goals of a group the viewer is in, with those who joined them. */
-export async function loadGroupTargets(viewer:string,group:string){
-    const result=groupTargets.parse(await request('group-targets?group='+encodeURIComponent(group),{headers:{'X-Split-Viewer':viewer}}))
-    if(result.group!==group)throw Error('Group changed')
+export async function loadGroupTargets(viewer: string, group: string) {
+    const result = groupTargets.parse(
+        await request('group-targets?group=' + encodeURIComponent(group), { headers: { 'X-Split-Viewer': viewer } }),
+    )
+    if (result.group !== group) throw Error('Group changed')
     return result.targets
 }
-const recording=z.object({streams:z.array(StreamSampleSchema),
+const recording = z.object({
+    streams: z.array(StreamSampleSchema),
     /** The route, in pieces around what is hidden. Left out when the viewer may not see it. */
-    segments:z.array(z.array(RoutePointSchema)).optional()})
-export type Recording=z.infer<typeof recording>
-export async function loadRecording(viewer:string,id:string,group?:string):Promise<Recording>{
-    return recording.parse(await request('activities/'+encodeURIComponent(id)+
-        '/streams'+(group?'?group='+encodeURIComponent(group):''),{headers:{'X-Split-Viewer':viewer}}))
+    segments: z.array(z.array(RoutePointSchema)).optional(),
+})
+export type Recording = z.infer<typeof recording>
+export async function loadRecording(viewer: string, id: string, group?: string): Promise<Recording> {
+    return recording.parse(
+        await request('activities/' + encodeURIComponent(id) + '/streams' + (group ? '?group=' + encodeURIComponent(group) : ''), {
+            headers: { 'X-Split-Viewer': viewer },
+        }),
+    )
 }
 /** Ids of the viewer's own other workouts over the same route, newest first. */
-export async function loadSimilar(viewer:string,id:string):Promise<string[]>{
-    return z.object({ids:z.array(z.string())}).parse(await request('activities/'+encodeURIComponent(id)+'/similar',
-        {headers:{'X-Split-Viewer':viewer}})).ids
+export async function loadSimilar(viewer: string, id: string): Promise<string[]> {
+    return z
+        .object({ ids: z.array(z.string()) })
+        .parse(await request('activities/' + encodeURIComponent(id) + '/similar', { headers: { 'X-Split-Viewer': viewer } })).ids
 }

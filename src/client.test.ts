@@ -7,14 +7,17 @@ it('starts COROS with an explicit origin-only referrer policy under the dashboar
     vi.stubGlobal('fetch', fetch)
     try {
         await update('eli', 'coros/start', { health: true })
-        expect(fetch).toHaveBeenCalledWith('/api/coros/start', expect.objectContaining({
-            method: 'POST',
-            mode: 'same-origin',
-            credentials: 'same-origin',
-            redirect: 'error',
-            referrerPolicy: 'strict-origin',
-            headers: expect.objectContaining({ 'X-Split-Viewer': 'eli' }),
-        }))
+        expect(fetch).toHaveBeenCalledWith(
+            '/api/coros/start',
+            expect.objectContaining({
+                method: 'POST',
+                mode: 'same-origin',
+                credentials: 'same-origin',
+                redirect: 'error',
+                referrerPolicy: 'strict-origin',
+                headers: expect.objectContaining({ 'X-Split-Viewer': 'eli' }),
+            }),
+        )
     } finally {
         vi.unstubAllGlobals()
     }
@@ -25,12 +28,20 @@ const stub = (body: unknown) => {
     vi.stubGlobal('fetch', fetch)
     return fetch
 }
-const asEli = expect.objectContaining({ headers: { 'X-Split-Viewer': 'eli',
-    'X-Split-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone } })
+const asEli = expect.objectContaining({
+    headers: { 'X-Split-Viewer': 'eli', 'X-Split-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone },
+})
 
 it('asks for progress with only the choices made', async () => {
-    const progress = buildProgress({athleteId: 'eli', today: '2030-03-04', discipline: 'run', rows: [],
-        health: [], goal: null, blocks: []})
+    const progress = buildProgress({
+        athleteId: 'eli',
+        today: '2030-03-04',
+        discipline: 'run',
+        rows: [],
+        health: [],
+        goal: null,
+        blocks: [],
+    })
     const fetch = stub(progress)
     try {
         expect(await loadProgress('eli')).toEqual(progress)
@@ -43,13 +54,22 @@ it('asks for progress with only the choices made', async () => {
 })
 
 it('loads a recording with its route, if there is one to see', async () => {
-    const streams = [{elapsedSec: 0, hr: 150}]
-    const segments = [[{lat: 1, lng: 2, t: 0}, {lat: 1, lng: 3, t: 4}], [{lat: 1, lng: 2}, {lat: 1, lng: 3}]]
+    const streams = [{ elapsedSec: 0, hr: 150 }]
+    const segments = [
+        [
+            { lat: 1, lng: 2, t: 0 },
+            { lat: 1, lng: 3, t: 4 },
+        ],
+        [
+            { lat: 1, lng: 2 },
+            { lat: 1, lng: 3 },
+        ],
+    ]
     try {
-        stub({streams})
-        expect(await loadRecording('eli', 'a/b')).toEqual({streams})
-        const fetch = stub({streams, segments})
-        expect(await loadRecording('eli', 'a/b')).toEqual({streams, segments})
+        stub({ streams })
+        expect(await loadRecording('eli', 'a/b')).toEqual({ streams })
+        const fetch = stub({ streams, segments })
+        expect(await loadRecording('eli', 'a/b')).toEqual({ streams, segments })
         expect(fetch).toHaveBeenLastCalledWith('/api/activities/a%2Fb/streams', asEli)
         await loadRecording('eli', 'id', 'club')
         expect(fetch).toHaveBeenLastCalledWith('/api/activities/id/streams?group=club', asEli)
@@ -59,7 +79,7 @@ it('loads a recording with its route, if there is one to see', async () => {
 })
 
 it('asks which other workouts took the same route', async () => {
-    const fetch = stub({ids: ['one', 'two']})
+    const fetch = stub({ ids: ['one', 'two'] })
     try {
         expect(await loadSimilar('eli', 'a/b')).toEqual(['one', 'two'])
         expect(fetch).toHaveBeenLastCalledWith('/api/activities/a%2Fb/similar', asEli)

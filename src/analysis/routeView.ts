@@ -18,7 +18,11 @@ export interface Frame {
     width: number
     height: number
 }
-export interface Place { x: number, y: number, t: number }
+export interface Place {
+    x: number
+    y: number
+    t: number
+}
 export interface Track {
     frame: Frame
     /** Lines without a break in them, in the order they were run. `t` is NaN where no time is known. */
@@ -44,7 +48,7 @@ const leastM = 100
 
 /** Web Mercator of a position, with x and y from 0 to 1 and y growing south. Latitude is held within the projection's limit. */
 export function mercator(lat: number, lng: number) {
-    const sin = Math.sin(Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI / 180)
+    const sin = Math.sin((Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI) / 180)
     return { x: lng / 360 + 0.5, y: 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI) }
 }
 
@@ -59,10 +63,12 @@ export function layRoute(segments: RoutePoint[][] | undefined): Track | undefine
     const start = points[0]
     if (!segments || !start || points.length < 2) return undefined
     const timed = points.every(point => point.t !== undefined)
-    const usual = timed ? median(segments.flatMap(part => pairs(part).flatMap(([a, b]) => a.t === undefined || b.t === undefined ? [] : [b.t - a.t]))) : 0
+    const usual = timed
+        ? median(segments.flatMap(part => pairs(part).flatMap(([a, b]) => (a.t === undefined || b.t === undefined ? [] : [b.t - a.t]))))
+        : 0
     const longest = Math.max(gapSec, 4 * usual)
 
-    const groundM = equatorM * Math.cos(start.lat * Math.PI / 180)
+    const groundM = equatorM * Math.cos((start.lat * Math.PI) / 180)
     const parts: Place[][] = []
     let previous: Place | undefined
     for (const segment of segments) {
@@ -86,19 +92,27 @@ export function layRoute(segments: RoutePoint[][] | undefined): Track | undefine
     if (!parts.length) return undefined
 
     let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity]
-    for (const part of parts) for (const { x, y } of part) {
-        left = Math.min(left, x)
-        right = Math.max(right, x)
-        top = Math.min(top, y)
-        bottom = Math.max(bottom, y)
-    }
+    for (const part of parts)
+        for (const { x, y } of part) {
+            left = Math.min(left, x)
+            right = Math.max(right, x)
+            top = Math.min(top, y)
+            bottom = Math.max(bottom, y)
+        }
     const across = Math.max(right - left, bottom - top)
     const scale = unitsAcross / Math.max(across, leastM / groundM)
-    const frame = { x: (left + right) / 2, y: (top + bottom) / 2, scale,
+    const frame = {
+        x: (left + right) / 2,
+        y: (top + bottom) / 2,
+        scale,
         // A side of no length would leave nothing to show.
-        width: Math.max(1, (right - left) * scale), height: Math.max(1, (bottom - top) * scale) }
+        width: Math.max(1, (right - left) * scale),
+        height: Math.max(1, (bottom - top) * scale),
+    }
     return {
-        frame, timed, extentM: across * groundM,
+        frame,
+        timed,
+        extentM: across * groundM,
         parts: parts.map(part => part.map(({ x, y, t }) => ({ x: (x - frame.x) * scale, y: (y - frame.y) * scale, t }))),
     }
 }
@@ -109,7 +123,10 @@ export function pointAt(track: Track, t: number): Place | undefined {
     const part = track.parts[firstFrom(track.parts, t, part => part.at(-1)?.t ?? -Infinity)]
     const first = part?.[0]
     if (!part || !first || t < first.t) return undefined
-    const next = Math.max(1, firstFrom(part, t, point => point.t))
+    const next = Math.max(
+        1,
+        firstFrom(part, t, point => point.t),
+    )
     const [a, b] = [part[next - 1], part[next]]
     if (!a || !b) return undefined
     const share = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0
@@ -125,23 +142,24 @@ export function nearestOn(track: Track, x: number, y: number, reach: number, nea
     // Two passes along one street are a few meters apart, so the nearer one is not always the one meant.
     const apart = reach / 4
     let closest = reach
-    const passes: { t: number, away: number }[] = []
-    for (const part of track.parts) for (const [a, b] of pairs(part)) {
-        const dx = b.x - a.x, dy = b.y - a.y
-        const length = dx * dx + dy * dy
-        const share = length ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) : 0
-        const away = Math.hypot(a.x + dx * share - x, a.y + dy * share - y)
-        if (away > Math.min(reach, closest + apart)) continue
-        closest = Math.min(closest, away)
-        passes.push({ t: a.t + (b.t - a.t) * share, away })
-    }
+    const passes: { t: number; away: number }[] = []
+    for (const part of track.parts)
+        for (const [a, b] of pairs(part)) {
+            const dx = b.x - a.x,
+                dy = b.y - a.y
+            const length = dx * dx + dy * dy
+            const share = length ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) : 0
+            const away = Math.hypot(a.x + dx * share - x, a.y + dy * share - y)
+            if (away > Math.min(reach, closest + apart)) continue
+            closest = Math.min(closest, away)
+            passes.push({ t: a.t + (b.t - a.t) * share, away })
+        }
     const candidates = passes.filter(pass => pass.away <= closest + apart)
     if (!candidates.length) return undefined
-    const gap = (pass: { t: number }) => near === -Infinity ? pass.t : Math.abs(pass.t - near)
-    const chosen = candidates.reduce((best, pass) => gap(pass) < gap(best) ? pass : best)
+    const gap = (pass: { t: number }) => (near === -Infinity ? pass.t : Math.abs(pass.t - near))
+    const chosen = candidates.reduce((best, pass) => (gap(pass) < gap(best) ? pass : best))
     // Then the nearest place of that pass.
-    return candidates.filter(pass => Math.abs(pass.t - chosen.t) <= 60)
-        .reduce((best, pass) => pass.away < best.away ? pass : best).t
+    return candidates.filter(pass => Math.abs(pass.t - chosen.t) <= 60).reduce((best, pass) => (pass.away < best.away ? pass : best)).t
 }
 
 /** Half the time a color is averaged over. Pace changes from second to second more than an athlete does. */
@@ -154,9 +172,18 @@ export function smoothed(streams: StreamSample[], maxSpeedMps: number): (t: numb
     const running = [latest]
     for (const { speedMps, hr, altitudeM } of streams) {
         const sum = { ...latest }
-        if (speedMps !== undefined && speedMps >= stoppedMps && speedMps <= maxSpeedMps) { sum.speed += speedMps; sum.speeds++ }
-        if (hr !== undefined) { sum.hr += hr; sum.hrs++ }
-        if (altitudeM !== undefined) { sum.altitude += altitudeM; sum.altitudes++ }
+        if (speedMps !== undefined && speedMps >= stoppedMps && speedMps <= maxSpeedMps) {
+            sum.speed += speedMps
+            sum.speeds++
+        }
+        if (hr !== undefined) {
+            sum.hr += hr
+            sum.hrs++
+        }
+        if (altitudeM !== undefined) {
+            sum.altitude += altitudeM
+            sum.altitudes++
+        }
         running.push(sum)
         latest = sum
     }
@@ -165,10 +192,11 @@ export function smoothed(streams: StreamSample[], maxSpeedMps: number): (t: numb
         const from = running[index(t - smoothSec)]
         const to = running[index(t + smoothSec + 0.001)]
         if (!from || !to || from === to) return undefined
-        const mean = (total: number, count: number) => count ? total / count : null
+        const mean = (total: number, count: number) => (count ? total / count : null)
         const speed = mean(to.speed - from.speed, to.speeds - from.speeds)
         return {
-            x: t, paceSecPerKm: speed === null ? null : 1000 / speed,
+            x: t,
+            paceSecPerKm: speed === null ? null : 1000 / speed,
             hr: mean(to.hr - from.hr, to.hrs - from.hrs),
             altitudeM: mean(to.altitude - from.altitude, to.altitudes - from.altitudes),
         }
@@ -178,7 +206,7 @@ export function smoothed(streams: StreamSample[], maxSpeedMps: number): (t: numb
 export const steps = 5
 
 /** Five even steps from the least intense to the most. For an inverted quantity the lowest number is the most. */
-export function ramp(values: number[], { span, inverted = false }: { span: number, inverted?: boolean }) {
+export function ramp(values: number[], { span, inverted = false }: { span: number; inverted?: boolean }) {
     if (!values.length) return null
     const sorted = [...values].sort((a, b) => a - b)
     const at = (share: number) => sorted[Math.round((sorted.length - 1) * share)]
@@ -205,7 +233,7 @@ export function strokes(track: Track, stepAt: (t: number) => number | null = () 
         for (const [a, b] of pairs(part)) {
             const step = stepAt((a.t + b.t) / 2)
             let path = found.get(step)
-            if (!path) found.set(step, path = [])
+            if (!path) found.set(step, (path = []))
             if (step !== current) path.push(`M${a.x.toFixed(2)} ${a.y.toFixed(2)}`)
             path.push(`L${b.x.toFixed(2)} ${b.y.toFixed(2)}`)
             current = step
@@ -215,19 +243,22 @@ export function strokes(track: Track, stepAt: (t: number) => number | null = () 
 }
 
 /** What is at the middle of the view, in local units, and how much larger than the whole route it is. */
-export interface Camera { x: number, y: number, zoom: number }
+export interface Camera {
+    x: number
+    y: number
+    zoom: number
+}
 export const fit: Camera = { x: 0, y: 0, zoom: 1 }
 
 /** The place at an offset from the middle of the view, both in the units of the whole route. */
-export const toLocal = (camera: Camera, dx: number, dy: number) =>
-    ({ x: camera.x + dx / camera.zoom, y: camera.y + dy / camera.zoom })
+export const toLocal = (camera: Camera, dx: number, dy: number) => ({ x: camera.x + dx / camera.zoom, y: camera.y + dy / camera.zoom })
 
 /** Close enough to tell the sides of a street apart. */
 const closest = (track: Track) => Math.max(4, Math.min(40, track.extentM / 250))
 
 function keepInside(camera: Camera, { frame }: Track): Camera {
     const inside = (at: number, size: number) => {
-        const most = size / 2 * (1 - 1 / camera.zoom)
+        const most = (size / 2) * (1 - 1 / camera.zoom)
         // Adding zero turns a negative zero into a plain one.
         return Math.max(-most, Math.min(most, at)) + 0
     }

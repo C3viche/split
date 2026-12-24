@@ -5,13 +5,30 @@ import type { NormalizedActivity, StreamSample } from './data'
 import { RouteMap } from './RouteMap'
 import { quantities } from './WorkoutDetail'
 
-const item: NormalizedActivity = { id: 'a', athleteId: 'mia', source: 'garmin', sport: 'road_run', durationSec: 600,
-    distanceM: 1800, startTimeUtc: '2026-12-20T12:00:00Z', tzOffsetMinutes: 0 }
+const item: NormalizedActivity = {
+    id: 'a',
+    athleteId: 'mia',
+    source: 'garmin',
+    sport: 'road_run',
+    durationSec: 600,
+    distanceM: 1800,
+    startTimeUtc: '2026-12-20T12:00:00Z',
+    tzOffsetMinutes: 0,
+}
 const points = Array.from({ length: 601 }, (_, t) => ({ lat: 40 + t * 3e-5, lng: -74 + Math.sin(t / 60) / 500, t }))
 const streams: StreamSample[] = points.map(({ t }) => ({ elapsedSec: t, speedMps: 2 + t / 300, hr: 130 + t / 20 }))
-const draw = (segments: Parameters<typeof layRoute>[0], props: { time?: number, readout?: string, streams?: StreamSample[] } = {}) =>
-    renderToStaticMarkup(<RouteMap track={layRoute(segments)!} streams={props.streams ?? streams} quantities={quantities(item, 'km')}
-        maxSpeedMps={12} time={props.time ?? null} readout={props.readout ?? null} inspect={() => {}} />)
+const draw = (segments: Parameters<typeof layRoute>[0], props: { time?: number; readout?: string; streams?: StreamSample[] } = {}) =>
+    renderToStaticMarkup(
+        <RouteMap
+            track={layRoute(segments)!}
+            streams={props.streams ?? streams}
+            quantities={quantities(item, 'km')}
+            maxSpeedMps={12}
+            time={props.time ?? null}
+            readout={props.readout ?? null}
+            inspect={() => {}}
+        />,
+    )
 const lines = (html: string) => [...html.matchAll(/class="rt-line[^>]*/g)].map(match => match[0])
 
 describe('RouteMap', () => {
@@ -38,7 +55,8 @@ describe('RouteMap', () => {
     })
 
     it('shows the place and its values as text in place of the note', () => {
-        const still = draw([points]), read = draw([points], { time: 300, readout: '0.75 km · 5:33 /km' })
+        const still = draw([points]),
+            read = draw([points], { time: 300, readout: '0.75 km · 5:33 /km' })
         expect(still).toContain('start and end are hidden')
         expect(still).not.toContain('rt-dot')
         expect(read).toContain('rt-dot')
@@ -60,7 +78,7 @@ describe('RouteMap', () => {
     })
 
     it('offers the map to someone who has turned it off in this browser', () => {
-        vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'split.map' ? 'off' : null })
+        vi.stubGlobal('localStorage', { getItem: (key: string) => (key === 'split.map' ? 'off' : null) })
         expect(draw([points])).toMatch(/aria-pressed="false" title="Show map">Map</)
         vi.unstubAllGlobals()
     })

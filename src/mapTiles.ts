@@ -17,14 +17,21 @@ export async function loadTile(id: TileId, signal: AbortSignal): Promise<MapTile
     const found = kept.get(path)
     if (found !== undefined) return found
     // Unlike an athlete's data, tiles may stay in the browser's cache.
-    const response = await fetch('/api/map/' + path, { signal, credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
-        referrerPolicy: 'no-referrer' })
+    const response = await fetch('/api/map/' + path, {
+        signal,
+        credentials: 'same-origin',
+        mode: 'same-origin',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+    })
     if (!response.ok) throw Error('Request failed')
     const says = Number(response.headers.get('X-Map-Max-Zoom') ?? NaN)
     if (Number.isInteger(says)) maxZoom = says
     // The Worker sends tiles gzipped as plain data, not as a content encoding, so the browser leaves them packed.
-    const tile = response.status === 200 && response.body ? readTile(new Uint8Array(await new Response(
-        response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())) : null
+    const tile =
+        response.status === 200 && response.body
+            ? readTile(new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()))
+            : null
     signal.throwIfAborted()
     kept.set(path, tile)
     // The oldest first. A tile that is read again is not moved up.

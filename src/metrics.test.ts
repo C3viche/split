@@ -57,11 +57,16 @@ describe('training summaries', () => {
 
     it('distinguishes a rest day, unmeasured elevation, and zero measured gain', () => {
         expect(summarize([])).toMatchObject({
-            count: 0, distanceM: 0, durationSec: 0, paceSecPerKm: null, elevationM: null,
+            count: 0,
+            distanceM: 0,
+            durationSec: 0,
+            paceSecPerKm: null,
+            elevationM: null,
         })
         expect(summarize([workout()])).toMatchObject({ elevationM: null, partialElevation: false })
         expect(summarize([workout({ elevationGainM: 0 }), workout()])).toMatchObject({
-            elevationM: 0, partialElevation: true,
+            elevationM: 0,
+            partialElevation: true,
         })
         expect(summarize([workout({ distanceM: 0 })]).paceSecPerKm).toBeNull()
     })
@@ -77,10 +82,8 @@ describe('training summaries', () => {
 
 describe('local calendar and chart totals', () => {
     it('honors the recorded offset across date boundaries', () => {
-        expect(localDay(workout({ startTimeUtc: '2026-01-01T01:00:00Z', tzOffsetMinutes: -300 })))
-            .toBe('2025-12-31')
-        expect(localDay(workout({ startTimeUtc: '2026-01-01T18:30:00Z', tzOffsetMinutes: 330 })))
-            .toBe('2026-01-02')
+        expect(localDay(workout({ startTimeUtc: '2026-01-01T01:00:00Z', tzOffsetMinutes: -300 }))).toBe('2025-12-31')
+        expect(localDay(workout({ startTimeUtc: '2026-01-01T18:30:00Z', tzOffsetMinutes: 330 }))).toBe('2026-01-02')
         expect(shift('2024-03-01', -1)).toBe('2024-02-29')
         expect(monday('2026-01-04')).toBe('2025-12-29')
     })
@@ -108,11 +111,11 @@ describe('local calendar and chart totals', () => {
 describe('today', () => {
     const evening = new Date('2026-12-24T01:30:00Z')
     it('is the date where the viewer is', () => {
-        expect(todayIn('America/New_York',evening)).toBe('2026-12-23')
-        expect(todayIn('Europe/Berlin',evening)).toBe('2026-12-24')
-        expect(todayIn('Pacific/Auckland',new Date('2026-12-31T12:00:00Z'))).toBe('2027-01-01')
+        expect(todayIn('America/New_York', evening)).toBe('2026-12-23')
+        expect(todayIn('Europe/Berlin', evening)).toBe('2026-12-24')
+        expect(todayIn('Pacific/Auckland', new Date('2026-12-31T12:00:00Z'))).toBe('2027-01-01')
     })
     it('falls back to UTC for a missing or unknown zone', () => {
-        for (const zone of [undefined,'','Mars/Olympus','x'.repeat(5000)]) expect(todayIn(zone,evening)).toBe('2026-12-24')
+        for (const zone of [undefined, '', 'Mars/Olympus', 'x'.repeat(5000)]) expect(todayIn(zone, evening)).toBe('2026-12-24')
     })
 })

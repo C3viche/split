@@ -39,30 +39,31 @@ const meets = (value: number, amount: number) => value >= amount * (1 - 1e-9)
 export function measured(run: Run, target: Target): number | undefined {
     // Treadmill speed is a wrist estimate.
     if (target.kind === 'speed') return run.treadmill ? undefined : run.bestTimes?.[target.distanceM]
-    return {distance: run.distanceM, time: run.durationSec, climb: run.climbM, runs: 1}[target.measure]
+    return { distance: run.distanceM, time: run.durationSec, climb: run.climbM, runs: 1 }[target.measure]
 }
 
 /** The runs from the goal's first day to its last. */
 export function within<T extends Run>(target: Target, runs: T[]): T[] {
     const end = target.kind === 'habit' ? undefined : target.end
-    return runs.filter(({day}) => day >= target.start && (!end || day <= end))
+    return runs.filter(({ day }) => day >= target.start && (!end || day <= end))
 }
 
-type Habit = Extract<Target, {kind: 'habit'}>
+type Habit = Extract<Target, { kind: 'habit' }>
 
 /** The habit starts with the first full week on or after its first day. */
-export const firstWeek = (start: string) => monday(start) === start ? start : shift(monday(start), 7)
+export const firstWeek = (start: string) => (monday(start) === start ? start : shift(monday(start), 7))
 
 /** What each week adds up to, and the run that met its amount. */
 export function weekly(target: Habit, runs: Run[]) {
     const totals = new Map<string, number>()
     const metBy = new Map<string, Run>()
     for (const run of runs) {
-        const week = monday(run.day), sum = (totals.get(week) ?? 0) + (measured(run, target) ?? 0)
+        const week = monday(run.day),
+            sum = (totals.get(week) ?? 0) + (measured(run, target) ?? 0)
         totals.set(week, sum)
         if (meets(sum, target.amount) && !metBy.has(week)) metBy.set(week, run)
     }
-    return {totals, metBy}
+    return { totals, metBy }
 }
 
 /** A finished week has one more day, for a watch that syncs late. */
@@ -73,28 +74,29 @@ export type Outcome = Win | 'missed' | 'open'
 
 /** Counts the weeks in a row up to today. */
 export function inARow(target: Habit, today: string, outcome: (week: string) => Outcome) {
-    let current = 0, bestStreak = 0, win: Win | null = null
+    let current = 0,
+        bestStreak = 0,
+        win: Win | null = null
     for (let week = firstWeek(target.start); week <= today; week = shift(week, 7)) {
         const found = outcome(week)
         if (typeof found === 'object') {
             bestStreak = Math.max(bestStreak, ++current)
             if (current === target.weeks) win ??= found
-        }
-        else if (found === 'missed' || graceOver(week, today)) current = 0
+        } else if (found === 'missed' || graceOver(week, today)) current = 0
         // Nothing after an open week counts yet.
         else break
     }
-    return {current, bestStreak, win}
+    return { current, bestStreak, win }
 }
 
 function habit(target: Habit, runs: Run[], today: string): Standing {
-    const {totals, metBy} = weekly(target, runs)
+    const { totals, metBy } = weekly(target, runs)
     return {
         ...inARow(target, today, week => {
             const run = metBy.get(week)
-            return run ? {day: run.day, value: null, run: run.id} : 'open'
+            return run ? { day: run.day, value: null, run: run.id } : 'open'
         }),
-        week: firstWeek(target.start) <= today ? totals.get(monday(today)) ?? 0 : null,
+        week: firstWeek(target.start) <= today ? (totals.get(monday(today)) ?? 0) : null,
     }
 }
 
@@ -109,33 +111,51 @@ export function standing(target: Target, all: Run[], today: string): Standing {
         if (target.kind === 'speed') {
             if (value === undefined) continue
             current = Math.min(current ?? Infinity, value)
-            if (value <= target.seconds) win ??= {day: run.day, value, run: run.id}
+            if (value <= target.seconds) win ??= { day: run.day, value, run: run.id }
             continue
         }
         const total = target.kind === 'milestone'
         current = total ? current! + (value ?? 0) : Math.max(current!, value ?? 0)
-        if (meets(current, target.amount)) win ??= {day: run.day, value: total ? null : value ?? 0, run: run.id}
+        if (meets(current, target.amount)) win ??= { day: run.day, value: total ? null : (value ?? 0), run: run.id }
     }
-    return {current, win}
+    return { current, win }
 }
 
-const names = new Map<number, string>([[400, '400 m'], [800, '800 m'], [1000, '1 km'], [1500, '1500 m'], [1609.344, 'Mile'],
-    [3000, '3000 m'], [3218.688, '2 miles'], [5000, '5K'], [8046.72, '5 miles'], [10000, '10K'], [15000, '15K'],
-    [16093.44, '10 miles'], [21097.5, 'Half marathon'], [42195, 'Marathon'], [50000, '50K']])
+const names = new Map<number, string>([
+    [400, '400 m'],
+    [800, '800 m'],
+    [1000, '1 km'],
+    [1500, '1500 m'],
+    [1609.344, 'Mile'],
+    [3000, '3000 m'],
+    [3218.688, '2 miles'],
+    [5000, '5K'],
+    [8046.72, '5 miles'],
+    [10000, '10K'],
+    [15000, '15K'],
+    [16093.44, '10 miles'],
+    [21097.5, 'Half marathon'],
+    [42195, 'Marathon'],
+    [50000, '50K'],
+])
 /** The name people use for a distance in meters, or the meters when it has none. */
 export const timedName = (meters: number) => names.get(meters) ?? Math.round(meters) + ' m'
 
 /** Rounded down until the goal is reached, so that a near miss never reads as if it were. */
 export function amountText(measure: Measure, value: number, unit: Unit, reached: boolean, decimals = 1): string {
     const round = (n: number) => (reached ? Math.round(n) : Math.floor(n + 1e-6))
-    const plain = (n: number) => n.toLocaleString('en-US', {maximumFractionDigits: decimals})
+    const plain = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: decimals })
     switch (measure) {
-        case 'distance': return plain(round(distance(value, unit) * 10 ** decimals) / 10 ** decimals) + ' ' + unit
-        case 'climb': return unit === 'mi' ? plain(round(value / 0.3048)) + ' ft' : plain(round(value)) + ' m'
-        case 'runs': return value + (value === 1 ? ' run' : ' runs')
+        case 'distance':
+            return plain(round(distance(value, unit) * 10 ** decimals) / 10 ** decimals) + ' ' + unit
+        case 'climb':
+            return unit === 'mi' ? plain(round(value / 0.3048)) + ' ft' : plain(round(value)) + ' m'
+        case 'runs':
+            return value + (value === 1 ? ' run' : ' runs')
         case 'time': {
-            const minutes = round(value / 60), hours = Math.floor(minutes / 60)
-            return [hours && plain(hours) + ' h', (minutes % 60 || !hours) && minutes % 60 + ' min'].filter(Boolean).join(' ')
+            const minutes = round(value / 60),
+                hours = Math.floor(minutes / 60)
+            return [hours && plain(hours) + ' h', (minutes % 60 || !hours) && (minutes % 60) + ' min'].filter(Boolean).join(' ')
         }
     }
 }
@@ -159,7 +179,7 @@ export const TargetStatusSchema = z.object({
     week: z.number().nullable(),
     /** The most weeks in a row. */
     streak: z.number().nullable(),
-    reached: z.object({day: z.iso.date(), value: z.number().nullable(), marked: z.boolean()}).nullable(),
+    reached: z.object({ day: z.iso.date(), value: z.number().nullable(), marked: z.boolean() }).nullable(),
     /** Whether older runs have yet to be read for their fastest times. */
     checking: z.boolean().nullable(),
     seen: z.boolean().nullable(),

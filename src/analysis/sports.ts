@@ -3,9 +3,12 @@ import { isRun } from '../metrics'
 
 export type Discipline = 'run' | 'ride' | 'swim' | 'other'
 
-export const disciplineOf = Object.fromEntries(SportSchema.options.map(sport => [sport,
-    isRun(sport) ? 'run' : sport === 'cycling' ? 'ride' : sport === 'swimming' ? 'swim' : 'other',
-])) as Record<Sport, Discipline>
+export const disciplineOf = Object.fromEntries(
+    SportSchema.options.map(sport => [
+        sport,
+        isRun(sport) ? 'run' : sport === 'cycling' ? 'ride' : sport === 'swimming' ? 'swim' : 'other',
+    ]),
+) as Record<Sport, Discipline>
 
 export interface SportProfile {
     label: string
@@ -24,13 +27,12 @@ export interface SportProfile {
     raceDistances: [RegExp, number][]
 }
 
-const beatsPerKm = (avgHr: number, durationSec: number, distanceM: number) =>
-    avgHr * durationSec / 60 / (distanceM / 1000)
+const beatsPerKm = (avgHr: number, durationSec: number, distanceM: number) => (avgHr * durationSec) / 60 / (distanceM / 1000)
 
 // Daniels–Gilbert: oxygen cost of running at v m/min is a + b·v + c·v².
-export const cost = {a: -4.60, b: 0.182258, c: 0.000104}
+export const cost = { a: -4.6, b: 0.182258, c: 0.000104 }
 /** The share of VO2max that can be held for t minutes: base + Σ scale·e^(−rate·t). */
-export const sustained = {base: 0.8, slow: {scale: 0.1894393, rate: 0.012778}, fast: {scale: 0.2989558, rate: 0.1932605}}
+export const sustained = { base: 0.8, slow: { scale: 0.1894393, rate: 0.012778 }, fast: { scale: 0.2989558, rate: 0.1932605 } }
 /** The top of Daniels' threshold range, 83 to 88% of VO2max. */
 export const thresholdShare = 0.88
 /** Riegel's exponent. */
@@ -42,7 +44,7 @@ export function vdot(speedMps: number, seconds: number): number {
     const v = speedMps * 60
     const minutes = seconds / 60
     const oxygen = cost.a + cost.b * v + cost.c * v * v
-    const {base, slow, fast} = sustained
+    const { base, slow, fast } = sustained
     const fraction = base + slow.scale * Math.exp(-slow.rate * minutes) + fast.scale * Math.exp(-fast.rate * minutes)
     return oxygen / fraction
 }
@@ -55,8 +57,14 @@ export function thresholdSpeed(vo2max: number): number {
 
 export const profiles: Record<Discipline, SportProfile> = {
     run: {
-        label: 'Running', paceUnit: 'per_km', effortSports: ['road_run', 'track_run'], maxSpeedMps: 12,
-        vo2max: vdot, thresholdSpeed, predictExponent: enduranceExponent, formMinSec,
+        label: 'Running',
+        paceUnit: 'per_km',
+        effortSports: ['road_run', 'track_run'],
+        maxSpeedMps: 12,
+        vo2max: vdot,
+        thresholdSpeed,
+        predictExponent: enduranceExponent,
+        formMinSec,
         cardiacCost: beatsPerKm,
         // A number before "mile" or "5K" would make it another distance.
         raceDistances: [
@@ -68,9 +76,9 @@ export const profiles: Record<Discipline, SportProfile> = {
             [/(?<!([02-9]|\d\d|half|quarter)[\s-]*)\bmile\b/i, 1609.344],
         ],
     },
-    ride: {label: 'Cycling', paceUnit: 'speed', effortSports: ['cycling'], maxSpeedMps: 30, raceDistances: []},
-    swim: {label: 'Swimming', paceUnit: 'per_100m', effortSports: ['swimming'], maxSpeedMps: 3, raceDistances: []},
-    other: {label: 'Other', paceUnit: 'speed', effortSports: ['hiking'], maxSpeedMps: 30, raceDistances: []},
+    ride: { label: 'Cycling', paceUnit: 'speed', effortSports: ['cycling'], maxSpeedMps: 30, raceDistances: [] },
+    swim: { label: 'Swimming', paceUnit: 'per_100m', effortSports: ['swimming'], maxSpeedMps: 3, raceDistances: [] },
+    other: { label: 'Other', paceUnit: 'speed', effortSports: ['hiking'], maxSpeedMps: 30, raceDistances: [] },
 }
 
 /** The distance an event name stands for. Obstacle courses vary too much to have one. */

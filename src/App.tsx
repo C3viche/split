@@ -2,8 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ArrowLeft, Check, ChevronDown, FlaskConical, LayoutDashboard, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { parseTab, Settings, type Tab } from './Settings'
-import { deviceZone, distance, duration, localDay, monday, pace, series, shift, summarize, totalDays, volumeSeries,
-    type DayTotal, type Unit } from './metrics'
+import {
+    deviceZone,
+    distance,
+    duration,
+    localDay,
+    monday,
+    pace,
+    series,
+    shift,
+    summarize,
+    totalDays,
+    volumeSeries,
+    type DayTotal,
+    type Unit,
+} from './metrics'
 import { Avatar, color, formatDay, gain, lengthText, Modal, sportInfo, unnamed } from './ui'
 import { Connections } from './Connections'
 import { Activities } from './Activities'
@@ -20,9 +33,7 @@ import { Progress } from './Progress'
 import { SharingPrompt } from './Sharing'
 import './overview.css'
 
-function GroupPicker({ groups, current, choose }: {
-    groups: Group[], current?: Group, choose: (id: string) => void
-}) {
+function GroupPicker({ groups, current, choose }: { groups: Group[]; current?: Group; choose: (id: string) => void }) {
     const [open, setOpen] = useState(false)
     const [query, setQuery] = useState('')
     const results = groups.filter(group => group.name.toLowerCase().includes(query.trim().toLowerCase()))
@@ -30,47 +41,81 @@ function GroupPicker({ groups, current, choose }: {
         setOpen(false)
         setQuery('')
     }
-    return <>
-        <button className="picker" aria-label="Switch training group" aria-haspopup="dialog"
-            onClick={() => setOpen(true)}>
-            <Users size={18}/><span>{current?.name ?? 'Groups'}</span><ChevronDown size={16}/>
-        </button>
-        {open && <Modal title="Training groups" close={close}>
-            <label className="search"><Search size={17} /><input autoFocus value={query}
-                onChange={event => setQuery(event.target.value)} placeholder="Search groups" aria-label="Search groups" /></label>
-            {results.map(group => <button className="group-option" key={group.id}
-                onClick={() => { choose(group.id); close() }}>
-                {group.name}
-                {current?.id === group.id && <Check size={16}/>}
-                <small>{group.athleteIds.length} {group.athleteIds.length === 1 ? 'athlete' : 'athletes'}</small>
-            </button>)}
-            {!results.length && <p className="empty">No matching groups</p>}
-        </Modal>}
-    </>
+    return (
+        <>
+            <button className="picker" aria-label="Switch training group" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+                <Users size={18} />
+                <span>{current?.name ?? 'Groups'}</span>
+                <ChevronDown size={16} />
+            </button>
+            {open && (
+                <Modal title="Training groups" close={close}>
+                    <label className="search">
+                        <Search size={17} />
+                        <input
+                            autoFocus
+                            value={query}
+                            onChange={event => setQuery(event.target.value)}
+                            placeholder="Search groups"
+                            aria-label="Search groups"
+                        />
+                    </label>
+                    {results.map(group => (
+                        <button
+                            className="group-option"
+                            key={group.id}
+                            onClick={() => {
+                                choose(group.id)
+                                close()
+                            }}
+                        >
+                            {group.name}
+                            {current?.id === group.id && <Check size={16} />}
+                            <small>
+                                {group.athleteIds.length} {group.athleteIds.length === 1 ? 'athlete' : 'athletes'}
+                            </small>
+                        </button>
+                    ))}
+                    {!results.length && <p className="empty">No matching groups</p>}
+                </Modal>
+            )}
+        </>
+    )
 }
 
 /** The device's time zone in words, such as "Eastern Time", or its identifier where there are none. */
 function zoneName() {
     const zone = deviceZone()
-    return new Intl.DateTimeFormat('en-US',{timeZone:zone,timeZoneName:'longGeneric'}).formatToParts(new Date())
-        .find(part => part.type === 'timeZoneName')?.value ?? zone
+    return (
+        new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' })
+            .formatToParts(new Date())
+            .find(part => part.type === 'timeZoneName')?.value ?? zone
+    )
 }
 
 const hides = (person: Athlete, category: Category) => person.hidden?.includes(category) ?? false
 
 /** One athlete's week. What they do not share is null, which is drawn as blank and never as zero. */
-function weekly(person: Athlete, sessions: NormalizedActivity[], today: string, goal?: Goal,
-    totals?: NonNullable<DashboardData['summaries']>[number], volume: DayTotal[] = []) {
+function weekly(
+    person: Athlete,
+    sessions: NormalizedActivity[],
+    today: string,
+    goal?: Goal,
+    totals?: NonNullable<DashboardData['summaries']>[number],
+    volume: DayTotal[] = [],
+) {
     const items = sessions.filter(item => item.athleteId === person.id)
-    const logged = !hides(person,'workouts'), measured = !hides(person,'mileage')
+    const logged = !hides(person, 'workouts'),
+        measured = !hides(person, 'mileage')
     const days = volume.filter(day => day.athleteId === person.id && day.date <= today)
     // Without the workouts, their daily totals stand in for them.
-    const between = (from: string, to: string) => logged
-        ? summarize(items.filter(item => localDay(item) >= from && localDay(item) <= to))
-        : totalDays(days.filter(day => day.date >= from && day.date <= to))
+    const between = (from: string, to: string) =>
+        logged
+            ? summarize(items.filter(item => localDay(item) >= from && localDay(item) <= to))
+            : totalDays(days.filter(day => day.date >= from && day.date <= to))
     const start = monday(today)
-    const sum = totals ?? between(start,today)
-    const previous = between(shift(start,-7), shift(today,-7))
+    const sum = totals ?? between(start, today)
+    const previous = between(shift(start, -7), shift(today, -7))
     const now = {
         count: logged || totals ? sum.count : null,
         distanceM: measured ? sum.distanceM : null,
@@ -80,8 +125,10 @@ function weekly(person: Athlete, sessions: NormalizedActivity[], today: string, 
         partialElevation: measured && sum.partialElevation,
     }
     const change = totals || now.distanceM == null || previous.distanceM == null ? null : now.distanceM - previous.distanceM
-    const trend = totals || !measured ? undefined
-        : (logged ? series(items,today,14,false) : volumeSeries(days,today,14,false)).map(point => point.daily.distanceM)
+    const trend =
+        totals || !measured
+            ? undefined
+            : (logged ? series(items, today, 14, false) : volumeSeries(days, today, 14, false)).map(point => point.daily.distanceM)
     return { person, goal, now, change, trend, summaryOnly: !!totals, latest: totals || !logged ? undefined : items[0] }
 }
 
@@ -92,115 +139,211 @@ const daysTo = (date: string, today: string) => {
     return days === 0 ? 'today' : days + (days === 1 ? ' day' : ' days')
 }
 /** The races around the main one, soonest first. Two are enough here, and Settings has them all. */
-function OtherRaces({goal, today}: {goal?: Goal, today: string}) {
+function OtherRaces({ goal, today }: { goal?: Goal; today: string }) {
     const others = goal?.others ?? []
-    return others.length > 0 && <>
-        {others.slice(0, 2).map((race, i) => <small key={i}>{i === 0 && race.date && goal?.date && race.date < goal.date ? 'Next' : 'Also'}: {
-            race.event}{race.date && <> · <span className="countdown">{daysTo(race.date, today)}</span></>}</small>)}
-        {others.length > 2 && <small>{others.length - 2} more</small>}
-    </>
+    return (
+        others.length > 0 && (
+            <>
+                {others.slice(0, 2).map((race, i) => (
+                    <small key={i}>
+                        {i === 0 && race.date && goal?.date && race.date < goal.date ? 'Next' : 'Also'}: {race.event}
+                        {race.date && (
+                            <>
+                                {' '}
+                                · <span className="countdown">{daysTo(race.date, today)}</span>
+                            </>
+                        )}
+                    </small>
+                ))}
+                {others.length > 2 && <small>{others.length - 2} more</small>}
+            </>
+        )
+    )
 }
 
-function Race({ row, today, unit }: {row: Week, today: string, unit: Unit}) {
+function Race({ row, today, unit }: { row: Week; today: string; unit: Unit }) {
     const { person, goal, now } = row
-    const progress = goal?.weeklyDistanceM && now.distanceM != null ? Math.round(100 * now.distanceM / goal.weeklyDistanceM) : null
+    const progress = goal?.weeklyDistanceM && now.distanceM != null ? Math.round((100 * now.distanceM) / goal.weeklyDistanceM) : null
     const days = goal?.date ? (Date.parse(goal.date) - Date.parse(today)) / 86400000 : null
     const countdown = days == null ? '' : days === 0 ? 'Today' : days < 0 ? 'Completed' : days + (days === 1 ? ' day' : ' days')
-    return <div className="race">
-        <div className="race-title"><Avatar person={person} />
-            <div><b>{person.name}</b>
-                <small className={goal?.event ? 'main-race' : undefined}>{goal?.event ? <>{goal.event}{countdown && <> · <span className="countdown">{countdown}</span></>}</>
-                    : hides(person,'goal') ? 'Goal not shared' : 'No upcoming race'}</small>
-                <OtherRaces goal={goal} today={today}/>
+    return (
+        <div className="race">
+            <div className="race-title">
+                <Avatar person={person} />
+                <div>
+                    <b>{person.name}</b>
+                    <small className={goal?.event ? 'main-race' : undefined}>
+                        {goal?.event ? (
+                            <>
+                                {goal.event}
+                                {countdown && (
+                                    <>
+                                        {' '}
+                                        · <span className="countdown">{countdown}</span>
+                                    </>
+                                )}
+                            </>
+                        ) : hides(person, 'goal') ? (
+                            'Goal not shared'
+                        ) : (
+                            'No upcoming race'
+                        )}
+                    </small>
+                    <OtherRaces goal={goal} today={today} />
+                </div>
             </div>
+            {goal && (goal.weeklyDistanceM || goal.target) && (
+                <div className="target">
+                    {!!goal.weeklyDistanceM && (
+                        <div
+                            className="goal-progress"
+                            style={{ color: color(person) }}
+                            title={'Weekly running distance · ' + lengthText(now.distanceM, unit)}
+                        >
+                            <svg viewBox="0 0 40 40" aria-hidden="true">
+                                <circle cx="20" cy="20" r="17" stroke="var(--line)" />
+                                <circle
+                                    cx="20"
+                                    cy="20"
+                                    r="17"
+                                    stroke="currentColor"
+                                    pathLength="100"
+                                    strokeDasharray={Math.min(100, progress ?? 0) + ' 100'}
+                                />
+                            </svg>
+                            <span aria-label="Weekly progress">{progress == null ? '—' : progress + '%'}</span>
+                        </div>
+                    )}
+                    <div>
+                        {goal.target && (
+                            <small>
+                                Target <b>{goal.target}</b>
+                            </small>
+                        )}
+                        {!!goal.weeklyDistanceM && (
+                            <small>
+                                Weekly{' '}
+                                <b>
+                                    {distance(goal.weeklyDistanceM, unit).toLocaleString('en-US', { maximumFractionDigits: 1 })} {unit}
+                                </b>
+                            </small>
+                        )}
+                    </div>
+                </div>
+            )}
         </div>
-        {goal && (goal.weeklyDistanceM || goal.target) && <div className="target">
-            {!!goal.weeklyDistanceM && <div className="goal-progress" style={{color:color(person)}} title={'Weekly running distance · ' + lengthText(now.distanceM,unit)}>
-                <svg viewBox="0 0 40 40" aria-hidden="true">
-                    <circle cx="20" cy="20" r="17" stroke="var(--line)" />
-                    <circle cx="20" cy="20" r="17" stroke="currentColor" pathLength="100"
-                        strokeDasharray={Math.min(100,progress ?? 0) + ' 100'} />
-                </svg>
-                <span aria-label="Weekly progress">{progress == null ? '—' : progress+'%'}</span>
-            </div>}
-            <div>{goal.target && <small>Target <b>{goal.target}</b></small>}
-                {!!goal.weeklyDistanceM && <small>Weekly <b>{distance(goal.weeklyDistanceM,unit).toLocaleString('en-US',{maximumFractionDigits:1})} {unit}</b></small>}
+    )
+}
+
+function Trend({ person, values }: { person: Athlete; values: (number | null)[] }) {
+    const max = Math.max(1, ...values.map(value => value ?? 0))
+    const path = values
+        .map((value, i) => {
+            if (value == null) return ''
+            const command = i === 0 || values[i - 1] == null ? 'M' : 'L'
+            return command + i * 6 + ' ' + (25 - (22 * value) / max)
+        })
+        .join(' ')
+    return (
+        <svg viewBox="0 0 78 28" className="trend" aria-label="Running distance, last 14 days" role="img">
+            <path d={path} fill="none" stroke={color(person)} strokeWidth="1.9" strokeLinejoin="round" />
+        </svg>
+    )
+}
+
+function SummaryTable({ rows, today, unit }: { rows: Week[]; today: string; unit: Unit }) {
+    return (
+        <section className="weekly" aria-labelledby="week-title">
+            <div className="tile-head">
+                <h2 id="week-title">This week</h2>
+                <span className="date">
+                    {formatDay(monday(today))} – {formatDay(shift(monday(today), 6))}
+                </span>
             </div>
-        </div>}
-    </div>
-}
-
-function Trend({person, values}: {person: Athlete, values: (number | null)[]}) {
-    const max = Math.max(1,...values.map(value => value ?? 0))
-    const path = values.map((value,i) => {
-        if (value == null) return ''
-        const command = i === 0 || values[i-1] == null ? 'M' : 'L'
-        return command + i * 6 + ' ' + (25 - 22 * value / max)
-    }).join(' ')
-    return <svg viewBox="0 0 78 28" className="trend" aria-label="Running distance, last 14 days" role="img">
-        <path d={path} fill="none" stroke={color(person)} strokeWidth="1.9" strokeLinejoin="round"/>
-    </svg>
-}
-
-function SummaryTable({ rows, today, unit }: { rows: Week[], today: string, unit: Unit }) {
-    return <section className="weekly" aria-labelledby="week-title">
-        <div className="tile-head"><h2 id="week-title">This week</h2><span className="date">
-            {formatDay(monday(today))} – {formatDay(shift(monday(today),6))}</span></div>
-        <table>
-            <thead><tr><th>Athlete</th><th>Run distance</th><th>vs. last week</th><th>Training time</th>
-                <th>Run pace</th><th>Run gain</th><th>Workouts</th><th>Last activity</th><th>14 days</th></tr></thead>
-            <tbody>{rows.map(row => {
-                const {person,now,change,latest} = row
-                const delta = change == null ? null : distance(change,unit)
-                return <tr key={person.id}>
-                    <th scope="row"><span className="flex items-center gap-2.5"><Avatar person={person} />{person.name}{row.summaryOnly && <small>Summary only</small>}</span></th>
-                    <td data-title="Run distance"><b>{lengthText(now.distanceM,unit)}</b></td>
-                    <td data-title="vs. last week">{delta == null ? '—' :
-                        (delta > 0 ? '+' : '') + delta.toFixed(2) + ' ' + unit}</td>
-                    <td data-title="Training time">{now.durationSec == null ? '—' : duration(now.durationSec)}</td>
-                    <td data-title="Run pace">{now.paceSecPerKm == null ? '—' : pace(now.paceSecPerKm,unit)+' /'+unit}</td>
-                    <td data-title="Run gain">{now.elevationM == null ? '—' : gain(now.elevationM,unit)}
-                        {now.partialElevation && <small> partial</small>}</td>
-                    <td data-title="Workouts">{now.count ?? '—'}</td>
-                    <td data-title="Last activity">{latest ? sportInfo[latest.sport][0] : '—'}
-                        {latest && <small>{formatDay(localDay(latest))}</small>}</td>
-                    <td>{row.trend ? <Trend person={person} values={row.trend}/> : '—'}</td>
-                </tr>
-            })}</tbody>
-        </table>
-        <p className="subnote">Distance change compares the same days last week. Training time includes all sports.</p>
-    </section>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Athlete</th>
+                        <th>Run distance</th>
+                        <th>vs. last week</th>
+                        <th>Training time</th>
+                        <th>Run pace</th>
+                        <th>Run gain</th>
+                        <th>Workouts</th>
+                        <th>Last activity</th>
+                        <th>14 days</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map(row => {
+                        const { person, now, change, latest } = row
+                        const delta = change == null ? null : distance(change, unit)
+                        return (
+                            <tr key={person.id}>
+                                <th scope="row">
+                                    <span className="flex items-center gap-2.5">
+                                        <Avatar person={person} />
+                                        {person.name}
+                                        {row.summaryOnly && <small>Summary only</small>}
+                                    </span>
+                                </th>
+                                <td data-title="Run distance">
+                                    <b>{lengthText(now.distanceM, unit)}</b>
+                                </td>
+                                <td data-title="vs. last week">
+                                    {delta == null ? '—' : (delta > 0 ? '+' : '') + delta.toFixed(2) + ' ' + unit}
+                                </td>
+                                <td data-title="Training time">{now.durationSec == null ? '—' : duration(now.durationSec)}</td>
+                                <td data-title="Run pace">{now.paceSecPerKm == null ? '—' : pace(now.paceSecPerKm, unit) + ' /' + unit}</td>
+                                <td data-title="Run gain">
+                                    {now.elevationM == null ? '—' : gain(now.elevationM, unit)}
+                                    {now.partialElevation && <small> partial</small>}
+                                </td>
+                                <td data-title="Workouts">{now.count ?? '—'}</td>
+                                <td data-title="Last activity">
+                                    {latest ? sportInfo[latest.sport][0] : '—'}
+                                    {latest && <small>{formatDay(localDay(latest))}</small>}
+                                </td>
+                                <td>{row.trend ? <Trend person={person} values={row.trend} /> : '—'}</td>
+                            </tr>
+                        )
+                    })}
+                </tbody>
+            </table>
+            <p className="subnote">Distance change compares the same days last week. Training time includes all sports.</p>
+        </section>
+    )
 }
 
 const darkQuery = '(prefers-color-scheme: dark)'
 function watchScheme(changed: () => void) {
     const media = matchMedia(darkQuery)
-    media.addEventListener('change',changed)
-    return () => media.removeEventListener('change',changed)
+    media.addEventListener('change', changed)
+    return () => media.removeEventListener('change', changed)
 }
 
 type Place = 'progress' | 'lab'
 
 /** The open page lives in the address, so reload and Back keep their meaning. */
 function useRoute() {
-    const read = () => typeof location === 'undefined' ? '' : location.hash
-    const [hash,setHash] = useState(read)
+    const read = () => (typeof location === 'undefined' ? '' : location.hash)
+    const [hash, setHash] = useState(read)
     useEffect(() => {
         const changed = () => setHash(location.hash)
-        window.addEventListener('popstate',changed)
-        window.addEventListener('hashchange',changed)
+        window.addEventListener('popstate', changed)
+        window.addEventListener('hashchange', changed)
         return () => {
-            window.removeEventListener('popstate',changed)
-            window.removeEventListener('hashchange',changed)
+            window.removeEventListener('popstate', changed)
+            window.removeEventListener('hashchange', changed)
         }
-    },[])
-    function open(next: Tab|Place|null) {
+    }, [])
+    function open(next: Tab | Place | null) {
         const target = !next ? '' : next === 'progress' || next === 'lab' ? '#' + next : '#settings/' + next
-        history.pushState(null,'',target || location.pathname)
+        history.pushState(null, '', target || location.pathname)
         setHash(target)
-        window.scrollTo(0,0)
+        window.scrollTo(0, 0)
     }
-    return [parseTab(hash),hash === '#progress' ? 'progress' : hash === '#lab' ? 'lab' : null,open] as const
+    return [parseTab(hash), hash === '#progress' ? 'progress' : hash === '#lab' ? 'lab' : null, open] as const
 }
 
 /** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
@@ -216,7 +359,7 @@ export function demoLoaders(today: string) {
         lab: async (viewer: string) => (await sample()).mockLab(today, viewer),
         streams: async (id: string) => {
             const mock = await sample()
-            return {streams: mock.mockStreams(id), segments: mock.mockRoute(id)}
+            return { streams: mock.mockStreams(id), segments: mock.mockRoute(id) }
         },
         similar: async (id: string) => (await sample()).mockSimilar(id),
     }
@@ -225,21 +368,38 @@ export function demoLoaders(today: string) {
 /** Starts editing the page this is on, and takes the focus back when it ends. */
 function EditLayout() {
     const arrangement = useArranged()
-    const button = useRef<HTMLButtonElement>(null), was = useRef(false)
+    const button = useRef<HTMLButtonElement>(null),
+        was = useRef(false)
     const editing = !!arrangement.editing
     useEffect(() => {
-        if (was.current && !editing) button.current?.focus({preventScroll: true})
+        if (was.current && !editing) button.current?.focus({ preventScroll: true })
         was.current = editing
     }, [editing])
-    return <button type="button" ref={button} className="edit-layout" data-editing={editing || undefined} onClick={arrangement.start}>
-        <LayoutDashboard size={16} aria-hidden="true"/><span>Edit layout</span></button>
+    return (
+        <button type="button" ref={button} className="edit-layout" data-editing={editing || undefined} onClick={arrangement.start}>
+            <LayoutDashboard size={16} aria-hidden="true" />
+            <span>Edit layout</span>
+        </button>
+    )
 }
 
-type Page = {chooseGroup?:(id:string)=>void,demo: boolean, name: string, data: DashboardData, today: string, preferences?: Preferences}
+type Page = {
+    chooseGroup?: (id: string) => void
+    demo: boolean
+    name: string
+    data: DashboardData
+    today: string
+    preferences?: Preferences
+}
 
-const overviewCards = {names: cardNames}
+const overviewCards = { names: cardNames }
 /** The pages, inside what keeps their layouts. */
-export function Dashboard({layout = null, progressLayout = null, watchEditing, ...page}: Page & {
+export function Dashboard({
+    layout = null,
+    progressLayout = null,
+    watchEditing,
+    ...page
+}: Page & {
     /** How the viewer arranged the overview. Null is the standard. */
     layout?: Layout | null
     /** The same for Progress. */
@@ -247,140 +407,295 @@ export function Dashboard({layout = null, progressLayout = null, watchEditing, .
     /** Told when the viewer starts and stops editing one of them. */
     watchEditing?: (editing: boolean) => void
 }) {
-    const {demo, data: {viewerId}} = page
+    const {
+        demo,
+        data: { viewerId },
+    } = page
     const [stores] = useState(() => {
-        const overview = demoLayout('split-layout'), progress = demoLayout('split-progress-layout'), kept = demo && typeof localStorage !== 'undefined'
-        return {overview, progress, saved: {overview: kept ? overview.read() : null, progress: kept ? progress.read() : null}}
+        const overview = demoLayout('split-layout'),
+            progress = demoLayout('split-progress-layout'),
+            kept = demo && typeof localStorage !== 'undefined'
+        return { overview, progress, saved: { overview: kept ? overview.read() : null, progress: kept ? progress.read() : null } }
     })
     const [open] = useState(() => new Set<string>())
-    const watch = useCallback((page: string, editing: boolean) => {
-        if (editing) open.add(page)
-        else open.delete(page)
-        watchEditing?.(open.size > 0)
-    }, [open, watchEditing])
-    return <Arranging page="overview" board={overviewCards} sent={demo ? stores.saved.overview : layout} watch={watch}
-        save={demo ? stores.overview.save : next => update(viewerId, 'layout', {layout: next})}>
-        <Arranging page="progress" board={progressBoard} sent={demo ? stores.saved.progress : progressLayout} watch={watch}
-            save={demo ? stores.progress.save : next => update(viewerId, 'layout', {page: 'progress', layout: next})}>
-            <DashboardPage {...page}/>
+    const watch = useCallback(
+        (page: string, editing: boolean) => {
+            if (editing) open.add(page)
+            else open.delete(page)
+            watchEditing?.(open.size > 0)
+        },
+        [open, watchEditing],
+    )
+    return (
+        <Arranging
+            page="overview"
+            board={overviewCards}
+            sent={demo ? stores.saved.overview : layout}
+            watch={watch}
+            save={demo ? stores.overview.save : next => update(viewerId, 'layout', { layout: next })}
+        >
+            <Arranging
+                page="progress"
+                board={progressBoard}
+                sent={demo ? stores.saved.progress : progressLayout}
+                watch={watch}
+                save={demo ? stores.progress.save : next => update(viewerId, 'layout', { page: 'progress', layout: next })}
+            >
+                <DashboardPage {...page} />
+            </Arranging>
         </Arranging>
-    </Arranging>
+    )
 }
 
-function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
+function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Page) {
     const groups = data.groups.filter(group => group.athleteIds.includes(data.viewerId))
     const [groupId, setGroupId] = useState(groups[0]?.id)
     const [personal, setPersonal] = useState(!groups.length)
     const [chosen, setChosen] = useState<Preferences>()
     const { unit, theme } = chosen ?? preferences ?? { unit: 'mi' as const, theme: 'system' as const }
-    const systemDark = useSyncExternalStore(watchScheme, () => matchMedia(darkQuery).matches, () => false)
+    const systemDark = useSyncExternalStore(
+        watchScheme,
+        () => matchMedia(darkQuery).matches,
+        () => false,
+    )
     const dark = theme === 'dark' || (theme === 'system' && systemDark)
     const [tab, page, open] = useRoute()
     const [asking, setAsking] = useState(false)
-    const loaders = useMemo(() => demo ? demoLoaders(today) : undefined, [demo, today])
-    const [chart, setChart] = useState<ChartSettings>({days:14, metric:'distance', mode:'weekly'})
+    const loaders = useMemo(() => (demo ? demoLoaders(today) : undefined), [demo, today])
+    const [chart, setChart] = useState<ChartSettings>({ days: 14, metric: 'distance', mode: 'weekly' })
     // A group can be deleted or left while the page is open.
     const group = groups.find(group => group.id === groupId) ?? groups[0]
     const currentId = personal ? undefined : group?.id
-    useEffect(() => { if (currentId) chooseGroup?.(currentId) }, [currentId, chooseGroup])
-    const ids = personal ? [data.viewerId] : group?.athleteIds ?? []
+    useEffect(() => {
+        if (currentId) chooseGroup?.(currentId)
+    }, [currentId, chooseGroup])
+    const ids = personal ? [data.viewerId] : (group?.athleteIds ?? [])
     const athletes = data.athletes.filter(person => ids.includes(person.id))
-    const items = data.activities.filter(item => ids.includes(item.athleteId) && localDay(item) <= today)
-        .sort((a,b) => Date.parse(b.startTimeUtc) - Date.parse(a.startTimeUtc))
-    const weeks = athletes.map(person => weekly(person,items,today,data.goals.find(goal => goal.athleteId === person.id),
-        data.summaries?.find(s => s.athleteId === person.id), data.volume))
+    const items = data.activities
+        .filter(item => ids.includes(item.athleteId) && localDay(item) <= today)
+        .sort((a, b) => Date.parse(b.startTimeUtc) - Date.parse(a.startTimeUtc))
+    const weeks = athletes.map(person =>
+        weekly(
+            person,
+            items,
+            today,
+            data.goals.find(goal => goal.athleteId === person.id),
+            data.summaries?.find(s => s.athleteId === person.id),
+            data.volume,
+        ),
+    )
     const detailed = weeks.filter(w => !w.summaryOnly).map(w => w.person)
     const viewer = data.athletes.find(person => person.id === data.viewerId)!
     // Trends are drawn from whole workouts, so summary-only members are not offered.
-    const trendAthletes = [viewer, ...data.athletes.filter(person => person.id !== viewer.id
-        && group?.athleteIds.includes(person.id) && !data.summaries?.some(s => s.athleteId === person.id))]
-    const charted = detailed.filter(person => !hides(person,'mileage'))
-    const uncharted = detailed.filter(person => hides(person,'mileage')).map(person => person.name.split(' ')[0] ?? person.name)
-    const logged = detailed.filter(person => !hides(person,'workouts'))
+    const trendAthletes = [
+        viewer,
+        ...data.athletes.filter(
+            person =>
+                person.id !== viewer.id && group?.athleteIds.includes(person.id) && !data.summaries?.some(s => s.athleteId === person.id),
+        ),
+    ]
+    const charted = detailed.filter(person => !hides(person, 'mileage'))
+    const uncharted = detailed.filter(person => hides(person, 'mileage')).map(person => person.name.split(' ')[0] ?? person.name)
+    const logged = detailed.filter(person => !hides(person, 'workouts'))
     // Drop open details and chart filters when a peer withdraws access.
     const scope = JSON.stringify([personal, group?.id, detailed.map(person => [person.id, person.hidden])])
-    const back = <>
-        <button type="button" className="progress-back" onClick={() => open(null)}><ArrowLeft size={15} aria-hidden="true"/>Overview</button>
-        {demo && <span className="demo-badge">Demo data</span>}
-    </>
-    return <div className="dashboard" data-theme={dark ? 'dark' : 'light'}>
-        <header>
-            <nav className="between wrap" aria-label="Training views">
-                <div className="flex items-center min-w-0">
-                    <div className="brand">
-                        <svg viewBox="0 0 36 32" width="34" height="32" aria-hidden="true" fill="currentColor">
-                            <path d="M12 2h24l-5 8H16l-4 6H3zM6 22h15l4-6h9l-9 14H1z"/>
-                        </svg>{name}
+    const back = (
+        <>
+            <button type="button" className="progress-back" onClick={() => open(null)}>
+                <ArrowLeft size={15} aria-hidden="true" />
+                Overview
+            </button>
+            {demo && <span className="demo-badge">Demo data</span>}
+        </>
+    )
+    return (
+        <div className="dashboard" data-theme={dark ? 'dark' : 'light'}>
+            <header>
+                <nav className="between wrap" aria-label="Training views">
+                    <div className="flex items-center min-w-0">
+                        <div className="brand">
+                            <svg viewBox="0 0 36 32" width="34" height="32" aria-hidden="true" fill="currentColor">
+                                <path d="M12 2h24l-5 8H16l-4 6H3zM6 22h15l4-6h9l-9 14H1z" />
+                            </svg>
+                            {name}
+                        </div>
+                        <GroupPicker
+                            groups={groups}
+                            current={personal ? undefined : group}
+                            choose={id => {
+                                setGroupId(id)
+                                setPersonal(false)
+                                if (tab) open(null)
+                            }}
+                        />
                     </div>
-                    <GroupPicker groups={groups} current={personal ? undefined : group}
-                        choose={id => { setGroupId(id); setPersonal(false); if (tab) open(null) }}/>
-                </div>
-                <div className="flex items-center gap-3 preferences">
-                    <button className="personal" aria-label="Progress" aria-pressed={page === 'progress'}
-                        onClick={() => open(page === 'progress' ? null : 'progress')}><TrendingUp size={18} aria-hidden="true"/><span>Progress</span></button>
-                    <button className="personal" aria-label="Training lab" aria-pressed={page === 'lab'}
-                        onClick={() => open(page === 'lab' ? null : 'lab')}><FlaskConical size={18} aria-hidden="true"/><span>Lab</span></button>
-                    <button className="icon" aria-label="Settings" aria-pressed={!!tab} onClick={() => open(tab ? null : 'profile')}>
-                        <Gear size={19}/>
-                    </button>
-                    <button className="personal" aria-label="My training" aria-pressed={personal && !tab && !page}
-                        onClick={() => { setPersonal(!!tab || !!page || !personal || !group); if (tab || page) open(null) }}><Avatar person={viewer}/><span>My training</span></button>
-                </div>
-            </nav>
-        </header>
-        {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)}/>}
-        {tab ? <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)}
-            unit={unit} saved={setChosen}/> : page === 'lab' ? <main>
-            <TrainingLab viewer={viewer.id} unit={unit} demo={demo} loader={loaders?.lab} back={back}/>
-        </main> : page === 'progress' ? <main>
-            <Progress viewer={viewer.id} group={group?.id} athletes={trendAthletes} unit={unit} demo={demo}
-                loader={loaders?.progress} labLoader={loaders?.lab} edit={<EditLayout/>} back={back}/>
-        </main> : <main className="wrap">
-            <div className="between page-title">
-                <div className="flex items-center gap-3">
-                    <h1>{personal ? 'My training' : 'Training overview'}</h1>
-                    {demo && <span className="demo-badge">Demo data</span>}
-                    {athletes.length > 0 && <EditLayout/>}
-                </div>
-                <span className="date">{formatDay(today,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</span>
-            </div>
-            <div className="between privacy-link">
-                <small>{viewer.name} · {zoneName()}</small>
-                <button onClick={()=>open('privacy')}>Privacy settings</button>
-            </div>
-            {!personal && group?.sharing === false && <p className="profile-prompt">
-                You are not sharing with {group.name}, so its members cannot see your training. <button
-                    onClick={()=>setAsking(true)}>Share my training</button>
-            </p>}
-            {!demo && viewer.name === unnamed && <p className="profile-prompt">
-                Your friends see you as “Athlete”. <button onClick={()=>open('profile')}>Set up your profile</button>
-            </p>}
-            {!demo&&<Connections viewer={viewer} unit={unit} first={!data.activities.some(a=>a.athleteId===viewer.id)}/>}
-            {athletes.length ? <>
-                <section aria-label="Race and weekly goals" className="races">
-                    {weeks.map(row => <Race key={row.person.id} row={row} today={today} unit={unit}/>)}
-                </section>
-                {!personal && !!group?.quiet && <p className="subnote quiet-note">
-                    {group.quiet === 1 ? '1 member is' : group.quiet + ' members are'} not sharing with {group.name} yet.
-                    <button className="text-btn" onClick={()=>open('groups')}>See members</button>
-                </p>}
-                <Trends viewer={viewer.id} load={loaders?.progress ?? loadProgress}>
-                    <CardGrid board={overviewBoards[demo ? 'demo' : personal || !group ? 'own' : 'group']} contents={{
-                        training: <Comparison key={scope} athletes={charted} items={items} volume={data.volume} today={today}
-                            unit={unit} settings={chart} update={setChart} note={uncharted.length ? `Not charted: ${
-                                new Intl.ListFormat('en-US').format(uncharted)} ${uncharted.length === 1 ? 'does' : 'do'} not share mileage.` : undefined}/>,
-                        ...!demo && {goals: <Goals viewer={viewer.id} unit={unit} today={today}/>},
-                        ...!demo && !personal && group && {group:
-                            <GroupGoals key={group.id} viewer={viewer.id} group={group} unit={unit} today={today}/>},
-                        mileage: <TrendCard card="mileage" viewer={viewer} unit={unit} open={() => open('progress')}/>,
-                        fitness: <TrendCard card="fitness" viewer={viewer} unit={unit} open={() => open('progress')}/>,
-                        activities: <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={logged}
-                            streamLoader={loaders?.streams} similarLoader={loaders?.similar}
-                            items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>,
-                        week: <SummaryTable rows={weeks} today={today} unit={unit}/>,
-                    } satisfies Partial<Record<CardId, ReactNode>>}/>
-                </Trends>
-            </> : <div className="empty">No athletes in this view.</div>}
-        </main>}
-    </div>
+                    <div className="flex items-center gap-3 preferences">
+                        <button
+                            className="personal"
+                            aria-label="Progress"
+                            aria-pressed={page === 'progress'}
+                            onClick={() => open(page === 'progress' ? null : 'progress')}
+                        >
+                            <TrendingUp size={18} aria-hidden="true" />
+                            <span>Progress</span>
+                        </button>
+                        <button
+                            className="personal"
+                            aria-label="Training lab"
+                            aria-pressed={page === 'lab'}
+                            onClick={() => open(page === 'lab' ? null : 'lab')}
+                        >
+                            <FlaskConical size={18} aria-hidden="true" />
+                            <span>Lab</span>
+                        </button>
+                        <button className="icon" aria-label="Settings" aria-pressed={!!tab} onClick={() => open(tab ? null : 'profile')}>
+                            <Gear size={19} />
+                        </button>
+                        <button
+                            className="personal"
+                            aria-label="My training"
+                            aria-pressed={personal && !tab && !page}
+                            onClick={() => {
+                                setPersonal(!!tab || !!page || !personal || !group)
+                                if (tab || page) open(null)
+                            }}
+                        >
+                            <Avatar person={viewer} />
+                            <span>My training</span>
+                        </button>
+                    </div>
+                </nav>
+            </header>
+            {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)} />}
+            {tab ? (
+                <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)} unit={unit} saved={setChosen} />
+            ) : page === 'lab' ? (
+                <main>
+                    <TrainingLab viewer={viewer.id} unit={unit} demo={demo} loader={loaders?.lab} back={back} />
+                </main>
+            ) : page === 'progress' ? (
+                <main>
+                    <Progress
+                        viewer={viewer.id}
+                        group={group?.id}
+                        athletes={trendAthletes}
+                        unit={unit}
+                        demo={demo}
+                        loader={loaders?.progress}
+                        labLoader={loaders?.lab}
+                        edit={<EditLayout />}
+                        back={back}
+                    />
+                </main>
+            ) : (
+                <main className="wrap">
+                    <div className="between page-title">
+                        <div className="flex items-center gap-3">
+                            <h1>{personal ? 'My training' : 'Training overview'}</h1>
+                            {demo && <span className="demo-badge">Demo data</span>}
+                            {athletes.length > 0 && <EditLayout />}
+                        </div>
+                        <span className="date">
+                            {formatDay(today, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+                        </span>
+                    </div>
+                    <div className="between privacy-link">
+                        <small>
+                            {viewer.name} · {zoneName()}
+                        </small>
+                        <button onClick={() => open('privacy')}>Privacy settings</button>
+                    </div>
+                    {!personal && group?.sharing === false && (
+                        <p className="profile-prompt">
+                            You are not sharing with {group.name}, so its members cannot see your training.{' '}
+                            <button onClick={() => setAsking(true)}>Share my training</button>
+                        </p>
+                    )}
+                    {!demo && viewer.name === unnamed && (
+                        <p className="profile-prompt">
+                            Your friends see you as “Athlete”. <button onClick={() => open('profile')}>Set up your profile</button>
+                        </p>
+                    )}
+                    {!demo && <Connections viewer={viewer} unit={unit} first={!data.activities.some(a => a.athleteId === viewer.id)} />}
+                    {athletes.length ? (
+                        <>
+                            <section aria-label="Race and weekly goals" className="races">
+                                {weeks.map(row => (
+                                    <Race key={row.person.id} row={row} today={today} unit={unit} />
+                                ))}
+                            </section>
+                            {!personal && !!group?.quiet && (
+                                <p className="subnote quiet-note">
+                                    {group.quiet === 1 ? '1 member is' : group.quiet + ' members are'} not sharing with {group.name} yet.
+                                    <button className="text-btn" onClick={() => open('groups')}>
+                                        See members
+                                    </button>
+                                </p>
+                            )}
+                            <Trends viewer={viewer.id} load={loaders?.progress ?? loadProgress}>
+                                <CardGrid
+                                    board={overviewBoards[demo ? 'demo' : personal || !group ? 'own' : 'group']}
+                                    contents={
+                                        {
+                                            training: (
+                                                <Comparison
+                                                    key={scope}
+                                                    athletes={charted}
+                                                    items={items}
+                                                    volume={data.volume}
+                                                    today={today}
+                                                    unit={unit}
+                                                    settings={chart}
+                                                    update={setChart}
+                                                    note={
+                                                        uncharted.length
+                                                            ? `Not charted: ${new Intl.ListFormat('en-US').format(
+                                                                  uncharted,
+                                                              )} ${uncharted.length === 1 ? 'does' : 'do'} not share mileage.`
+                                                            : undefined
+                                                    }
+                                                />
+                                            ),
+                                            ...(!demo && { goals: <Goals viewer={viewer.id} unit={unit} today={today} /> }),
+                                            ...(!demo &&
+                                                !personal &&
+                                                group && {
+                                                    group: (
+                                                        <GroupGoals
+                                                            key={group.id}
+                                                            viewer={viewer.id}
+                                                            group={group}
+                                                            unit={unit}
+                                                            today={today}
+                                                        />
+                                                    ),
+                                                }),
+                                            mileage: <TrendCard card="mileage" viewer={viewer} unit={unit} open={() => open('progress')} />,
+                                            fitness: <TrendCard card="fitness" viewer={viewer} unit={unit} open={() => open('progress')} />,
+                                            activities: (
+                                                <Activities
+                                                    viewer={viewer.id}
+                                                    group={group?.id}
+                                                    demo={demo}
+                                                    key={'activities-' + scope}
+                                                    athletes={logged}
+                                                    streamLoader={loaders?.streams}
+                                                    similarLoader={loaders?.similar}
+                                                    items={items.filter(item => localDay(item) >= shift(today, -27))}
+                                                    unit={unit}
+                                                />
+                                            ),
+                                            week: <SummaryTable rows={weeks} today={today} unit={unit} />,
+                                        } satisfies Partial<Record<CardId, ReactNode>>
+                                    }
+                                />
+                            </Trends>
+                        </>
+                    ) : (
+                        <div className="empty">No athletes in this view.</div>
+                    )}
+                </main>
+            )}
+        </div>
+    )
 }

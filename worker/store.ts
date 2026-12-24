@@ -1,219 +1,356 @@
 import { z } from 'zod'
-import { gzipSync,gunzipSync,strToU8,strFromU8 } from 'fflate'
-import { needsDistance,NormalizedActivitySchema,SourceSchema,RoutePointSchema,StreamSampleSchema,type NormalizedActivity,
-    type Sport } from '../src/data'
+import { gzipSync, gunzipSync, strToU8, strFromU8 } from 'fflate'
+import {
+    needsDistance,
+    NormalizedActivitySchema,
+    SourceSchema,
+    RoutePointSchema,
+    StreamSampleSchema,
+    type NormalizedActivity,
+    type Sport,
+} from '../src/data'
 import { routeCells } from '../src/analysis/route'
 import { analyzeWorkout } from '../src/analysis/workout'
 import { localDay } from '../src/metrics'
 import { segments } from './privacy'
 import { defined, present } from './present'
 
-export interface StorageEnv {DB:D1Database, STREAMS?:ObjectBucket}
-export interface Fence {id:string,lease:string}
-export interface Result {status:'created'|'updated'|'duplicate'|'review'|'rejected',id?:string,reason?:string}
+export interface StorageEnv {
+    DB: D1Database
+    STREAMS?: ObjectBucket
+}
+export interface Fence {
+    id: string
+    lease: string
+}
+export interface Result {
+    status: 'created' | 'updated' | 'duplicate' | 'review' | 'rejected'
+    id?: string
+    reason?: string
+}
 // A workout of a measured sport needs a distance. No more than a week, 60 000 route points or samples, and 500 laps.
-export const itemSchema=z.strictObject({
-    ...z.object(NormalizedActivitySchema.shape).omit({id:true,source:true,athleteId:true}).shape,
-    upstream:z.string().trim().regex(/^[\w.:-]{1,150}$/),
-    session:z.int().min(0).max(99).default(0),
-}).refine(x=>(x.distanceM!=null || !needsDistance(x.sport)) &&
-    x.durationSec<=604800 && (x.route?.length??0)<=60000 && (x.streams?.length??0)<=60000 && (x.laps?.length??0)<=500)
-export type Item=z.infer<typeof itemSchema>
-const detail=z.object({segments:z.array(z.array(RoutePointSchema)),streams:z.array(StreamSampleSchema)})
-export function parseObject(bytes:ArrayBuffer){
+export const itemSchema = z
+    .strictObject({
+        ...z.object(NormalizedActivitySchema.shape).omit({ id: true, source: true, athleteId: true }).shape,
+        upstream: z
+            .string()
+            .trim()
+            .regex(/^[\w.:-]{1,150}$/),
+        session: z.int().min(0).max(99).default(0),
+    })
+    .refine(
+        x =>
+            (x.distanceM != null || !needsDistance(x.sport)) &&
+            x.durationSec <= 604800 &&
+            (x.route?.length ?? 0) <= 60000 &&
+            (x.streams?.length ?? 0) <= 60000 &&
+            (x.laps?.length ?? 0) <= 500,
+    )
+export type Item = z.infer<typeof itemSchema>
+const detail = z.object({ segments: z.array(z.array(RoutePointSchema)), streams: z.array(StreamSampleSchema) })
+export function parseObject(bytes: ArrayBuffer) {
     return detail.parse(JSON.parse(strFromU8(gunzipSync(new Uint8Array(bytes)))))
 }
-export async function readObject(bucket:ObjectBucket,key:string){
-    const file=await bucket.get(key)
-    if(!file) throw Error('Missing detail')
+export async function readObject(bucket: ObjectBucket, key: string) {
+    const file = await bucket.get(key)
+    if (!file) throw Error('Missing detail')
     return parseObject(await file.arrayBuffer())
 }
 /** Writes nothing unless the recording it describes is still the stored one. */
-export function analysisUpsert(db:D1Database,id:string,key:string,sport:Sport,treadmill:boolean|undefined,
-    {segments,streams}:z.infer<typeof detail>){
-    const result=analyzeWorkout({sport,treadmill,streams})
-    const route=routeCells(segments)
-    return db.prepare(`INSERT INTO analysis SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?5)
-        ON CONFLICT(activity) DO UPDATE SET version=excluded.version,data=excluded.data,route=excluded.route`)
-        .bind(id,result.version,JSON.stringify(result),route?JSON.stringify(route):null,key)
+export function analysisUpsert(
+    db: D1Database,
+    id: string,
+    key: string,
+    sport: Sport,
+    treadmill: boolean | undefined,
+    { segments, streams }: z.infer<typeof detail>,
+) {
+    const result = analyzeWorkout({ sport, treadmill, streams })
+    const route = routeCells(segments)
+    return db
+        .prepare(
+            `INSERT INTO analysis SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?5)
+        ON CONFLICT(activity) DO UPDATE SET version=excluded.version,data=excluded.data,route=excluded.route`,
+        )
+        .bind(id, result.version, JSON.stringify(result), route ? JSON.stringify(route) : null, key)
 }
 /** Leaves a result as it is, and counts it as current. For a recording that can no longer be read. */
-export function keepAnalysis(db:D1Database,id:string,key:string,version:number){
-    return db.prepare(`UPDATE analysis SET version=?3 WHERE activity=?1
-        AND EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?2)`).bind(id,key,version)
+export function keepAnalysis(db: D1Database, id: string, key: string, version: number) {
+    return db
+        .prepare(
+            `UPDATE analysis SET version=?3 WHERE activity=?1
+        AND EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?2)`,
+        )
+        .bind(id, key, version)
 }
 /**
  * Stores a corrected copy of a workout's recording. Nothing is written if the workout has
  * changed since it was read. The owner's version rises, so a save that read the old row
  * starts again instead of leaving the new object with nothing pointing at it.
  */
-export async function replaceRecording({DB,STREAMS}:Required<StorageEnv>,old:{id:string,key:string,sport:Sport},
-    summary:{treadmill?:boolean},recording:z.infer<typeof detail>,also:D1PreparedStatement[]=[]){
-    const next=crypto.randomUUID()
+export async function replaceRecording(
+    { DB, STREAMS }: Required<StorageEnv>,
+    old: { id: string; key: string; sport: Sport },
+    summary: { treadmill?: boolean },
+    recording: z.infer<typeof detail>,
+    also: D1PreparedStatement[] = [],
+) {
+    const next = crypto.randomUUID()
     // Queue the new object first, so an interrupted run cannot leave it behind.
-    await DB.prepare('INSERT INTO cleanup VALUES(?,?)').bind(next,Date.now()+3600000).run()
-    await STREAMS.put(next,gzipSync(strToU8(JSON.stringify(recording))))
+    await DB.prepare('INSERT INTO cleanup VALUES(?,?)')
+        .bind(next, Date.now() + 3600000)
+        .run()
+    await STREAMS.put(next, gzipSync(strToU8(JSON.stringify(recording))))
     await DB.batch([
-        guard(DB,'EXISTS(SELECT 1 FROM activities WHERE id=? AND object_key=?)',old.id,old.key),
-        DB.prepare('UPDATE activities SET summary=?,object_key=? WHERE id=?').bind(JSON.stringify(summary),next,old.id),
+        guard(DB, 'EXISTS(SELECT 1 FROM activities WHERE id=? AND object_key=?)', old.id, old.key),
+        DB.prepare('UPDATE activities SET summary=?,object_key=? WHERE id=?').bind(JSON.stringify(summary), next, old.id),
         ...also,
         DB.prepare('DELETE FROM cleanup WHERE key=?').bind(next),
-        discard(DB,old.key),
-        analysisUpsert(DB,old.id,next,old.sport,summary.treadmill,recording),
-        DB.prepare('UPDATE users SET version=version+1 WHERE athlete_id=(SELECT owner FROM activities WHERE id=?)')
-            .bind(old.id),
+        discard(DB, old.key),
+        analysisUpsert(DB, old.id, next, old.sport, summary.treadmill, recording),
+        DB.prepare('UPDATE users SET version=version+1 WHERE athlete_id=(SELECT owner FROM activities WHERE id=?)').bind(old.id),
         DB.prepare('DELETE FROM guards'),
     ])
 }
 /** Hex SHA-256 of the bytes. */
-export async function fingerprint(bytes:Uint8Array<ArrayBuffer>){
-    const hash=await crypto.subtle.digest('SHA-256',bytes)
-    return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
+export async function fingerprint(bytes: Uint8Array<ArrayBuffer>) {
+    const hash = await crypto.subtle.digest('SHA-256', bytes)
+    return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
 }
-type Match={id:string,sport:Sport,radius:number,quality:number,pending:number,object_key:string|null,summary:string,fingerprint?:string}
+type Match = {
+    id: string
+    sport: Sport
+    radius: number
+    quality: number
+    pending: number
+    object_key: string | null
+    summary: string
+    fingerprint?: string
+}
 /**
  * Workouts of the owner that may be the same one as a new item: starting within two minutes, lasting within 3 percent,
  * not yet linked to this source, and of the same sport or an unknown one. At most 20.
  */
-export function candidates(db:D1Database,owner:string,source:string,start:number,duration:number,sport:string){
+export function candidates(db: D1Database, owner: string, source: string, start: number, duration: number, sport: string) {
     // One provider may name a sport that another left unknown, as Split itself did before it knew the name.
-    return db.prepare(`SELECT a.* FROM activities a WHERE owner=?1 AND pending=0
+    return db
+        .prepare(
+            `SELECT a.* FROM activities a WHERE owner=?1 AND pending=0
         AND start BETWEEN ?2 AND ?3 AND (sport=?4 OR 'unknown' IN (sport,?4)) AND abs(duration-?5)<=0.03*max(duration,?5)
         AND NOT EXISTS (SELECT 1 FROM aliases x WHERE x.activity=a.id AND source=?6)
-        ORDER BY start LIMIT 20`).bind(owner,start-120000,start+120000,sport,duration,source)
+        ORDER BY start LIMIT 20`,
+        )
+        .bind(owner, start - 120000, start + 120000, sport, duration, source)
 }
 /**
  * A statement for a batch that fails, and so rolls the whole batch back, unless the condition holds: the guards table only accepts 1.
  * Every batch that uses it ends by emptying that table.
  */
-export function guard(db:D1Database,condition:string,...values:unknown[]){
-    return db.prepare('INSERT INTO guards SELECT CASE WHEN ('+condition+') THEN 1 ELSE 0 END').bind(...values)
+export function guard(db: D1Database, condition: string, ...values: unknown[]) {
+    return db.prepare('INSERT INTO guards SELECT CASE WHEN (' + condition + ') THEN 1 ELSE 0 END').bind(...values)
 }
-export function leaseGuard(db:D1Database,owner:string,fence:Fence){
-    return guard(db,"EXISTS(SELECT 1 FROM connections WHERE owner=? AND id=? AND lease=? AND expires>unixepoch()*1000)",owner,fence.id,fence.lease)
+export function leaseGuard(db: D1Database, owner: string, fence: Fence) {
+    return guard(
+        db,
+        'EXISTS(SELECT 1 FROM connections WHERE owner=? AND id=? AND lease=? AND expires>unixepoch()*1000)',
+        owner,
+        fence.id,
+        fence.lease,
+    )
 }
-export function discard(db:D1Database,key:string){
-    return db.prepare('INSERT OR REPLACE INTO cleanup VALUES(?,?)').bind(key,Date.now())
+export function discard(db: D1Database, key: string) {
+    return db.prepare('INSERT OR REPLACE INTO cleanup VALUES(?,?)').bind(key, Date.now())
 }
 /** Deletes up to 100 stored objects that are due. A row leaves the list only after its object is gone. */
-export async function sweep({DB,STREAMS}:StorageEnv){
-    if(!STREAMS) return
-    const {results}=await DB.prepare('SELECT key FROM cleanup WHERE due<=? LIMIT 100').bind(Date.now()).all<{key:string}>()
-    for(const {key} of results){
+export async function sweep({ DB, STREAMS }: StorageEnv) {
+    if (!STREAMS) return
+    const { results } = await DB.prepare('SELECT key FROM cleanup WHERE due<=? LIMIT 100').bind(Date.now()).all<{ key: string }>()
+    for (const { key } of results) {
         await STREAMS.delete(key)
         await DB.prepare('DELETE FROM cleanup WHERE key=?').bind(key).run()
     }
 }
-type Recording=z.infer<typeof detail>
+type Recording = z.infer<typeof detail>
 /**
  * Whether a recording gives the stored one the point times it lacks and loses nothing: about as many
  * samples and positions, and every kind of reading. A missing or damaged one is never replaced for this.
  */
-async function addsTimes(bucket:ObjectBucket,stored:{key:string,radius:number},next:Recording&{radius:number}){
-    const points=next.segments.flat()
-    if(!points.length||points.some(p=>p.t===undefined))return false
+async function addsTimes(bucket: ObjectBucket, stored: { key: string; radius: number }, next: Recording & { radius: number }) {
+    const points = next.segments.flat()
+    if (!points.length || points.some(p => p.t === undefined)) return false
     // Storage that cannot be reached throws, so the import is tried again.
-    const bytes=await (await bucket.get(stored.key))?.arrayBuffer()
-    if(!bytes)return false
-    let old:Recording
-    try{old=parseObject(bytes)}catch{return false}
-    const before=old.segments.flat()
-    const kinds=({streams}:Recording)=>new Set(streams.flatMap(sample=>
-        Object.entries(sample).flatMap(([kind,value])=>defined(value)?[kind]:[])))
-    const has=kinds(next)
-    const most=(now:unknown[],then:unknown[])=>now.length>=0.95*then.length
-    return before.some(p=>p.t===undefined)&&most(next.streams,old.streams)&&[...kinds(old)].every(kind=>has.has(kind))&&
+    const bytes = await (await bucket.get(stored.key))?.arrayBuffer()
+    if (!bytes) return false
+    let old: Recording
+    try {
+        old = parseObject(bytes)
+    } catch {
+        return false
+    }
+    const before = old.segments.flat()
+    const kinds = ({ streams }: Recording) =>
+        new Set(streams.flatMap(sample => Object.entries(sample).flatMap(([kind, value]) => (defined(value) ? [kind] : []))))
+    const has = kinds(next)
+    const most = (now: unknown[], then: unknown[]) => now.length >= 0.95 * then.length
+    return (
+        before.some(p => p.t === undefined) &&
+        most(next.streams, old.streams) &&
+        [...kinds(old)].every(kind => has.has(kind)) &&
         // A larger hidden radius leaves fewer positions of the same route.
-        (next.radius>stored.radius||most(points,before))
+        (next.radius > stored.radius || most(points, before))
+    )
 }
-type Snapshot={version:number,revision:string,radius:number}
-async function write(env:StorageEnv,owner:string,source:string,items:Item[],fence?:Fence):Promise<Result[]>{
-    const {DB:db,STREAMS}=env
-    const user=await db.prepare(`SELECT version,revision,privacy_zone_radius_m radius FROM users
-        JOIN athlete_settings USING(athlete_id) WHERE athlete_id=?`).bind(owner).first<Snapshot>()
-    if(!user) throw Error('Unavailable')
-    const [head]=items
-    if(!head) return []
-    const sql=(q:string,...args:unknown[])=>db.prepare(q).bind(...args)
-    const ops=[guard(db,`EXISTS(SELECT 1 FROM users JOIN athlete_settings USING(athlete_id)
-        WHERE athlete_id=? AND version=? AND revision=?)`,owner,user.version,user.revision)]
-    if(fence) ops.push(leaseGuard(db,owner,fence))
-    const results:Result[]=[]
-    const seen=new Set<string>()
-    const upstream=head.upstream
-    const linked=(session:number)=>sql(`SELECT a.*,x.fingerprint FROM aliases x JOIN activities a ON a.id=x.activity
-        WHERE x.owner=? AND source=? AND upstream=? AND session=?`,owner,source,upstream,session).first<Match>()
+type Snapshot = { version: number; revision: string; radius: number }
+async function write(env: StorageEnv, owner: string, source: string, items: Item[], fence?: Fence): Promise<Result[]> {
+    const { DB: db, STREAMS } = env
+    const user = await db
+        .prepare(
+            `SELECT version,revision,privacy_zone_radius_m radius FROM users
+        JOIN athlete_settings USING(athlete_id) WHERE athlete_id=?`,
+        )
+        .bind(owner)
+        .first<Snapshot>()
+    if (!user) throw Error('Unavailable')
+    const [head] = items
+    if (!head) return []
+    const sql = (q: string, ...args: unknown[]) => db.prepare(q).bind(...args)
+    const ops = [
+        guard(
+            db,
+            `EXISTS(SELECT 1 FROM users JOIN athlete_settings USING(athlete_id)
+        WHERE athlete_id=? AND version=? AND revision=?)`,
+            owner,
+            user.version,
+            user.revision,
+        ),
+    ]
+    if (fence) ops.push(leaseGuard(db, owner, fence))
+    const results: Result[] = []
+    const seen = new Set<string>()
+    const upstream = head.upstream
+    const linked = (session: number) =>
+        sql(
+            `SELECT a.*,x.fingerprint FROM aliases x JOIN activities a ON a.id=x.activity
+        WHERE x.owner=? AND source=? AND upstream=? AND session=?`,
+            owner,
+            source,
+            upstream,
+            session,
+        ).first<Match>()
     // Move all matched provisional identities together. Summary replays from
     // either provider will find session 1 instead of recreating the parent.
-    let parents:{source:string,upstream:string}[]=[]
-    if(head.session>0){
-        const parent=await linked(0)
-        if(parent){
-            const aliases=await sql('SELECT source,upstream,session FROM aliases WHERE owner=? AND activity=?',owner,parent.id)
-                .all<{source:string,upstream:string,session:number}>()
-            if(aliases.results.some(x=>x.session>0)){
+    let parents: { source: string; upstream: string }[] = []
+    if (head.session > 0) {
+        const parent = await linked(0)
+        if (parent) {
+            const aliases = await sql('SELECT source,upstream,session FROM aliases WHERE owner=? AND activity=?', owner, parent.id).all<{
+                source: string
+                upstream: string
+                session: number
+            }>()
+            if (aliases.results.some(x => x.session > 0)) {
                 // A timed session from another recording is not a provisional parent.
-                ops.push(sql('DELETE FROM aliases WHERE owner=? AND source=? AND upstream=? AND session=0',owner,source,upstream))
-            }else{
-                parents=aliases.results.filter(x=>x.source!==source||x.upstream!==upstream)
-                if(parent.object_key) ops.push(discard(db,parent.object_key))
-                ops.push(sql('DELETE FROM activities WHERE owner=? AND id=?',owner,parent.id))
+                ops.push(sql('DELETE FROM aliases WHERE owner=? AND source=? AND upstream=? AND session=0', owner, source, upstream))
+            } else {
+                parents = aliases.results.filter(x => x.source !== source || x.upstream !== upstream)
+                if (parent.object_key) ops.push(discard(db, parent.object_key))
+                ops.push(sql('DELETE FROM activities WHERE owner=? AND id=?', owner, parent.id))
             }
         }
-    } else if(await linked(1)) return [{status:'duplicate'}]
-    for(const item of items){
-        const {session,streams=[],route=[],laps=[],...fields}=item
-        const start=Date.parse(item.startTimeUtc)
-        const hash=await fingerprint(new TextEncoder().encode(JSON.stringify(item)))
-        const existing=await linked(session)
-        const retrim=existing?.fingerprint===hash&&existing.radius<user.radius&&route.length>0
-        if(existing?.fingerprint===hash&&!retrim){
-            results.push({id:existing.id,status:existing.pending?'review':'duplicate'})
+    } else if (await linked(1)) return [{ status: 'duplicate' }]
+    for (const item of items) {
+        const { session, streams = [], route = [], laps = [], ...fields } = item
+        const start = Date.parse(item.startTimeUtc)
+        const hash = await fingerprint(new TextEncoder().encode(JSON.stringify(item)))
+        const existing = await linked(session)
+        const retrim = existing?.fingerprint === hash && existing.radius < user.radius && route.length > 0
+        if (existing?.fingerprint === hash && !retrim) {
+            results.push({ id: existing.id, status: existing.pending ? 'review' : 'duplicate' })
             continue
         }
-        const matches=existing?[]:(await candidates(db,owner,source,start,item.durationSec,item.sport).all<Match>()).results.filter(x=>!seen.has(x.id))
-        const old=existing??(matches.length===1?matches[0]:null)
-        const id=old?.id??crypto.randomUUID()
+        const matches = existing
+            ? []
+            : (await candidates(db, owner, source, start, item.durationSec, item.sport).all<Match>()).results.filter(x => !seen.has(x.id))
+        const old = existing ?? (matches.length === 1 ? matches[0] : null)
+        const id = old?.id ?? crypto.randomUUID()
         seen.add(id)
-        const pending=old?.pending??Number(matches.length>1)
-        const cleaned=segments(route,user.radius)
-        const measured=Object.fromEntries(Object.entries(fields).filter(([,v])=>present(v)))
+        const pending = old?.pending ?? Number(matches.length > 1)
+        const cleaned = segments(route, user.radius)
+        const measured = Object.fromEntries(Object.entries(fields).filter(([, v]) => present(v)))
         // Ranks the versions of one workout: a recording counts most, then laps, then a route, then one for each measured field.
-        const quality=(streams.length?100:0)+(laps.length?50:0)+(cleaned.length?20:0)+Object.keys(measured).length
-        const previous=old?NormalizedActivitySchema.parse(JSON.parse(old.summary)):undefined
-        const replace=!old||quality>old.quality||(quality===old.quality&&(!!existing||old.sport==='unknown'&&item.sport!=='unknown'))||
-            (retrim&&previous?.source===source)||
-            (!!STREAMS&&!!old.object_key&&await addsTimes(STREAMS,{key:old.object_key,radius:old.radius},
-                {segments:cleaned,streams,radius:user.radius}))
-        if(replace){
-            const activity=NormalizedActivitySchema.parse({...previous,...measured,id,athleteId:owner,source})
-            let key=null
-            if(streams.length||cleaned.length){
-                if(!STREAMS) throw Error('Storage unavailable')
-                key=crypto.randomUUID()
-                await sql('INSERT INTO cleanup VALUES(?,?)',key,Date.now()+3600000).run()
-                await STREAMS.put(key,gzipSync(strToU8(JSON.stringify({segments:cleaned,streams}))))
-                ops.push(sql('DELETE FROM cleanup WHERE key=?',key))
+        const quality = (streams.length ? 100 : 0) + (laps.length ? 50 : 0) + (cleaned.length ? 20 : 0) + Object.keys(measured).length
+        const previous = old ? NormalizedActivitySchema.parse(JSON.parse(old.summary)) : undefined
+        const replace =
+            !old ||
+            quality > old.quality ||
+            (quality === old.quality && (!!existing || (old.sport === 'unknown' && item.sport !== 'unknown'))) ||
+            (retrim && previous?.source === source) ||
+            (!!STREAMS &&
+                !!old.object_key &&
+                (await addsTimes(
+                    STREAMS,
+                    { key: old.object_key, radius: old.radius },
+                    { segments: cleaned, streams, radius: user.radius },
+                )))
+        if (replace) {
+            const activity = NormalizedActivitySchema.parse({ ...previous, ...measured, id, athleteId: owner, source })
+            let key = null
+            if (streams.length || cleaned.length) {
+                if (!STREAMS) throw Error('Storage unavailable')
+                key = crypto.randomUUID()
+                await sql('INSERT INTO cleanup VALUES(?,?)', key, Date.now() + 3600000).run()
+                await STREAMS.put(key, gzipSync(strToU8(JSON.stringify({ segments: cleaned, streams }))))
+                ops.push(sql('DELETE FROM cleanup WHERE key=?', key))
             }
-            if(old?.object_key) ops.push(discard(db,old.object_key))
-            ops.push(sql(`INSERT INTO activities VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            if (old?.object_key) ops.push(discard(db, old.object_key))
+            ops.push(
+                sql(
+                    `INSERT INTO activities VALUES(?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET day=excluded.day,start=excluded.start,sport=excluded.sport,
                 duration=excluded.duration,summary=excluded.summary,object_key=excluded.object_key,
-                radius=excluded.radius,quality=excluded.quality`,id,owner,localDay(activity),start,item.sport,item.durationSec,
-                JSON.stringify(activity),key,user.radius,Math.max(quality,old?.quality??0),pending))
-            ops.push(key?analysisUpsert(db,id,key,activity.sport,activity.treadmill,{segments:cleaned,streams})
-                :sql('DELETE FROM analysis WHERE activity=?',id))
-            if(laps.length)ops.push(sql('DELETE FROM laps WHERE activity=?',id),
-                sql('INSERT INTO laps SELECT ?,key,value FROM json_each(?)',id,JSON.stringify(laps)))
+                radius=excluded.radius,quality=excluded.quality`,
+                    id,
+                    owner,
+                    localDay(activity),
+                    start,
+                    item.sport,
+                    item.durationSec,
+                    JSON.stringify(activity),
+                    key,
+                    user.radius,
+                    Math.max(quality, old?.quality ?? 0),
+                    pending,
+                ),
+            )
+            ops.push(
+                key
+                    ? analysisUpsert(db, id, key, activity.sport, activity.treadmill, { segments: cleaned, streams })
+                    : sql('DELETE FROM analysis WHERE activity=?', id),
+            )
+            if (laps.length)
+                ops.push(
+                    sql('DELETE FROM laps WHERE activity=?', id),
+                    sql('INSERT INTO laps SELECT ?,key,value FROM json_each(?)', id, JSON.stringify(laps)),
+                )
         }
-        ops.push(sql(`INSERT INTO aliases VALUES(?,?,?,?,?,?) ON CONFLICT(owner,source,upstream,session)
-            DO UPDATE SET fingerprint=excluded.fingerprint`,owner,source,upstream,session,id,hash))
-        for(const alias of parents){
-            ops.push(sql('INSERT INTO aliases VALUES(?,?,?,?,?,?)',owner,alias.source,alias.upstream,session,id,''))
+        ops.push(
+            sql(
+                `INSERT INTO aliases VALUES(?,?,?,?,?,?) ON CONFLICT(owner,source,upstream,session)
+            DO UPDATE SET fingerprint=excluded.fingerprint`,
+                owner,
+                source,
+                upstream,
+                session,
+                id,
+                hash,
+            ),
+        )
+        for (const alias of parents) {
+            ops.push(sql('INSERT INTO aliases VALUES(?,?,?,?,?,?)', owner, alias.source, alias.upstream, session, id, ''))
         }
-        results.push({id,status:pending?'review':!old?'created':replace?'updated':'duplicate'})
+        results.push({ id, status: pending ? 'review' : !old ? 'created' : replace ? 'updated' : 'duplicate' })
     }
-    ops.push(sql('UPDATE users SET version=version+1 WHERE athlete_id=?',owner),db.prepare('DELETE FROM guards'))
+    ops.push(sql('UPDATE users SET version=version+1 WHERE athlete_id=?', owner), db.prepare('DELETE FROM guards'))
     await db.batch(ops)
     return results
 }
@@ -222,35 +359,35 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
  * Stores workouts from one source and answers for each item, in order. Items with the same upstream id are one atomic group
  * (a workout with numbered sessions). A write that a concurrent change trips up is tried three times.
  */
-export async function save(env:StorageEnv,owner:string,source:string,items:unknown[],fence?:Fence):Promise<Result[]>{
-    const groups=new Map<string,number[]>()
-    const parsed=items.map(item=>itemSchema.safeParse(item).data)
-    const results:Result[]=items.map(()=>({status:'rejected',reason:'Invalid workout'}))
-    if(!SourceSchema.safeParse(source).success||source==='mock') return results
-    const identity=z.object({upstream:z.string().trim(),session:z.unknown().optional()})
-    parsed.forEach((x,i)=>{
+export async function save(env: StorageEnv, owner: string, source: string, items: unknown[], fence?: Fence): Promise<Result[]> {
+    const groups = new Map<string, number[]>()
+    const parsed = items.map(item => itemSchema.safeParse(item).data)
+    const results: Result[] = items.map(() => ({ status: 'rejected', reason: 'Invalid workout' }))
+    if (!SourceSchema.safeParse(source).success || source === 'mock') return results
+    const identity = z.object({ upstream: z.string().trim(), session: z.unknown().optional() })
+    parsed.forEach((x, i) => {
         // Include malformed numbered siblings in the atomic group. Unrelated
         // invalid standalone items still receive independent rejection results.
-        const raw=identity.safeParse(items[i]).data
-        if(!x&&(!raw||raw.session==null||raw.session===0))return
-        const key=x?x.upstream:raw?.upstream
-        if(key===undefined) return
-        groups.set(key,[...groups.get(key)??[],i])
+        const raw = identity.safeParse(items[i]).data
+        if (!x && (!raw || raw.session == null || raw.session === 0)) return
+        const key = x ? x.upstream : raw?.upstream
+        if (key === undefined) return
+        groups.set(key, [...(groups.get(key) ?? []), i])
     })
-    for(const indexes of groups.values()){
-        const values=indexes.flatMap(i=>parsed[i]??[])
-        if(indexes.length>20||values.length!==indexes.length)continue
-        if(values.some((x,i)=>x.session!==(values.length===1?0:i+1)))continue
-        for(let attempt=0;attempt<3;attempt++){
-            try{
-                const outcome=await write(env,owner,source,values,fence)
-                indexes.forEach((index,i)=>{
-                    const result=outcome[i]
-                    if(result) results[index]=result
+    for (const indexes of groups.values()) {
+        const values = indexes.flatMap(i => parsed[i] ?? [])
+        if (indexes.length > 20 || values.length !== indexes.length) continue
+        if (values.some((x, i) => x.session !== (values.length === 1 ? 0 : i + 1))) continue
+        for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+                const outcome = await write(env, owner, source, values, fence)
+                indexes.forEach((index, i) => {
+                    const result = outcome[i]
+                    if (result) results[index] = result
                 })
                 break
-            }catch(error){
-                if(attempt===2||!String(error).includes('CHECK constraint')) throw error
+            } catch (error) {
+                if (attempt === 2 || !String(error).includes('CHECK constraint')) throw error
             }
         }
     }
@@ -261,27 +398,34 @@ export async function save(env:StorageEnv,owner:string,source:string,items:unkno
  * Settles a workout that waits for review. With a target it is merged into that match, keeping the one with more detail.
  * Without one it stays as its own workout. False when there is nothing to settle.
  */
-export async function resolveMatch(db:D1Database,owner:string,id:string,target:string|null){
-    const row=await db.prepare('SELECT * FROM activities WHERE id=? AND owner=? AND pending=1').bind(id,owner).first<Match>()
-    if(!row) return false
-    const ops=[guard(db,'EXISTS(SELECT 1 FROM activities WHERE id=? AND owner=? AND pending=1)',id,owner)]
-    if(target){
-        const a=JSON.parse(row.summary) as NormalizedActivity
-        const match=(await candidates(db,owner,a.source,Date.parse(a.startTimeUtc),a.durationSec,a.sport).all<Match>()).results.find(x=>x.id===target)
-        if(!match) return false
-        const [keep,drop]=row.quality>match.quality?[row,match]:[match,row]
-        ops.push(db.prepare('UPDATE aliases SET activity=? WHERE owner=? AND activity=?').bind(keep.id,owner,drop.id),
-            db.prepare('DELETE FROM activities WHERE owner=? AND id=?').bind(owner,drop.id))
-        if(drop.object_key) ops.push(discard(db,drop.object_key))
+export async function resolveMatch(db: D1Database, owner: string, id: string, target: string | null) {
+    const row = await db.prepare('SELECT * FROM activities WHERE id=? AND owner=? AND pending=1').bind(id, owner).first<Match>()
+    if (!row) return false
+    const ops = [guard(db, 'EXISTS(SELECT 1 FROM activities WHERE id=? AND owner=? AND pending=1)', id, owner)]
+    if (target) {
+        const a = JSON.parse(row.summary) as NormalizedActivity
+        const match = (await candidates(db, owner, a.source, Date.parse(a.startTimeUtc), a.durationSec, a.sport).all<Match>()).results.find(
+            x => x.id === target,
+        )
+        if (!match) return false
+        const [keep, drop] = row.quality > match.quality ? [row, match] : [match, row]
+        ops.push(
+            db.prepare('UPDATE aliases SET activity=? WHERE owner=? AND activity=?').bind(keep.id, owner, drop.id),
+            db.prepare('DELETE FROM activities WHERE owner=? AND id=?').bind(owner, drop.id),
+        )
+        if (drop.object_key) ops.push(discard(db, drop.object_key))
     }
-    ops.push(db.prepare('UPDATE activities SET pending=0 WHERE owner=? AND id=?').bind(owner,id),
-        db.prepare('UPDATE users SET version=version+1 WHERE athlete_id=?').bind(owner),db.prepare('DELETE FROM guards'))
+    ops.push(
+        db.prepare('UPDATE activities SET pending=0 WHERE owner=? AND id=?').bind(owner, id),
+        db.prepare('UPDATE users SET version=version+1 WHERE athlete_id=?').bind(owner),
+        db.prepare('DELETE FROM guards'),
+    )
     await db.batch(ops)
     return true
 }
 
 interface ObjectBucket {
-    put(key:string,data:Uint8Array):Promise<unknown>
-    get(key:string):Promise<{arrayBuffer():Promise<ArrayBuffer>}|null>
-    delete(key:string):Promise<void>
+    put(key: string, data: Uint8Array): Promise<unknown>
+    get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>
+    delete(key: string): Promise<void>
 }

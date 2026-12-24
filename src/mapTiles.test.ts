@@ -9,7 +9,10 @@ beforeEach(async () => {
     vi.resetModules()
     tiles = await import('./mapTiles')
 })
-afterEach(() => { vi.unstubAllGlobals(); request.mockReset() })
+afterEach(() => {
+    vi.unstubAllGlobals()
+    request.mockReset()
+})
 const signal = new AbortController().signal
 const id = { z: 13, x: 8193, y: 7 }
 const full = () => new Response(gzipSync(new Uint8Array()), { headers: { 'X-Map-Max-Zoom': '12' } })
@@ -36,7 +39,10 @@ it('remembers that there is no map somewhere, but not a failure', async () => {
 
 it('keeps nothing from a request that was given up', async () => {
     const control = new AbortController()
-    request.mockImplementation(async () => { control.abort(); return full() })
+    request.mockImplementation(async () => {
+        control.abort()
+        return full()
+    })
     await expect(tiles.loadTile(id, control.signal)).rejects.toThrow()
     expect(tiles.known(id)).toBeUndefined()
 })

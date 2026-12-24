@@ -13,7 +13,7 @@ export interface View {
     /** Pixels that a local unit takes while the whole route is shown. */
     scale: number
     /** What floats over the card. A name half under it could not be read. */
-    covers: { left: number, right: number, top: number, bottom: number }[]
+    covers: { left: number; right: number; top: number; bottom: number }[]
 }
 interface BasemapProps {
     track: Track
@@ -22,7 +22,10 @@ interface BasemapProps {
     /** Says whether there is a map here, once that is known. */
     found: (any: boolean) => void
 }
-interface Drawn { id: TileId, tile: MapTile }
+interface Drawn {
+    id: TileId
+    tile: MapTile
+}
 
 /** A zoom passes many levels on its way. Only the one it stops at is worth asking for. */
 const settleMs = 120
@@ -42,12 +45,15 @@ function useTiles(wanted: TileId[], found: BasemapProps['found']) {
     })
 
     useEffect(() => {
-        const wanted = latest.current, loading = pending.current
-        const names = new Set(wanted.map(nameOfPlace)), failed = new Set<string>()
-        for (const [name, control] of loading) if (!names.has(name)) {
-            control.abort()
-            loading.delete(name)
-        }
+        const wanted = latest.current,
+            loading = pending.current
+        const names = new Set(wanted.map(nameOfPlace)),
+            failed = new Set<string>()
+        for (const [name, control] of loading)
+            if (!names.has(name)) {
+                control.abort()
+                loading.delete(name)
+            }
         let active = true
         function settle() {
             if (!active) return
@@ -57,8 +63,13 @@ function useTiles(wanted: TileId[], found: BasemapProps['found']) {
             })
             const done = wanted.every(id => known(id) !== undefined || failed.has(nameOfPlace(id)))
             const zoom = wanted[0]?.z
-            setDrawn(old => done ? ready : old[0] && zoom !== undefined && old[0].id.z !== zoom ? old
-                : [...ready, ...old.filter(({ id }) => !ready.some(next => nameOfPlace(next.id) === nameOfPlace(id)))])
+            setDrawn(old =>
+                done
+                    ? ready
+                    : old[0] && zoom !== undefined && old[0].id.z !== zoom
+                      ? old
+                      : [...ready, ...old.filter(({ id }) => !ready.some(next => nameOfPlace(next.id) === nameOfPlace(id)))],
+            )
             any.current ||= ready.length > 0
             if (done || any.current) report.current(any.current)
         }
@@ -69,10 +80,14 @@ function useTiles(wanted: TileId[], found: BasemapProps['found']) {
                 if (known(id) !== undefined) continue
                 const control = loading.get(name) ?? new AbortController()
                 loading.set(name, control)
-                loadTile(id, control.signal).catch(() => { failed.add(name) }).finally(() => {
-                    if (loading.get(name) === control) loading.delete(name)
-                    settle()
-                })
+                loadTile(id, control.signal)
+                    .catch(() => {
+                        failed.add(name)
+                    })
+                    .finally(() => {
+                        if (loading.get(name) === control) loading.delete(name)
+                        settle()
+                    })
             }
         }
         const timer = setTimeout(start, any.current ? settleMs : 0)
@@ -92,30 +107,44 @@ function useTiles(wanted: TileId[], found: BasemapProps['found']) {
 }
 
 /** One path for each class and tile. Kept apart so that moving and reading never build them again. */
-const Shapes = memo(function Shapes({ drawn, track }: { drawn: Drawn[], track: Track }) {
-    return layers.map(layer => <g key={layer} className={'map-' + layer}>
-        {drawn.map(({ id, tile }) => {
-            const { x, y, scale } = placeTile(track, id)
-            return tile.shapes[layer] && <path key={nameOfPlace(id)} d={tile.shapes[layer]}
-                transform={`translate(${x} ${y}) scale(${scale})`} />
-        })}
-    </g>)
+const Shapes = memo(function Shapes({ drawn, track }: { drawn: Drawn[]; track: Track }) {
+    return layers.map(layer => (
+        <g key={layer} className={'map-' + layer}>
+            {drawn.map(({ id, tile }) => {
+                const { x, y, scale } = placeTile(track, id)
+                return (
+                    tile.shapes[layer] && (
+                        <path key={nameOfPlace(id)} d={tile.shapes[layer]} transform={`translate(${x} ${y}) scale(${scale})`} />
+                    )
+                )
+            })}
+        </g>
+    ))
 })
 
 /** Pixels from the edge of the card where the map begins to fade. */
 const margin = 14
-function Names({ names, scale, camera, view }: { names: PlacedName[], scale: number, camera: Camera, view: View }) {
+function Names({ names, scale, camera, view }: { names: PlacedName[]; scale: number; camera: Camera; view: View }) {
     return names.map(({ key, text, kind, x, y, angle, reachX, reachY }) => {
         const [left, top] = [view.x + (x - camera.x) * scale, view.y + (y - camera.y) * scale]
-        const whole = left - reachX > margin && left + reachX < view.width - margin
-            && top - reachY > margin && top + reachY < view.height - margin
-            && !view.covers.some(cover => left + reachX > cover.left && left - reachX < cover.right
-                && top + reachY > cover.top && top - reachY < cover.bottom)
+        const whole =
+            left - reachX > margin &&
+            left + reachX < view.width - margin &&
+            top - reachY > margin &&
+            top + reachY < view.height - margin &&
+            !view.covers.some(
+                cover =>
+                    left + reachX > cover.left && left - reachX < cover.right && top + reachY > cover.top && top - reachY < cover.bottom,
+            )
         if (left + reachX < 0 || left - reachX > view.width || top + reachY < 0 || top - reachY > view.height) return null
-        return <g key={key} transform={`translate(${x} ${y}) rotate(${angle})`}>
-            {/* The size of a name is in pixels, whatever the zoom. */}
-            <text className={`map-name ${kind}${whole ? '' : ' cut'}`} style={{ transform: `scale(${1 / scale})` }}>{text}</text>
-        </g>
+        return (
+            <g key={key} transform={`translate(${x} ${y}) rotate(${angle})`}>
+                {/* The size of a name is in pixels, whatever the zoom. */}
+                <text className={`map-name ${kind}${whole ? '' : ' cut'}`} style={{ transform: `scale(${1 / scale})` }}>
+                    {text}
+                </text>
+            </g>
+        )
     })
 }
 
@@ -124,24 +153,50 @@ const between = (least: number, most: number, value: number) => Math.max(least, 
 /** The background under a route: water, green space, roads and a few names. It is placed as the route is. */
 export const Basemap = memo(function Basemap({ track, camera, view, found }: BasemapProps) {
     const scale = view.scale * camera.zoom
-    const wanted = tilesFor(track, {
-        left: camera.x - view.x / scale, right: camera.x + (view.width - view.x) / scale,
-        top: camera.y - view.y / scale, bottom: camera.y + (view.height - view.y) / scale,
-    }, scale, closestZoom())
+    const wanted = tilesFor(
+        track,
+        {
+            left: camera.x - view.x / scale,
+            right: camera.x + (view.width - view.x) / scale,
+            top: camera.y - view.y / scale,
+            bottom: camera.y + (view.height - view.y) / scale,
+        },
+        scale,
+        closestZoom(),
+    )
     const drawn = useTiles(wanted, found)
     const step = view.scale * nameStep(camera.zoom)
-    const names = useMemo(() => chooseNames(drawn.flatMap(({ id, tile }) => {
-        const place = placeTile(track, id)
-        return tile.names.map(name => ({ ...name, x: place.x + name.x * place.scale, y: place.y + name.y * place.scale,
-            room: name.room * place.scale }))
-    }), track, step), [drawn, track, step])
+    const names = useMemo(
+        () =>
+            chooseNames(
+                drawn.flatMap(({ id, tile }) => {
+                    const place = placeTile(track, id)
+                    return tile.names.map(name => ({
+                        ...name,
+                        x: place.x + name.x * place.scale,
+                        y: place.y + name.y * place.scale,
+                        room: name.room * place.scale,
+                    }))
+                }),
+                track,
+                step,
+            ),
+        [drawn, track, step],
+    )
 
     // Roads widen as they come closer, though less than they really would.
-    const meter = step * Math.max(track.frame.width, track.frame.height) / track.extentM
-    const widths = { '--major': between(1.5, 8, 14 * meter) + 'px', '--minor': between(.8, 4.5, 8 * meter) + 'px',
-        '--path': between(.7, 1.6, 3 * meter) + 'px' } as CSSProperties
-    return <g className="map" style={widths}>
-        <g className="map-shapes"><Shapes drawn={drawn} track={track} /></g>
-        <Names names={names} scale={scale} camera={camera} view={view} />
-    </g>
+    const meter = (step * Math.max(track.frame.width, track.frame.height)) / track.extentM
+    const widths = {
+        '--major': between(1.5, 8, 14 * meter) + 'px',
+        '--minor': between(0.8, 4.5, 8 * meter) + 'px',
+        '--path': between(0.7, 1.6, 3 * meter) + 'px',
+    } as CSSProperties
+    return (
+        <g className="map" style={widths}>
+            <g className="map-shapes">
+                <Shapes drawn={drawn} track={track} />
+            </g>
+            <Names names={names} scale={scale} camera={camera} view={view} />
+        </g>
+    )
 })

@@ -1,9 +1,52 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Accessibility, Activity, Basketball, BicepsFlexed, Bike, BowArrow, Brain, CircleDot, Dumbbell, FishingRod, Flame,
-    Flower2, Football, FootballHelmet, Footprints, Gamepad2, GolfBall, HandFist, HeartPulse, Kayak, Medal, Motorbike, Mountain,
-    MountainSnow, Music, PawPrint, PersonStanding, PersonWalking, PersonWheelchair, Plane, Route, Sailboat, Snowflake,
-    StairsArrowUpRight, TableTennis, TennisBall, Tent, Trees, Trophy, Volleyball, Waves, WavesArrowDown, WavesLadder, Wind,
-    X, type LucideIcon } from 'lucide-react'
+import {
+    Accessibility,
+    Activity,
+    Basketball,
+    BicepsFlexed,
+    Bike,
+    BowArrow,
+    Brain,
+    CircleDot,
+    Dumbbell,
+    FishingRod,
+    Flame,
+    Flower2,
+    Football,
+    FootballHelmet,
+    Footprints,
+    Gamepad2,
+    GolfBall,
+    HandFist,
+    HeartPulse,
+    Kayak,
+    Medal,
+    Motorbike,
+    Mountain,
+    MountainSnow,
+    Music,
+    PawPrint,
+    PersonStanding,
+    PersonWalking,
+    PersonWheelchair,
+    Plane,
+    Route,
+    Sailboat,
+    Snowflake,
+    StairsArrowUpRight,
+    TableTennis,
+    TennisBall,
+    Tent,
+    Trees,
+    Trophy,
+    Volleyball,
+    Waves,
+    WavesArrowDown,
+    WavesLadder,
+    Wind,
+    X,
+    type LucideIcon,
+} from 'lucide-react'
 import type { Athlete, Sport } from './data'
 import { distance, type Unit } from './metrics'
 
@@ -67,7 +110,12 @@ export const sportInfo = {
 
 export function SportLabel({ sport }: { sport: Sport }) {
     const [label, Icon] = sportInfo[sport]
-    return <span className="flex items-center gap-2"><Icon size={18} className={sport} />{label}</span>
+    return (
+        <span className="flex items-center gap-2">
+            <Icon size={18} className={sport} />
+            {label}
+        </span>
+    )
 }
 
 /** A YYYY-MM-DD day as text. It is read and shown in UTC, so the label never moves with the viewer's time zone. */
@@ -86,31 +134,43 @@ export function gain(meters: number, unit: Unit) {
 
 /** One of six athlete colors, which repeat past the sixth. */
 export function color(person: Athlete) {
-    return 'var(--athlete-' + person.colorIndex % 6 + ')'
+    return 'var(--athlete-' + (person.colorIndex % 6) + ')'
 }
 
 /** A photo, else a picture from the sheet for a color index below 6, else the first letter of the name. */
 export function Avatar({ person }: { person: Athlete }) {
-    if ('photo' in person && person.photo) return <img alt="" className="avatar photo" src={person.photo}/>
+    if ('photo' in person && person.photo) return <img alt="" className="avatar photo" src={person.photo} />
     const i = person.colorIndex
-    return i < 6
-        ? <span aria-hidden="true" className="avatar" style={{ backgroundPosition: (i % 3 * 50) + '% ' + Math.floor(i / 3) * 100 + '%' }} />
-        : <span className="avatar fallback">{person.name.slice(0,1)}</span>
+    return i < 6 ? (
+        <span aria-hidden="true" className="avatar" style={{ backgroundPosition: (i % 3) * 50 + '% ' + Math.floor(i / 3) * 100 + '%' }} />
+    ) : (
+        <span className="avatar fallback">{person.name.slice(0, 1)}</span>
+    )
 }
 
-export function Segments<T extends string | number>({ label, options, selected, select }: {
+export function Segments<T extends string | number>({
+    label,
+    options,
+    selected,
+    select,
+}: {
     label: string
     options: readonly (readonly [T, string])[]
     selected: T
     select: (value: T) => void
 }) {
-    return <div role="group" aria-label={label} className="segments">
-        {options.map(([value, text]) => <button key={value} aria-pressed={value === selected}
-            onClick={() => select(value)}>{text}</button>)}
-    </div>
+    return (
+        <div role="group" aria-label={label} className="segments">
+            {options.map(([value, text]) => (
+                <button key={value} aria-pressed={value === selected} onClick={() => select(value)}>
+                    {text}
+                </button>
+            ))}
+        </div>
+    )
 }
 
-export function Modal({ title, children, close }: { title: string, children: ReactNode, close: () => void }) {
+export function Modal({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
     const ref = useRef<HTMLDialogElement>(null)
     const titleId = useId()
     useEffect(() => {
@@ -118,27 +178,47 @@ export function Modal({ title, children, close }: { title: string, children: Rea
         dialog.showModal()
         return () => dialog.close()
     }, [])
-    return <dialog ref={ref} aria-labelledby={titleId}
-        // React passes a cancelled dialog's event on to the dialog around it, which must stay open.
-        onCancel={event => { if (event.target === event.currentTarget) close() }}
-        onClick={event => { if (event.target === event.currentTarget) close() }}>
-        <div className="modal-body">
-            <div className="between"><h2 id={titleId}>{title}</h2>
-                <button className="icon" aria-label="Close" onClick={close}><X size={20} /></button>
+    return (
+        <dialog
+            ref={ref}
+            aria-labelledby={titleId}
+            // React passes a cancelled dialog's event on to the dialog around it, which must stay open.
+            onCancel={event => {
+                if (event.target === event.currentTarget) close()
+            }}
+            onClick={event => {
+                if (event.target === event.currentTarget) close()
+            }}
+        >
+            <div className="modal-body">
+                <div className="between">
+                    <h2 id={titleId}>{title}</h2>
+                    <button className="icon" aria-label="Close" onClick={close}>
+                        <X size={20} />
+                    </button>
+                </div>
+                {children}
             </div>
-            {children}
-        </div>
-    </dialog>
+        </dialog>
+    )
 }
 
 /** A choice between on and off, on at first, remembered in this browser. */
 export function useRemembered(key: string) {
     const [on, setOn] = useState(() => {
-        try { return localStorage.getItem(key) !== 'off' } catch { return true }
+        try {
+            return localStorage.getItem(key) !== 'off'
+        } catch {
+            return true
+        }
     })
     const toggle = () => {
         setOn(!on)
-        try { localStorage.setItem(key, on ? 'off' : 'on') } catch { /* Private browsing: this visit only. */ }
+        try {
+            localStorage.setItem(key, on ? 'off' : 'on')
+        } catch {
+            /* Private browsing: this visit only. */
+        }
     }
     return [on, toggle] as const
 }

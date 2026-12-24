@@ -33,9 +33,15 @@ export default [
         // and a directive that tries to switch one off is reported rather than obeyed.
         linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'error' },
         rules: {
-            '@typescript-eslint/ban-ts-comment': ['error', {
-                'ts-ignore': true, 'ts-nocheck': true, 'ts-check': false, 'ts-expect-error': true,
-            }],
+            '@typescript-eslint/ban-ts-comment': [
+                'error',
+                {
+                    'ts-ignore': true,
+                    'ts-nocheck': true,
+                    'ts-check': false,
+                    'ts-expect-error': true,
+                },
+            ],
             '@typescript-eslint/no-explicit-any': 'error',
             // Chosen from strictTypeChecked: each catches a real mistake and is cheap to satisfy.
             '@typescript-eslint/no-deprecated': 'error',

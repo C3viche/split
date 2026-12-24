@@ -4,9 +4,9 @@ import { z } from 'zod'
 // never shows what it holds: a value can be a key.
 
 /** A variable that is not set, or only blank, counts as not set. A blank one is what an empty GitHub variable becomes. */
-const unset = (value: unknown) => typeof value === 'string' && value.trim() === '' ? undefined : value
-const has = (name: string) => z.custom<object>(value => typeof value === 'object' && value !== null
-    && typeof (value as Record<string, unknown>)[name] === 'function')
+const unset = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? undefined : value)
+const has = (name: string) =>
+    z.custom<object>(value => typeof value === 'object' && value !== null && typeof (value as Record<string, unknown>)[name] === 'function')
 
 /** Without these the Worker has nothing to report. */
 export const releaseSchema = z.object({
@@ -35,13 +35,28 @@ const accessSchema = z.object({
 })
 
 const base64Key = z.string().refine(value => {
-    try { return atob(value).length === 32 } catch { return false }
+    try {
+        return atob(value).length === 32
+    } catch {
+        return false
+    }
 })
 /** Keys are tried by name, so only the one that seals new values has to be sound. Older ones may be gone. */
-const corosKeys = z.string().transform((value, context) => {
-    try { return JSON.parse(value) as unknown } catch { context.addIssue({code: 'custom', message: 'Not JSON'}); return z.NEVER }
-}).pipe(z.object({current: z.string().regex(/^[a-zA-Z0-9_-]+$/), keys: z.record(z.string(), z.string())})
-    .refine(ring => base64Key.safeParse(ring.keys[ring.current]).success))
+const corosKeys = z
+    .string()
+    .transform((value, context) => {
+        try {
+            return JSON.parse(value) as unknown
+        } catch {
+            context.addIssue({ code: 'custom', message: 'Not JSON' })
+            return z.NEVER
+        }
+    })
+    .pipe(
+        z
+            .object({ current: z.string().regex(/^[a-zA-Z0-9_-]+$/), keys: z.record(z.string(), z.string()) })
+            .refine(ring => base64Key.safeParse(ring.keys[ring.current]).success),
+    )
 const corosSchema = z.object({
     COROS_CLIENT_ID: z.string().min(1).max(256),
     SPLIT_ORIGIN: z.string().regex(/^https:\/\/[a-z0-9.-]+$/),
@@ -89,7 +104,7 @@ const names = ['GARMIN_ENABLED', 'COROS_CLIENT_ID', 'SPLIT_ORIGIN', 'COROS_KEYS'
 const read = (env: object) => Object.fromEntries(names.map(name => [name, unset((env as Record<string, unknown>)[name])]))
 
 const settings = new WeakMap<object, Settings>()
-const access = new WeakMap<object, {issuer: string, audience: string} | undefined>()
+const access = new WeakMap<object, { issuer: string; audience: string } | undefined>()
 
 /**
  * Reads the optional parts of the configuration, once for each set of bindings. A feature that is not
@@ -103,7 +118,7 @@ export function settingsFor(env: object): Settings {
     // Nothing set is a choice. Some of it set is a mistake worth saying once.
     if (!coros.success && ['COROS_CLIENT_ID', 'SPLIT_ORIGIN', 'COROS_KEYS'].some(name => raw[name] !== undefined))
         console.error(`Split configuration: COROS is off, check ${namesOf(coros.error).join(', ')}`)
-    const found: Settings = {garmin: raw.GARMIN_ENABLED === '1', coros: coros.success ? coros.data : undefined}
+    const found: Settings = { garmin: raw.GARMIN_ENABLED === '1', coros: coros.success ? coros.data : undefined }
     settings.set(env, found)
     return found
 }
@@ -116,7 +131,7 @@ export function accessFor(env: object) {
     if (access.has(env)) return access.get(env)
     const parsed = accessSchema.safeParse(read(env))
     if (!parsed.success) console.error(`Split configuration: nobody can sign in, check ${namesOf(parsed.error).join(', ')}`)
-    const found = parsed.success ? {issuer: parsed.data.ACCESS_ISSUER, audience: parsed.data.ACCESS_AUD} : undefined
+    const found = parsed.success ? { issuer: parsed.data.ACCESS_ISSUER, audience: parsed.data.ACCESS_AUD } : undefined
     access.set(env, found)
     return found
 }

@@ -1,5 +1,8 @@
 /** A place on the earth in degrees. */
-export interface Position { lat: number, lng: number }
+export interface Position {
+    lat: number
+    lng: number
+}
 
 const cellM = 150
 /** GPS drifts this much, so a street along a grid line counts on both sides of it. */
@@ -25,12 +28,12 @@ export function routeCells(segments: Position[][]): string[] | undefined {
         for (const north of [-marginM, marginM]) {
             const y = Math.floor((lat * metersPerDegree + north) / cellM)
             // Each row is measured along itself, so cells stay about as wide at any latitude.
-            const x = lng * metersPerDegree * Math.cos((y + 0.5) * cellM / metersPerDegree * radians)
+            const x = lng * metersPerDegree * Math.cos((((y + 0.5) * cellM) / metersPerDegree) * radians)
             for (const east of [-marginM, marginM]) cells.add(y + ':' + Math.floor((x + east) / cellM))
         }
     }
     for (const segment of segments) {
-        segment.forEach(({lat, lng}, i) => {
+        segment.forEach(({ lat, lng }, i) => {
             add(lat, lng)
             const previous = segment[i - 1]
             if (!previous) return
@@ -39,7 +42,7 @@ export function routeCells(segments: Position[][]): string[] | undefined {
             // Sparse positions would otherwise skip cells that a denser recording finds.
             const steps = Math.ceil(gap / stepM)
             for (let step = 1; step < steps; step++) {
-                add(previous.lat + (lat - previous.lat) * step / steps, previous.lng + (lng - previous.lng) * step / steps)
+                add(previous.lat + ((lat - previous.lat) * step) / steps, previous.lng + ((lng - previous.lng) * step) / steps)
             }
         })
     }

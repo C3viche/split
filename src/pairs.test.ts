@@ -3,7 +3,10 @@ import { pairs, ringPairs } from './pairs'
 import { firsts, must } from './testing'
 
 it('pairs each item with the next, and has none for fewer than two', () => {
-    expect(pairs([1, 2, 3])).toEqual([[1, 2], [2, 3]])
+    expect(pairs([1, 2, 3])).toEqual([
+        [1, 2],
+        [2, 3],
+    ])
     expect(pairs([1])).toEqual([])
     expect(pairs([])).toEqual([])
     expect(pairs(new Set(['a', 'b']))).toEqual([['a', 'b']])
@@ -12,7 +15,11 @@ it('pairs each item with the next, and has none for fewer than two', () => {
 })
 
 it('pairs each item of a ring with the one before it, the first with the last', () => {
-    expect(ringPairs([1, 2, 3])).toEqual([[3, 1], [1, 2], [2, 3]])
+    expect(ringPairs([1, 2, 3])).toEqual([
+        [3, 1],
+        [1, 2],
+        [2, 3],
+    ])
     expect(ringPairs([1])).toEqual([[1, 1]])
     expect(ringPairs([])).toEqual([])
 })

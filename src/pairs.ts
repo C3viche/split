@@ -1,10 +1,10 @@
 /** Each item with the one after it, in order: one pair fewer than there are items, and none for fewer than two. */
 export function pairs<T>(items: Iterable<T>): [before: T, after: T][] {
     const found: [T, T][] = []
-    let before: {item: T} | undefined
+    let before: { item: T } | undefined
     for (const item of items) {
         if (before) found.push([before.item, item])
-        before = {item}
+        before = { item }
     }
     return found
 }

@@ -10,11 +10,38 @@ import { RaceRoad } from './RaceRoad'
 // Fictional sample data, with a marathon 42 days away, a weekly goal and two training blocks.
 const today = '2026-12-24'
 const sample = mockProgress(today, 'mia')
-const render = (progress?: Progress, more: Partial<Parameters<typeof RaceRoad>[0]> = {}) => renderToStaticMarkup(
-    <RaceRoad title="My progress" progress={progress} failed={false} roadless={false} unit="mi" own range="6M"
-        blocks={{on: true, toggle: () => {}}} {...more}/>)
-const theirs = (progress: Progress, ...ticked: Category[]) => render(shareProgress(progress, accessOf({athleteId: 'mia', visibility: 'group',
-    shareRoutes: false, shareHealthMetrics: false, privacyZoneRadiusM: 200, categories: ticked}, 'eli')), {own: false, title: 'Mia’s progress'})
+const render = (progress?: Progress, more: Partial<Parameters<typeof RaceRoad>[0]> = {}) =>
+    renderToStaticMarkup(
+        <RaceRoad
+            title="My progress"
+            progress={progress}
+            failed={false}
+            roadless={false}
+            unit="mi"
+            own
+            range="6M"
+            blocks={{ on: true, toggle: () => {} }}
+            {...more}
+        />,
+    )
+const theirs = (progress: Progress, ...ticked: Category[]) =>
+    render(
+        shareProgress(
+            progress,
+            accessOf(
+                {
+                    athleteId: 'mia',
+                    visibility: 'group',
+                    shareRoutes: false,
+                    shareHealthMetrics: false,
+                    privacyZoneRadiusM: 200,
+                    categories: ticked,
+                },
+                'eli',
+            ),
+        ),
+        { own: false, title: 'Mia’s progress' },
+    )
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 
 it('shows the race, what it is held against and the way there', () => {
@@ -30,19 +57,19 @@ it('shows the race, what it is held against and the way there', () => {
 })
 
 it('leaves training blocks out when they are off, and offers to mark some when there are none', () => {
-    expect(render(sample, {blocks: {on: false, toggle: () => {}}})).not.toContain('Marathon build')
-    expect(render({...sample, blocks: []})).toContain('Mark training blocks')
-    expect(theirs({...sample, blocks: []}, ...categories)).not.toContain('Mark training blocks')
+    expect(render(sample, { blocks: { on: false, toggle: () => {} } })).not.toContain('Marathon build')
+    expect(render({ ...sample, blocks: [] })).toContain('Mark training blocks')
+    expect(theirs({ ...sample, blocks: [] }, ...categories)).not.toContain('Mark training blocks')
 })
 
 it('opens without a race on the fitness, and offers to add one on the member’s own page only', () => {
-    for (const goal of [null, {...sample.goal!, date: shift(today, -1)}]) {
-        const html = render({...sample, goal})
+    for (const goal of [null, { ...sample.goal!, date: shift(today, -1) }]) {
+        const html = render({ ...sample, goal })
         expect(html).toMatch(/\d+ fitness<\/h1>/)
         expect(html).toContain('Add a race')
         expect(html).not.toMatch(/road-flag|days to|On course/)
         expect(html).toContain('class="road"')
-        expect(theirs({...sample, goal}, ...categories)).not.toMatch(/Add a race|Edit goal|#settings/)
+        expect(theirs({ ...sample, goal }, ...categories)).not.toMatch(/Add a race|Edit goal|#settings/)
     }
 })
 
@@ -60,7 +87,7 @@ it('shows only what is shared, and says nothing of the rest', () => {
 it('holds its height while loading, and none for a road that will not come', () => {
     expect(render()).toContain('class="road"')
     expect(render()).toMatch(/<h1 class="sr-only">My progress/)
-    expect(render(undefined, {roadless: true})).not.toContain('class="road"')
-    expect(render(undefined, {failed: true})).not.toContain('class="road"')
-    expect(render({...sample, weeks: [], days: [], earliest: null})).not.toContain('class="road"')
+    expect(render(undefined, { roadless: true })).not.toContain('class="road"')
+    expect(render(undefined, { failed: true })).not.toContain('class="road"')
+    expect(render({ ...sample, weeks: [], days: [], earliest: null })).not.toContain('class="road"')
 })
