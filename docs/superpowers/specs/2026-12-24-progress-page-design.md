@@ -17,6 +17,7 @@ Every page gets a look of its own over time. This is the first. The Lab comes ne
 
 - The Lab, and "Show on Progress" from it.
 - New statistics. Every number here exists already.
+- Cycling and swimming as a choice. The page is about running, as today. The sport switch stays hidden until a second sport has estimates, and the sports get their sections in the Lab.
 - New looks for the overview, workouts and settings.
 - The full view of a card (step 3 of the dashboard design).
 - Other upcoming races on the road. The main race only.
@@ -34,7 +35,7 @@ It has failed, even if it works, when the color makes numbers harder to read, wh
 ```
 ┌───────────────────────────────────────────────────────────┐
 │ ← Overview                          (the athlete's color)  │
-│ (Me)(Dev)(Zoe)     [Run|Ride] [1M|6M|1Y|3Y]  Edit layout   │
+│ (Me)(Dev)(Zoe)                [1M|6M|1Y|3Y]  Edit layout   │
 │                                                            │
 │ 100 days                            On course for  Target  │
 │ to the City marathon, Apr 3         3:09:51       3:05:00  │
@@ -56,17 +57,23 @@ It cannot be moved or hidden. It fills the width of the window with the athlete'
 
 - **Heading:** the days to the main race, then its name and date. "Race day" on the day, "1 day" the day before. A race without a date shows its name instead of days, and no flag.
 - **Facts:** the predicted finish and the target, each only when known. "Edit goal" is here on the member's own page.
-- **The road:** weekly distance of the chosen sport as bars over the chosen range, then the weeks to the race, with the weekly goal as a dashed line and a flag on race day. Training blocks are marked on it, with the toggle they have today.
+- **The road:** weekly running distance as bars over the chosen range, then the weeks to the race, with the weekly goal as a dashed line and a flag on race day. Training blocks are marked on it, with the toggle they have today.
 - **A race far away:** the weeks ahead take at most 40% of the width. A later race ends the road with a break and the flag, labelled with its date.
 - **The line above the road** says the chosen week in words. Nothing chosen means this week, "so far".
 
 ### Without a race
 
-The heading is the fitness number with its change over 12 weeks, and the road ends today. The member's own page offers "Add a race". Without a fitness number the heading is the 4-week distance. Without workouts the page keeps today's message and shows no road.
+The heading is the fitness number with its change over 12 weeks, and the road ends today. The member's own page offers "Add a race". A race that has passed, with no other ahead, opens this way too. Without a fitness number the heading is the 4-week distance. Without workouts the page keeps today's message and shows no road.
+
+**Without running:** the road shows weekly training time, which counts every sport, and has no weekly goal. A cyclist gets a full top, fitness, intensity and the health cards.
 
 ### One shared week
 
-Moving over the road or any chart, dragging along it on a phone, or the arrow keys on either picks a week. The road, the line above it and every chart with weeks or days mark that week and show its values. Leaving returns to now. On the road's future part the line says how many weeks are left, and the charts stay at now. Scrolling the page by touch still works on every chart.
+Moving over the road or any chart, dragging along it on a phone, or the arrow keys on either picks a week. The road, the line above it and every chart with weeks or days mark that week and show its values in their readout. A card's large number and its sentence stay on the latest, so "now" is always on the page. (The mockup changes them too. That would need every sentence, badge and gap worded for the past.)
+
+Charts by day keep their days: pointing at one reads that day, and the rest of the page shows the week it is in. Picking a week elsewhere puts them on its last day.
+
+Leaving returns to now. On the road's future part the line says how many weeks are left, and the charts stay at now. Scrolling the page by touch still works on every chart.
 
 ### The cards
 
@@ -74,17 +81,17 @@ They sit straight on the page, without a box: a title, a large number, its chang
 
 | Card | Standard on a laptop | Notes |
 |---|---|---|
-| Predicted finish | Two thirds | The goal card's chart and explanation. Only with a race that has a distance |
+| Predicted finish | Two thirds | The goal card's chart and explanation. Whenever there is a predicted time |
 | Threshold pace | A third | |
 | Fitness, fatigue and form | Two thirds | Load and Form stay |
 | VO2max | A third | |
 | Intensity | Half | |
 | Weekly climbing | Half | |
+| Since 12 weeks ago | Full | A low strip, as today. The only place with "Improving" and "Slipping" |
 | Group | Full | Own page only, with "Compare with" |
-| LT1, aerobic efficiency, resting HR, HRV | A third each | |
+| Aerobic efficiency, resting HR, HRV | A third each | LT1 stays inside Threshold pace, and stands in for it when only LT1 is shared |
 | Mileage history | Hidden | The road shows it. It can be brought back, for its 4-week average and comparisons |
 
-- "Since 12 weeks ago" goes away: every card says its own change. Its explanation stays reachable from the changes.
 - **A card without data takes no room.** One line at the end, "Waiting for data", names each with what it needs. The card takes its place once there is something to show. In edit mode it is listed there too, and can be hidden.
 - Something an athlete does not share is named in that line as well, as "Not shared", in today's words.
 - Comparing draws the others as today, in their own colors and dashes.
@@ -97,7 +104,7 @@ They sit straight on the page, without a box: a title, a large number, its chang
 - Until the Lab exists, hidden cards are in the edit bar, as on the overview.
 - It needs one new nullable text column. The migration is additive and goes to production before the merge, with the owner's approval.
 - An overview that is already open must keep saving its own layout while the two releases overlap.
-- The demo has no trends, so it has no edit mode here.
+- The demo has edit mode too. Its layout stays in the browser, as on the overview.
 
 ## How it looks and moves
 
@@ -110,7 +117,7 @@ They sit straight on the page, without a box: a title, a large number, its chang
 ## Rules it must keep
 
 - `AGENTS.md`. A page about another athlete never says "your".
-- `worker/privacy.ts` alone decides what others see. An unshared race looks the same as no race, apart from the words used today. Unshared mileage shows no road. An unshared prediction shows no "On course for", in the line above the road too.
+- `worker/privacy.ts` alone decides what others see. An unshared race opens the page as if there were none. A friend who shares predictions but not the race keeps the Predicted finish card, with "The race is not shared", as today. Unshared mileage shows no road. An unshared prediction shows no "On course for", in the line above the road too.
 - Every card keeps its explanation, its data table and its "EST".
 - Miles by default, plain wording, light and dark, sport-agnostic. Finish times are predicted for running only.
 - The layout is only ever sent to the member it belongs to.
@@ -118,7 +125,7 @@ They sit straight on the page, without a box: a title, a large number, its chang
 ## Checked before it is done
 
 - With a race, without one, a race today, tomorrow, 41 weeks away, past, and without a date.
-- A friend who shares everything, some things, and nothing. A member without workouts. One with cycling only.
+- A friend who shares everything, some things, and nothing. A member without workouts. One with cycling only. A friend with predictions but no race.
 - 390, 820, 1040 and 1360 px, light and dark, all six colors. Mouse, touch, keyboard, reduced motion.
 - Picking a week stays smooth with every chart on the page and the processor slowed four times.
 - Editing: the checks the overview's edit mode passed.
