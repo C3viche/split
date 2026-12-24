@@ -52,6 +52,8 @@ Running cadence read from recordings before this release is half the real value:
 
 `migrations/0011_targets.sql` adds two tables: `targets`, for goals other than the race, and `target_exclusions`, for runs whose win was taken back. Apply it **before** merging, with the migrations above. It is additive, so the previously deployed Worker keeps working. Without it the new Worker shows that goals could not be loaded, and everything else works. Stored recordings are analysed once more, for the fastest time over set distances: 10 every 30 minutes, runs first. Until a run has been read, it cannot meet a speed goal, and the goal says so.
 
+`migrations/0012_group_targets.sql` adds group goals: two columns on `targets`, the tables `target_members` and `target_weeks`, and three triggers that take a member out of a group's goals when they leave the group and delete an open goal that nobody is in any more. Apply it **before** merging, after `0011_targets.sql`. It is additive, so the previously deployed Worker keeps working. Without it the new Worker shows that group goals could not be loaded, and everything else works, including the other goals. No recording is analysed again. Nobody is in a group goal until they join or add one.
+
 ## Route lines
 
 Recordings keep a time with each route point from this release on. It needs no migration. An older Worker reads the new recordings and ignores the times, so the dashboard can be rolled back. Deploy the dashboard before the Garmin personal Worker. In the other order nothing breaks, but routes are imported without times until the dashboard is deployed too.
