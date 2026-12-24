@@ -1,10 +1,11 @@
 /** The one day that the road and every chart on Progress point at. */
-import { createContext, useCallback, useContext, useSyncExternalStore } from 'react'
+import { createContext, useCallback, useContext, useId, useState, useSyncExternalStore } from 'react'
 import { monday } from './metrics'
 
 /** Holds the day outside React, so that a chart draws again only when its own row changes. */
 export function pickedDay(frame: (run: () => void) => void = run => requestAnimationFrame(run)) {
     let day: string | null = null, next: string | null = null, holder = '', waiting = false
+    let before: [string | null, string] = [null, '']
     const listeners = new Set<() => void>()
     function pick(picked: string | null, from: string) {
         next = picked
@@ -24,6 +25,9 @@ export function pickedDay(frame: (run: () => void) => void = run => requestAnima
         pick,
         /** Back to now, unless something else has picked since: by touch the next chart is pressed before this one is left. */
         leave: (from: string) => { if (from === holder) pick(null, from) },
+        /** A finger comes down on a chart. If it turns out to scroll the page, `cancel` puts back what was picked. */
+        press: () => { before = [next, holder] },
+        cancel: () => pick(...before),
         subscribe(listener: () => void) {
             listeners.add(listener)
             return () => { listeners.delete(listener) }
@@ -43,8 +47,15 @@ export function rowOf(starts: string[], picked: string | null): number | null {
 }
 
 const none = () => () => {}
-export function usePickedRow(starts: string[]): number | null {
-    const store = useContext(PickedDay)
+
+/** The row a chart points at, or null for now: the shared one where there is one, and otherwise the chart's own. */
+export function usePointed(starts: string[], dayOf: (row: number) => string) {
+    const store = useContext(PickedDay), id = useId()
+    const [own, setOwn] = useState<number | null>(null)
     const row = useCallback(() => store ? rowOf(starts, store.day()) : null, [store, starts])
-    return useSyncExternalStore(store?.subscribe ?? none, row, row)
+    const shared = useSyncExternalStore(store?.subscribe ?? none, row, row)
+    return store ? {
+        active: shared, press: store.press, cancel: store.cancel,
+        pick: (row: number) => store.pick(dayOf(row), id), leave: () => store.leave(id),
+    } : {active: own === null ? null : Math.min(starts.length - 1, own), pick: setOwn, leave: () => setOwn(null)}
 }

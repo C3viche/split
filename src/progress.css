@@ -175,7 +175,10 @@
 .plot-fill { position: absolute; inset: 0 }
 .plot-fill .recharts-cartesian-axis-tick-value { font-size: .75rem; fill: var(--muted) }
 .plot-fill .band-label { font-size: .6875rem; font-weight: 600; fill: var(--muted) }
-/* An invisible slider over the plot takes pointer, touch and keys. A vertical swipe still scrolls. */
+/* What follows the pointer. Its size is the plot's in whole pixels, as Recharts draws it, so places on it are percentages. */
+.plot-mark { position: absolute; pointer-events: none }
+.plot-mark svg { width: 100%; height: 100%; overflow: visible }
+.plot-mark > svg { width: round(100%, 1px); height: round(100%, 1px) }
 .probe { position: absolute; cursor: crosshair; touch-action: pan-y; border-radius: 4px }
 
 .chart-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; font-size: .75rem; color: var(--muted) }

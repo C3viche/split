@@ -1,6 +1,6 @@
 /** The Progress page's cards and the one chart they all draw with. */
-import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from 'recharts'
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from 'recharts'
 import { Layers } from 'lucide-react'
 import type { Progress, Week } from './analysis/progress'
 import { profiles } from './analysis/sports'
@@ -12,6 +12,8 @@ import { color, formatDay, gain, lengthText, Segments } from './ui'
 import { maxHrLink } from './MaxHr'
 import { MethodLink, type Explained } from './MethodLink'
 import { methodFor, subjectOf, type Estimate, type MethodId, type Subject } from './methods'
+import { usePointed } from './pickedDay'
+import { Probe } from './Probe'
 import { peerDashes, PeerShape, shortName, Swatch } from './Group'
 import { blockSpans, change, changeSentence, dateTicks, hoursMinutes, hourTick, inRange, metersIn, niceScale, lacksMax, noEstimate, noThreshold, paceScale,
     predictionChange, rollingAverage, since, thresholdChange, volumeChange, vo2Change, weekPoints, zoneNames,
@@ -64,6 +66,8 @@ interface ChartProps<T> {
     rows: T[]
     day: (row: T) => string
     when: (row: T) => string
+    /** The last day a row stands for, which is what pointing at it picks. */
+    through: (row: T) => string
     marks: Mark<T>[]
     tick: (value: number) => string
     zero?: boolean
@@ -86,20 +90,13 @@ interface ChartProps<T> {
 const xHeight = 28
 const edge = {top: 8, right: 10, bottom: 0, left: 0}
 
-function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, reversed, reference, spans = [], caption,
-    missing = () => 'No data', list, small}: ChartProps<T>) {
-    const [cursor, setCursor] = useState<number | null>(null)
-    const [open, setOpen] = useState(false)
+/** All of a chart that stays the same while a week is picked. */
+function prepare<T>({label, rows, day, marks, tick, zero, time, span, reversed, reference, spans = [], small}: ChartProps<T>) {
     const values = marks.map(mark => rows.map(mark.value))
     const has = (i: number) => values.some(column => column[i] != null)
-    const last = rows.findLastIndex((_, i) => has(i))
-    if (last < 0) return <p className="chart-empty">Nothing to show in this range. Try a longer one.</p>
-
     const count = rows.length
-    const active = cursor === null ? null : Math.min(count - 1, cursor)
     // A comparison opens on the latest point the peers have too.
     const together = rows.findLastIndex((_, i) => marks.some((mark, m) => mark.peer !== undefined && values[m][i] != null))
-    const shown = active ?? (together >= 0 ? together : last)
     const compared = marks.some(mark => mark.peer !== undefined)
     const bars = marks.some(mark => mark.kind === 'bar')
     const stacked = marks.some(mark => mark.stack)
@@ -115,35 +112,94 @@ function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, re
     const days = rows.map(day)
     const dates = dateTicks(days, 6)
     const data = days.map((date, i) => Object.fromEntries([['day', date], ...values.map((column, m) => ['m' + m, column[i]])]))
-
     const text = (mark: number, i: number) => values[mark][i] == null ? null : marks[mark].format(values[mark][i]!)
-    const spoken = when(rows[shown]) + ': ' + (has(shown)
-        ? marks.flatMap((mark, m) => text(m, shown) === null ? [] : [mark.name + ' ' + text(m, shown)]).join(', ')
-        : missing(rows[shown]))
 
     // Bars and bands sit below, then peers, and the viewer's own lines on top.
     const layer = (m: number) => marks[m].kind !== 'line' ? 0 : marks[m].peer === undefined ? 2 : 1
     const drawn = (bars ? marks.map((_, m) => m) : marks.map((_, m) => m).reverse()).sort((a, b) => layer(a) - layer(b))
 
-    function move(index: number) {
-        setCursor(Math.max(0, Math.min(count - 1, index)))
+    const [low, high] = scale.domain
+    /** Where a row and a value are on the plot, in percent. */
+    const place = {
+        x: (i: number) => 100 * (bars ? (i + .5) / count : count > 1 ? i / (count - 1) : .5),
+        y: (value: number) => 100 * (reversed ? value - low : high - value) / (high - low),
     }
-    function point(event: PointerEvent<HTMLDivElement>) {
-        const box = event.currentTarget.getBoundingClientRect()
-        const at = (event.clientX - box.left) / box.width
-        move(bars ? Math.floor(at * count) : Math.round(at * (count - 1)))
-    }
-    function key(event: KeyboardEvent) {
-        if (event.key === 'Escape') return setCursor(null)
-        const to: Record<string, number> = {
-            ArrowLeft: shown - 1, ArrowRight: shown + 1, ArrowDown: shown - 1, ArrowUp: shown + 1,
-            PageDown: shown - 4, PageUp: shown + 4, Home: 0, End: count - 1,
-        }
-        if (event.key in to) {
-            event.preventDefault()
-            move(to[event.key])
-        }
-    }
+    const plot = <div className="plot-fill" aria-hidden="true">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{width: 320, height: 180}}>
+            <ComposedChart data={data} margin={edge} accessibilityLayer={false} barCategoryGap={count > 60 ? '12%' : '22%'}>
+                <CartesianGrid {...grid}/>
+                {spans.map((block, i) => <ReferenceArea key={block.id} x1={block.from} x2={block.to} ifOverflow="visible"
+                    fill={tints[i % tints.length]} fillOpacity={0.13} stroke="none" label={bandLabel(block.name)}/>)}
+                <XAxis {...axis} dataKey="day" height={xHeight} ticks={dates.ticks} tickFormatter={dates.format}
+                    interval="preserveStartEnd" minTickGap={6}/>
+                <YAxis {...axis} tickMargin={6} width={yWidth} domain={scale.domain} ticks={scale.ticks}
+                    reversed={reversed} tickFormatter={tick} interval={0}/>
+                {/* The first mark is the one that matters, so lines draw it on top. */}
+                {drawn.map(m => {
+                    const mark = marks[m]
+                    const key = 'm' + m
+                    if (mark.kind === 'bar') return <Bar key={m} dataKey={key} stackId={mark.stack}
+                        fill={mark.color} fillOpacity={mark.faint ? 0.38 : 1} maxBarSize={24} isAnimationActive={false}
+                        radius={mark.stack ? 0 : [3, 3, 0, 0]} stroke={mark.stack && count <= 40 ? 'var(--surface)' : 'none'}
+                        // A true zero leaves a stub on the baseline. An unknown week leaves nothing.
+                        minPointSize={mark.stack ? 0 : value => value === 0 ? 2 : 0}/>
+                    if (mark.kind === 'band') return <Area key={m} dataKey={key} stroke="none"
+                        fill={mark.color} fillOpacity={0.16} activeDot={false} isAnimationActive={false}/>
+                    if (mark.kind === 'dots') return <Line key={m} dataKey={key} stroke="none" isAnimationActive={false}
+                        activeDot={false} dot={{r: 1.6, fill: mark.color, fillOpacity: 0.4, strokeWidth: 0}}/>
+                    const column = values[m]
+                    const end = column.findLastIndex(value => value != null)
+                    const peer = mark.peer
+                    return <Line key={m} dataKey={key} type="linear" stroke={mark.color}
+                        strokeWidth={mark.faint ? 1.25 : peer !== undefined ? 1.5 : compared ? 2.75 : 2}
+                        strokeOpacity={mark.faint ? 0.65 : 1}
+                        strokeDasharray={peer !== undefined ? peerDashes[peer] : mark.dashed ? '5 4' : undefined} strokeLinejoin="round" strokeLinecap="round"
+                        isAnimationActive={false} activeDot={false}
+                        // A point with no neighbour has no line, so it needs a dot. The latest gets one too.
+                        dot={({cx, cy, index}: {cx?: number, cy?: number, index?: number}) => {
+                            const i = index!
+                            const alone = column[i - 1] == null && column[i + 1] == null
+                            return cx == null || cy == null || column[i] == null || (!alone && i !== end) ? <g key={i}/>
+                                : peer !== undefined ? <PeerShape key={i} slot={peer} cx={cx} cy={cy}
+                                    r={i === end ? 3.5 : 2.5} fill={mark.color}/>
+                                : <circle key={i} cx={cx} cy={cy} r={i === end ? 3.5 : 2.5} fill={mark.color}
+                                    stroke="var(--surface)" strokeWidth={i === end ? 2 : 0}/>
+                        }}/>
+                })}
+                {reference && <ReferenceLine y={reference.at} stroke={metric.baseline} strokeWidth={1.5} strokeDasharray="6 4"/>}
+            </ComposedChart>
+        </ResponsiveContainer>
+    </div>
+    const table = () => <div className="table-scroll" tabIndex={0} role="region" aria-label={label + ', table'}>
+        <table>
+            <thead><tr><th scope="col">Date</th>{marks.map((mark, m) => <th scope="col" key={m}>{mark.name}</th>)}</tr></thead>
+            <tbody>{days.map((date, i) => has(i) && <tr key={date}>
+                <th scope="row">{formatDay(date, {month: 'short', day: 'numeric', year: 'numeric'})}</th>
+                {marks.map((_, m) => <td key={m}>{text(m, i) ?? '—'}</td>)}
+            </tr>).reverse()}</tbody>
+        </table>
+    </div>
+    return {values, has, compared, bars, days, text, place, plot, table,
+        latest: together >= 0 ? together : rows.findLastIndex((_, i) => has(i)),
+        inset: `${edge.top}px ${edge.right}px ${xHeight}px ${yWidth}px`}
+}
+
+function TimeChart<T>(props: ChartProps<T>) {
+    return props.rows.some(row => props.marks.some(mark => mark.value(row) != null)) ? <DrawnChart {...props}/>
+        : <p className="chart-empty">Nothing to show in this range. Try a longer one.</p>
+}
+
+function DrawnChart<T>(props: ChartProps<T>) {
+    const {label, rows, when, through, marks, reference, spans = [], caption, missing = () => 'No data', list} = props
+    const [open, setOpen] = useState(false)
+    // The plot is slow to draw and a picked week changes none of it, so what follows the pointer lies over it.
+    const {values, has, compared, bars, days, text, place, plot, table, latest, inset} = useMemo(() => prepare(props), [props])
+    const data = useMemo(() => open && table(), [open, table])
+    const {active, ...pointed} = usePointed(days, row => through(rows[row]))
+    const shown = active ?? latest
+    const spoken = when(rows[shown]) + ': ' + (has(shown)
+        ? marks.flatMap((mark, m) => text(m, shown) === null ? [] : [mark.name + ' ' + text(m, shown)]).join(', ')
+        : missing(rows[shown]))
 
     return <div className="trend-chart">
         <div className={compared ? 'readout compared' : list ? 'readout list' : 'readout'} data-active={active !== null}
@@ -159,67 +215,20 @@ function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, re
                 </span>)}
         </div>
         <div className="plot-box">
-            <div className="plot-fill" aria-hidden="true">
-                <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{width: 320, height: 180}}>
-                    <ComposedChart data={data} margin={edge} accessibilityLayer={false} barCategoryGap={count > 60 ? '12%' : '22%'}>
-                        <CartesianGrid {...grid}/>
-                        {spans.map((block, i) => <ReferenceArea key={block.id} x1={block.from} x2={block.to} ifOverflow="visible"
-                            fill={tints[i % tints.length]} fillOpacity={0.13} stroke="none" label={bandLabel(block.name)}/>)}
-                        <XAxis {...axis} dataKey="day" height={xHeight} ticks={dates.ticks} tickFormatter={dates.format}
-                            interval="preserveStartEnd" minTickGap={6}/>
-                        <YAxis {...axis} tickMargin={6} width={yWidth} domain={scale.domain} ticks={scale.ticks}
-                            reversed={reversed} tickFormatter={tick} interval={0}/>
-                        {/* The first mark is the one that matters, so lines draw it on top. */}
-                        {drawn.map(m => {
-                            const mark = marks[m]
-                            const key = 'm' + m
-                            if (mark.kind === 'bar') return <Bar key={m} dataKey={key} stackId={mark.stack}
-                                fill={mark.color} fillOpacity={mark.faint ? 0.38 : 1} maxBarSize={24} isAnimationActive={false}
-                                radius={mark.stack ? 0 : [3, 3, 0, 0]} stroke={mark.stack && count <= 40 ? 'var(--surface)' : 'none'}
-                                // A true zero leaves a stub on the baseline. An unknown week leaves nothing.
-                                minPointSize={mark.stack ? 0 : value => value === 0 ? 2 : 0}/>
-                            if (mark.kind === 'band') return <Area key={m} dataKey={key} stroke="none"
-                                fill={mark.color} fillOpacity={0.16} activeDot={false} isAnimationActive={false}/>
-                            if (mark.kind === 'dots') return <Line key={m} dataKey={key} stroke="none" isAnimationActive={false}
-                                activeDot={false} dot={{r: 1.6, fill: mark.color, fillOpacity: 0.4, strokeWidth: 0}}/>
-                            const column = values[m]
-                            const end = column.findLastIndex(value => value != null)
-                            const peer = mark.peer
-                            return <Line key={m} dataKey={key} type="linear" stroke={mark.color}
-                                strokeWidth={mark.faint ? 1.25 : peer !== undefined ? 1.5 : compared ? 2.75 : 2}
-                                strokeOpacity={mark.faint ? 0.65 : 1}
-                                strokeDasharray={peer !== undefined ? peerDashes[peer] : mark.dashed ? '5 4' : undefined} strokeLinejoin="round" strokeLinecap="round"
-                                isAnimationActive={false} activeDot={false}
-                                // A point with no neighbour has no line, so it needs a dot. The latest gets one too.
-                                dot={({cx, cy, index}: {cx?: number, cy?: number, index?: number}) => {
-                                    const i = index!
-                                    const alone = column[i - 1] == null && column[i + 1] == null
-                                    return cx == null || cy == null || column[i] == null || (!alone && i !== end) ? <g key={i}/>
-                                        : peer !== undefined ? <PeerShape key={i} slot={peer} cx={cx} cy={cy}
-                                            r={i === end ? 3.5 : 2.5} fill={mark.color}/>
-                                        : <circle key={i} cx={cx} cy={cy} r={i === end ? 3.5 : 2.5} fill={mark.color}
-                                            stroke="var(--surface)" strokeWidth={i === end ? 2 : 0}/>
-                                }}/>
-                        })}
-                        {reference && <ReferenceLine y={reference.at} stroke={metric.baseline} strokeWidth={1.5} strokeDasharray="6 4"/>}
-                        {active !== null && <ReferenceLine x={days[active]} stroke="var(--line-hover)" strokeWidth={1}/>}
-                        {active !== null && !bars && marks.map((mark, m) => {
-                            const value = values[m][active]
-                            const peer = mark.peer
-                            return mark.kind === 'line' && typeof value === 'number' && <ReferenceDot key={m}
-                                x={days[active]} y={value} r={4.5} fill={mark.color} stroke="var(--surface)" strokeWidth={2}
-                                {...peer !== undefined && {shape: ({cx, cy}: {cx?: number, cy?: number}) =>
-                                    <PeerShape slot={peer} cx={cx!} cy={cy!} r={4} fill={mark.color}/>}}/>
-                        })}
-                    </ComposedChart>
-                </ResponsiveContainer>
-            </div>
-            <div className="probe" role="slider" tabIndex={0} aria-label={label} aria-valuemin={1} aria-valuemax={count}
-                aria-valuenow={shown + 1} aria-valuetext={spoken} style={{inset: `${edge.top}px ${edge.right}px ${xHeight}px ${yWidth}px`}}
-                onPointerDown={point} onPointerMove={point} onKeyDown={key}
-                onPointerLeave={event => { if (event.pointerType === 'mouse') setCursor(null) }}
-                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setCursor(shown) }}
-                onBlur={() => setCursor(null)}/>
+            {plot}
+            {active !== null && <div className="plot-mark" style={{inset}} aria-hidden="true"><svg>
+                <line x1={place.x(active) + '%'} x2={place.x(active) + '%'} y1="0" y2="100%" stroke="var(--line-hover)"/>
+                {!bars && marks.map((mark, m) => {
+                    const value = values[m][active]
+                    return mark.kind === 'line' && typeof value === 'number' && <svg key={m}
+                        x={place.x(active) + '%'} y={place.y(value) + '%'}>
+                        {mark.peer !== undefined ? <PeerShape slot={mark.peer} cx={0} cy={0} r={4} fill={mark.color}/>
+                            : <circle r={4.5} fill={mark.color} stroke="var(--surface)" strokeWidth={2}/>}
+                    </svg>
+                })}
+            </svg></div>}
+            <Probe label={label} text={spoken} count={rows.length} shown={shown} style={{inset}} {...pointed}
+                rowAt={share => bars ? Math.floor(share * rows.length) : Math.round(share * (rows.length - 1))}/>
         </div>
         {(reference || spans.length > 0 || caption) && <ul className="chart-key">
             {reference && <li style={tone(metric.baseline)}><i className="dashed" aria-hidden="true"/>{reference.label}</li>}
@@ -231,15 +240,7 @@ function TimeChart<T>({label, rows, day, when, marks, tick, zero, time, span, re
         </ul>}
         <details className="chart-data" onToggle={event => setOpen(event.currentTarget.open)}>
             <summary>Data<span className="sr-only">: {label}</span></summary>
-            {open && <div className="table-scroll" tabIndex={0} role="region" aria-label={label + ', table'}>
-                <table>
-                    <thead><tr><th scope="col">Date</th>{marks.map((mark, m) => <th scope="col" key={m}>{mark.name}</th>)}</tr></thead>
-                    <tbody>{days.map((date, i) => has(i) && <tr key={date}>
-                        <th scope="row">{formatDay(date, {month: 'short', day: 'numeric', year: 'numeric'})}</th>
-                        {marks.map((_, m) => <td key={m}>{text(m, i) ?? '—'}</td>)}
-                    </tr>).reverse()}</tbody>
-                </table>
-            </div>}
+            {data}
         </details>
     </div>
 }
@@ -302,10 +303,10 @@ function Unshared({context, label, what, wide}: {context: Context, label: string
 }
 
 function weekChart(context: Context) {
-    return {rows: context.shownWeeks, day: (week: Week) => week.week, when: (week: Week) => weekName(context, week.week)}
+    return {rows: context.shownWeeks, day: (week: Week) => week.week, through: (week: Week) => shift(week.week, 6), when: (week: Week) => weekName(context, week.week)}
 }
 function dayChart(context: Context) {
-    return {rows: context.shownDays, day: (day: Progress['days'][number]) => day.day,
+    return {rows: context.shownDays, day: (day: Progress['days'][number]) => day.day, through: (day: Progress['days'][number]) => day.day,
         when: (day: Progress['days'][number]) => dayName(context, day.day)}
 }
 
