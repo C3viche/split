@@ -6,6 +6,7 @@ import { SettingsConflict, update } from './client'
 import { GroupTargetNameSchema, maxRunMps, TargetSchema, timedDistances, targetLimit, type Measure, type Target,
     type TargetMode } from './data'
 import { distance, duration, shift, type Unit } from './metrics'
+import { RaceForm } from './RaceForm'
 import { formatDay, Modal } from './ui'
 
 type Kind = Target['kind']
@@ -59,12 +60,15 @@ export function Mode({kind, mode, choose}: {kind: Kind, mode: TargetMode, choose
     </fieldset>
 }
 
-export function GoalForm({viewer, unit, today, group, added, close}: {
+export function GoalForm({viewer, unit, today, group, added, raceSaved, close}: {
     viewer: string, unit: Unit, today: string, added: (id?: string) => void, close: () => void
+    /** Offers a race too. Races are kept beside the other goals, not among them. */
+    raceSaved?: () => void
     /** Whose goal it is, when it is not the viewer's alone. */
     group?: {id: string, name: string}
 }) {
     const [kind, setKind] = useState<Kind>()
+    const [racing, setRacing] = useState(false)
     const [mode, setMode] = useState<TargetMode>('together')
     const [measure, setMeasure] = useState<Measure>('distance')
     const [dates, setDates] = useState({start: today, end: ''})
@@ -117,8 +121,10 @@ export function GoalForm({viewer, unit, today, group, added, close}: {
             <button type="button" onClick={() => { setMet(undefined); setProblem('') }}>Change the goal</button>
         </div></Modal>
     }
+    if (racing && raceSaved) return <RaceForm viewer={viewer} unit={unit} close={close} back={() => setRacing(false)} saved={raceSaved}/>
     if (!kind) return <Modal title={group ? 'Add a group goal' : 'Add a goal'} close={close}>
-        <div className="goal-kinds">{(Object.keys(kinds) as Kind[]).map(value =>
+        <div className="goal-kinds">{raceSaved && <button type="button" onClick={() => setRacing(true)}>
+            <b>A race</b><small>A marathon in 3:30 on April 11</small></button>}{(Object.keys(kinds) as Kind[]).map(value =>
             <button key={value} type="button" onClick={() => choose(value)}>
                 <b>{kinds[value].name}</b><small>{kinds[value].example(unit)}</small>
             </button>)}</div>

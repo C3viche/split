@@ -2,7 +2,8 @@ import {Hono} from 'hono'
 import {z} from 'zod'
 import { sameRoute } from '../src/analysis/route'
 import { disciplineOf } from '../src/analysis/sports'
-import { DashboardDataSchema,NormalizedActivitySchema,GoalSchema,type Sport } from '../src/data'
+import { DashboardDataSchema,NormalizedActivitySchema,type Sport } from '../src/data'
+import {goalOn,readPlan} from '../src/races'
 import {shift,todayIn} from '../src/metrics'
 import type {ContextEnv} from './app'
 import {accessOf,chosenCategories,project,shareActivity,shareRoute,shareStreams,type Policy} from './privacy'
@@ -57,7 +58,7 @@ reads.get('/dashboard',async c=>{
     const data=DashboardDataSchema.parse({
         viewerId:viewer,groups,athletes:members.map(({id,name,photo},colorIndex)=>({id,name,colorIndex:colorIndex+6,
             ...(photo?{photo:photoUrl(photo)}:{})})),
-        goals:members.flatMap(m=>m.goal?[GoalSchema.parse({...JSON.parse(m.goal),athleteId:m.id})]:[]),
+        goals:members.flatMap(m=>{const goal=goalOn(readPlan(m.goal),today);return goal?[{...goal,athleteId:m.id}]:[]}),
         activities:results.map(a=>JSON.parse(a.summary)),dailyMetrics:daily.results.map(d=>JSON.parse(d.data)),
     })
     const preferences=await db.prepare('SELECT unit,theme FROM users WHERE athlete_id=?').bind(viewer).first()

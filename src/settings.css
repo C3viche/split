@@ -31,7 +31,7 @@
 }
 .settings-form :is([type=checkbox], [type=radio]) { accent-color: var(--mark); margin-right: 8px }
 .settings-form label.row { font-weight: 500 }
-.settings-form button:not(.segments button, .goals button), .settings-form .button {
+.settings-form button:not(.segments button, .goals button, .icon), .settings-form .button {
     display: inline-block; margin: 12px 8px 0 0; padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; cursor: pointer;
 }
 .settings-form button:disabled { opacity: .6 }
@@ -53,6 +53,15 @@
 .people b { display: block; font-weight: 600 }
 .people small { margin: 0 }
 .settings-form .people button:not(.segments button) { margin: 0 }
+.race-list li { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line) }
+.race-list li > div:first-child { flex: 1 1 220px; min-width: 0 }
+.race-list b { font-weight: 600 }
+.race-list .you { margin-left: 8px }
+.race-list li small { margin: 2px 0 0; font-variant-numeric: tabular-nums }
+.race-actions { display: flex; flex-wrap: wrap; gap: 8px }
+.settings-form .race-actions button:not(.icon) { margin: 0; min-height: 44px }
+.race-list + form { margin-top: 32px; padding-top: 8px; border-top: 1px solid var(--line) }
+.race-list details { margin-top: 12px }
 .block-offer { margin-top: 16px; padding: 4px 16px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface) }
 .block-offer p { margin-top: 12px }
 .settings-form summary { cursor: pointer; font-weight: 600; width: fit-content; padding: 8px 13px; border: 1px solid var(--line); border-radius: 8px }

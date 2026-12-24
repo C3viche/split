@@ -5,13 +5,15 @@ import { raceDistance } from './analysis/sports'
 import { Blocks } from './Blocks'
 import { SettingsConflict, update } from './client'
 import { Connections } from './Connections'
-import type { Athlete, Preferences } from './data'
+import { raceLimit, type Athlete, type Preferences } from './data'
 import { Formulas } from './Formulas'
 import { Goals } from './Goals'
 import { MaxHr } from './MaxHr'
 import { deviceZone, distance, todayIn, type Unit } from './metrics'
 import { Privacy } from './Privacy'
-import { Avatar, Segments, unnamed } from './ui'
+import { lengthUnit, RaceForm, shownLength } from './RaceForm'
+import { ahead, isAhead, mainRace, type Race } from './races'
+import { Avatar, formatDay, Segments, unnamed } from './ui'
 import './settings.css'
 
 const tabs = {
@@ -83,91 +85,64 @@ export function ProfilePanel({account,run,viewer}:{account:Account,run:Run,viewe
 
 const shownDistance = (meters:number,unit:Unit) => String(Math.round(distance(meters,unit)*10)/10)
 
-export type LengthUnit = Unit | 'm'
-const metersIn = (unit:LengthUnit) => unit === 'm' ? 1 : 1 / distance(1,unit)
-/** A race distance as the field shows it. */
-export const shownLength = (meters:number,unit:LengthUnit) =>
-    String(Number((meters / metersIn(unit)).toFixed({m:0,km:3,mi:2}[unit])))
-/** Track distances are named in metres, whatever unit the rest is in. */
-export const lengthUnit = (meters:number|undefined,unit:Unit):LengthUnit => meters && meters < 3000 ? 'm' : unit
-
-export interface RaceFields { event:string, length:string, unit:LengthUnit }
-/** The race after its name changes. A distance typed by hand is kept. */
-export function renamed(race:RaceFields,event:string,preferred:Unit):RaceFields {
-    const before = raceDistance(race.event), meters = raceDistance(event)
-    if (race.length !== '' && race.length !== (before ? shownLength(before,race.unit) : '')) return {...race,event}
-    if (!meters) return {...race,event,length:''}
-    const unit = meters < 3000 ? 'm' : race.unit === 'm' ? preferred : race.unit
-    return {event,length:shownLength(meters,unit),unit}
-}
-/** The exact distance behind what the field shows: 26.22 mi beside "Marathon" is 42,195 m. */
-function exactLength({event,length,unit}:RaceFields,stored?:number) {
-    return [stored,raceDistance(event)].find(meters => meters && shownLength(meters,unit) === length)
-}
-/** The race in another unit. Only a known distance is converted, because a typed one may be meant in the new unit. */
-export function remeasured(race:RaceFields,unit:LengthUnit,stored?:number):RaceFields {
-    const meters = exactLength(race,stored)
-    return {...race,unit,length:meters ? shownLength(meters,unit) : race.length}
+/** The weekly distance as the server takes it. The exact stored distance is kept unless the number was edited. */
+export function weeklyBody(weekly:string,stored:number|undefined,unit:Unit) {
+    return {weeklyDistanceM:stored !== undefined && weekly === shownDistance(stored,unit) ? stored
+        : weekly ? Number(weekly) / distance(1,unit) : null}
 }
 
-type GoalFields = Record<'weekly'|'date'|'target',string> & RaceFields
-
-/** The goal as the server takes it. Saving replaces the whole goal, so every stored part is sent. */
-export function goalBody({weekly,date,target,...fields}:GoalFields,goal:Account['goal'],unit:Unit) {
-    // Keep the exact stored distance unless the number was edited.
-    const stored = goal?.weeklyDistanceM
-    const weeklyDistanceM = stored !== undefined && weekly === shownDistance(stored,unit) ? stored
-        : weekly ? Number(weekly) / distance(1,unit) : undefined
-    const {event,length} = fields
-    const race = event || date || target || length ? {event,...(date ? {date} : {}),...(target ? {target} : {}),
-        ...(length ? {raceDistanceM:exactLength(fields,goal?.raceDistanceM) ?? Number(length) * metersIn(fields.unit)} : {})} : undefined
-    return {weeklyDistanceM,race}
+export function GoalPanel({account,run,viewer,today}:{account:Account,run:Run,viewer:string,today:string}) {
+    const {goal,preferences:{unit}} = account
+    return <>
+        <section className="race-list" aria-labelledby="races-title">
+            <h3 id="races-title">Races</h3>
+            <Races races={goal.races} run={run} viewer={viewer} unit={unit} today={today}/>
+        </section>
+        <form key={goal.weeklyDistanceM+unit} onSubmit={submit(form =>
+            void run('goal',weeklyBody(field(form,'weekly'),goal.weeklyDistanceM,unit),'Weekly distance saved.'))}>
+            <label>Weekly running distance ({unit})
+                <input name="weekly" type="number" min="0.1" max="600" step="0.1"
+                    defaultValue={goal.weeklyDistanceM ? shownDistance(goal.weeklyDistanceM,unit) : ''}/></label>
+            <small>The ring beside your name fills up to this each week. Leave it blank for none.</small>
+            <button className="primary">Save weekly distance</button>
+        </form>
+    </>
 }
 
-const lengthUnits = {mi:'miles',km:'kilometres',m:'metres'} as const
-
-export function GoalPanel({account,run}:{account:Account,run:Run}) {
-    // A saved goal or another unit starts the form again.
-    return <GoalForm key={JSON.stringify(account.goal)+account.preferences.unit} account={account} run={run}/>
-}
-
-function GoalForm({account,run}:{account:Account,run:Run}) {
-    const {goal} = account
-    const unit = account.preferences.unit
-    const [race,setRace] = useState<RaceFields>(() => {
-        const event = goal?.event ?? '', meters = goal?.raceDistanceM ?? raceDistance(event), shown = lengthUnit(meters,unit)
-        return {event,length:meters ? shownLength(meters,shown) : '',unit:shown}
-    })
-    function save(form:HTMLFormElement) {
-        const [weekly,date,target] = ['weekly','date','target'].map(name => field(form,name))
-        void run('goal',{goal:goalBody({weekly,date,target,...race,event:race.event.trim()},goal,unit)},
-            'Goal saved.','Add a weekly distance or a race. A race needs a name.')
+function Races({races,run,viewer,unit,today}:{races:Race[],run:Run,viewer:string,unit:Unit,today:string}) {
+    const [editing,setEditing] = useState<Race|'new'>()
+    const main = mainRace(races,today), coming = ahead(races,today).filter(race => race !== main)
+    const past = races.filter(race => race !== main && !isAhead(race,today)).sort((a,b) => b.date!.localeCompare(a.date!))
+    const details = ({date,target,raceDistanceM,event}:Race) => {
+        const meters = raceDistanceM ?? raceDistance(event)
+        return [date ? formatDay(date,{month:'short',day:'numeric',year:'numeric'}) : 'No date',
+            meters && shownLength(meters,lengthUnit(meters,unit))+' '+lengthUnit(meters,unit),
+            target && 'Target '+target].filter(Boolean).join(' · ')
     }
-    return <form onSubmit={submit(save)}>
-        <p>Fill in what you have. Everything here is optional, as long as there is a weekly distance or a race name.</p>
-        <label>Weekly running distance ({unit})
-            <input name="weekly" type="number" min="0.1" max="600" step="0.1"
-                defaultValue={goal?.weeklyDistanceM ? shownDistance(goal.weeklyDistanceM,unit) : ''}/></label>
-        <fieldset>
-            <legend>Next race</legend>
-            <label>Race<input name="event" maxLength={60} value={race.event}
-                onChange={event => setRace(renamed(race,event.target.value,unit))}/></label>
-            <label>Date<input name="date" type="date" defaultValue={goal?.date ?? ''}/></label>
-            <label>Target<input name="target" maxLength={30} placeholder="Finish time or place" defaultValue={goal?.target ?? ''}/></label>
-            <div className="measured">
-                <label>Race distance<input name="distance" type="number" min="0" max={500_000 / metersIn(race.unit)} step="any"
-                    value={race.length} onChange={event => setRace({...race,length:event.target.value})}/></label>
-                <select aria-label="Race distance unit" value={race.unit}
-                    onChange={event => setRace(remeasured(race,event.target.value as LengthUnit,goal?.raceDistanceM))}>
-                    {Object.entries(lengthUnits).map(([value,name]) => <option key={value} value={value}>{name}</option>)}
-                </select>
-            </div>
-            <small>Used to predict your finish time. Filled in for common race names; leave it blank for obstacle races.</small>
-        </fieldset>
-        <small>People you share training with can see your goal.</small>
-        <button className="primary">Save goal</button>
-        {goal && <button type="button" onClick={()=>void run('goal',{goal:null},'Goal removed.')}>Remove goal</button>}
-    </form>
+    const row = (race:Race) => <li key={race.id}>
+        <div><b>{race.event}</b>{race === main && <span className="you">Main race</span>}
+            <small>{details(race)}</small></div>
+        <div className="race-actions">
+            {race !== main && isAhead(race,today) && <button type="button" aria-label={'Make '+race.event+' the main race'}
+                onClick={()=>void run('races/'+race.id+'/main',{},race.event+' is your main race.')}>Make main</button>}
+            <button type="button" aria-label={'Edit '+race.event} onClick={()=>setEditing(race)}>Edit</button>
+            <button type="button" aria-label={'Remove '+race.event} onClick={()=>{
+                if (confirm('Remove '+race.event+'? Your workouts stay.')) void run('races/'+race.id+'/delete',{},'Race removed.')
+            }}>Remove</button>
+        </div>
+    </li>
+    return <>
+        {races.length ? <ul>{[...main ? [main] : [],...coming].map(row)}</ul>
+            : <p>Add the race you are training for, and any others on the way.</p>}
+        {past.length > 0 && <details><summary>Past races ({past.length})</summary><ul>{past.map(row)}</ul></details>}
+        {races.length < raceLimit ? <button type="button" onClick={()=>setEditing('new')}>Add a race</button>
+            : <small>You have {raceLimit} races, the most Split keeps. Remove one to add another.</small>}
+        {races.length > 1 && <small>Your main race has the countdown on the overview, and your predicted finish time is for it. When it has
+            passed, the next one takes over.</small>}
+        <small>People you share your goals with can see your coming races.</small>
+        {editing && <RaceForm viewer={viewer} unit={unit} race={editing === 'new' ? undefined : editing} close={()=>setEditing(undefined)}
+            saved={()=>{ setEditing(undefined); void run(async()=>{},undefined,'Race saved.') }}/>}
+    </>
 }
 
 export function PreferencesPanel({account,run,saved}:{account:Account,run:Run,saved?:(next:Preferences)=>void}) {
@@ -353,9 +328,9 @@ export function Settings({viewer,tab,select,close,unit,saved}:{
                     {current === 'profile' && <ProfilePanel key={account.profile.displayName+account.profile.fullName}
                         account={account} run={run} viewer={viewer.id}/>}
                     {current === 'goals' && <>
-                        <GoalPanel account={account} run={run}/>
+                        <GoalPanel account={account} run={run} viewer={viewer.id} today={todayIn(deviceZone())}/>
                         <Goals viewer={viewer.id} unit={account.preferences.unit} today={todayIn(deviceZone())}
-                            title="Other goals"/>
+                            title="Other goals" raceSaved={()=>void run(async()=>{},undefined,'Race saved.')}/>
                         <MaxHr account={account} run={run}/>
                         <Formulas account={account} run={run}/>
                         <Blocks account={account} run={run}/>

@@ -7,6 +7,7 @@ import {syncCoros} from './coros'
 import type {Connection} from './sync'
 import { reads } from './reads'
 import { accountReads, accountWrites } from './account'
+import { raceWrites } from './races'
 import { blockWrites, progressReads } from './progress'
 import { formulaWrites } from './formulas'
 import { mapReads } from './map'
@@ -95,6 +96,7 @@ api.use('*',async(c,next)=>{
 })
 api.route('/',accountWrites)
 api.route('/',blockWrites)
+api.route('/',raceWrites)
 api.route('/',maxHrWrites)
 api.route('/',formulaWrites)
 api.route('/',targetWrites)

@@ -57,7 +57,7 @@ export const ProgressSchema = z.object({
     /** Null when the athlete does not share whether there are readings. */
     restingAssumed: z.boolean().nullable(),
     building: z.boolean().nullable(),
-    goal: GoalSchema.omit({athleteId: true}).extend({targetSec: value, raceDistanceM: value}).nullable(),
+    goal: GoalSchema.omit({athleteId: true, others: true}).extend({targetSec: value, raceDistanceM: value}).nullable(),
     blocks: z.array(BlockSchema),
     weeks: z.array(WeekSchema),
     days: z.array(DaySchema),
@@ -210,7 +210,7 @@ export function buildProgress(input: {
     discipline: Discipline
     rows: Row[]
     health: Health[]
-    goal: Omit<Goal, 'athleteId'> | null
+    goal: Omit<Goal, 'athleteId' | 'others'> | null
     blocks: Block[]
     /** The athlete's own max heart rate, used for the whole history in place of the estimate. */
     maxHr?: number

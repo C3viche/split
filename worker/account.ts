@@ -8,7 +8,8 @@ import { leaveTargets } from './group-targets'
 import { maxHrOf } from './maxHr'
 import { cleanJpeg, maxPhoto } from './photo'
 import { guard } from './store'
-import { EmailSchema, GoalInputSchema, GroupNameSchema, PreferencesSchema, ProfileSchema, type Goal } from '../src/data'
+import { EmailSchema, GroupNameSchema, PreferencesSchema, ProfileSchema } from '../src/data'
+import { readPlan } from '../src/races'
 
 export const photoUrl = (key:string|null) => key ? '/api/photos/'+key : null
 /** Membership of the same group, which is what entitles someone to a full name and photo. */
@@ -47,7 +48,7 @@ accountReads.get('/account', async c => {
     return c.json({
         profile:{displayName:me.displayName,fullName:me.fullName,photo:photoUrl(me.photo)},
         preferences:{unit:me.unit,theme:me.theme},
-        goal:me.goal ? JSON.parse(me.goal) as Omit<Goal,'athleteId'> : null,
+        goal:readPlan(me.goal),
         blocks:await blocksOf(db,viewer),
         maxHr:await maxHrOf(db,viewer),
         formulas:await formulasOf(db,viewer),
@@ -129,15 +130,6 @@ accountWrites.post('/profile', async c => {
 accountWrites.post('/photo/delete', async c => {
     if (!empty.safeParse(c.var.input).success) return c.json(invalid,400)
     await c.env.DB.prepare('UPDATE users SET photo_key=NULL WHERE athlete_id=?').bind(c.var.athleteId).run()
-    return c.json({ok:true})
-})
-
-accountWrites.post('/goal', async c => {
-    const body = z.strictObject({goal:GoalInputSchema.nullable()}).safeParse(c.var.input)
-    if (!body.success) return c.json(invalid,400)
-    const {goal} = body.data
-    const stored = goal && JSON.stringify({weeklyDistanceM:goal.weeklyDistanceM,...goal.race})
-    await c.env.DB.prepare('UPDATE users SET goal=? WHERE athlete_id=?').bind(stored,c.var.athleteId).run()
     return c.json({ok:true})
 })
 

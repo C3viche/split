@@ -241,6 +241,7 @@ small { font-size: .8125rem }
 .race-title .avatar { width: 40px }
 .race-title b { font-weight: 640; letter-spacing: -.018em }
 .race small { display: block; font-size: .875rem }
+.race .main-race { color: var(--ink) }
 .countdown { white-space: nowrap }
 .target { margin-top: 13px }
 .target > div:last-child { display: flex; flex-direction: column }

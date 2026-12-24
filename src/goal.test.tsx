@@ -24,6 +24,18 @@ it('counts down to a race', () => {
 it('shows a race without a weekly distance, a date or a target', () => {
     const html = view({event:'Spartan',weeklyDistanceM:undefined})
     expect(html).toContain('Spartan')
+    expect(html).not.toContain('Spartan ·')
     expect(html).not.toMatch(/Weekly progress|Target|NaN|undefined/)
     expect(view({event:'Spartan',target:'1:45:00',weeklyDistanceM:undefined})).toContain('Target')
+})
+
+it('lists the races around the main one, and says which comes next', () => {
+    const others = [{event:'Hill 10K',date:'2030-03-05'},{event:'Trail 50K',date:'2030-09-01'},{event:'Someday'}]
+    const text = (goal:Record<string,unknown>) => view(goal).replace(/<[^>]+>/g,'')
+    const html = text({event:'Marathon',date:'2030-04-14',others})
+    expect(html).toContain('Next: Hill 10K · 1 day')
+    expect(html).toContain('Also: Trail 50K · 181 days')
+    expect(html).toContain('1 more')
+    expect(text({event:'Marathon',date:'2030-03-05',others:others.slice(1)})).toMatch(/Also: Trail 50K.*Also: Someday/)
+    expect(text({event:'Marathon',date:'2030-03-14'})).not.toMatch(/Next:|Also:/)
 })

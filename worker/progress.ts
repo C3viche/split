@@ -4,6 +4,7 @@ import type { Row } from '../src/analysis/estimates'
 import { buildProgress, ProgressSchema } from '../src/analysis/progress'
 import { profiles, type Discipline } from '../src/analysis/sports'
 import { BlockInputSchema, GoalSchema, type DailyMetrics, type NormalizedActivity, type Sport } from '../src/data'
+import { goalOn, readPlan } from '../src/races'
 import { shift, todayIn } from '../src/metrics'
 import { blocksOf } from './account'
 import type { ContextEnv } from './app'
@@ -41,6 +42,12 @@ async function dailyHealth(db:D1Database, owner:string, from:string, to:string) 
     })
 }
 
+/** Trends follow the main race alone. */
+function mainGoal(stored:string|null, today:string) {
+    const goal = goalOn(readPlan(stored),today)
+    return goal && GoalSchema.omit({athleteId:true,others:true}).parse(goal)
+}
+
 export const progressReads = new Hono<ContextEnv>()
 
 progressReads.get('/progress', async c => {
@@ -63,7 +70,7 @@ progressReads.get('/progress', async c => {
     const progress = buildProgress({
         athleteId:athlete, today, discipline:discipline as Discipline, rows:until(rows),
         health:until(readings),
-        goal:member.goal ? GoalSchema.omit({athleteId:true}).parse(JSON.parse(member.goal)) : null,
+        goal:mainGoal(member.goal,today),
         blocks:await blocksOf(db,athlete),
         maxHr:await setMaxHr(db,athlete) ?? undefined,
         formulas:await formulasOf(db,athlete) ?? undefined,
