@@ -1,0 +1,27 @@
+/** How the athlete arranged the overview. Only they are ever sent it. */
+import { Hono } from 'hono'
+import { z } from 'zod'
+import { LayoutSchema, type Layout } from '../src/layout'
+import type { ContextEnv } from './app'
+
+/** What is stored, or null for the standard layout. Text that cannot be read counts as none. */
+export function readLayout(text: string | null): Layout | null {
+    if (!text) return null
+    try {
+        return LayoutSchema.safeParse(JSON.parse(text)).data ?? null
+    } catch {
+        return null
+    }
+}
+
+/** A JSON change, mounted behind the same Origin, viewer and content type checks as account changes. */
+export const layoutWrites = new Hono<ContextEnv>()
+
+layoutWrites.post('/layout', async c => {
+    const body = z.strictObject({layout:LayoutSchema.nullable()}).safeParse(c.var.input)
+    if (!body.success) return c.json({error:'Invalid request'},400)
+    const {layout} = body.data
+    await c.env.DB.prepare('UPDATE users SET layout=? WHERE athlete_id=?')
+        .bind(layout && JSON.stringify(layout),c.var.athleteId).run()
+    return c.json({ok:true})
+})

@@ -93,6 +93,32 @@ describe('profile', () => {
     })
 })
 
+describe('layout', () => {
+    const layoutOf = async (who:string) => (await (await get('dashboard?group=club', who)).json() as {layout:unknown}).layout
+    const mine = [{id:'week'},{id:'training',w:6,h:9,tall:5},{id:'goals',off:true},{id:'later'}]
+    it('is kept for the member who arranged it, and nobody else is sent it', async () => {
+        expect(await layoutOf('mia')).toBeNull()
+        expect((await post('layout',{layout:mine})).status).toBe(200)
+        expect(await layoutOf('mia')).toEqual(mine)
+        expect(await layoutOf('eli')).toBeNull()
+        for (const path of ['dashboard?group=club','account']) expect(await (await get(path,'eli')).text()).not.toContain('"tall"')
+        expect((await dashboard('mia')).preferences).toEqual({unit:'km',theme:'dark'})
+        expect((await post('layout',{layout:null})).status).toBe(200)
+        expect(await layoutOf('mia')).toBeNull()
+    })
+    it('refuses what the page could not have sent, and shows the standard layout for text it cannot read', async () => {
+        await post('layout',{layout:mine})
+        for (const bad of [{}, {layout:[{id:'week',w:5}]}, {layout:[{id:'week'},{id:'week'}]}, {layout:null,owner:'eli'}, mine])
+            expect((await post('layout',bad)).status).toBe(400)
+        expect(await layoutOf('mia')).toEqual(mine)
+        for (const text of ['{', '{"a":1}', '[{"id":"week","w":5}]']) {
+            await DB.prepare("UPDATE users SET layout=? WHERE athlete_id='mia'").bind(text).run()
+            expect(await layoutOf('mia')).toBeNull()
+        }
+        await post('layout',{layout:null})
+    })
+})
+
 it('counts the days where the viewer is', async () => {
     // These two are never on the same date.
     const days = await Promise.all(['Pacific/Kiritimati','Etc/GMT+12'].map(async zone => {

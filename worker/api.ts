@@ -10,6 +10,7 @@ import { accountReads, accountWrites } from './account'
 import { raceWrites } from './races'
 import { blockWrites, progressReads } from './progress'
 import { formulaWrites } from './formulas'
+import { layoutWrites } from './layout'
 import { mapReads } from './map'
 import { maxHrWrites } from './maxHr'
 import { targetReads, targetWrites } from './targets'
@@ -99,6 +100,7 @@ api.route('/',blockWrites)
 api.route('/',raceWrites)
 api.route('/',maxHrWrites)
 api.route('/',formulaWrites)
+api.route('/',layoutWrites)
 api.route('/',targetWrites)
 api.route('/',groupTargetWrites)
 
