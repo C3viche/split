@@ -54,6 +54,19 @@
     --athlete-3: #2570d1;
     --athlete-4: #bb387d;
     --athlete-5: #88701b;
+    /* The same six, deep enough to carry the top of an athlete's Progress page. */
+    --field-0: #08695f;
+    --field-1: #5f43b8;
+    --field-2: #b5451a;
+    --field-3: #1f5db3;
+    --field-4: #9d2a67;
+    --field-5: #6d5912;
+    /* What sits on them: text, quieter text, bars, hairlines and the bed of a control. */
+    --on-field: #ffffff;
+    --on-field-soft: #ffffffe6;
+    --on-field-fill: #ffffffa6;
+    --on-field-line: #ffffff66;
+    --on-field-dip: #00000024;
     --swim: #007893;
     --hike: #64802c;
     /* The map under a route: few tones, all of them near the card. */
@@ -125,6 +138,14 @@
     --athlete-3: #78b6ff;
     --athlete-4: #ff92c8;
     --athlete-5: #e4c35d;
+    --field-0: #07332f;
+    --field-1: #2b1f58;
+    --field-2: #4a1c0b;
+    --field-3: #132f5b;
+    --field-4: #4d1534;
+    --field-5: #372d0a;
+    --on-field-line: #ffffff40;
+    --on-field-dip: #ffffff14;
     --swim: #69dbea;
     --hike: #b4d77c;
     --map-land: #1b1d1f;
