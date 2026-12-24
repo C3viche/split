@@ -4,7 +4,7 @@ import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, Reference
 import { Layers } from 'lucide-react'
 import type { Progress, Week } from './analysis/progress'
 import { profiles } from './analysis/sports'
-import { MetricCard, RangeStrip } from './cards'
+import { CardHeading, MetricCard, RangeStrip } from './cards'
 import { axis, grid, metric } from './chartTheme'
 import type { Athlete, Category } from './data'
 import { distance, duration, shift, type Unit } from './metrics'
@@ -456,14 +456,19 @@ function blockParts(context: Context, blocks: Blocks) {
     }
 }
 
-function MileageCard({context, blocks}: {context: Context, blocks: Blocks}) {
+function MileageCard({context, blocks, more}: {
+    context: Context
+    /** Left out on the overview, where blocks cannot be shown or marked. */
+    blocks?: Blocks
+    more?: ReactNode
+}) {
     const {progress, unit, own, weeks} = context
     const sport = profiles[progress.discipline].label.toLowerCase()
     if (hides(context, 'mileage')) return <Unshared context={context} label="Mileage history" wide what="mileage"/>
     if (!lastKnown(weeks, w => w.distanceM)) return <MetricCard label="Mileage history" wide method={explain(context, 'mileage')} value={null}
         empty={`Weekly distance appears here once there are ${sport} workouts with distance.`}/>
 
-    const {actions, spans} = blockParts(context, blocks)
+    const {actions, spans} = blocks ? blockParts(context, blocks) : {actions: more, spans: []}
     const now = weeks.at(-1)!
     const {points, o} = volumeChange(progress, unit)
     const average = points.at(-1)?.value
@@ -496,7 +501,7 @@ function MileageCard({context, blocks}: {context: Context, blocks: Blocks}) {
                         format: length},
                     ...peerMarks(context, peer => converted(volumeChange(peer, unit).points), length),
                 ]}/>
-            {own && progress.blocks.length === 0 && <p className="card-note">
+            {blocks && own && progress.blocks.length === 0 && <p className="card-note">
                 <SettingsLink>Mark training blocks</SettingsLink> to highlight them on this history.</p>}
         </div>
     </MetricCard>
@@ -924,6 +929,24 @@ function IntensityCard({context}: {context: Context}) {
     </MetricCard>
 }
 
+function contextOf(progress: Progress, unit: Unit, own: boolean, name: string, range: Range, peers: Peer[] = []): Context {
+    const everyone = [name, ...peers.map(peer => peer.person.name)]
+    return {
+        progress, unit, own, subject: subjectOf(progress, own), name, range, weeks: progress.weeks,
+        shownWeeks: inRange(progress.weeks, w => w.week, progress.today, range, 7),
+        shownDays: inRange(progress.days, d => d.day, progress.today, range, 1),
+        peers: peers.map(peer => ({...peer, short: shortName(peer.person.name, everyone)})),
+    }
+}
+
+/** The viewer's own mileage and fitness over six months, the same cards as on Progress, for the overview. */
+export function OverviewCard({card, progress, unit, name, more}: {
+    card: 'mileage' | 'fitness', progress: Progress, unit: Unit, name: string, more?: ReactNode
+}) {
+    const context = contextOf(progress, unit, true, name, '6M')
+    return <CardHeading value="h2">{card === 'mileage' ? <MileageCard context={context} more={more}/> : <FitnessCard context={context}/>}</CardHeading>
+}
+
 /** The summary of recent change and the cards, in the order they answer "am I improving". */
 export function ProgressCards({progress, unit, own, name, range, blocksOn, toggleBlocks, peers = [], group}: {
     progress: Progress
@@ -938,13 +961,7 @@ export function ProgressCards({progress, unit, own, name, range, blocksOn, toggl
     /** The group section, which sits under the goal. */
     group?: ReactNode
 }) {
-    const everyone = [name, ...peers.map(peer => peer.person.name)]
-    const context: Context = {
-        progress, unit, own, subject: subjectOf(progress, own), name, range, weeks: progress.weeks,
-        shownWeeks: inRange(progress.weeks, w => w.week, progress.today, range, 7),
-        shownDays: inRange(progress.days, d => d.day, progress.today, range, 1),
-        peers: peers.map(peer => ({...peer, short: shortName(peer.person.name, everyone)})),
-    }
+    const context = contextOf(progress, unit, own, name, range, peers)
     const blocks = {on: blocksOn, toggle: toggleBlocks}
     return <>
         <Markers context={context}/>

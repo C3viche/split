@@ -1,7 +1,7 @@
-import { StrictMode, useEffect, useState, type ReactNode } from 'react'
+import { StrictMode, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter'
-import { loadDashboard } from './client'
+import { loadDashboard, RequestFailed } from './client'
 import { Dashboard } from './App'
 import './theme.css'
 
@@ -18,6 +18,8 @@ function App() {
     const [view,setView] = useState<Awaited<ReturnType<typeof loadDashboard>>>()
     const [group,setGroup]=useState<string>()
     const [failed,setFailed] = useState(false)
+    const editing = useRef(false)
+    const watchEditing = useCallback((on:boolean) => { editing.current = on },[])
     useEffect(()=>{
         let active = true
         let latest = 0
@@ -29,7 +31,9 @@ function App() {
                     setView(result)
                     setFailed(false)
                 }
-            } catch {
+            } catch (error) {
+                // Out of reach for a moment. A layout being edited, which may just have failed to save, stays on the page.
+                if (editing.current && !(error instanceof RequestFailed)) return
                 // The chosen group may have been deleted or left. Fall back to the default view.
                 if (active && request === latest) {
                     if (group) return setGroup(undefined)
@@ -61,7 +65,7 @@ function App() {
         <button className="text-btn" onClick={()=>location.reload()}>Sign in again</button>
     </div></Status>
     if (!view) return <Status><div className="empty" role="status">Loading training data…</div></Status>
-    return <Dashboard chooseGroup={setGroup} key={view.data.viewerId} name={APP_NAME} {...view}/>
+    return <Dashboard chooseGroup={setGroup} key={view.data.viewerId} watchEditing={watchEditing} name={APP_NAME} {...view}/>
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App/></StrictMode>)

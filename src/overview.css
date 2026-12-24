@@ -1,0 +1,129 @@
+/* The overview: one grid of cards. Each card follows its own width, which may be a third of the page. */
+.overview { container: overview / inline-size; margin: 16px 0 48px }
+/* src/CardGrid.tsx places the cells. */
+.tiles { position: relative }
+.cell { position: absolute }
+.tile {
+    position: relative;
+    container: tile / inline-size;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 20px 24px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    height: 100%;
+    /* A card is never lower than what it holds. */
+    min-height: min-content;
+}
+.tile-body { flex: 1; display: flex; flex-direction: column; min-width: 0 }
+/* The card is the surface, so what it holds is flat. */
+.tile-body > section, .tile-body > .group-goals { margin: 0; padding: 0; border: 0; border-radius: 0; background: none }
+.tile #activities-title { line-height: 38px }
+.tile #activities-title + small { display: block; margin-top: -8px }
+.tile :is(.goals, .group-goals) { margin: 0; padding: 0; border: 0; background: none }
+.tile-body > .card { flex: 1; display: flex; flex-direction: column; overflow-wrap: normal }
+.tile-head { min-height: 38px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px }
+.tile .card-head { min-height: 38px }
+.tile .micro { font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; text-transform: none; color: var(--ink) }
+.tile .card-value { margin-top: 4px }
+.tile .card-value ~ :not(.card-sentence) { margin-top: 12px }
+.tile-body > .card > .method-link { right: -10px; bottom: -8px }
+.tile-more { margin-right: -10px; padding: 6px 10px; min-height: 36px }
+.tile-ghost { flex: 1; display: flex; flex-direction: column; margin-top: 12px; min-height: 300px }
+
+/* The chart takes whatever height its row leaves it. */
+.tile-training .tile-body > * { flex: 1 }
+.tile-training .comparison { flex: 1; display: flex; flex-direction: column }
+.tile-training .plot { flex: 1 1 230px; min-height: 230px; max-height: 680px; margin-inline: -6px -12px }
+.tile-training .plot > .recharts-responsive-container { position: absolute; inset: 0 }
+
+/* Editing */
+.edit-layout {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface); font-size: .875rem; font-weight: 570; white-space: nowrap; transition: border-color .15s, background .15s;
+}
+.edit-layout:hover { border-color: var(--line-hover) }
+.edit-layout[data-editing] { visibility: hidden }
+.tiles[data-editing] { margin-bottom: 110px }
+[data-editing] .tile { border-color: var(--line-hover); cursor: grab; transition: box-shadow .2s, border-color .2s }
+[data-editing] .tile-body { opacity: .62; user-select: none; -webkit-user-select: none }
+/* What hangs below a title would show under the bar in half. */
+[data-editing] :is(#activities-title + small, .group-goals > :first-child button) { visibility: hidden }
+/* Laid over the card's own title row, so nothing moves when editing starts. */
+.tile-bar {
+    position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: 4px; height: 66px; padding: 12px 10px 4px 12px;
+    border-radius: 11px 11px 0 0; background: var(--surface); touch-action: none; user-select: none; -webkit-user-select: none;
+    animation: edit-in .2s ease-out;
+}
+.tile-bar b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em }
+.tile-grip { display: grid; place-items: center; width: 32px; height: 44px; border-radius: 8px; color: var(--muted); cursor: grab; touch-action: none }
+.tile-grip:hover { color: var(--ink) }
+.tile-tools { display: flex }
+.tile-tools .icon { width: 44px; height: 44px; border-radius: 8px; color: var(--muted) }
+.tile-tools .icon:hover, .tile-tools .icon[aria-expanded=true] { color: var(--ink); background: var(--soft) }
+.tile-corner { position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; color: var(--muted); cursor: nwse-resize; touch-action: none; border-radius: 8px; animation: edit-in .2s ease-out }
+.tile-corner svg { position: absolute; right: 8px; bottom: 8px; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round }
+.tile-corner:hover, [data-held=stretch] > .tile-corner { color: var(--ink) }
+
+/* Where the held card will land. */
+.cell[data-held] { z-index: 5 }
+.cell[data-held]::before { content: ""; position: absolute; inset: 0; border: 2px dashed var(--mark); border-radius: 12px; background: var(--tint) }
+.tile[data-held] { cursor: grabbing; transition: none; border-color: var(--line-hover); box-shadow: var(--lift); will-change: transform }
+.tile[data-held=stretch] { cursor: nwse-resize }
+.tile-activities[data-held=stretch] { min-height: 0; overflow: clip }
+.tiles[data-held], .tiles[data-held] * { user-select: none; -webkit-user-select: none }
+.tiles[data-held=move] * { cursor: grabbing }
+.size-tag {
+    position: absolute; z-index: 6; top: 0; left: 0; padding: 6px 11px; border-radius: 8px; background: var(--ink); color: var(--surface);
+    font-size: .8125rem; font-weight: 600; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s;
+}
+[data-held=stretch] > .size-tag { opacity: 1 }
+
+.cell[data-menu] { z-index: 6 }
+.tile-menu {
+    position: absolute; top: 62px; right: 10px; width: min(264px, calc(100% - 20px)); padding: 14px; cursor: default;
+    background: var(--surface); border: 1px solid var(--line-hover); border-radius: 12px; box-shadow: var(--pop);
+    transform-origin: top right; animation: menu-in .18s cubic-bezier(.22,.8,.24,1);
+}
+.tile-menu small { display: block; margin-bottom: 6px; font-weight: 600 }
+.tile-menu .segments { display: flex }
+.tile-menu .segments + small { margin-top: 12px }
+.tile-menu .segments button { flex: 1; min-height: 40px }
+
+.edit-bar {
+    position: fixed; z-index: 20; left: 50%; bottom: max(16px, env(safe-area-inset-bottom, 0px)); width: max-content; max-width: min(860px, calc(100% - 24px));
+    padding: 8px; border: 1px solid var(--line-hover); border-radius: 14px; background: var(--surface); box-shadow: var(--pop);
+    transform: translateX(-50%); animation: bar-in .42s cubic-bezier(.22,1.12,.36,1);
+}
+.edit-bar p { padding: 4px 10px 8px; font-size: .875rem }
+.edit-bar p[role=alert] { color: var(--danger); font-weight: 600 }
+.edit-row { display: flex; align-items: center; gap: 4px }
+.edit-row > button { flex: none; min-height: 44px }
+.edit-hidden { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-right: 8px }
+.edit-hidden small { padding: 0 10px }
+.edit-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 9px; background: var(--tint); color: var(--accent); font-size: .875rem; font-weight: 600; white-space: nowrap }
+.edit-row .primary { padding: 0 20px; border-radius: 9px; background: var(--ink); color: var(--surface); font-weight: 600 }
+.edit-row button:is(:disabled, [aria-disabled=true]) { opacity: .55 }
+
+@keyframes edit-in { from { opacity: 0 } }
+@keyframes menu-in { from { opacity: 0; transform: scale(.95) } }
+@keyframes bar-in { from { opacity: 0; transform: translate(-50%, 90px) } }
+@media (prefers-reduced-motion: reduce) {
+    .tile-bar, .tile-corner, .tile-menu, .edit-bar { animation: none }
+    [data-editing] .tile { transition: none }
+}
+@media (max-width: 640px) {
+    .edit-row { flex-wrap: wrap; justify-content: flex-end }
+    .edit-hidden { flex-basis: 100%; padding-right: 0 }
+    .edit-hidden small { display: none }
+    .tiles[data-editing] { margin-bottom: 170px }
+    .tile-bar { height: 58px; padding: 8px 4px 4px 8px }
+}
+@media (max-width: 640px) {
+    .tile { padding: 16px }
+}
+@media (pointer: coarse) {
+    .tile-more { min-height: 44px }
+}

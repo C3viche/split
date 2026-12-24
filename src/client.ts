@@ -6,6 +6,7 @@ import { TargetStatusSchema } from './analysis/targets'
 import { deviceZone } from './metrics'
 import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, RoutePointSchema, SettingsSchema,
     StreamSampleSchema } from './data'
+import { LayoutSchema } from './layout'
 
 export class SettingsConflict extends Error {}
 export class RequestFailed extends Error {
@@ -26,7 +27,9 @@ async function request(path:string, init:RequestInit = {}):Promise<unknown> {
 }
 
 export const snapshot = z.object({data:DashboardDataSchema, demo:z.boolean(), today:z.iso.date(),
-    preferences:PreferencesSchema.optional()})
+    preferences:PreferencesSchema.optional(),
+    /** One this page cannot read counts as the standard layout. */
+    layout:LayoutSchema.nullable().catch(null)})
 export const loadDashboard = async (group?:string) => snapshot.parse(await request('dashboard'+(group?'?group='+encodeURIComponent(group):'')))
 
 const token = z.object({

@@ -16,6 +16,8 @@ type Props = {
     unit: Unit
     settings: ChartSettings
     update: (settings: ChartSettings) => void
+    /** Who is missing, and why. */
+    note?: string
 }
 const marks = ['●','◆','▲','■','✦','▼']
 
@@ -28,7 +30,7 @@ function measure(summary: Summary, metric: Metric, unit: Unit) {
     return metric === 'time' ? duration(summary.durationSec) : lengthText(summary.distanceM, unit)
 }
 
-export function Comparison({ athletes, items, volume = [], today, unit, settings, update }: Props) {
+export function Comparison({ athletes, items, volume = [], today, unit, settings, update, note }: Props) {
     const { days, metric, mode } = settings
     const [hidden, setHidden] = useState<string[]>([])
     const [cursor, setCursor] = useState<number | null>(null)
@@ -76,6 +78,12 @@ export function Comparison({ athletes, items, volume = [], today, unit, settings
     }
 
     return <section className="comparison" aria-label="Training comparison">
+        <div className="tile-head"><h2>Training</h2>
+            <div className="date flex items-center gap-2">
+                <CalendarDays size={15}/>{formatDay(shift(today,1-days))} – {formatDay(today)}
+                {cumulative && <span>Resets Mondays</span>}
+            </div>
+        </div>
         <div className="between tools">
             <div className="tabs" role="group" aria-label="Chart metric">
                 {(['distance','time'] as const).map(key =>
@@ -90,17 +98,13 @@ export function Comparison({ athletes, items, volume = [], today, unit, settings
                     selected={days} select={next => { update({...settings,days:next}); setCursor(null) }} />
             </div>
         </div>
-        <div className="between filters">
+        <div className="filters">
             <div className="keys" role="group" aria-label="Visible athletes">
                 {athletes.map(person => <button key={person.id} aria-pressed={!hidden.includes(person.id)}
                     disabled={athletes.length === 1} onClick={() => toggle(person.id)}>
                     <span aria-hidden="true" style={{color:color(person)}}>{marks[person.colorIndex % marks.length]}</span>
                     {person.name.split(' ')[0]}
                 </button>)}
-            </div>
-            <div className="date flex items-center gap-2">
-                <CalendarDays size={15}/>{formatDay(shift(today,1-days))} – {formatDay(today)}
-                {cumulative && <span>Resets Mondays</span>}
             </div>
         </div>
         <div className="plot">
@@ -159,5 +163,6 @@ export function Comparison({ athletes, items, volume = [], today, unit, settings
                 <small>{detail}</small>
             </div>)}
         </div>}
+        {note && <p className="subnote">{note}</p>}
     </section>
 }

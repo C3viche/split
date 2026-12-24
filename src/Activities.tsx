@@ -1,5 +1,7 @@
 import {loadSimilar, loadRecording, workout} from './client'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { CardRoom } from './cardRoom'
+import { pixels } from './layout'
 import { ChevronRight } from 'lucide-react'
 import { needsDistance, SportSchema, type Athlete, type Lap, type NormalizedActivity, type Sport } from './data'
 import { distance, duration, isRun, localDay, type Unit } from './metrics'
@@ -89,6 +91,35 @@ export function Workout({ item, person, unit, close, others, load, sameRoute }: 
     </Modal>
 }
 
+/** How many rows fit the height the member gave the card, or undefined when they gave it none. */
+function useRowsThatFit(body: RefObject<HTMLTableSectionElement | null>, count: number) {
+    const {tall, h} = useContext(CardRoom) ?? {}
+    const [rows, setRows] = useState<number>()
+    const some = count > 0
+    useLayoutEffect(() => {
+        const list = body.current, section = list?.closest('section'), card = section?.closest('.tile')
+        if (!list || !section || !card) return
+        let row = 0, width = 0
+        const fit = () => {
+            const wanted = (section.closest('.overview')?.clientWidth ?? 0) < 680 ? tall : h
+            if (!wanted || !list.rows.length) return setRows(undefined)
+            if (section.offsetWidth !== width) [row, width] = [0, section.offsetWidth]
+            // The tallest seen so far. With an average, a long name coming into view would send it out again.
+            row = Math.max(row, ...[...list.rows].map(row => row.offsetHeight))
+            const style = getComputedStyle(card)
+            const above = list.closest('table')!.getBoundingClientRect().bottom - section.getBoundingClientRect().top - list.offsetHeight
+            const room = pixels(wanted) - above - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 2
+            // The button below the list needs its place, unless every row fits.
+            setRows(room >= count * row ? count : Math.max(2, Math.floor((room - 64) / row)))
+        }
+        fit()
+        const watch = new ResizeObserver(fit)
+        watch.observe(section)
+        return () => watch.disconnect()
+    }, [body, tall, h, some, count])
+    return tall || h ? rows : undefined
+}
+
 export function Activities({ viewer, athletes, items, unit, group, demo, streamLoader, similarLoader }: {
     viewer:string, group?:string, demo?:boolean,
     /** Where recordings come from instead of the server, such as sample data in demo mode. */
@@ -99,7 +130,6 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
 }) {
     const [athlete, setAthlete] = useState('')
     const [sport, setSport] = useState('')
-    const [limit, setLimit] = useState(pageSize)
     const [selectedId, setSelected] = useState<string | null>(null)
     const selected = items.find(item => item.id === selectedId)
     const [detail,setDetail]=useState<NormalizedActivity>()
@@ -122,19 +152,22 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
     }, [viewer, demo, similarLoader])
     const opener = useRef<HTMLButtonElement>(null)
     const body = useRef<HTMLTableSectionElement>(null)
+    const [more, setMore] = useState(0)
     const roster = new Map(athletes.map(person => [person.id, person]))
     // Only what is there to find, and the current choice even when a new range has none of it.
     const sports = SportSchema.options.filter(key => key === sport || items.some(item => item.sport === key))
     const matches = items.filter(item => (!athlete || athlete === item.athleteId) && (!sport || sport === item.sport))
 
+    const limit = (useRowsThatFit(body, matches.length) ?? pageSize) + more
+
     function filters(nextAthlete: string, nextSport: string) {
         setAthlete(nextAthlete)
         setSport(nextSport)
-        setLimit(pageSize)
+        setMore(0)
     }
 
     function showMore() {
-        setLimit(limit + pageSize)
+        setMore(more + pageSize)
         requestAnimationFrame(() => body.current?.rows[limit]?.querySelector('button')?.focus())
     }
 
@@ -144,16 +177,16 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
         requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }))
     }
 
-    return <section aria-labelledby="activities-title">
+    return <section aria-labelledby="activities-title" data-more={more || undefined}>
         <div className="between mb-4 flex-wrap gap-3">
-            <h2 id="activities-title">Recent activities</h2>
-            <div className="flex w-full gap-2 sm:w-auto">
-                {athletes.length > 1 && <select aria-label="Filter by athlete" className="min-w-0 flex-1 sm:flex-none"
+            <div><h2 id="activities-title">Recent activities</h2><small>Last 28 days</small></div>
+            <div className="flex w-full gap-2 @[460px]:w-auto">
+                {athletes.length > 1 && <select aria-label="Filter by athlete" className="min-w-0 flex-1 @[460px]:flex-none"
                     value={athlete} onChange={e => filters(e.target.value, sport)}>
                     <option value="">All athletes</option>
                     {athletes.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
                 </select>}
-                <select aria-label="Filter by sport" className="min-w-0 flex-1 sm:flex-none"
+                <select aria-label="Filter by sport" className="min-w-0 flex-1 @[460px]:flex-none"
                     value={sport} onChange={e => filters(athlete, e.target.value)}>
                     <option value="">All sports</option>
                     {sports.map(key => <option key={key} value={key}>{sportInfo[key][0]}</option>)}
@@ -164,20 +197,20 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
             {athlete || sport ? <>No activities match your filters.
                 <button className="text-btn" onClick={() => filters('', '')}>Clear filters</button>
             </> : 'No activities in this period.'}
-        </div> : <table className="block w-full text-left text-sm tabular-nums md:table">
-            <thead className="hidden text-[var(--muted)] md:table-header-group">
+        </div> : <table className="block w-full text-left text-sm tabular-nums @[640px]:table">
+            <thead className="hidden text-[var(--muted)] @[640px]:table-header-group">
                 <tr className="[&>th]:pb-2 [&>th]:font-medium">
                     <th>Activity</th><th>Athlete</th><th>Date</th>
                     <th className="text-right">Distance</th><th className="text-right">Duration</th>
                     <th className="text-right">Avg. pace</th><th aria-label="Open activity" />
                 </tr>
             </thead>
-            <tbody ref={body} className="block md:table-row-group">
+            <tbody ref={body} className="block @[640px]:table-row-group">
                 {matches.slice(0, limit).map(item => {
                     const person = roster.get(item.athleteId)!
                     const day = formatDay(localDay(item))
-                    return <tr key={item.id} className="relative grid grid-cols-6 items-center gap-y-2 border-t border-[var(--line)] py-3 hover:bg-[var(--soft)] md:table-row">
-                        <td className="col-span-3 font-medium md:py-4">
+                    return <tr key={item.id} className="relative grid grid-cols-6 items-center gap-y-2 border-t border-[var(--line)] py-3 hover:bg-[var(--soft)] @[640px]:table-row">
+                        <td className="col-span-3 font-medium @[640px]:py-4">
                             <button aria-haspopup="dialog" aria-label={`${sportInfo[item.sport][0]} · ${person.name} · ${day}`}
                                 className="after:absolute after:inset-0" onClick={event => {
                                     opener.current = event.currentTarget
@@ -185,18 +218,18 @@ export function Activities({ viewer, athletes, items, unit, group, demo, streamL
                                 }}>
                                 <SportLabel sport={item.sport} />
                             </button>
-                            <span className="block pl-[26px] text-[var(--muted)] md:hidden">{day}</span>
+                            <span className="block pl-[26px] text-[var(--muted)] @[640px]:hidden">{day}</span>
                         </td>
                         <td className="col-span-3">
-                            <span className="flex items-center justify-end gap-2 md:justify-start">
+                            <span className="flex items-center justify-end gap-2 @[640px]:justify-start">
                                 <Avatar person={person} />{person.name}
                             </span>
                         </td>
-                        <td className="hidden text-[var(--muted)] md:table-cell">{day}</td>
-                        <td className="col-span-2 md:text-right">{coversGround(item) ? lengthText(item.distanceM, unit) : '—'}</td>
-                        <td className="col-span-2 text-center md:text-right">{duration(item.durationSec)}</td>
+                        <td className="hidden text-[var(--muted)] @[640px]:table-cell">{day}</td>
+                        <td className="col-span-2 @[640px]:text-right">{coversGround(item) ? lengthText(item.distanceM, unit) : '—'}</td>
+                        <td className="col-span-2 text-center @[640px]:text-right">{duration(item.durationSec)}</td>
                         <td className="col-span-2 text-right">{averagePace(item, unit) ?? '—'}</td>
-                        <td className="hidden w-9 text-[var(--muted)] md:table-cell"><ChevronRight size={16} className="ml-auto" /></td>
+                        <td className="hidden w-9 text-[var(--muted)] @[640px]:table-cell"><ChevronRight size={16} className="ml-auto" /></td>
                     </tr>
                 })}
             </tbody>

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { ArrowLeft, Check, ChevronDown, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { ArrowLeft, Check, ChevronDown, LayoutDashboard, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { parseTab, Settings, type Tab } from './Settings'
 import { deviceZone, distance, duration, localDay, monday, pace, series, shift, summarize, totalDays, volumeSeries,
@@ -10,8 +10,14 @@ import { Activities } from './Activities'
 import { Comparison, type ChartSettings } from './Chart'
 import { Goals } from './Goals'
 import { GroupGoals } from './GroupGoals'
+import { loadProgress, update } from './client'
+import { Arranging, demoLayout, useArranged } from './arrangement'
+import { CardGrid } from './CardGrid'
+import type { Layout } from './layout'
+import { TrendCard, Trends } from './OverviewTrends'
 import { Progress } from './Progress'
 import { SharingPrompt } from './Sharing'
+import './overview.css'
 
 function GroupPicker({ groups, current, choose }: {
     groups: Group[], current?: Group, choose: (id: string) => void
@@ -136,8 +142,8 @@ function Trend({person, values}: {person: Athlete, values: (number | null)[]}) {
 }
 
 function SummaryTable({ rows, today, unit }: { rows: Week[], today: string, unit: Unit }) {
-    return <section className="weekly">
-        <div className="between mb-4"><h2>This week</h2><span className="date">
+    return <section className="weekly" aria-labelledby="week-title">
+        <div className="tile-head"><h2 id="week-title">This week</h2><span className="date">
             {formatDay(monday(today))} – {formatDay(shift(monday(today),6))}</span></div>
         <table>
             <thead><tr><th>Athlete</th><th>Run distance</th><th>vs. last week</th><th>Training time</th>
@@ -212,7 +218,35 @@ export function demoLoaders(today: string) {
     }
 }
 
-export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {chooseGroup?:(id:string)=>void,demo: boolean, name: string, data: DashboardData, today: string, preferences?: Preferences}) {
+/** Starts editing the overview, and takes the focus back when it ends. */
+function EditLayout() {
+    const arrangement = useArranged()
+    const button = useRef<HTMLButtonElement>(null), was = useRef(false)
+    const editing = !!arrangement.editing
+    useEffect(() => {
+        if (was.current && !editing) button.current?.focus({preventScroll: true})
+        was.current = editing
+    }, [editing])
+    return <button type="button" ref={button} className="edit-layout" data-editing={editing || undefined} onClick={arrangement.start}>
+        <LayoutDashboard size={16} aria-hidden="true"/>Edit layout</button>
+}
+
+type Page = {chooseGroup?:(id:string)=>void,demo: boolean, name: string, data: DashboardData, today: string, preferences?: Preferences}
+
+/** The page, inside what keeps its layout. */
+export function Dashboard({layout = null, watchEditing, ...page}: Page & {
+    /** How the viewer arranged the overview. Null is the standard. */
+    layout?: Layout | null
+    /** Told when the viewer starts and stops editing it. */
+    watchEditing?: (editing: boolean) => void
+}) {
+    const {demo, data: {viewerId}} = page
+    const [demoSaved] = useState(() => demo && typeof localStorage !== 'undefined' ? demoLayout.read() : null)
+    return <Arranging sent={demo ? demoSaved : layout} watch={watchEditing}
+        save={demo ? demoLayout.save : next => update(viewerId, 'layout', {layout: next})}><DashboardPage {...page}/></Arranging>
+}
+
+function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
     const groups = data.groups.filter(group => group.athleteIds.includes(data.viewerId))
     const [groupId, setGroupId] = useState(groups[0]?.id)
     const [personal, setPersonal] = useState(!groups.length)
@@ -281,6 +315,7 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                 <div className="flex items-center gap-3">
                     <h1>{personal ? 'My training' : 'Training overview'}</h1>
                     {demo && <span className="demo-badge">Demo data</span>}
+                    {athletes.length > 0 && <EditLayout/>}
                 </div>
                 <span className="date">{formatDay(today,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</span>
             </div>
@@ -304,18 +339,23 @@ export function Dashboard({name,data,today,demo,chooseGroup,preferences}: {choos
                     {group.quiet === 1 ? '1 member is' : group.quiet + ' members are'} not sharing with {group.name} yet.
                     <button className="text-btn" onClick={()=>open('groups')}>See members</button>
                 </p>}
-                {!demo && <Goals viewer={viewer.id} unit={unit} today={today}/>}
-                {!demo && !personal && group && <GroupGoals key={group.id} viewer={viewer.id} group={group} unit={unit} today={today}/>}
-                <Comparison key={scope} athletes={charted} items={items} volume={data.volume} today={today}
-                    unit={unit} settings={chart} update={setChart}/>
-                {uncharted.length > 0 && <p className="subnote">Not charted: {new Intl.ListFormat('en-US').format(uncharted)} {
-                    uncharted.length === 1 ? 'does' : 'do'} not share mileage.</p>}
-                <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={logged}
-                    streamLoader={loaders?.streams} similarLoader={loaders?.similar}
-                    items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>
-                <SummaryTable rows={weeks} today={today} unit={unit}/>
+                <Trends viewer={viewer.id} load={loaders?.progress ?? loadProgress}>
+                    <CardGrid scene={demo ? 'demo' : personal || !group ? 'own' : 'group'} contents={{
+                        training: <Comparison key={scope} athletes={charted} items={items} volume={data.volume} today={today}
+                            unit={unit} settings={chart} update={setChart} note={uncharted.length ? `Not charted: ${
+                                new Intl.ListFormat('en-US').format(uncharted)} ${uncharted.length === 1 ? 'does' : 'do'} not share mileage.` : undefined}/>,
+                        ...!demo && {goals: <Goals viewer={viewer.id} unit={unit} today={today}/>},
+                        ...!demo && !personal && group && {group:
+                            <GroupGoals key={group.id} viewer={viewer.id} group={group} unit={unit} today={today}/>},
+                        mileage: <TrendCard card="mileage" viewer={viewer} unit={unit} open={() => open('progress')}/>,
+                        fitness: <TrendCard card="fitness" viewer={viewer} unit={unit} open={() => open('progress')}/>,
+                        activities: <Activities viewer={viewer.id} group={group?.id} demo={demo} key={'activities-' + scope} athletes={logged}
+                            streamLoader={loaders?.streams} similarLoader={loaders?.similar}
+                            items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>,
+                        week: <SummaryTable rows={weeks} today={today} unit={unit}/>,
+                    }}/>
+                </Trends>
             </> : <div className="empty">No athletes in this view.</div>}
-            <footer>Last 28 days</footer>
         </main>}
     </div>
 }

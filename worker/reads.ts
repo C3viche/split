@@ -8,6 +8,7 @@ import {shift,todayIn} from '../src/metrics'
 import type {ContextEnv} from './app'
 import {accessOf,chosenCategories,project,shareActivity,shareRoute,shareStreams,type Policy} from './privacy'
 import {photoUrl} from './account'
+import {readLayout} from './layout'
 import {readObject,candidates} from './store'
 
 export const reads=new Hono<ContextEnv>()
@@ -61,8 +62,10 @@ reads.get('/dashboard',async c=>{
         goals:members.flatMap(m=>{const goal=goalOn(readPlan(m.goal),today);return goal?[{...goal,athleteId:m.id}]:[]}),
         activities:results.map(a=>JSON.parse(a.summary)),dailyMetrics:daily.results.map(d=>JSON.parse(d.data)),
     })
-    const preferences=await db.prepare('SELECT unit,theme FROM users WHERE athlete_id=?').bind(viewer).first()
-    return c.json({today,demo:false,preferences,data:project(data,viewer,members.map(m=>m.policy),today)})
+    const own=await db.prepare('SELECT unit,theme,layout FROM users WHERE athlete_id=?').bind(viewer)
+        .first<{unit:string,theme:string,layout:string|null}>()
+    // Beside the preferences and not inside them: a page that is already open refuses fields there that it does not know.
+    return c.json({today,demo:false,preferences:own&&{unit:own.unit,theme:own.theme},layout:readLayout(own?.layout??null),data:project(data,viewer,members.map(m=>m.policy),today)})
 })
 reads.get('/activities',async c=>{
     const scope=await roster(c.env.DB,c.var.athleteId,c.req.query('group'))

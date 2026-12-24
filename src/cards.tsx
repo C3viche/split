@@ -1,10 +1,13 @@
-import { useId, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useContext, useId, type CSSProperties, type ReactNode } from 'react'
 import { MethodLink, type Explained } from './MethodLink'
 
 const badges: Record<string, string> = {
     EST: 'Estimated from your workouts',
     DEVICE: 'Reported by your device',
 }
+
+/** On Progress a card sits under a section's heading. On the overview it is one of the page's own. */
+export const CardHeading = createContext<'h2' | 'h3'>('h3')
 
 export function MetricCard({ label, value, badge, sentence, empty = 'No data yet.', actions, children, wide, method }: {
     label: string
@@ -18,10 +21,10 @@ export function MetricCard({ label, value, badge, sentence, empty = 'No data yet
     /** How the number is made. Null says that nothing here is calculated, or that it is not shared. */
     method: Explained
 }) {
-    const id = useId()
+    const id = useId(), Heading = useContext(CardHeading)
     return <section className={wide ? 'card wide' : 'card'} aria-labelledby={id}>
         <div className="card-head">
-            <h3 id={id} className="micro">{label}</h3>
+            <Heading id={id} className="micro">{label}</Heading>
             {badge && <span className="badge" title={badges[badge]}>{badge}</span>}
             {actions && <div className="card-actions">{actions}</div>}
         </div>

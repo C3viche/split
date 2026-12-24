@@ -112,7 +112,7 @@
 .support-grid .card-actions .segments button { min-height: 26px; padding: 2px 8px; font-size: .75rem }
 
 .progress-grid .card { display: flex; flex-direction: column; overflow-wrap: normal }
-.progress-grid .card-actions { display: flex; align-items: center; gap: 8px }
+:is(.progress-grid, .tile) .card-actions { display: flex; align-items: center; gap: 8px }
 .card-link { color: var(--accent); font-weight: 600; font-size: .8125rem; text-underline-offset: 3px }
 .card-link:hover { text-decoration: underline }
 .card-body { flex: 1; display: flex; flex-direction: column; min-width: 0 }

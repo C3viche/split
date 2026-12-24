@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { it, expect, vi } from 'vitest'
 import { Dashboard, demoLoaders } from './App'
 import type { Category, DashboardData } from './data'
+import type { Layout } from './layout'
 import { MockAdapter } from './mock'
 
 it('labels mock views and omits the badge when demo mode is off', async () => {
@@ -118,8 +119,24 @@ it('says a hidden goal is not shared rather than that there is no race', async (
     expect(race).not.toContain('No upcoming race')
 })
 
-it('keeps the workout log above the weekly table', async () => {
+it('keeps the cards in one order, each with a title', async () => {
     const {html} = await withEli([])
-    expect(html.indexOf('>Recent activities</h2>')).toBeGreaterThan(html.indexOf('aria-label="Training comparison"'))
-    expect(html.indexOf('>Recent activities</h2>')).toBeLessThan(html.indexOf('>This week</h2>'))
+    const titles = [...html.matchAll(/<h2[^>]*>([^<]+)/g)].map(match => match[1].trim())
+    expect(titles).toEqual(['Training', 'Goals', 'Group goals', 'Mileage history', 'Fitness, fatigue and form', 'Recent activities', 'This week'])
+    expect(html).toContain('>Last 28 days<')
+})
+
+it('shows the cards as the member arranged them, and says how many are hidden', async () => {
+    const today = '2026-12-23', data = await new MockAdapter().load(today)
+    const page = (layout: Layout | null) => {
+        const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo={false} layout={layout}/>)
+        return {html, order: [...html.matchAll(/data-card="(\w+)"/g)].map(match => match[1])}
+    }
+    expect(page(null).order).toEqual(['training', 'goals', 'group', 'mileage', 'fitness', 'activities', 'week'])
+    expect(page(null).html).not.toMatch(/\d cards? hidden|tile-grip|edit-bar/)
+    const mine = page([{id: 'week', w: 6, h: 9}, {id: 'later'}, {id: 'mileage', off: true}, {id: 'fitness', off: true}, {id: 'training'}])
+    // Cards the stored layout does not name follow the one before them in the standard order.
+    expect(mine.order).toEqual(['week', 'activities', 'training', 'goals', 'group'])
+    expect(mine.html).toContain('2 cards hidden')
+    expect(mine.html).not.toContain('Loading trends')
 })
