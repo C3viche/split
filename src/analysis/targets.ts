@@ -122,6 +122,7 @@ export function standing(target: Target, all: Run[], today: string): Standing {
 const names = new Map<number, string>([[400, '400 m'], [800, '800 m'], [1000, '1 km'], [1500, '1500 m'], [1609.344, 'Mile'],
     [3000, '3000 m'], [3218.688, '2 miles'], [5000, '5K'], [8046.72, '5 miles'], [10000, '10K'], [15000, '15K'],
     [16093.44, '10 miles'], [21097.5, 'Half marathon'], [42195, 'Marathon'], [50000, '50K']])
+/** The name people use for a distance in meters, or the meters when it has none. */
 export const timedName = (meters: number) => names.get(meters) ?? Math.round(meters) + ' m'
 
 /** Rounded down until the goal is reached, so that a near miss never reads as if it were. */

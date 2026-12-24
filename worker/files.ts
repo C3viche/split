@@ -6,6 +6,7 @@ import type { Sport } from '../src/data'
 import { isRun } from '../src/metrics'
 
 export const maxFile=10*1024*1024
+/** The body of a request or reply as bytes. Rejects with a RangeError past max bytes, declared or read. */
 export async function bounded(message:Request|Response,max:number){
     if(!message.body||Number(message.headers.get('content-length'))>max)throw RangeError()
     const reader=message.body.getReader() as ReadableStreamDefaultReader<Uint8Array>

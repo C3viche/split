@@ -249,6 +249,7 @@ function inside(point: Point, center: Zone) {
     return 12742000 * Math.asin(Math.sqrt(Math.min(1,a))) <= center.radiusM
 }
 
+/** A route without the points inside any hidden zone, or within radiusM meters of its own start and end. */
 export function trimRoute(points: Point[], zones: Zone[], radiusM = 300) {
     const route = z.array(PointSchema).parse(points)
     const excluded = z.array(PointSchema.extend({radiusM:z.number().positive()})).parse(zones)

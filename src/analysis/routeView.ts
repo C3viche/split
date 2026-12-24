@@ -40,6 +40,7 @@ const errorMps = 40
 /** A route smaller than this is mostly GPS error, and is not enlarged to fill the card. */
 const leastM = 100
 
+/** Web Mercator of a position, with x and y from 0 to 1 and y growing south. Latitude is held within the projection's limit. */
 export function mercator(lat: number, lng: number) {
     const sin = Math.sin(Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI / 180)
     return { x: lng / 360 + 0.5, y: 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI) }

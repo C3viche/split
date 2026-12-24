@@ -151,6 +151,7 @@ export function paceScale(profile: SportProfile, unit: Unit) {
     }
 }
 
+/** Seconds as minutes under an hour (45m), and hours and minutes from there (1h 05m). */
 export function hoursMinutes(seconds: number): string {
     const minutes = Math.round(seconds / 60)
     if (minutes < 60) return minutes + 'm'

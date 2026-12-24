@@ -36,6 +36,7 @@ export const predictMinSec = 600
 
 export interface Heart { max: number, rest: number }
 
+/** The heart rate, in beats per minute, a share (0 to 1) of the way from rest to max. */
 export const atReserve = ({max, rest}: Heart, share: number) => rest + share * (max - rest)
 
 /** The `days` ending on `asOf`. */
@@ -85,6 +86,7 @@ export function hardEfforts(rows: Row[], asOf: string, profile: SportProfile, he
     }))
 }
 
+/** Critical speed in m/s from the hard efforts, or undefined when the sport has none or the efforts do not fit a line. */
 export function criticalSpeed(efforts: HardEffort[], profile: SportProfile): number | undefined {
     if (!profile.thresholdSpeed) return undefined
     const all = efforts.filter(e => e.seconds >= criticalFit.fromSec && e.seconds <= criticalFit.toSec)
@@ -101,6 +103,7 @@ export function criticalSpeed(efforts: HardEffort[], profile: SportProfile): num
     return slope > 0 && meanDistance - slope * meanTime > -1e-6 ? slope : undefined
 }
 
+/** The best VO2max (ml/kg/min) any long enough hard effort implies, or undefined without one. */
 export function vo2maxEstimate(efforts: HardEffort[], profile: SportProfile): number | undefined {
     const formula = profile.vo2max
     if (!formula) return undefined
@@ -125,6 +128,7 @@ export function lt1(rows: Row[], asOf: string, heart: Heart, profile: SportProfi
     return seconds >= lt1Band.minSec ? {speed: meters / seconds, hr} : undefined
 }
 
+/** Seconds spent in each heart rate zone, by zone number from the first. Bins that are not numbers are left out. */
 export function zoneSeconds(bins: HrBin[], heart: Heart): number[] {
     const zones = zoneBounds.map(() => 0)
     // Below resting heart rate still counts as the first zone.

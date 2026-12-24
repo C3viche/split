@@ -77,6 +77,7 @@ type Reading = 'restingHr' | 'hrvMs' | 'vo2Max'
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0)
 const mean = (values: number[]) => sum(values) / values.length
 
+/** The middle value, the mean of the two middle ones for an even count, or null for an empty list. */
 export function median(values: number[]): number | null {
     if (!values.length) return null
     const sorted = [...values].sort((a, b) => a - b)

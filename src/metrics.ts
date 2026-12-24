@@ -19,10 +19,12 @@ export interface Point {
     sports: Sport[]
 }
 
+/** Whether the sport is a kind of run. */
 export function isRun(sport: Sport): boolean {
     return sport === 'road_run' || sport === 'track_run' || sport === 'trail_run' || sport === 'ocr'
 }
 
+/** The calendar day (YYYY-MM-DD) the workout began on at the place it was done, from its UTC start and offset. */
 export function localDay(activity: NormalizedActivity): string {
     const local = Date.parse(activity.startTimeUtc) + activity.tzOffsetMinutes * 60_000
     return new Date(local).toISOString().slice(0, 10)
@@ -40,12 +42,14 @@ export function todayIn(zone: string | undefined, now = new Date()) {
     return `${parts.year}-${parts.month}-${parts.day}`
 }
 
+/** A YYYY-MM-DD day moved by whole days, which may be negative. */
 export function shift(day: string, days: number): string {
     const date = new Date(day)
     date.setUTCDate(date.getUTCDate() + days)
     return date.toISOString().slice(0, 10)
 }
 
+/** The Monday of the week that holds a YYYY-MM-DD day, as a YYYY-MM-DD day. */
 export function monday(day: string): string {
     const sinceMonday = (new Date(day).getUTCDay() + 6) % 7
     return shift(day, -sinceMonday)
@@ -53,6 +57,7 @@ export function monday(day: string): string {
 
 const metersPerUnit = { km: 1000, mi: 1609.344 }
 
+/** Meters in kilometers or miles. */
 export function distance(meters: number, unit: Unit): number {
     return meters / metersPerUnit[unit]
 }
@@ -61,12 +66,14 @@ function minutesAndSeconds(seconds: number): string {
     return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
 
+/** Seconds as m:ss under an hour, and h:mm:ss from there. */
 export function duration(seconds: number): string {
     const rounded = Math.round(seconds)
     if (rounded < 3600) return minutesAndSeconds(rounded)
     return Math.floor(rounded / 3600) + ':' + minutesAndSeconds(rounded % 3600).padStart(5, '0')
 }
 
+/** A pace given in seconds per kilometer, as m:ss per kilometer or per mile. */
 export function pace(secondsPerKm: number, unit: Unit): string {
     return minutesAndSeconds(Math.round(secondsPerKm * metersPerUnit[unit] / 1000))
 }
