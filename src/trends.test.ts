@@ -224,3 +224,19 @@ it('labels a light week’s zone axis in minutes, never as a fraction of an hour
     expect(ticks.map(hourTick)).toEqual(['0', '20m', '40m'])
     expect([3600, 5400, 14400].map(hourTick)).toEqual(['1h', '1h 30m', '4h'])
 })
+
+describe('with nothing to draw', () => {
+    it('has no ticks, no spans and no scale to fail on', () => {
+        expect(dateTicks([], 6).ticks).toEqual([])
+        expect(blockSpans([{id: 'b', name: 'Base', start: '2026-01-01', end: '2026-02-01'}], [])).toEqual([])
+        expect(niceScale([], {zero: true}).ticks).toEqual([0, 0.25, 0.5, 0.75, 1])
+        // A value that is not a number is left out, as if it had not been recorded.
+        expect(niceScale([Number.NaN, 5, 5], {}).domain[0]).toBeLessThan(5)
+    })
+
+    it('spans the weeks a block touches, no more', () => {
+        const weeks = ['2026-01-05', '2026-01-12', '2026-01-19', '2026-01-26']
+        const block = {id: 'b', name: 'Build', start: '2026-01-14', end: '2026-01-20'}
+        expect(blockSpans([block], weeks)).toEqual([{...block, from: '2026-01-12', to: '2026-01-19'}])
+    })
+})

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { pickedDay, rowOf } from './pickedDay'
 import { shift } from './metrics'
+import { must } from './testing'
 
 // Thursday, December 24. Its week starts on the 21st.
 const today = '2026-12-24'
@@ -83,4 +84,9 @@ it('puts back what was picked when a touch turns out to scroll the page', () => 
     store.leave('a')
     frame()
     expect(store.day()).toBeNull()
+})
+
+it('picks no row from no weeks, and none before the first', () => {
+    expect(rowOf([], '2026-12-24')).toBeNull()
+    expect(rowOf(weeks, shift(must(weeks[0]), -1))).toBeNull()
 })

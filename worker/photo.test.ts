@@ -27,4 +27,9 @@ describe('photo validation', () => {
         for (const input of bad) expect(cleanJpeg(input)).toBeNull()
         expect(cleanJpeg(jpeg({width:512,height:512}))).not.toBeNull()
     })
+    it('refuses a file that stops anywhere inside it, so none of a cut-off file is passed on', () => {
+        const whole = jpeg({extra:[segment(0xe1,'Exif\0\0GPS-SECRET')], after:[segment(0xfe,'COMMENT')]})
+        expect(cleanJpeg(whole)).not.toBeNull()
+        for (let length = 0; length < whole.length - 2; length++) expect(cleanJpeg(whole.slice(0,length)), String(length)).toBeNull()
+    })
 })

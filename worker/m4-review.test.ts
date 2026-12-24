@@ -206,3 +206,13 @@ it('refresh persists the rotated credential only under the active lease',async()
     expect(JSON.parse(await openSecret(env,'eli',id,newGrant!))).toMatchObject({refresh_token:'second'})
     await expect(accessToken(env,run!)).rejects.toThrow()
 })
+
+it('refuses a sealed value that is cut short or names a key it does not hold, rather than opening part of it',async()=>{
+    const env={COROS_KEYS:JSON.stringify({current:'v1',keys:{v1:btoa('a'.repeat(32))}})}
+    const sealed=await seal(env,'eli','link','secret')
+    await expect(openSecret(env,'eli','link',sealed)).resolves.toBe('secret')
+    const [id,iv]=sealed.split('.')
+    await expect(openSecret(env,'eli','link',`${id}.${iv}`)).rejects.toThrow()
+    await expect(openSecret(env,'eli','link','')).rejects.toThrow()
+    await expect(openSecret(env,'eli','link',sealed.replace(/^v1/,'v9'))).rejects.toThrow('Invalid key')
+})
