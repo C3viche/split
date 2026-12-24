@@ -211,11 +211,13 @@ export function GarminSection({
                     </button>
                 </>
             )}
-            {disconnect}
+            {!reconnect && disconnect}
             <Disclosure summary="Replace key" open={reconnect}>
                 <NextKey />
                 <KeyForm label="Replace key" connect={connect} />
             </Disclosure>
+            {/* Last, so a new key is what someone with a refused one meets first. */}
+            {reconnect && disconnect}
         </>
     )
 }

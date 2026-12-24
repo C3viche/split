@@ -459,8 +459,8 @@ body:has(dialog[open]) { overflow: hidden }
 .connections .key-form button { min-height:44px }
 .connections .field-error { color:var(--danger); font-weight:600; margin:-4px 0 10px }
 .connections section > button { margin-bottom:8px }
-.connections .key-disclosure { margin-top:8px }
-.connections .key-disclosure > summary { display:flex; align-items:center; width:fit-content; min-height:44px; padding:0 10px; margin-left:-10px; border-radius:8px; color:var(--accent); font-weight:600; cursor:pointer }
+.connections .key-disclosure { margin:0 0 8px }
+.connections .key-disclosure > summary { width:fit-content; padding:11px 10px; margin-left:-10px; border-radius:8px; color:var(--accent); font-weight:600; cursor:pointer }
 .connections .key-disclosure > summary:hover { background:var(--soft) }
 .connections .drop { padding:16px; background:var(--soft); border:1px dashed var(--muted); border-radius:10px }
 .drop input::file-selector-button { cursor:pointer; color:var(--accent); font-weight:600; margin-right:8px }
