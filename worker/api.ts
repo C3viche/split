@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
@@ -21,7 +21,8 @@ import { bounded, maxFile, parseFile } from './files'
 import { resolveMatch, save } from './store'
 import { connections, pendingAuth, audit, settings, tokens } from './db'
 import type { ContextEnv } from './app'
-import { settingsFor } from './env'
+import { settingsFor, storedKeysOn } from './env'
+import { garmin } from './garmin-connect'
 
 export const api = new Hono<ContextEnv>()
 const label = z
@@ -61,13 +62,18 @@ api.get('/connections', async c => {
     const { results } = await c.env.DB.prepare(
         `SELECT id,source,
         CASE WHEN instr(state,':') THEN substr(state,1,instr(state,':')-1) ELSE state END AS state,checked,health,
-        history.connection AS tracked,reached,done
+        (credential IS NOT NULL AND source='garmin') AS managed,history.connection AS tracked,reached,done
         FROM connections LEFT JOIN history ON history.connection=connections.id WHERE owner=?`,
     )
         .bind(c.var.athleteId)
         .all()
-    const links = results.map(({ tracked, reached, done, ...link }) => ({ ...link, history: tracked ? { reached, done: !!done } : null }))
-    return c.json({ coros: enabled(c.env), garmin: settingsFor(c.env).garmin, connections: links })
+    const links = results.map(({ tracked, reached, done, managed, ...link }) => ({
+        ...link,
+        managed: !!managed,
+        history: tracked ? { reached, done: !!done } : null,
+    }))
+    // Whether Garmin can be connected with a key, which is more than the private Worker's switch.
+    return c.json({ coros: enabled(c.env), garmin: storedKeysOn(c.env), connections: links })
 })
 
 /** The member's own sharing choices. `revision` goes back in X-Split-Revision when they are saved. */
@@ -131,6 +137,7 @@ api.route('/', formulaWrites)
 api.route('/', layoutWrites)
 api.route('/', targetWrites)
 api.route('/', groupTargetWrites)
+api.route('/garmin', garmin)
 
 function event(actor: string, action: typeof audit.$inferInsert.action) {
     return { actor, action, timestamp: Date.now() }
@@ -143,7 +150,7 @@ api.post('/connections/recheck', async c => {
     const change = await c.env.DB.prepare(
         `UPDATE connections SET cursor='history',state='ready'
         WHERE owner=? AND id=? AND (lease IS NULL OR expires<=?) AND state!='confirm'
-        AND (source='garmin' OR state!='reconnect')`,
+        AND (state!='reconnect' OR (source='garmin' AND credential IS NULL))`,
     )
         .bind(c.var.athleteId, body.data.id, Date.now())
         .run()
@@ -255,13 +262,14 @@ api.post('/tokens/:id/revoke', async c => {
     const owned = and(eq(tokens.id, c.req.param('id')), eq(tokens.athleteId, athleteId))
     const [record] = await db.select({ id: tokens.id }).from(tokens).where(owned)
     if (!record) return c.json({ error: 'Not found' }, 404)
-    await db.batch([
-        db.delete(connections).where(and(eq(connections.owner, athleteId), eq(connections.id, record.id))),
-        db
-            .update(tokens)
-            .set({ revokedAt: Date.now() })
-            .where(and(owned, isNull(tokens.revokedAt))),
-        db.insert(audit).values(event(athleteId, 'revoke')),
+    const store = c.env.DB
+    await store.batch([
+        // After a key is saved the token and the connection share an id, and the connection is the key's.
+        store.prepare('DELETE FROM connections WHERE owner=? AND id=? AND credential IS NULL').bind(athleteId, record.id),
+        store
+            .prepare('UPDATE ingest_tokens SET revoked_at=? WHERE id=? AND athlete_id=? AND revoked_at IS NULL')
+            .bind(Date.now(), record.id, athleteId),
+        store.prepare("INSERT INTO audit_log VALUES(?,'revoke',?)").bind(athleteId, Date.now()),
     ])
     return c.json({ ok: true })
 })

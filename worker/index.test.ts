@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { allow, metadata } from './fixture'
+import { dashboardCron, garminCron } from './schedule'
 
 // Cloudflare starts the Worker once to accept an upload. Text variables and rate limits are real then,
 // but the database and the assets are stand-ins without their methods.
@@ -42,4 +43,31 @@ it('answers no request and runs no import without a binding it needs, and names 
         expect(message).toContain('Missing or invalid bindings: DB')
         expect(message).not.toContain('sealed-secret-text')
     }
+})
+
+it('sends the Garmin schedule to the stored keys and every other one to the dashboard', async () => {
+    const statements: string[] = []
+    const statement = {
+        bind: () => statement,
+        all: async () => ({ results: [] }),
+        first: async () => null,
+        run: async () => ({ meta: { changes: 0 } }),
+    }
+    const DB = {
+        prepare: (sql: string) => {
+            statements.push(sql)
+            return statement
+        },
+        batch: async () => [],
+    }
+    const key = JSON.stringify({ current: 'v1', keys: { v1: btoa('k'.repeat(32)) } })
+    const bindings = { ...given, DB, GARMIN_ENABLED: '1', COROS_KEYS: key } as never
+    const first = async (cron: string) => {
+        statements.length = 0
+        await worker.scheduled({ cron } as ScheduledController, bindings).catch(() => {})
+        return statements[0] ?? ''
+    }
+    expect(await first(garminCron)).toContain("source='garmin'")
+    expect(await first(dashboardCron)).toContain('pending_auth')
+    expect(await first('0 0 * * *')).toContain('pending_auth')
 })
