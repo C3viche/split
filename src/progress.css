@@ -115,7 +115,9 @@
 /* The title is the overview's, and the number is larger. */
 .progress-page .micro { font-size: 1.125rem; letter-spacing: -.02em; text-transform: none; color: var(--ink) }
 .open-cell .card { --surface: var(--canvas); display: flex; flex-direction: column; padding: 0; border: 0; border-radius: 0; background: none; overflow-wrap: normal }
-.open-cell .card-head { min-height: 38px }
+.open-cell .card-head { gap: 8px 5px; min-height: 38px }
+/* So that the longest title and its control still share a row on a phone. */
+.open-cell .card-head .segments button { padding-inline: 7px }
 /* In line with its neighbor's title, also when the controls take a row of their own. */
 .open-cell .card-head > .micro { padding-block: 8px }
 .open-cell .card-value { margin-top: 0; font-size: 2.375rem; letter-spacing: -.035em }
