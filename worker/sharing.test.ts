@@ -3,6 +3,7 @@
  * response is compared with the list below, so a new field fails here until it is given a category.
  */
 import { beforeAll, describe, expect, it } from 'vitest'
+import { GroupTargetStatusSchema, type GroupTargetStatus } from '../src/analysis/group-targets'
 import { categories, type Category } from '../src/data'
 import type { Progress } from '../src/analysis/progress'
 import { shift } from '../src/metrics'
@@ -41,6 +42,8 @@ const workout = (upstream:string, days:number, seconds:number, speed:number, hr:
 
 const goal = {event:'Secret Marathon', date:ago(-90), target:'3:11:00', raceDistanceM:42195, weeklyDistanceM:77000}
 
+const groupGoal = {kind:'milestone',measure:'distance',amount:40_000_000,start:ago(40)}
+
 beforeAll(async () => {
     // Easy runs near the first threshold, hard ones at three lengths, over two weeks and more.
     // One today, so that this week's totals have something in them.
@@ -56,6 +59,10 @@ beforeAll(async () => {
         ...[{kind:'habit',measure:'runs',amount:1,weeks:2,start:ago(40),name:'Secret habit'},
             {kind:'speed',distanceM:1000,seconds:240,start:ago(40),end:ago(-9)}].map((target,i) => DB.prepare(`INSERT INTO
             targets(id,owner,data,created) VALUES(?,'mia',?,0)`).bind('t'+i, JSON.stringify(target))),
+        // A goal of the group that mia has not joined.
+        DB.prepare(`INSERT INTO targets(id,group_id,mode,data,created,creator) VALUES('g','club','everyone',?,0,'eli')`)
+            .bind(JSON.stringify(groupGoal)),
+        DB.prepare("INSERT INTO target_members(target,owner,joined) VALUES('g','eli',?)").bind(today),
         DB.prepare("INSERT INTO health_records VALUES('mia','garmin',?,'sleep',?)")
             .bind(today, JSON.stringify({calendarDate:today, note:'Secret night'})),
     ])
@@ -97,6 +104,8 @@ async function crawl() {
     }
     paths(await read('progress?athlete=mia') ?? null, 'progress', seen)
     paths((await read('targets?athlete=mia'))?.targets ?? null, 'targets', seen)
+    for (const {members} of (await read('group-targets?group=club')).targets as GroupTargetStatus[])
+        paths(about(members,'id'), 'group-targets[].members', seen)
     return {seen:[...seen].sort(), text}
 }
 
@@ -338,6 +347,80 @@ describe('sharing categories', () => {
         expect(volume.filter(day => day.date === ago(3))).toEqual([{athleteId:'mia', date:ago(3), distanceM:11250,
             durationSec:3900, elevationM:246, partialElevation:false}])
         await DB.prepare("DELETE FROM activities WHERE owner='mia' AND duration=900").run()
+    })
+
+    describe('a goal of the group', () => {
+        const goals = async (who='eli') => (await (await get('group-targets?group=club',who)).json() as {targets:unknown[]}).targets
+        const join = () => DB.prepare("INSERT INTO target_members(target,owner,joined) VALUES('g','mia',?)").bind(today).run()
+        const leave = () => DB.prepare("DELETE FROM target_members WHERE owner='mia'").run()
+        const eli = {id:'eli',name:'Athlete',photo:null,you:true,amount:0,done:false,day:null,starts:null}
+        const mia = {id:'mia',name:'Mia Chen',photo:null,you:false,amount:52_020,done:false,day:null,starts:null}
+        const open = {id:'g',mode:'everyone',target:groupGoal,current:0,week:null,streak:null,reached:null,checking:false,
+            joined:true,manage:true,seen:false,members:[eli]}
+
+        it('shows a private member who joined, as far as they are on it and no further', async () => {
+            await choose([], {visibility:'private'})
+            await DB.prepare("UPDATE members SET shared=0 WHERE owner='mia'").run()
+            await join()
+            try {
+                const [goal] = await goals()
+                expect(goal).toEqual({...open,members:[eli,mia]})
+                expect(GroupTargetStatusSchema.parse(goal)).toEqual(goal)
+                // The rest of what eli can read is as if they had joined nothing.
+                const {seen} = await crawl()
+                expect(seen).toEqual(under(['group-targets[].members[]'],['amount','done','id','name','you']))
+                expect((await get('progress?athlete=mia')).status).toBe(404)
+                expect((await (await get('activities')).json() as {items:unknown[]}).items).toEqual([])
+                expect(await (await get('dashboard')).text()).not.toContain('Mia Chen')
+            } finally {
+                await leave()
+                await DB.prepare("UPDATE members SET shared=1 WHERE owner='mia'").run()
+            }
+        })
+
+        it('shows the same to the group whatever the member shares elsewhere', async () => {
+            await join()
+            try {
+                for (const ticked of [[],categories,null]) for (const visibility of ['private','summary_only','group']) {
+                    await choose(ticked,{visibility})
+                    expect(await goals()).toEqual([{...open,members:[eli,mia]}])
+                }
+            } finally { await leave() }
+        })
+
+        it('is the same with and without a member who has not joined', async () => {
+            await choose(categories)
+            const all = async () => JSON.stringify(await goals())
+            const beside = await all()
+            expect(JSON.parse(beside)).toEqual([open])
+            expect(beside).not.toMatch(/mia/i)
+            await DB.prepare("DELETE FROM members WHERE owner='mia'").run()
+            expect(await all()).toBe(beside)
+            await DB.prepare("INSERT INTO members(group_id,owner,shared) VALUES('club','mia',1)").run()
+            // Mia sees the goal and that they have not joined it.
+            expect(await goals('mia')).toEqual([{...open,joined:false,members:[{...eli,you:false}]}])
+        })
+
+        it('is not there for someone in another group', async () => {
+            await join()
+            expect((await get('group-targets?group=club','zoe')).status).toBe(404)
+            const other = await get('group-targets?group=other','zoe')
+            expect(await other.json()).toEqual({group:'other',targets:[]})
+            await leave()
+        })
+
+        it('names nobody and gives no amount once it is reached', async () => {
+            await join()
+            const closed = {...open,current:null,reached:{day:ago(3),value:null},members:[]}
+            await DB.prepare("UPDATE targets SET reached=?,value=52020,streak=4 WHERE id='g'").bind(ago(3)).run()
+            expect(await goals()).toEqual([closed])
+            expect(JSON.stringify(await goals('mia'))).not.toMatch(/Mia Chen|52020|"eli"/)
+            // The same for a win that is not saved yet.
+            await DB.prepare("UPDATE targets SET reached=NULL,mode='together',data=json_set(data,'$.amount',40000) WHERE id='g'").run()
+            expect(await goals()).toEqual([{...closed,mode:'together',target:{...groupGoal,amount:40_000}}])
+            await DB.prepare("UPDATE targets SET value=NULL,streak=0,mode='everyone',data=? WHERE id='g'").bind(JSON.stringify(groupGoal)).run()
+            await leave()
+        })
     })
 
     // A new read route must be considered here: does it carry another member's data?

@@ -1,4 +1,5 @@
-import type { GroupTarget } from '../data'
+import { z } from 'zod'
+import { TargetModeSchema, TargetSchema, type GroupTarget } from '../data'
 import { monday, shift } from '../metrics'
 import { firstWeek, graceOver, inARow, measured, standing, weekly, within, type Outcome, type Run, type Win } from './targets'
 
@@ -17,17 +18,18 @@ export interface Kept {
     leftAt: number | null
 }
 
-export interface MemberStanding {
-    id: string
+const MemberStandingSchema = z.object({
+    id: z.string(),
     /** This week's amount of a habit, else their total, best time or largest run. Null when there is none yet. */
-    amount: number | null
+    amount: z.number().nullable(),
     /** When each does it for themselves: whether they met this week, or did it. */
-    done: boolean
+    done: z.boolean(),
     /** The day they did it, of an Everyone goal that is not a habit. */
-    day: string | null
+    day: z.iso.date().nullable(),
     /** The first Monday they are expected, while it is still ahead. */
-    starts: string | null
-}
+    starts: z.iso.date().nullable(),
+})
+export type MemberStanding = z.infer<typeof MemberStandingSchema>
 
 export interface GroupStanding {
     /** Weeks in a row, what they ran together, or how many of them have done it. */
@@ -40,21 +42,24 @@ export interface GroupStanding {
 }
 
 /** Where a stored goal of a group stands, as sent to a page. Once reached it is closed, and names nobody. */
-export interface GroupTargetStatus extends GroupTarget {
-    id: string
-    current: number | null
-    week: number | null
+export const GroupTargetStatusSchema = z.object({
+    id: z.string(),
+    mode: TargetModeSchema,
+    target: TargetSchema,
+    current: z.number().nullable(),
+    week: z.number().nullable(),
     /** The most weeks in a row. */
-    streak: number | null
-    reached: {day: string, value: null} | null
+    streak: z.number().nullable(),
+    reached: z.object({day: z.iso.date(), value: z.null()}).nullable(),
     /** Whether older runs of a member have yet to be read for their fastest times. */
-    checking: boolean
+    checking: z.boolean(),
     /** These three are about the viewer alone. */
-    joined: boolean
-    manage: boolean
-    seen: boolean
-    members: (MemberStanding & {name: string, photo: string | null, you: boolean})[]
-}
+    joined: z.boolean(),
+    manage: z.boolean(),
+    seen: z.boolean(),
+    members: z.array(MemberStandingSchema.extend({name: z.string(), photo: z.string().nullable(), you: z.boolean()})),
+})
+export type GroupTargetStatus = z.infer<typeof GroupTargetStatusSchema>
 
 /** A goal that everyone does takes at least this many. */
 export const fewest = 2
