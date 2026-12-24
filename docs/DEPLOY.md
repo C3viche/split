@@ -14,6 +14,10 @@ Keep GitHub's production environment restricted to main and require trusted revi
 
 After deployment, sign in and visit `/api/health` to verify the deployed SHA and version. Verify the anonymous, member and importer cases in the setup guide. Protect operational secrets with `npx wrangler secret put SECRET_NAME --env production` after adding validated bindings. That command can publish immediately. M3 needs no additional runtime secrets. Never use VITE_ for sensitive values.
 
+## Secret scan
+
+The Hosting workflow runs gitleaks over every commit, with a pinned version and checksum. To run it yourself, install gitleaks 8.30.1 and run `npm run secrets`. `.gitleaks.toml` allows one made-up key in a deleted test and nothing else. A new made-up value should look like a made-up one, so that it stays out of the way without an exception. If a real secret is ever reported, revoke it first, then clean the history.
+
 ## Settings the Workers read
 
 `worker/env.ts` checks them once, where they come in. A message names a variable and never shows its value.

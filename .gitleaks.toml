@@ -1,0 +1,13 @@
+# Gitleaks reads its default rules, and this file adds only what is known to be synthetic.
+title = "Split"
+
+[extend]
+useDefault = true
+
+# An early Garmin test, long since deleted, kept a made-up key in a variable. Both parts must match, so the
+# same words in any other file, or any other key in this one, are still reported.
+[[allowlists]]
+description = "Synthetic Garmin key in a deleted test"
+condition = "AND"
+paths = ['''^worker/garmin-connect\.test\.ts$''']
+regexes = ['''synthetic-garmin-key-\d+''']
