@@ -1,9 +1,8 @@
 import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from 'react'
-import { arranged, LayoutSchema, tidy, type Layout } from './layout'
+import { arranged, LayoutSchema, tidy, type Board, type Layout } from './layout'
 
-const key = 'split-layout'
-/** The demo has no account, so its layout stays in this browser. */
-export const demoLayout = {
+/** The demo has no account, so its layouts stay in this browser. */
+export const demoLayout = (key: 'split-layout' | 'split-progress-layout') => ({
     read(): Layout | null {
         try {
             return LayoutSchema.safeParse(JSON.parse(localStorage.getItem(key) ?? 'null')).data ?? null
@@ -15,7 +14,7 @@ export const demoLayout = {
         if (layout) localStorage.setItem(key, JSON.stringify(layout))
         else localStorage.removeItem(key)
     },
-}
+})
 
 type Editing = {
     cards: Layout
@@ -25,14 +24,14 @@ type Editing = {
 }
 
 /** The member's layout, and the changes to it until they are saved. `sent` is what the account has. */
-function useArrangement(sent: Layout | null, save: (layout: Layout | null) => Promise<unknown>) {
+function useArrangement(board: Pick<Board, 'names' | 'off'>, sent: Layout | null, save: (layout: Layout | null) => Promise<unknown>) {
     // Holds until the account sends something else, so a refresh that began before the save cannot undo it.
     const [mine, setMine] = useState<{layout: Layout | null, over: string}>()
     const [editing, setEditing] = useState<Editing>()
     const now = JSON.stringify(sent)
     if (mine && mine.over !== now) setMine(undefined)
     const kept = mine?.over === now ? mine.layout : sent
-    const cards = editing?.cards ?? arranged(kept)
+    const cards = editing?.cards ?? arranged(kept, board)
     return {
         cards,
         order: editing?.order ?? cards.map(card => card.id),
@@ -43,8 +42,8 @@ function useArrangement(sent: Layout | null, save: (layout: Layout | null) => Pr
             ? {...current, cards: next, state: 'open'} : current),
         cancel: () => setEditing(undefined),
         async done() {
-            const layout = tidy(cards)
-            if (JSON.stringify(layout) !== JSON.stringify(kept && tidy(arranged(kept)))) {
+            const layout = tidy(cards, board)
+            if (JSON.stringify(layout) !== JSON.stringify(kept && tidy(arranged(kept, board), board))) {
                 setEditing(current => current && {...current, state: 'saving'})
                 try {
                     await save(layout)
@@ -60,18 +59,23 @@ function useArrangement(sent: Layout | null, save: (layout: Layout | null) => Pr
 export type Arrangement = ReturnType<typeof useArrangement>
 
 const Arranged = createContext<Arrangement | null>(null)
+const OnProgress = createContext<Arrangement | null>(null)
+/** The arrangement of the page this is on. */
 export const useArranged = () => useContext(Arranged)!
-/** Keeps the layout apart from the page inside it, so that moving a card draws no chart again. */
-export function Arranging({sent, save, watch, children}: {
+/** Keeps a page's layout apart from the page inside it, so that moving a card draws no chart again. */
+export function Arranging({page, board, sent, save, watch, children}: {
+    page: 'overview' | 'progress', board: Pick<Board, 'names' | 'off'>
     sent: Layout | null, save: (layout: Layout | null) => Promise<unknown>
     /** Told when editing starts and ends. */
-    watch?: (editing: boolean) => void
+    watch?: (page: string, editing: boolean) => void
     children: ReactNode
 }) {
-    const arrangement = useArrangement(sent, save), editing = !!arrangement.editing
+    const arrangement = useArrangement(board, sent, save), editing = !!arrangement.editing
     useEffect(() => {
-        watch?.(editing)
-        return () => watch?.(false)
-    }, [watch, editing])
-    return createElement(Arranged, {value: arrangement}, children)
+        watch?.(page, editing)
+        return () => watch?.(page, false)
+    }, [watch, page, editing])
+    return createElement(page === 'progress' ? OnProgress : Arranged, {value: arrangement}, children)
 }
+/** Puts what is inside on the Progress page. Its layout is kept further out, where leaving the page does not lose it. */
+export const ProgressArranged = ({children}: {children: ReactNode}) => createElement(Arranged, {value: useContext(OnProgress)}, children)

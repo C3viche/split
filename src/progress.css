@@ -98,7 +98,7 @@
 .ghost .lead-under::after { width: 16ch }
 .ghost .road-week::after { width: 28ch }
 
-/* The cards sit straight on the page: six columns, two, or one. */
+/* What stands in for the cards while they load: six columns, two, or one. */
 .progress-body { container: cards / inline-size; padding-block: 36px 72px }
 .open-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 44px 44px }
 .open-cell { min-width: 0; display: flex; flex-direction: column }
@@ -111,21 +111,49 @@
     .open-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 52px 44px }
     .open-cell { grid-column: span var(--wide) }
 }
+/* The cards sit straight on the page, without a box. src/CardGrid.tsx places them. */
+.progress-page .overview { margin: 0 }
+/* Below the pinned filters. */
+.progress-page .tiles { isolation: isolate }
+.progress-page .tile { padding: 0; border: 0; border-radius: 0; background: none }
+.progress-page .tile-body > * { flex: 1 }
 /* The title is the overview's, and the number is larger. */
 .progress-page .micro { font-size: 1.125rem; letter-spacing: -.02em; text-transform: none; color: var(--ink) }
-.open-cell .card { --surface: var(--canvas); display: flex; flex-direction: column; padding: 0; border: 0; border-radius: 0; background: none; overflow-wrap: normal }
-.open-cell .card-head { gap: 8px 5px; min-height: 38px }
+.progress-page .tile .card { --surface: var(--canvas); display: flex; flex-direction: column; padding: 0; border: 0; border-radius: 0; background: none; overflow-wrap: normal }
+.progress-page .tile .card-head { gap: 8px 5px; min-height: 38px }
 /* So that the longest title and its control still share a row on a phone. */
-.open-cell .card-head .segments button { padding-inline: 7px }
+.progress-page .tile .card-head .segments button { padding-inline: 7px }
 /* In line with its neighbor's title, also when the controls take a row of their own. */
-.open-cell .card-head > .micro { padding-block: 8px }
-.open-cell .card-value { margin-top: 0; font-size: 2.375rem; letter-spacing: -.035em }
-.open-cell .card-sentence { margin-top: 2px; text-wrap: pretty }
-.open-cell .card-value ~ :not(.card-sentence) { margin-top: 14px }
-.open-cell > :is(.card, .markers, .group) > .method-link { right: -8px; bottom: -8px }
+.progress-page .tile .card-head > .micro { padding-block: 8px }
+.progress-page .tile .card-value { margin-top: 0; font-size: 2.375rem; letter-spacing: -.035em }
+.progress-page .tile .card-sentence { margin-top: 2px; text-wrap: pretty }
+.progress-page .tile .card-value ~ :not(.card-sentence) { margin-top: 14px }
+.progress-page .tile-body > :is(.card, .markers, .group) > .method-link { right: -8px; bottom: -8px }
+
+/* While editing, each gets an outline to be held by, drawn around it so that nothing moves. */
+.progress-page { --rim: 14px }
+.progress-page [data-editing] .tile::before {
+    content: ''; position: absolute; inset: calc(-1 * var(--rim)); z-index: -1; border: 1px solid var(--line-hover); border-radius: 14px;
+    background: var(--canvas); transition: box-shadow .2s; animation: edit-in .2s ease-out;
+}
+.progress-page [data-editing] .tile { isolation: isolate }
+.progress-page .tile[data-held] { box-shadow: none }
+.progress-page .tile[data-held]::before { box-shadow: var(--lift) }
+.progress-page .cell[data-held]::before { inset: calc(-1 * var(--rim)); border-radius: 14px }
+.progress-page .tile-bar { inset: calc(1px - var(--rim)) calc(1px - var(--rim)) auto; height: 50px; padding: 2px 6px 2px 8px; border-radius: 13px 13px 0 0; background: var(--canvas) }
+/* Their titles sit lower, below a line. */
+.progress-page :is(.tile-change, .tile-group) > .tile-bar { height: 62px; padding-top: 8px }
+.progress-page [data-editing] .tile-body > * > .method-link { visibility: hidden }
+.progress-page .tile-corner { right: calc(-1 * var(--rim)); bottom: calc(-1 * var(--rim)) }
+.progress-page .tile-menu { top: 44px; right: -4px }
+.progress-page .progress-tools [inert] { opacity: .5 }
+.field .edit-layout { background: none; border-color: var(--on-field-line); color: var(--on-field) }
+.field .edit-layout:hover { background: var(--on-field-dip) }
+.waiting-hide { position: absolute; top: -12px; right: 0; width: 44px; height: 44px; border-radius: 8px; color: var(--muted) }
+.waiting-hide:hover { color: var(--ink); background: var(--soft) }
 
 /* How the markers moved: a low strip. */
-.markers, .group { padding-top: 20px; border-top: 1px solid var(--line) }
+.progress-page .tile-body > :is(.markers, .group) { padding-top: 20px; border-top: 1px solid var(--line) }
 .markers ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px 24px; margin-top: 12px }
 .markers li { display: grid; gap: 1px; justify-items: start; align-content: start; font-size: .875rem }
 .marker-name { color: var(--muted); font-size: .8125rem }
@@ -182,7 +210,7 @@
 .max-note { margin: 0 0 28px; font-size: .8125rem; color: var(--muted); text-wrap: pretty }
 .max-note b { font-weight: 600; color: var(--ink) }
 
-:is(.open-cell, .tile) .card-actions { display: flex; align-items: center; gap: 8px }
+.tile .card-actions { display: flex; align-items: center; gap: 8px }
 .card-link { color: var(--accent); font-weight: 600; font-size: .8125rem; text-underline-offset: 3px }
 .card-link:hover { text-decoration: underline }
 .card-body { flex: 1; display: flex; flex-direction: column; min-width: 0 }
@@ -321,6 +349,10 @@
     .road-key { min-height: 30px }
     .road { height: 190px }
     .progress-body { padding-top: 28px }
+    .progress-page { --rim: 9px }
+    /* The icon alone, beside the ranges. */
+    .field .edit-layout { justify-content: center; width: 44px; padding: 0 }
+    .field .edit-layout span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
     .markers ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px }
     .readout.list { grid-template-columns: max-content }
     .readout.compared { grid-template-columns: repeat(2, minmax(0, 1fr)) }
@@ -336,7 +368,7 @@
     .group tr[data-you] > * { background: none }
 }
 @media (pointer: coarse) {
-    .open-cell .card-head { min-height: 44px }
+    .progress-page .tile .card-head { min-height: 44px }
     .progress-scope .segments button, .toggle, .progress-tools .keys button, .compare-chip, .group-failed .text-btn { min-height: 44px }
     .chart-data summary, .zone-detail > summary { padding: 12px 0 }
     .card-link, .progress-back, .field-lead a { display: inline-flex; align-items: center; min-height: 44px }

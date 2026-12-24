@@ -1,4 +1,5 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
+import { ProgressArranged, useArranged } from './arrangement'
 import { profiles, type Discipline } from './analysis/sports'
 import { loadProgress } from './client'
 import type { Athlete } from './data'
@@ -48,7 +49,12 @@ function Loading() {
     </div>
 }
 
-export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
+/** Who the page is about cannot change while its cards are being arranged. */
+function WhileStill({children, ...rest}: ComponentProps<'div'>) {
+    return <div {...rest} inert={!!useArranged().editing}>{children}</div>
+}
+
+export function Progress({viewer, group, athletes, unit, demo, loader, edit, back}: {
     viewer: string
     group?: string
     /** The viewer first, then group members who share whole workouts. */
@@ -57,6 +63,8 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
     demo: boolean
     /** Where the series come from. Demo mode has no server, so it needs one passed in. */
     loader?: Loader
+    /** Starts arranging the cards. It is offered on the viewer's own page. */
+    edit?: ReactNode
     /** The way back, which sits on the colored top. */
     back?: ReactNode
 }) {
@@ -95,7 +103,7 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
     const blocks = {on: blocksOn, toggle: toggleBlocks}
     const shade = (athlete?.colorIndex ?? 0) % 6
 
-    return <PickedDay value={picked}>
+    return <ProgressArranged><PickedDay value={picked}>
         <div className="progress-page" style={{'--field': `var(--field-${shade})`, '--mine': `var(--athlete-${shade})`} as CSSProperties}>
             <div className="field"><div className="wrap field-row">
                 {back}
@@ -105,16 +113,17 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
             </div></div>
             {/* It keeps the color while it is pinned, and so says whose page this is. */}
             <div className="progress-tools field"><div className="wrap">
-                {athletes.length > 1 && <div className="keys" role="group" aria-label="Athlete">
+                {athletes.length > 1 && <WhileStill className="keys" role="group" aria-label="Athlete">
                     {athletes.map(person => <button key={person.id} type="button" aria-pressed={person.id === athleteId}
                         style={{'--tone': color(person)} as CSSProperties} onClick={() => { picked.pick(null, ''); setChosen(person.id) }}>
                         <Avatar person={person}/><span>{person.id === viewer ? 'Me' : person.name.split(' ')[0]}</span>
                     </button>)}
-                </div>}
+                </WhileStill>}
                 <div className="progress-scope">
                     {sports.length > 0 && <Segments label="Sport" options={sports.map(d => [d, profiles[d].label] as const)}
                         selected={sport} select={setSport}/>}
                     <Segments label="Date range" options={ranges} selected={range} select={setRange}/>
+                    {own && progress && progress.earliest !== null && edit}
                 </div>
             </div></div>
             <RaceRoad title={title} progress={progress} failed={failed || !load} unit={unit} own={own} range={range}
@@ -142,5 +151,5 @@ export function Progress({viewer, group, athletes, unit, demo, loader, back}: {
                             </>}
             </div>
         </div>
-    </PickedDay>
+    </PickedDay></ProgressArranged>
 }

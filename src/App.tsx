@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ArrowLeft, Check, ChevronDown, LayoutDashboard, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { parseTab, Settings, type Tab } from './Settings'
@@ -13,7 +13,7 @@ import { GroupGoals } from './GroupGoals'
 import { loadProgress, update } from './client'
 import { Arranging, demoLayout, useArranged } from './arrangement'
 import { CardGrid } from './CardGrid'
-import type { Layout } from './layout'
+import { cardNames, overviewBoards, progressBoard, type CardId, type Layout } from './layout'
 import { TrendCard, Trends } from './OverviewTrends'
 import { Progress } from './Progress'
 import { SharingPrompt } from './Sharing'
@@ -218,7 +218,7 @@ export function demoLoaders(today: string) {
     }
 }
 
-/** Starts editing the overview, and takes the focus back when it ends. */
+/** Starts editing the page this is on, and takes the focus back when it ends. */
 function EditLayout() {
     const arrangement = useArranged()
     const button = useRef<HTMLButtonElement>(null), was = useRef(false)
@@ -228,22 +228,39 @@ function EditLayout() {
         was.current = editing
     }, [editing])
     return <button type="button" ref={button} className="edit-layout" data-editing={editing || undefined} onClick={arrangement.start}>
-        <LayoutDashboard size={16} aria-hidden="true"/>Edit layout</button>
+        <LayoutDashboard size={16} aria-hidden="true"/><span>Edit layout</span></button>
 }
 
 type Page = {chooseGroup?:(id:string)=>void,demo: boolean, name: string, data: DashboardData, today: string, preferences?: Preferences}
 
-/** The page, inside what keeps its layout. */
-export function Dashboard({layout = null, watchEditing, ...page}: Page & {
+const overviewCards = {names: cardNames}
+/** The pages, inside what keeps their layouts. */
+export function Dashboard({layout = null, progressLayout = null, watchEditing, ...page}: Page & {
     /** How the viewer arranged the overview. Null is the standard. */
     layout?: Layout | null
-    /** Told when the viewer starts and stops editing it. */
+    /** The same for Progress. */
+    progressLayout?: Layout | null
+    /** Told when the viewer starts and stops editing one of them. */
     watchEditing?: (editing: boolean) => void
 }) {
     const {demo, data: {viewerId}} = page
-    const [demoSaved] = useState(() => demo && typeof localStorage !== 'undefined' ? demoLayout.read() : null)
-    return <Arranging sent={demo ? demoSaved : layout} watch={watchEditing}
-        save={demo ? demoLayout.save : next => update(viewerId, 'layout', {layout: next})}><DashboardPage {...page}/></Arranging>
+    const [stores] = useState(() => {
+        const overview = demoLayout('split-layout'), progress = demoLayout('split-progress-layout'), kept = demo && typeof localStorage !== 'undefined'
+        return {overview, progress, saved: {overview: kept ? overview.read() : null, progress: kept ? progress.read() : null}}
+    })
+    const [open] = useState(() => new Set<string>())
+    const watch = useCallback((page: string, editing: boolean) => {
+        if (editing) open.add(page)
+        else open.delete(page)
+        watchEditing?.(open.size > 0)
+    }, [open, watchEditing])
+    return <Arranging page="overview" board={overviewCards} sent={demo ? stores.saved.overview : layout} watch={watch}
+        save={demo ? stores.overview.save : next => update(viewerId, 'layout', {layout: next})}>
+        <Arranging page="progress" board={progressBoard} sent={demo ? stores.saved.progress : progressLayout} watch={watch}
+            save={demo ? stores.progress.save : next => update(viewerId, 'layout', {page: 'progress', layout: next})}>
+            <DashboardPage {...page}/>
+        </Arranging>
+    </Arranging>
 }
 
 function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
@@ -305,7 +322,7 @@ function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
         {tab ? <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)}
             unit={unit} saved={setChosen}/> : progress ? <main>
             <Progress viewer={viewer.id} group={group?.id} athletes={trendAthletes} unit={unit} demo={demo}
-                loader={loaders?.progress} back={<>
+                loader={loaders?.progress} edit={<EditLayout/>} back={<>
                     <button type="button" className="progress-back" onClick={() => open(null)}>
                         <ArrowLeft size={15} aria-hidden="true"/>Overview
                     </button>
@@ -341,7 +358,7 @@ function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
                     <button className="text-btn" onClick={()=>open('groups')}>See members</button>
                 </p>}
                 <Trends viewer={viewer.id} load={loaders?.progress ?? loadProgress}>
-                    <CardGrid scene={demo ? 'demo' : personal || !group ? 'own' : 'group'} contents={{
+                    <CardGrid board={overviewBoards[demo ? 'demo' : personal || !group ? 'own' : 'group']} contents={{
                         training: <Comparison key={scope} athletes={charted} items={items} volume={data.volume} today={today}
                             unit={unit} settings={chart} update={setChart} note={uncharted.length ? `Not charted: ${
                                 new Intl.ListFormat('en-US').format(uncharted)} ${uncharted.length === 1 ? 'does' : 'do'} not share mileage.` : undefined}/>,
@@ -354,7 +371,7 @@ function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
                             streamLoader={loaders?.streams} similarLoader={loaders?.similar}
                             items={items.filter(item => localDay(item) >= shift(today,-27))} unit={unit}/>,
                         week: <SummaryTable rows={weeks} today={today} unit={unit}/>,
-                    }}/>
+                    } satisfies Partial<Record<CardId, ReactNode>>}/>
                 </Trends>
             </> : <div className="empty">No athletes in this view.</div>}
         </main>}

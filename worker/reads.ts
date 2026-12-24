@@ -62,10 +62,10 @@ reads.get('/dashboard',async c=>{
         goals:members.flatMap(m=>{const goal=goalOn(readPlan(m.goal),today);return goal?[{...goal,athleteId:m.id}]:[]}),
         activities:results.map(a=>JSON.parse(a.summary)),dailyMetrics:daily.results.map(d=>JSON.parse(d.data)),
     })
-    const own=await db.prepare('SELECT unit,theme,layout FROM users WHERE athlete_id=?').bind(viewer)
-        .first<{unit:string,theme:string,layout:string|null}>()
+    const own=await db.prepare('SELECT unit,theme,layout,progress_layout FROM users WHERE athlete_id=?').bind(viewer)
+        .first<{unit:string,theme:string,layout:string|null,progress_layout:string|null}>()
     // Beside the preferences and not inside them: a page that is already open refuses fields there that it does not know.
-    return c.json({today,demo:false,preferences:own&&{unit:own.unit,theme:own.theme},layout:readLayout(own?.layout??null),data:project(data,viewer,members.map(m=>m.policy),today)})
+    return c.json({today,demo:false,preferences:own&&{unit:own.unit,theme:own.theme},layout:readLayout(own?.layout??null),progressLayout:readLayout(own?.progress_layout??null),data:project(data,viewer,members.map(m=>m.policy),today)})
 })
 reads.get('/activities',async c=>{
     const scope=await roster(c.env.DB,c.var.athleteId,c.req.query('group'))
