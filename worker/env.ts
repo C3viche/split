@@ -74,7 +74,10 @@ function check(schema: z.ZodType, env: unknown, what: string) {
     if (!result.success) throw new Error(`${what}: ${namesOf(result.error).join(', ')}`)
 }
 
-/** For the entry of a dashboard Worker. A missing binding is a deployment mistake, and is reported by name. */
+/**
+ * For the entry of a dashboard Worker. A missing binding is a deployment mistake, and is reported by name.
+ * Call it when a request or a scheduled run arrives, not while a hosted Worker starts: see worker/index.ts.
+ */
 export function requireBindings(env: unknown) {
     check(releaseSchema, env, 'Invalid release metadata')
     check(bindingsSchema, env, 'Missing or invalid bindings')
