@@ -1,14 +1,14 @@
 import { renderToString } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import { Arranging } from './arrangement'
-import { Lab } from './Lab'
+import { TrainingLab } from './Lab'
 import { progressBoard } from './layout'
 import { mockLab } from './mock'
 
 const data = vi.hoisted(() => ({value: undefined as unknown}))
 vi.mock('./Goals', async original => ({...await original<object>(), useFresh: () => data.value}))
 const page = () => renderToString(<Arranging page="progress" board={progressBoard} sent={null} save={async () => {}}>
-    <Lab viewer="eli" unit="mi" back={null}/></Arranging>).replace(/<!-- -->/g, '')
+    <TrainingLab viewer="eli" unit="mi" back={null}/></Arranging>).replace(/<!-- -->/g, '')
 const lab = mockLab('2026-12-24', 'eli')
 
 it('shows every section with its cells, each one able to open and to go on Progress', () => {

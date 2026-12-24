@@ -1,7 +1,7 @@
 /** The Lab: every statistic, first of all training together and then of each sport. */
 import { useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { Check, ChevronDown, Plus, X } from 'lucide-react'
-import { labSports, type Lab as LabData, type LabSport } from './analysis/lab'
+import { labSports, type Lab, type LabSport } from './analysis/lab'
 import { profiles } from './analysis/sports'
 import { ProgressArranged, useArranged } from './arrangement'
 import { loadLab } from './client'
@@ -129,7 +129,7 @@ function Cell({stat, view, open, toggle, pin, span}: {stat: Stat, view: View, op
 }
 
 /** The full chart of a cell, as it is on Progress. */
-function Opened({stat, view, lab, unit, close}: {stat: Stat, view: View, lab: LabData, unit: Unit, close: () => void}) {
+function Opened({stat, view, lab, unit, close}: {stat: Stat, view: View, lab: Lab, unit: Unit, close: () => void}) {
     const card = useMemo(() => {
         if (isAdded(stat)) return <AddedCard stat={stat} rows={view.rows} today={view.today} range={view.range}/>
         const found = soleCard(stat.card, lab.progress, unit, view.range)
@@ -160,7 +160,7 @@ function usePins(tell: (told: Told) => void) {
     return {on, toggle, busy: busy || editing === 'saving'}
 }
 
-function Pages({lab, unit}: {lab: LabData, unit: Unit}) {
+function Pages({lab, unit}: {lab: Lab, unit: Unit}) {
     const [filter, setFilter] = useState<Filter>('all'), [range, setRange] = useState<Range>('1Y'), [open, setOpen] = useState<string>()
     const [told, setTold] = useState<Told>(), pins = usePins(setTold)
     const stats = useMemo(() => statsIn(unit), [unit]), rows = useMemo(() => labRows(lab), [lab]), starts = useMemo(() => rows.map(row => row.week), [rows])
@@ -220,7 +220,7 @@ function Toast({told, close}: {told: Told, close: () => void}) {
         <button type="button" className="icon" aria-label="Close message" onClick={close}><X size={16} aria-hidden="true"/></button></p>
 }
 
-export function Lab({viewer, unit, demo, loader = loadLab, back}: {viewer: string, unit: Unit, demo?: boolean, loader?: LabLoader, back: ReactNode}) {
+export function TrainingLab({viewer, unit, demo, loader = loadLab, back}: {viewer: string, unit: Unit, demo?: boolean, loader?: LabLoader, back: ReactNode}) {
     const {data, failed, reload} = useLab(viewer, loader)
     const [picked] = useState(() => pickedDay())
     return <ProgressArranged><PickedDay value={picked}><div className="lab-page">

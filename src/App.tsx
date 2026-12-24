@@ -13,7 +13,7 @@ import { GroupGoals } from './GroupGoals'
 import { loadProgress, update } from './client'
 import { Arranging, demoLayout, useArranged } from './arrangement'
 import { CardGrid } from './CardGrid'
-import { Lab } from './Lab'
+import { TrainingLab } from './Lab'
 import { cardNames, overviewBoards, progressBoard, type CardId, type Layout } from './layout'
 import { TrendCard, Trends } from './OverviewTrends'
 import { Progress } from './Progress'
@@ -331,7 +331,7 @@ function DashboardPage({name,data,today,demo,chooseGroup,preferences}: Page) {
         {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)}/>}
         {tab ? <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)}
             unit={unit} saved={setChosen}/> : page === 'lab' ? <main>
-            <Lab viewer={viewer.id} unit={unit} demo={demo} loader={loaders?.lab} back={back}/>
+            <TrainingLab viewer={viewer.id} unit={unit} demo={demo} loader={loaders?.lab} back={back}/>
         </main> : page === 'progress' ? <main>
             <Progress viewer={viewer.id} group={group?.id} athletes={trendAthletes} unit={unit} demo={demo}
                 loader={loaders?.progress} labLoader={loaders?.lab} edit={<EditLayout/>} back={back}/>
