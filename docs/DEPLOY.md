@@ -56,6 +56,8 @@ Running cadence read from recordings before this release is half the real value:
 
 `migrations/0013_layout.sql` adds a nullable `layout` column to `users`: how the member arranged the overview, or null for the standard layout. Apply it **before** merging, after `0012_group_targets.sql`. It is additive, so the previously deployed Worker keeps working. The new Worker cannot load the overview without it. Nobody's page changes until they edit it.
 
+`migrations/0014_progress_layout.sql` adds a nullable `progress_layout` column to `users`, the same for the Progress page. Apply it **before** merging, after `0013_layout.sql`. It is additive, so the running version keeps working with it.
+
 ## Route lines
 
 Recordings keep a time with each route point from this release on. It needs no migration. An older Worker reads the new recordings and ignores the times, so the dashboard can be rolled back. Deploy the dashboard before the Garmin personal Worker. In the other order nothing breaks, but routes are imported without times until the dashboard is deployed too.

@@ -106,6 +106,20 @@ describe('layout', () => {
         expect((await post('layout',{layout:null})).status).toBe(200)
         expect(await layoutOf('mia')).toBeNull()
     })
+    it('keeps Progress apart from the overview, which a page from before then still means', async () => {
+        const both = async (who:string) => { const {layout,progressLayout} = await (await get('dashboard?group=club', who)).json() as Record<string,unknown>; return [layout,progressLayout] }
+        const progress = [{id:'vo2max',tall:4},{id:'restingHr',off:true}]
+        expect((await post('layout',{page:'progress',layout:progress})).status).toBe(200)
+        expect(await both('mia')).toEqual([null,progress])
+        await post('layout',{layout:mine})
+        expect(await both('mia')).toEqual([mine,progress])
+        expect(await both('eli')).toEqual([null,null])
+        for (const path of ['dashboard?group=club','account','progress?group=club&athlete=mia']) expect(await (await get(path,'eli')).text()).not.toContain('"tall"')
+        expect((await post('layout',{page:'settings',layout:null})).status).toBe(400)
+        await post('layout',{layout:null})
+        await post('layout',{page:'progress',layout:null})
+        expect(await both('mia')).toEqual([null,null])
+    })
     it('refuses what the page could not have sent, and shows the standard layout for text it cannot read', async () => {
         await post('layout',{layout:mine})
         for (const bad of [{}, {layout:[{id:'week',w:5}]}, {layout:[{id:'week'},{id:'week'}]}, {layout:null,owner:'eli'}, mine])

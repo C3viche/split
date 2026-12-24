@@ -1,11 +1,17 @@
-import { expect, it } from 'vitest'
-import { arranged, cardIds, change, gap, LayoutSchema, move, pixels, shownOf, sizeOf, spots, tidy, type Across, type CardId, type Layout,
-    type Scene } from './layout'
+import { describe, expect, it } from 'vitest'
+import { arranged as arrangedOn, cardNames, change, fillRows, LayoutSchema, move, overviewBoards, pixels, progressBoard, progressNames, shownOf as shownOn, sizeOf as sizeOn,
+    spots, tidy as tidyOn, type Across, type Board, type CardId, type Layout, type StoredCard } from './layout'
+
+type Scene = keyof typeof overviewBoards
+const board = overviewBoards.group, cardIds = Object.keys(cardNames) as CardId[], gap = board.gap.y
+const arranged = (layout: Layout | null) => arrangedOn(layout, board), tidy = (cards: Layout) => tidyOn(cards, board)
+const shownOf = (cards: Layout, here: (id: string) => boolean) => shownOn(cards, board, here)
+const sizeOf = (card: StoredCard, scene: Scene, across: Across) => sizeOn(card, overviewBoards[scene], across)
 
 const ids = (cards: Layout) => cards.map(card => card.id)
 const all = () => true
-const at = (cards: Layout, scene: Scene, across: Across, needs: Partial<Record<CardId, number>> = {}, here: (id: CardId) => boolean = all) =>
-    Object.fromEntries(spots(shownOf(cards, here), scene, across, id => needs[id]).map(({id, x, w, top, height}) => [id, [x, w, top, height]]))
+const at = (cards: Layout, scene: Scene, across: Across, needs: Partial<Record<CardId, number>> = {}, here: (id: string) => boolean = all) =>
+    Object.fromEntries(spots(shownOf(cards, here), overviewBoards[scene], across, id => needs[id as CardId]).map(({id, x, w, top, height}) => [id, [x, w, top, height]]))
 /** What the cards need on a laptop with a few goals and four athletes. */
 const real = {training: 432, goals: 335, group: 320, mileage: 475, fitness: 475, activities: 1132, week: 935}
 
@@ -71,21 +77,22 @@ it('keeps a phone height apart, and a width that fits the screen', () => {
     expect(sizeOf({id: 'training', w: 2}, 'group', 3).w).toBe(3)
 })
 
-it('never overlaps, and puts each card right under one above it or level with its row', () => {
+it.each([['overview', Object.values(overviewBoards) as Board[]], ['Progress', [progressBoard]]])('never overlaps on %s, and puts each card right under one above it or level with its row', (_, boards) => {
     let seed = 7
     const pick = (n: number) => (seed = seed * 48271 % 2147483647) % n
     for (let round = 0; round < 600; round++) {
-        let cards = arranged(null)
-        const needs: Partial<Record<CardId, number>> = {}
-        for (const id of cardIds) {
-            cards = move(cards, shownOf(cards, all), id, pick(7))
+        const board = boards[pick(boards.length)]!, gap = board.gap.y, ids = Object.keys(board.names)
+        let cards = arrangedOn(null, board)
+        const needs: Record<string, number> = {}
+        for (const id of ids) {
+            cards = move(cards, shownOn(cards, board, all), id, pick(7))
             needs[id] = 200 + pick(1200)
             if (pick(2)) cards = change(cards, id, {w: ([2, 3, 4, 6] as const)[pick(4)]})
             if (pick(3) === 0) cards = change(cards, id, {h: 3 + pick(20)})
             if (pick(5) === 0) cards = change(cards, id, {off: true})
         }
-        const scene = (['group', 'own', 'demo'] as const)[pick(3)], across = ([1, 2, 3] as const)[pick(3)]
-        const list = spots(shownOf(cards, all), scene, across, id => needs[id]), about = JSON.stringify([cards, needs, list])
+        const across = ([1, 2, 3] as const)[pick(3)]
+        const list = spots(shownOn(cards, board, all), board, across, id => needs[id]), about = JSON.stringify([cards, needs, list])
         for (const a of list) {
             expect(a.x + a.w).toBeLessThanOrEqual(6)
             expect(a.height).toBeGreaterThanOrEqual(needs[a.id]!)
@@ -96,6 +103,47 @@ it('never overlaps, and puts each card right under one above it or level with it
             if (a.top) expect(above.some(b => b.top + b.height + gap === a.top) || list.some(b => b !== a && b.top === a.top), about).toBe(true)
         }
     }
+})
+
+describe('Progress', () => {
+    const gap = progressBoard.gap.y, high = Object.fromEntries(Object.keys(progressNames).map(id => [id, id === 'threshold' ? 600 : id === 'change' ? 120 : 400]))
+    const on = (cards: Layout, across: Across, gone: string[] = []) => Object.fromEntries(
+        spots(shownOn(cards, progressBoard, id => !gone.includes(id)), progressBoard, across, id => high[id]).map(({id, x, w, top, height}) => [id, [x, w, top, height]]))
+    const plain = arrangedOn(null, progressBoard)
+
+    it('has full, level rows, and leaves the mileage to the road', () => {
+        expect(on(plain, 3)).toEqual({
+            predicted: [0, 4, 0, 600], threshold: [4, 2, 0, 600], fitness: [0, 4, 652, 400], vo2max: [4, 2, 652, 400],
+            intensity: [0, 3, 1104, 400], climbing: [3, 3, 1104, 400], change: [0, 6, 1556, 120], group: [0, 6, 1728, 400],
+            efficiency: [0, 2, 2180, 400], restingHr: [2, 2, 2180, 400], hrv: [4, 2, 2180, 400],
+        })
+        expect(tidyOn(plain, progressBoard)).toBeNull()
+        expect(tidyOn(change(plain, 'mileage', {off: undefined}), progressBoard)).not.toBeNull()
+        // Brought back, it stays back. It is hidden only where nobody has chosen.
+        expect(on(arrangedOn([{id: 'mileage'}], progressBoard), 3)).toHaveProperty('mileage')
+    })
+
+    it('leaves no hole where a card is missing', () => {
+        for (const across of [2, 3] as const) for (const gone of [['predicted'], ['predicted', 'group', 'restingHr', 'hrv'], ['threshold', 'vo2max'], ['efficiency'], ['change', 'group', 'climbing']]) {
+            const rows = new Map<number, number>()
+            for (const [, w, top] of Object.values(on(plain, across, gone))) rows.set(top!, (rows.get(top!) ?? 0) + w!)
+            expect([...rows.values()], gone.join()).toEqual([...rows].map(() => 6))
+        }
+    })
+
+    it('gives the room to the neighbor, and pushes the others exactly as far', () => {
+        expect(on(change(plain, 'predicted', {w: 3}), 3)).toMatchObject({predicted: [0, 3, 0, 600], threshold: [3, 3, 0, 600]})
+        const taller = on(change(plain, 'fitness', {h: 9}), 3), by = pixels(9) - 400
+        expect(taller).toMatchObject({fitness: [0, 4, 652, pixels(9)], vo2max: [4, 2, 652, pixels(9)], intensity: [0, 3, 1104 + by, 400], change: [0, 6, 1556 + by, 120]})
+        expect(taller.intensity![2]).toBe(652 + pixels(9) + gap)
+    })
+
+    it('fills a row evenly when its cards are alike', () => {
+        expect(fillRows([4, 2, 4, 2, 3, 3, 6, 6, 2, 2, 2], 6)).toEqual([4, 2, 4, 2, 3, 3, 6, 6, 2, 2, 2])
+        expect(fillRows([2, 4, 2, 3, 3, 6, 2, 2], 6)).toEqual([2, 4, 2, 4, 6, 6, 3, 3])
+        expect(fillRows([1, 1, 1, 2, 1], 2)).toEqual([1, 1, 2, 2, 2])
+        expect(fillRows([], 6)).toEqual([])
+    })
 })
 
 it('narrows a card by one step to sit beside another, unless its width was picked', () => {
