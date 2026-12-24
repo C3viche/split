@@ -1,6 +1,6 @@
 # Agent rules
 
-Each rule exists because the mistake happened. `npm run lint`, `npm test` and `npm run build` enforce them locally and in CI. Exceptions go on the offending line with a reason, an expiry date and a person's approval.
+Each rule exists because the mistake happened. `npm run lint`, `npm test` and `npm run build` enforce them locally and in CI. Exceptions go in `eslint.config.js`, limited to the files that need them, with a reason, an expiry date and a person's approval. Inline ones are rejected.
 
 | Rule | Enforced by |
 |---|---|

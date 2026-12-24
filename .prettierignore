@@ -1,0 +1,12 @@
+# Only source code is formatted. Generated files, data and prose are left as written.
+dist/
+node_modules/
+.wrangler/
+.cloudflare/
+migrations/
+seeds/
+fixtures/
+docs/
+public/
+package-lock.json
+worker/*.fixture.ts

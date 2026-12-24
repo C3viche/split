@@ -19,10 +19,12 @@ export interface Point {
     sports: Sport[]
 }
 
+/** Whether the sport is a kind of run. */
 export function isRun(sport: Sport): boolean {
     return sport === 'road_run' || sport === 'track_run' || sport === 'trail_run' || sport === 'ocr'
 }
 
+/** The calendar day (YYYY-MM-DD) the workout began on at the place it was done, from its UTC start and offset. */
 export function localDay(activity: NormalizedActivity): string {
     const local = Date.parse(activity.startTimeUtc) + activity.tzOffsetMinutes * 60_000
     return new Date(local).toISOString().slice(0, 10)
@@ -33,19 +35,29 @@ export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
 /** The date it is now in a time zone, or in UTC when the zone is missing or unknown. */
 export function todayIn(zone: string | undefined, now = new Date()) {
-    const day = (timeZone: string) => Object.fromEntries(new Intl.DateTimeFormat('en-US',
-        {timeZone, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(now).map(part => [part.type, part.value]))
+    const day = (timeZone: string) =>
+        Object.fromEntries(
+            new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+                .formatToParts(now)
+                .map(part => [part.type, part.value]),
+        )
     let parts = day('UTC')
-    try { if (zone) parts = day(zone) } catch { /* A zone this runtime does not know. */ }
+    try {
+        if (zone) parts = day(zone)
+    } catch {
+        /* A zone this runtime does not know. */
+    }
     return `${parts.year}-${parts.month}-${parts.day}`
 }
 
+/** A YYYY-MM-DD day moved by whole days, which may be negative. */
 export function shift(day: string, days: number): string {
     const date = new Date(day)
     date.setUTCDate(date.getUTCDate() + days)
     return date.toISOString().slice(0, 10)
 }
 
+/** The Monday of the week that holds a YYYY-MM-DD day, as a YYYY-MM-DD day. */
 export function monday(day: string): string {
     const sinceMonday = (new Date(day).getUTCDay() + 6) % 7
     return shift(day, -sinceMonday)
@@ -53,6 +65,7 @@ export function monday(day: string): string {
 
 const metersPerUnit = { km: 1000, mi: 1609.344 }
 
+/** Meters in kilometers or miles. */
 export function distance(meters: number, unit: Unit): number {
     return meters / metersPerUnit[unit]
 }
@@ -61,16 +74,22 @@ function minutesAndSeconds(seconds: number): string {
     return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
 
+/** Seconds as m:ss under an hour, and h:mm:ss from there. */
 export function duration(seconds: number): string {
     const rounded = Math.round(seconds)
     if (rounded < 3600) return minutesAndSeconds(rounded)
     return Math.floor(rounded / 3600) + ':' + minutesAndSeconds(rounded % 3600).padStart(5, '0')
 }
 
+/** A pace given in seconds per kilometer, as m:ss per kilometer or per mile. */
 export function pace(secondsPerKm: number, unit: Unit): string {
-    return minutesAndSeconds(Math.round(secondsPerKm * metersPerUnit[unit] / 1000))
+    return minutesAndSeconds(Math.round((secondsPerKm * metersPerUnit[unit]) / 1000))
 }
 
+/**
+ * Totals of some workouts. Distance, pace and elevation count runs only. A run without a distance makes the distance null,
+ * and some runs without elevation make the climb partial.
+ */
 export function summarize(items: NormalizedActivity[]): Summary {
     let durationSec = 0
     let runningSeconds = 0
@@ -94,14 +113,21 @@ export function summarize(items: NormalizedActivity[]): Summary {
         count: items.length,
         distanceM,
         durationSec,
-        paceSecPerKm: distanceM ? runningSeconds * 1000 / distanceM : null,
+        paceSecPerKm: distanceM ? (runningSeconds * 1000) / distanceM : null,
         elevationM,
         partialElevation: missingElevation && elevationM !== null,
     }
 }
 
-function points<T>(entries: T[], dayOf: (entry: T) => string, total: (entries: T[]) => Summary,
-    sports: (entries: T[]) => Sport[], today: string, days: number, cumulative: boolean): Point[] {
+function points<T>(
+    entries: T[],
+    dayOf: (entry: T) => string,
+    total: (entries: T[]) => Summary,
+    sports: (entries: T[]) => Sport[],
+    today: string,
+    days: number,
+    cumulative: boolean,
+): Point[] {
     const byDay = new Map<string, T[]>()
     for (const entry of entries) {
         const day = dayOf(entry)
@@ -120,14 +146,17 @@ function points<T>(entries: T[], dayOf: (entry: T) => string, total: (entries: T
         if (cumulative) week.push(...found)
         if (day < first) continue
         const daily = total(found)
-        result.push({day, daily, total: cumulative ? total(week) : daily, sports: sports(found)})
+        result.push({ day, daily, total: cumulative ? total(week) : daily, sports: sports(found) })
     }
     return result
 }
 
+/**
+ * One point for each of the `days` days that end today. `daily` is that day's totals, and when `cumulative` is set `total` is
+ * the week so far, which starts again each Monday.
+ */
 export function series(items: NormalizedActivity[], today: string, days: number, cumulative: boolean): Point[] {
-    return points(items, localDay, summarize, found => [...new Set(found.map(item => item.sport))],
-        today, days, cumulative)
+    return points(items, localDay, summarize, found => [...new Set(found.map(item => item.sport))], today, days, cumulative)
 }
 
 /** One day's totals, of a member who shows their mileage and not their workouts. */
@@ -145,9 +174,17 @@ export function totalDays(days: DayTotal[]): Summary {
     }
     const partialElevation = elevationM !== null && days.some(day => day.partialElevation)
     // The count only says that there was training on these days.
-    return {count: days.length, distanceM, durationSec, paceSecPerKm: null, elevationM, partialElevation}
+    return { count: days.length, distanceM, durationSec, paceSecPerKm: null, elevationM, partialElevation }
 }
 
 export function volumeSeries(volume: DayTotal[], today: string, days: number, cumulative: boolean): Point[] {
-    return points(volume, day => day.date, totalDays, () => [], today, days, cumulative)
+    return points(
+        volume,
+        day => day.date,
+        totalDays,
+        () => [],
+        today,
+        days,
+        cumulative,
+    )
 }

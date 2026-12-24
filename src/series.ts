@@ -7,7 +7,7 @@ export type Loader = typeof loadProgress
 
 /** Loads one athlete's series and keeps it fresh. Another athlete's data is never shown in its place. */
 export function useSeries(load: Loader | undefined, viewer: string, athlete: string, group: string | undefined, sport: Discipline) {
-    const [result, setResult] = useState<{key: string, progress?: ProgressData}>()
+    const [result, setResult] = useState<{ key: string; progress?: ProgressData }>()
     const [attempt, setAttempt] = useState(0)
     const key = JSON.stringify([viewer, athlete, group, sport])
     useEffect(() => {
@@ -17,7 +17,7 @@ export function useSeries(load: Loader | undefined, viewer: string, athlete: str
         const refresh = () => {
             const request = ++latest
             const settle = (progress?: ProgressData) => {
-                if (active && request === latest) setResult({key, progress})
+                if (active && request === latest) setResult({ key, progress })
             }
             // A failed refresh drops the data: access may have been withdrawn.
             load(viewer, athlete, group, sport).then(settle, () => settle())
@@ -36,5 +36,5 @@ export function useSeries(load: Loader | undefined, viewer: string, athlete: str
         setResult(undefined)
         setAttempt(n => n + 1)
     }, [])
-    return {progress: current?.progress, failed: !!current && !current.progress, retry}
+    return { progress: current?.progress, failed: !!current && !current.progress, retry }
 }

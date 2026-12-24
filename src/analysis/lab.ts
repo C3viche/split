@@ -7,38 +7,42 @@ import { disciplineOf, profiles, type Discipline } from './sports'
 
 /** The sports with a section of their own. */
 export const labSports = ['run', 'ride', 'swim'] as const
-export type LabSport = typeof labSports[number]
+export type LabSport = (typeof labSports)[number]
 /** Functional threshold power as a share of the best 20 minutes. */
-export const thresholdPower = {share: .95, seconds: 1200} as const
+export const thresholdPower = { share: 0.95, seconds: 1200 } as const
 export const shortPowerSec = 300
 
 const value = z.number().nullable()
 /** Meters and seconds. Blank before the sport's first workout, and zero in later weeks without one. */
-const SportWeekSchema = z.object({workouts: value, distanceM: value, durationSec: value, elevationM: value, longestM: value})
+const SportWeekSchema = z.object({ workouts: value, distanceM: value, durationSec: value, elevationM: value, longestM: value })
 const LabWeekSchema = z.object({
     week: z.iso.date(),
     /** Of every sport. */
     workouts: value,
     /** What each sport gave to the fitness at the end of the week. They add up to the fitness on Progress. */
-    fitness: z.object({run: z.number(), ride: z.number(), swim: z.number(), other: z.number()}).nullable(),
-    run: SportWeekSchema, ride: SportWeekSchema, swim: SportWeekSchema,
+    fitness: z.object({ run: z.number(), ride: z.number(), swim: z.number(), other: z.number() }).nullable(),
+    run: SportWeekSchema,
+    ride: SportWeekSchema,
+    swim: SportWeekSchema,
     /** Watts, the best of the last 90 days. */
-    power5: value, power20: value,
+    power5: value,
+    power20: value,
     /** Critical speed in m/s. */
     swimSpeed: value,
 })
 export type LabWeek = z.infer<typeof LabWeekSchema>
-export const LabSchema = z.object({progress: ProgressSchema, weeks: z.array(LabWeekSchema)})
+export const LabSchema = z.object({ progress: ProgressSchema, weeks: z.array(LabWeekSchema) })
 export type Lab = z.infer<typeof LabSchema>
 
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0)
-const most = (values: number[]) => values.length ? Math.max(...values) : null
+const most = (values: number[]) => (values.length ? Math.max(...values) : null)
 
 function sportWeek(rows: Row[], from: string, to: string): z.infer<typeof SportWeekSchema> {
     const mine = rows.filter(row => row.day >= from && row.day <= to)
     const none = mine.length ? null : rows.some(row => row.day <= to) ? 0 : null
     const known = (key: 'distanceM' | 'elevationGainM') => mine.flatMap(row => row[key] ?? [])
-    const distances = known('distanceM'), climbs = known('elevationGainM')
+    const distances = known('distanceM'),
+        climbs = known('elevationGainM')
     return {
         workouts: mine.length || none,
         distanceM: distances.length ? sum(distances) : none,
@@ -48,28 +52,38 @@ function sportWeek(rows: Row[], from: string, to: string): z.infer<typeof SportW
     }
 }
 
+/** Every sport week by week. `progress` is the running one. The weekly `fitness` is split by sport, and the parts add up to the whole. */
 export function buildLab(input: Omit<ProgressInput, 'discipline'>): Lab {
-    const progress = buildProgress({...input, discipline: 'run'})
-    const {rows} = input, {today, heart, loads} = basis(input)
+    const progress = buildProgress({ ...input, discipline: 'run' })
+    const { rows } = input,
+        { today, heart, loads } = basis(input)
     const of = (sport: Discipline) => rows.filter(row => disciplineOf[row.sport] === sport)
-    const sports = {run: of('run'), ride: of('ride'), swim: of('swim')}
+    const sports = { run: of('run'), ride: of('ride'), swim: of('swim') }
     // The average is linear, so the parts of it add up to the whole.
     const part = (sport: Discipline) => training(new Map([...loads].filter(([row]) => disciplineOf[row.sport] === sport)), today).days
-    const parts = {run: part('run'), ride: part('ride'), swim: part('swim'), other: part('other')}
+    const parts = { run: part('run'), ride: part('ride'), swim: part('swim'), other: part('other') }
     const whole = training(loads, today).days
     const power = (asOf: string, seconds: 300 | 1200) =>
         most(within(sports.ride, asOf, effortDays).flatMap(row => row.analysis?.bestPower[seconds] ?? []))
 
-    return {progress, weeks: progress.weeks.map(({week}) => {
-        const last = shift(week, 6), asOf = last < today ? last : today
-        const share = (sport: Discipline) => parts[sport].get(asOf)?.fitness ?? 0
-        const every = sportWeek(rows, week, asOf)
-        return {
-            week, workouts: every.workouts,
-            fitness: whole.has(asOf) ? {run: share('run'), ride: share('ride'), swim: share('swim'), other: share('other')} : null,
-            run: sportWeek(sports.run, week, asOf), ride: sportWeek(sports.ride, week, asOf), swim: sportWeek(sports.swim, week, asOf),
-            power5: power(asOf, shortPowerSec), power20: power(asOf, thresholdPower.seconds),
-            swimSpeed: fittedSpeed(hardEfforts(sports.swim, asOf, profiles.swim, heart)) ?? null,
-        }
-    })}
+    return {
+        progress,
+        weeks: progress.weeks.map(({ week }) => {
+            const last = shift(week, 6),
+                asOf = last < today ? last : today
+            const share = (sport: Discipline) => parts[sport].get(asOf)?.fitness ?? 0
+            const every = sportWeek(rows, week, asOf)
+            return {
+                week,
+                workouts: every.workouts,
+                fitness: whole.has(asOf) ? { run: share('run'), ride: share('ride'), swim: share('swim'), other: share('other') } : null,
+                run: sportWeek(sports.run, week, asOf),
+                ride: sportWeek(sports.ride, week, asOf),
+                swim: sportWeek(sports.swim, week, asOf),
+                power5: power(asOf, shortPowerSec),
+                power20: power(asOf, thresholdPower.seconds),
+                swimSpeed: fittedSpeed(hardEfforts(sports.swim, asOf, profiles.swim, heart)) ?? null,
+            }
+        }),
+    }
 }

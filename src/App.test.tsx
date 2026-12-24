@@ -4,24 +4,24 @@ import { Dashboard, demoLoaders } from './App'
 import type { Category, DashboardData } from './data'
 import type { Layout } from './layout'
 import { MockAdapter } from './mock'
+import { must } from './testing'
 
 it('labels mock views and omits the badge when demo mode is off', async () => {
     const today = '2026-12-21'
     const data = await new MockAdapter().load(today)
-    const render = (demo: boolean) => renderToStaticMarkup(
-        <Dashboard name="Training" today={today} data={data} demo={demo} />
-    )
+    const render = (demo: boolean) => renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo={demo} />)
     expect(render(true)).toContain('Demo data')
     expect(render(false)).not.toContain('Demo data')
 })
 
-it('provides privacy controls and labels summary rows without invented workouts', async()=>{
-    const today='2026-12-21'
-    const data=await new MockAdapter().load(today)
-    data.activities=data.activities.filter(a=>a.athleteId!=='eli')
-    data.summaries=[{athleteId:'eli',count:2,distanceM:12300,durationSec:3600,paceSecPerKm:null,
-        elevationM:null,partialElevation:false}]
-    const html=renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo/>)
+it('provides privacy controls and labels summary rows without invented workouts', async () => {
+    const today = '2026-12-21'
+    const data = await new MockAdapter().load(today)
+    data.activities = data.activities.filter(a => a.athleteId !== 'eli')
+    data.summaries = [
+        { athleteId: 'eli', count: 2, distanceM: 12300, durationSec: 3600, paceSecPerKm: null, elevationM: null, partialElevation: false },
+    ]
+    const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo />)
     expect(html).toContain('Privacy settings')
     expect(html).toContain('Summary only')
     expect(html).toContain('7.6 mi')
@@ -31,10 +31,11 @@ it('shows miles unless preferences say otherwise, with no unit switch outside se
     const today = '2026-12-21'
     const data = await new MockAdapter().load(today)
     data.activities = []
-    data.summaries = [{athleteId:'eli',count:2,distanceM:12300,durationSec:3600,paceSecPerKm:null,
-        elevationM:null,partialElevation:false}]
-    const render = (unit?: 'km') => renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo
-        preferences={unit && {unit, theme: 'system'}}/>)
+    data.summaries = [
+        { athleteId: 'eli', count: 2, distanceM: 12300, durationSec: 3600, paceSecPerKm: null, elevationM: null, partialElevation: false },
+    ]
+    const render = (unit?: 'km') =>
+        renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo preferences={unit && { unit, theme: 'system' }} />)
     expect(render()).toContain('7.6 mi')
     expect(render('km')).toContain('12.3 km')
     for (const html of [render(), render('km')]) expect(html).not.toContain('Distance units')
@@ -43,8 +44,8 @@ it('shows miles unless preferences say otherwise, with no unit switch outside se
 it('loads sample trends and recordings in demo mode', async () => {
     const today = '2026-12-23'
     const data = await new MockAdapter().load(today)
-    vi.stubGlobal('location', {hash: '#progress'})
-    const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo/>)
+    vi.stubGlobal('location', { hash: '#progress' })
+    const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo />)
     vi.unstubAllGlobals()
     expect(html).toContain('Loading trends')
     expect(html).not.toContain('the demo does not include them')
@@ -63,21 +64,28 @@ it('loads sample trends and recordings in demo mode', async () => {
 async function withEli(hidden: Category[], change: (data: DashboardData) => void = () => {}) {
     const today = '2026-12-23'
     const data = await new MockAdapter().load(today)
-    data.athletes = data.athletes.map(a => a.id === 'eli' ? {...a, hidden} : a)
+    data.athletes = data.athletes.map(a => (a.id === 'eli' ? { ...a, hidden } : a))
     if (hidden.includes('workouts')) data.activities = data.activities.filter(a => a.athleteId !== 'eli')
     if (hidden.includes('goal')) data.goals = data.goals.filter(g => g.athleteId !== 'eli')
     change(data)
-    const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo={false}
-        preferences={{unit: 'km', theme: 'system'}}/>)
+    const html = renderToStaticMarkup(
+        <Dashboard name="Training" today={today} data={data} demo={false} preferences={{ unit: 'km', theme: 'system' }} />,
+    )
     const row = html.split('<tr').find(part => part.includes('Eli Brooks') && part.includes('data-title="Run distance"'))!
-    const cell = (title: string) => new RegExp(`data-title="${title}">(.*?)</td>`).exec(row)![1].replace(/<[^>]+>/g, ' ').trim()
-    const race = html.split('class="race"').find(part => part.includes('Eli Brooks'))!.split('</section>')[0]
-    return {html, row, cell, race}
+    const cell = (title: string) =>
+        must(new RegExp(`data-title="${title}">(.*?)</td>`).exec(row)![1])
+            .replace(/<[^>]+>/g, ' ')
+            .trim()
+    const race = html
+        .split('class="race"')
+        .find(part => part.includes('Eli Brooks'))!
+        .split('</section>')[0]
+    return { html, row, cell, race }
 }
 const totals = ['Run distance', 'vs. last week', 'Training time', 'Run pace', 'Run gain']
 
 it('leaves hidden mileage blank rather than zero, and keeps the workouts it may show', async () => {
-    const {html, row, cell, race} = await withEli(['mileage'])
+    const { html, row, cell, race } = await withEli(['mileage'])
     for (const title of ['Run distance', 'vs. last week', 'Training time', 'Run gain']) expect(cell(title), title).toBe('—')
     expect(cell('Workouts')).toMatch(/\d/)
     expect(row).not.toContain('class="trend"')
@@ -87,9 +95,10 @@ it('leaves hidden mileage blank rather than zero, and keeps the workouts it may 
 })
 
 it('shows totals without workouts, and does not call them a summary', async () => {
-    const {html, row, cell} = await withEli(['workouts'], data => {
-        data.volume = [{athleteId: 'eli', date: '2026-12-23', distanceM: 12_300, durationSec: 3600, elevationM: 80,
-            partialElevation: false}]
+    const { html, row, cell } = await withEli(['workouts'], data => {
+        data.volume = [
+            { athleteId: 'eli', date: '2026-12-23', distanceM: 12_300, durationSec: 3600, elevationM: 80, partialElevation: false },
+        ]
     })
     expect(cell('Run distance')).toBe('12.3 km')
     expect(cell('Training time')).toBe('1:00:00')
@@ -101,40 +110,55 @@ it('shows totals without workouts, and does not call them a summary', async () =
     expect(row).toContain('class="trend"')
     expect(html).not.toContain('Not charted')
     // Offered in the chart, not in the list of workouts.
-    const chart = html.split('aria-label="Visible athletes"')[1].split('</div>')[0]
+    const chart = must(html.split('aria-label="Visible athletes"')[1]).split('</div>')[0]
     expect(chart).toContain('Eli')
     expect(html).toMatch(/aria-valuetext="[^"]*Eli Brooks 12\.3 km running · 1:00:00 12\.3 km/)
-    expect(html.split('aria-label="Training comparison"')[1].split('</section>')[1]).not.toMatch(/<option[^>]*>Eli/)
+    expect(must(html.split('aria-label="Training comparison"')[1]).split('</section>')[1]).not.toMatch(/<option[^>]*>Eli/)
 })
 
 it('leaves every total blank when neither is shared', async () => {
-    const {cell, row} = await withEli(['workouts', 'mileage'])
+    const { cell, row } = await withEli(['workouts', 'mileage'])
     for (const title of [...totals, 'Workouts', 'Last activity']) expect(cell(title), title).toBe('—')
     expect(row).not.toContain('class="trend"')
 })
 
 it('says a hidden goal is not shared rather than that there is no race', async () => {
-    const {race} = await withEli(['goal'])
+    const { race } = await withEli(['goal'])
     expect(race).toContain('Goal not shared')
     expect(race).not.toContain('No upcoming race')
 })
 
 it('keeps the cards in one order, each with a title', async () => {
-    const {html} = await withEli([])
-    const titles = [...html.matchAll(/<h2[^>]*>([^<]+)/g)].map(match => match[1].trim())
-    expect(titles).toEqual(['Training', 'Goals', 'Group goals', 'Mileage history', 'Fitness, fatigue and form', 'Recent activities', 'This week'])
+    const { html } = await withEli([])
+    const titles = [...html.matchAll(/<h2[^>]*>([^<]+)/g)].map(match => must(match[1]).trim())
+    expect(titles).toEqual([
+        'Training',
+        'Goals',
+        'Group goals',
+        'Mileage history',
+        'Fitness, fatigue and form',
+        'Recent activities',
+        'This week',
+    ])
     expect(html).toContain('>Last 28 days<')
 })
 
 it('shows the cards as the member arranged them, and says how many are hidden', async () => {
-    const today = '2026-12-23', data = await new MockAdapter().load(today)
+    const today = '2026-12-23',
+        data = await new MockAdapter().load(today)
     const page = (layout: Layout | null) => {
-        const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo={false} layout={layout}/>)
-        return {html, order: [...html.matchAll(/data-card="(\w+)"/g)].map(match => match[1])}
+        const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo={false} layout={layout} />)
+        return { html, order: [...html.matchAll(/data-card="(\w+)"/g)].map(match => match[1]) }
     }
     expect(page(null).order).toEqual(['training', 'goals', 'group', 'mileage', 'fitness', 'activities', 'week'])
     expect(page(null).html).not.toMatch(/\d cards? hidden|tile-grip|edit-bar/)
-    const mine = page([{id: 'week', w: 6, h: 9}, {id: 'later'}, {id: 'mileage', off: true}, {id: 'fitness', off: true}, {id: 'training'}])
+    const mine = page([
+        { id: 'week', w: 6, h: 9 },
+        { id: 'later' },
+        { id: 'mileage', off: true },
+        { id: 'fitness', off: true },
+        { id: 'training' },
+    ])
     // Cards the stored layout does not name follow the one before them in the standard order.
     expect(mine.order).toEqual(['week', 'activities', 'training', 'goals', 'group'])
     expect(mine.html).toContain('2 cards hidden')

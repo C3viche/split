@@ -1,15 +1,15 @@
-import {renderToStaticMarkup} from 'react-dom/server'
-import {afterEach,expect,it,vi} from 'vitest'
-import {Connections,ProviderSections} from './Connections'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, expect, it, vi } from 'vitest'
+import { Connections, ProviderSections } from './Connections'
 
-afterEach(()=>vi.unstubAllGlobals())
+afterEach(() => vi.unstubAllGlobals())
 
-function renderReturn(status:string){
-    vi.stubGlobal('location',{search:'?connection='+status+'&error_description=private-detail'})
-    return renderToStaticMarkup(<Connections viewer={{id:'runner',name:'Runner',colorIndex:0}} unit="km" first/>)
+function renderReturn(status: string) {
+    vi.stubGlobal('location', { search: '?connection=' + status + '&error_description=private-detail' })
+    return renderToStaticMarkup(<Connections viewer={{ id: 'runner', name: 'Runner', colorIndex: 0 }} unit="km" first />)
 }
 
-it('shows the COROS return outcome as soon as the accounts panel opens',()=>{
+it('shows the COROS return outcome as soon as the accounts panel opens', () => {
     expect(renderReturn('cancelled')).toContain('cancelled')
     expect(renderReturn('rejected')).toContain('rejected')
     expect(renderReturn('exchange')).toContain('valid response')
@@ -18,44 +18,65 @@ it('shows the COROS return outcome as soon as the accounts panel opens',()=>{
     expect(renderReturn('confirm')).toContain('Connected accounts')
 })
 
-it('keeps raw callback details and unknown status values out of the panel',()=>{
+it('keeps raw callback details and unknown status values out of the panel', () => {
     expect(renderReturn('identity')).not.toContain('private-detail')
     expect(renderReturn('untrusted-value')).not.toContain('untrusted-value')
     expect(renderReturn('constructor')).not.toContain('Connected accounts')
 })
 
-it('shows how far back each connection has reached',()=>{
-    const link={source:'garmin' as const,state:'current',checked:null,id:'g',health:0}
-    const shown=(history:{reached:string|null,done:boolean}|null)=>renderToStaticMarkup(<ProviderSections
-        accounts={{garmin:true,coros:true,review:[],connections:[{...link,history}]}}
-        action={()=>{}} dismiss={()=>{}}/>)
-    expect(shown({reached:'2025-03-09',done:false})).toContain('Still importing older history, back to Mar 9, 2025 so far')
-    expect(shown({reached:'2023-12-24',done:true})).toContain('History complete')
-    expect(shown({reached:null,done:false})).toContain('Older history not imported yet')
+it('shows how far back each connection has reached', () => {
+    const link = { source: 'garmin' as const, state: 'current', checked: null, id: 'g', health: 0 }
+    const shown = (history: { reached: string | null; done: boolean } | null) =>
+        renderToStaticMarkup(
+            <ProviderSections
+                accounts={{ garmin: true, coros: true, review: [], connections: [{ ...link, history }] }}
+                action={() => {}}
+                dismiss={() => {}}
+            />,
+        )
+    expect(shown({ reached: '2025-03-09', done: false })).toContain('Still importing older history, back to Mar 9, 2025 so far')
+    expect(shown({ reached: '2023-12-24', done: true })).toContain('History complete')
+    expect(shown({ reached: null, done: false })).toContain('Older history not imported yet')
     expect(shown(null)).not.toMatch(/history/i)
 })
 
-it('says that health is imported and only shared when ticked, in place of asking',()=>{
-    const panel=renderReturn('confirm')
+it('says that health is imported and only shared when ticked, in place of asking', () => {
+    const panel = renderReturn('confirm')
     expect(panel).toContain('only shared with your groups if you tick it in Privacy settings')
     expect(panel).toContain('COROS daily health is not imported yet')
     expect(panel).not.toContain('type="checkbox"')
 })
 
-it('does not claim daily health for a connection that imports none',()=>{
-    const link={state:'current',checked:null,id:'c',health:1,history:null}
-    const shown=(source:'garmin'|'coros')=>renderToStaticMarkup(<ProviderSections
-        accounts={{garmin:true,coros:true,review:[],connections:[{...link,source}]}} action={()=>{}} dismiss={()=>{}}/>)
+it('does not claim daily health for a connection that imports none', () => {
+    const link = { state: 'current', checked: null, id: 'c', health: 1, history: null }
+    const shown = (source: 'garmin' | 'coros') =>
+        renderToStaticMarkup(
+            <ProviderSections
+                accounts={{ garmin: true, coros: true, review: [], connections: [{ ...link, source }] }}
+                action={() => {}}
+                dismiss={() => {}}
+            />,
+        )
     expect(shown('garmin')).toContain('Workouts and daily health')
     expect(shown('coros')).not.toMatch(/daily health|Workouts only/i)
 })
 
-it('offers the faster way in while COROS history is still coming',()=>{
-    const link={state:'current',checked:null,id:'c',health:0}
-    const shown=(source:'garmin'|'coros',done:boolean)=>renderToStaticMarkup(<ProviderSections
-        accounts={{garmin:true,coros:true,review:[],connections:[{...link,source,history:{reached:'2025-03-09',done}}]}}
-        action={()=>{}} dismiss={()=>{}}/>)
-    expect(shown('coros',false)).toContain('Export Data')
-    expect(shown('coros',true)).not.toContain('Export Data')
-    expect(shown('garmin',false)).not.toContain('Export Data')
+it('offers the faster way in while COROS history is still coming', () => {
+    const link = { state: 'current', checked: null, id: 'c', health: 0 }
+    const shown = (source: 'garmin' | 'coros', done: boolean) =>
+        renderToStaticMarkup(
+            <ProviderSections
+                accounts={{
+                    garmin: true,
+                    coros: true,
+                    review: [],
+                    connections: [{ ...link, source, history: { reached: '2025-03-09', done } }],
+                }}
+                action={() => {}}
+                dismiss={() => {}}
+            />,
+        )
+    expect(shown('coros', false)).toContain('Export Data')
+    expect(shown('coros', true)).not.toContain('Export Data')
+    expect(shown('garmin', false)).not.toContain('Export Data')
 })

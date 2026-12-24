@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
+import { must } from '../src/testing'
 
-const read = (file:string) => readFileSync(file, 'utf8')
+const read = (file: string) => readFileSync(file, 'utf8')
 
 function upgraded() {
     const db = new DatabaseSync(':memory:')
     db.exec('PRAGMA foreign_keys=ON')
-    for (const file of ['0001_auth','0002_settings_revision','0003_workouts','0004_coros']) db.exec(read('migrations/'+file+'.sql'))
+    for (const file of ['0001_auth', '0002_settings_revision', '0003_workouts', '0004_coros']) db.exec(read('migrations/' + file + '.sql'))
     db.exec(`INSERT INTO users(athlete_id,email,role) VALUES('mia','mia@example.com','admin'),('eli','eli@example.com','member');
         INSERT INTO training_groups VALUES('club','Club');
         INSERT INTO members VALUES('club','mia','{"event":"Race","date":"2031-05-01","target":"3:00","weeklyDistanceM":50000}');
@@ -18,10 +19,10 @@ function upgraded() {
 
 it('keeps existing sharing, goals and sign-ins', () => {
     const db = upgraded()
-    expect(db.prepare('SELECT sum(shared) n FROM members').get()).toEqual({n:2})
-    expect(db.prepare('SELECT sum(joined) n FROM users').get()).toEqual({n:2})
-    expect(JSON.parse(String(db.prepare("SELECT goal FROM users WHERE athlete_id='mia'").get()!.goal))).toMatchObject({event:'Race'})
-    expect(db.prepare("SELECT goal FROM users WHERE athlete_id='eli'").get()).toEqual({goal:null})
+    expect(db.prepare('SELECT sum(shared) n FROM members').get()).toEqual({ n: 2 })
+    expect(db.prepare('SELECT sum(joined) n FROM users').get()).toEqual({ n: 2 })
+    expect(JSON.parse(String(db.prepare("SELECT goal FROM users WHERE athlete_id='mia'").get()!.goal))).toMatchObject({ event: 'Race' })
+    expect(db.prepare("SELECT goal FROM users WHERE athlete_id='eli'").get()).toEqual({ goal: null })
 })
 
 it('keeps the currently deployed statements working', () => {
@@ -30,9 +31,9 @@ it('keeps the currently deployed statements working', () => {
         INSERT INTO athlete_settings (athlete_id) VALUES ('new');
         INSERT INTO training_groups VALUES('track','Track');
         INSERT INTO members(group_id,owner) VALUES('track','new');`)
-    expect(db.prepare("SELECT shared FROM members WHERE owner='new'").get()).toEqual({shared:0})
+    expect(db.prepare("SELECT shared FROM members WHERE owner='new'").get()).toEqual({ shared: 0 })
     db.exec("UPDATE users SET photo_key='photo' WHERE athlete_id='new'; DELETE FROM users WHERE athlete_id='new'")
-    expect(db.prepare('SELECT key FROM cleanup').all()).toEqual([{key:'photo'}])
+    expect(db.prepare('SELECT key FROM cleanup').all()).toEqual([{ key: 'photo' }])
 })
 
 it('adds a max heart rate that stays automatic, and is only ever a plausible one', () => {
@@ -40,9 +41,9 @@ it('adds a max heart rate that stays automatic, and is only ever a plausible one
     for (const file of ['0006_trends', '0007_miles', '0009_max_hr']) db.exec(read('migrations/' + file + '.sql'))
     // As the deployed Worker invites someone.
     db.exec("INSERT INTO users(athlete_id,email,role) VALUES('new','new@example.com','member')")
-    expect(db.prepare('SELECT count(*) n FROM users WHERE max_hr IS NOT NULL').get()).toEqual({n: 0})
+    expect(db.prepare('SELECT count(*) n FROM users WHERE max_hr IS NOT NULL').get()).toEqual({ n: 0 })
     db.exec("UPDATE users SET max_hr=187 WHERE athlete_id='new'")
-    for (const bad of [99, 221]) expect(() => db.exec("UPDATE users SET max_hr=" + bad)).toThrow(/CHECK/)
+    for (const bad of [99, 221]) expect(() => db.exec('UPDATE users SET max_hr=' + bad)).toThrow(/CHECK/)
 })
 
 it('adds a formula set that starts unset, and is only ever one of the two', () => {
@@ -50,14 +51,15 @@ it('adds a formula set that starts unset, and is only ever one of the two', () =
     for (const file of ['0006_trends', '0007_miles', '0009_max_hr', '0010_formulas']) db.exec(read('migrations/' + file + '.sql'))
     // As the deployed Worker invites someone.
     db.exec("INSERT INTO users(athlete_id,email,role) VALUES('new','new@example.com','member')")
-    expect(db.prepare('SELECT count(*) n FROM users WHERE formulas IS NOT NULL').get()).toEqual({n: 0})
+    expect(db.prepare('SELECT count(*) n FROM users WHERE formulas IS NOT NULL').get()).toEqual({ n: 0 })
     for (const set of ['women', 'men']) db.exec(`UPDATE users SET formulas='${set}' WHERE athlete_id='new'`)
     expect(() => db.exec("UPDATE users SET formulas='other'")).toThrow(/CHECK/)
 })
 
 it('adds goals that belong to one member or one group, and leaves everything else as it was', () => {
     const db = upgraded()
-    for (const file of ['0006_trends', '0007_miles', '0008_sharing_categories', '0009_max_hr', '0010_formulas']) db.exec(read('migrations/' + file + '.sql'))
+    for (const file of ['0006_trends', '0007_miles', '0008_sharing_categories', '0009_max_hr', '0010_formulas'])
+        db.exec(read('migrations/' + file + '.sql'))
     const before = db.prepare('SELECT * FROM users').all()
     db.exec(read('migrations/0011_targets.sql'))
     expect(db.prepare('SELECT * FROM users').all()).toEqual(before)
@@ -65,17 +67,18 @@ it('adds goals that belong to one member or one group, and leaves everything els
     db.exec(`UPDATE users SET goal='{"event":"Race"}' WHERE athlete_id='eli'`)
     db.exec(`INSERT INTO targets(id,owner,data,created) VALUES('a','mia','{}',0);
         INSERT INTO targets(id,group_id,mode,data,created) VALUES('b','club','together','{}',0)`)
-    for (const values of ["NULL,NULL,NULL", "'mia','club','together'", "NULL,'club',NULL", "'mia',NULL,'together'", "NULL,'club','other'"])
+    for (const values of ['NULL,NULL,NULL', "'mia','club','together'", "NULL,'club',NULL", "'mia',NULL,'together'", "NULL,'club','other'"])
         expect(() => db.exec(`INSERT INTO targets(id,owner,group_id,mode,data,created) VALUES('c',${values},'{}',0)`)).toThrow(/CHECK/)
 })
 
 it('adds group goals beside solo ones, and lets go of whoever leaves', () => {
     const db = upgraded()
-    for (const file of ['0006_trends', '0007_miles', '0008_sharing_categories', '0009_max_hr', '0010_formulas', '0011_targets']) db.exec(read('migrations/' + file + '.sql'))
+    for (const file of ['0006_trends', '0007_miles', '0008_sharing_categories', '0009_max_hr', '0010_formulas', '0011_targets'])
+        db.exec(read('migrations/' + file + '.sql'))
     db.exec("INSERT INTO targets(id,owner,data,created,reached) VALUES('own','mia','{}',0,'2026-01-01')")
     const before = db.prepare('SELECT * FROM targets').get()
     db.exec(read('migrations/0012_group_targets.sql'))
-    expect(db.prepare('SELECT * FROM targets').get()).toEqual({...before, creator: null, left_at: null})
+    expect(db.prepare('SELECT * FROM targets').get()).toEqual({ ...before, creator: null, left_at: null })
     // As the deployed Worker adds and deletes a goal, and then removes a member and an account.
     db.exec(`INSERT INTO targets(id,owner,data,created) SELECT 'b','eli','{}',0; DELETE FROM targets WHERE id='b';
         INSERT INTO targets(id,group_id,mode,data,created,creator) VALUES('g','club','everyone','{}',0,'eli');
@@ -84,27 +87,40 @@ it('adds group goals beside solo ones, and lets go of whoever leaves', () => {
     const left = () => db.prepare("SELECT left_at n FROM targets WHERE id='g'").get()?.n as number
     const first = left()
     expect(first).toBeGreaterThan(Date.now() - 60_000)
-    expect(db.prepare('SELECT owner,seen FROM target_members').all()).toEqual([{owner: 'mia', seen: 0}])
+    expect(db.prepare('SELECT owner,seen FROM target_members').all()).toEqual([{ owner: 'mia', seen: 0 }])
     db.exec("INSERT INTO target_members(target,owner,joined) VALUES('g','eli','2026-01-01'); DELETE FROM users WHERE athlete_id='eli'")
     expect(left()).toBeGreaterThan(first)
-    expect(db.prepare("SELECT creator FROM targets WHERE id='g'").get()).toEqual({creator: null})
+    expect(db.prepare("SELECT creator FROM targets WHERE id='g'").get()).toEqual({ creator: null })
     db.exec("DELETE FROM users WHERE athlete_id='mia'")
-    expect(db.prepare('SELECT count(*) n FROM targets').get()).toEqual({n: 0})
+    expect(db.prepare('SELECT count(*) n FROM targets').get()).toEqual({ n: 0 })
 })
 
 it('adds an empty layout for each page, and the deployed Worker keeps writing members', () => {
     const db = upgraded()
-    for (const file of ['0006_trends', '0007_miles', '0008_sharing_categories', '0009_max_hr', '0010_formulas', '0011_targets', '0012_group_targets'])
+    for (const file of [
+        '0006_trends',
+        '0007_miles',
+        '0008_sharing_categories',
+        '0009_max_hr',
+        '0010_formulas',
+        '0011_targets',
+        '0012_group_targets',
+    ])
         db.exec(read('migrations/' + file + '.sql'))
     const before = db.prepare("SELECT * FROM users WHERE athlete_id='mia'").get()
     db.exec(read('migrations/0013_layout.sql'))
-    expect(db.prepare("SELECT * FROM users WHERE athlete_id='mia'").get()).toEqual({...before, layout: null})
-    db.exec("INSERT INTO users(athlete_id,email,role) VALUES('new','new@example.com','member'); UPDATE users SET unit='km' WHERE athlete_id='new'")
-    expect(db.prepare('SELECT count(*) n FROM users WHERE layout IS NOT NULL').get()).toEqual({n: 0})
+    expect(db.prepare("SELECT * FROM users WHERE athlete_id='mia'").get()).toEqual({ ...before, layout: null })
+    db.exec(
+        "INSERT INTO users(athlete_id,email,role) VALUES('new','new@example.com','member'); UPDATE users SET unit='km' WHERE athlete_id='new'",
+    )
+    expect(db.prepare('SELECT count(*) n FROM users WHERE layout IS NOT NULL').get()).toEqual({ n: 0 })
     expect(() => db.exec("UPDATE users SET layout='" + 'x'.repeat(4097) + "'")).toThrow(/CHECK/)
     db.exec("UPDATE users SET layout='[]' WHERE athlete_id='mia'")
     db.exec(read('migrations/0014_progress_layout.sql'))
-    expect(db.prepare("SELECT layout,progress_layout FROM users WHERE athlete_id='mia'").get()).toEqual({layout: '[]', progress_layout: null})
+    expect(db.prepare("SELECT layout,progress_layout FROM users WHERE athlete_id='mia'").get()).toEqual({
+        layout: '[]',
+        progress_layout: null,
+    })
     expect(() => db.exec("UPDATE users SET progress_layout='" + 'x'.repeat(4097) + "'")).toThrow(/CHECK/)
 })
 
@@ -119,33 +135,45 @@ function categorised(history = false) {
             ('ann-c','ann','coros',1),('bo-g','bo','garmin',0);
         INSERT INTO daily VALUES('zoe','garmin','2026-01-01','{}'),('dev','garmin','2026-01-01','{}')`)
     for (const file of ['0006_trends', '0007_miles']) db.exec(read('migrations/' + file + '.sql'))
-    if (history) db.exec(`INSERT INTO history VALUES('bo-g','2023-12-24','2025-01-01','{"end":null,"offset":0,"healthEnd":null}',1),
+    if (history)
+        db.exec(`INSERT INTO history VALUES('bo-g','2023-12-24','2025-01-01','{"end":null,"offset":0,"healthEnd":null}',1),
         ('mia-g','2023-12-24',NULL,NULL,0)`)
     db.exec(read('migrations/0008_sharing_categories.sql'))
     return db
 }
-const settingsOf = (db: DatabaseSync) => Object.fromEntries(db.prepare(`SELECT athlete_id id,share_health_metrics health,
-    categories,revision FROM athlete_settings`).all().map(row => [String(row.id), row]))
+const settingsOf = (db: DatabaseSync) =>
+    Object.fromEntries(
+        db
+            .prepare(
+                `SELECT athlete_id id,share_health_metrics health,
+    categories,revision FROM athlete_settings`,
+            )
+            .all()
+            .map(row => [String(row.id), row]),
+    )
 
 it('leaves every member unconfirmed and starts no health sharing that was not already happening', () => {
     const now = settingsOf(categorised())
+    const who = (name: string) => must(now[name])
     expect(Object.values(now).map(row => row.categories)).toEqual(Array(6).fill(null))
     // Imported health, on a live connection or one since removed, stays shared.
-    expect([now.mia.health, now.dev.health]).toEqual([1, 1])
+    expect([who('mia').health, who('dev').health]).toEqual([1, 1])
     // A switch with nothing behind it, or with Garmin import declined, would share what arrives now.
-    expect([now.eli.health, now.zoe.health, now.ann.health, now.bo.health]).toEqual([0, 0, 0, 0])
+    expect([who('eli').health, who('zoe').health, who('ann').health, who('bo').health]).toEqual([0, 0, 0, 0])
     // A settings form left open cannot switch it back on unseen.
-    expect([now.eli.revision, now.zoe.revision, now.ann.revision].every(x => x !== 'initial')).toBe(true)
-    expect([now.mia.revision, now.dev.revision, now.bo.revision]).toEqual(['initial', 'initial', 'initial'])
+    expect([who('eli').revision, who('zoe').revision, who('ann').revision].every(x => x !== 'initial')).toBe(true)
+    expect([who('mia').revision, who('dev').revision, who('bo').revision]).toEqual(['initial', 'initial', 'initial'])
 })
 
 it('imports health for every connection and reads it again from today', () => {
     const db = categorised(true)
-    expect(db.prepare('SELECT count(*) n FROM connections WHERE health=0').get()).toEqual({n: 0})
+    expect(db.prepare('SELECT count(*) n FROM connections WHERE health=0').get()).toEqual({ n: 0 })
     const today = new Date().toISOString().slice(0, 10)
-    expect(db.prepare("SELECT cursor,done FROM history WHERE connection='bo-g'").get())
-        .toEqual({cursor: JSON.stringify({end: null, offset: 0, healthEnd: today}), done: 0})
-    expect(db.prepare("SELECT cursor,done FROM history WHERE connection='mia-g'").get()).toEqual({cursor: null, done: 0})
+    expect(db.prepare("SELECT cursor,done FROM history WHERE connection='bo-g'").get()).toEqual({
+        cursor: JSON.stringify({ end: null, offset: 0, healthEnd: today }),
+        done: 0,
+    })
+    expect(db.prepare("SELECT cursor,done FROM history WHERE connection='mia-g'").get()).toEqual({ cursor: null, done: 0 })
 })
 
 it('keeps the deployed Worker’s statements working and deletes health records with the account', () => {
@@ -154,7 +182,7 @@ it('keeps the deployed Worker’s statements working and deletes health records 
         INSERT INTO athlete_settings(athlete_id,visibility,share_routes,share_health_metrics) VALUES ('new','private',0,0);
         INSERT INTO connections(id,owner,source,health) VALUES('new-g','new','garmin',0);
         INSERT INTO health_records VALUES('new','garmin','2026-01-01','sleep','{}')`)
-    expect(db.prepare("SELECT categories FROM athlete_settings WHERE athlete_id='new'").get()).toEqual({categories: null})
+    expect(db.prepare("SELECT categories FROM athlete_settings WHERE athlete_id='new'").get()).toEqual({ categories: null })
     db.exec("DELETE FROM users WHERE athlete_id='new'")
-    expect(db.prepare('SELECT count(*) n FROM health_records').get()).toEqual({n: 0})
+    expect(db.prepare('SELECT count(*) n FROM health_records').get()).toEqual({ n: 0 })
 })

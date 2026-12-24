@@ -10,7 +10,7 @@ export const demoLayout = (key: 'split-layout' | 'split-progress-layout') => ({
             return null
         }
     },
-    async save(layout: Layout | null) {
+    save: async (layout: Layout | null) => {
         if (layout) localStorage.setItem(key, JSON.stringify(layout))
         else localStorage.removeItem(key)
     },
@@ -26,7 +26,7 @@ type Editing = {
 /** The member's layout, and the changes to it until they are saved. `sent` is what the account has. */
 function useArrangement(board: Pick<Board, 'names' | 'off'>, sent: Layout | null, save: (layout: Layout | null) => Promise<unknown>) {
     // Holds until the account sends something else, so a refresh that began before the save cannot undo it.
-    const [mine, setMine] = useState<{layout: Layout | null, over: string}>()
+    const [mine, setMine] = useState<{ layout: Layout | null; over: string }>()
     const [editing, setEditing] = useState<Editing>()
     const now = JSON.stringify(sent)
     if (mine && mine.over !== now) setMine(undefined)
@@ -37,39 +37,39 @@ function useArrangement(board: Pick<Board, 'names' | 'off'>, sent: Layout | null
         /** As it is without the changes being made. */
         saved: arranged(kept, board),
         /** Changes one thing at once, without the edit mode. While the page is being edited, it joins those changes. */
-        async keep(next: Layout): Promise<'saved' | 'draft' | 'failed'> {
+        keep: async (next: Layout): Promise<'saved' | 'draft' | 'failed'> => {
             if (editing) {
                 if (editing.state === 'saving') return 'failed'
-                setEditing({...editing, cards: next, state: 'open'})
+                setEditing({ ...editing, cards: next, state: 'open' })
                 return 'draft'
             }
             const layout = tidy(next, board)
-            setMine({layout, over: now})
+            setMine({ layout, over: now })
             try {
                 await save(layout)
                 return 'saved'
             } catch {
-                setMine({layout: kept, over: now})
+                setMine({ layout: kept, over: now })
                 return 'failed'
             }
         },
         order: editing?.order ?? cards.map(card => card.id),
         editing: editing?.state,
-        start: () => setEditing({cards, order: cards.map(card => card.id), state: 'open'}),
+        start: () => setEditing({ cards, order: cards.map(card => card.id), state: 'open' }),
         /** Nothing changes while a save is under way: it would be lost when the save ends. */
-        change: (next: Layout) => setEditing(current => current && current.state !== 'saving'
-            ? {...current, cards: next, state: 'open'} : current),
+        change: (next: Layout) =>
+            setEditing(current => (current && current.state !== 'saving' ? { ...current, cards: next, state: 'open' } : current)),
         cancel: () => setEditing(undefined),
         async done() {
             const layout = tidy(cards, board)
             if (JSON.stringify(layout) !== JSON.stringify(kept && tidy(arranged(kept, board), board))) {
-                setEditing(current => current && {...current, state: 'saving'})
+                setEditing(current => current && { ...current, state: 'saving' })
                 try {
                     await save(layout)
                 } catch {
-                    return setEditing(current => current && {...current, state: 'failed'})
+                    return setEditing(current => current && { ...current, state: 'failed' })
                 }
-                setMine({layout, over: now})
+                setMine({ layout, over: now })
             }
             setEditing(undefined)
         },
@@ -82,19 +82,30 @@ const OnProgress = createContext<Arrangement | null>(null)
 /** The arrangement of the page this is on. */
 export const useArranged = () => useContext(Arranged)!
 /** Keeps a page's layout apart from the page inside it, so that moving a card draws no chart again. */
-export function Arranging({page, board, sent, save, watch, children}: {
-    page: 'overview' | 'progress', board: Pick<Board, 'names' | 'off'>
-    sent: Layout | null, save: (layout: Layout | null) => Promise<unknown>
+export function Arranging({
+    page,
+    board,
+    sent,
+    save,
+    watch,
+    children,
+}: {
+    page: 'overview' | 'progress'
+    board: Pick<Board, 'names' | 'off'>
+    sent: Layout | null
+    save: (layout: Layout | null) => Promise<unknown>
     /** Told when editing starts and ends. */
     watch?: (page: string, editing: boolean) => void
     children: ReactNode
 }) {
-    const arrangement = useArrangement(board, sent, save), editing = !!arrangement.editing
+    const arrangement = useArrangement(board, sent, save),
+        editing = !!arrangement.editing
     useEffect(() => {
         watch?.(page, editing)
         return () => watch?.(page, false)
     }, [watch, page, editing])
-    return createElement(page === 'progress' ? OnProgress : Arranged, {value: arrangement}, children)
+    return createElement(page === 'progress' ? OnProgress : Arranged, { value: arrangement }, children)
 }
 /** Puts what is inside on the Progress page. Its layout is kept further out, where leaving the page does not lose it. */
-export const ProgressArranged = ({children}: {children: ReactNode}) => createElement(Arranged, {value: useContext(OnProgress)}, children)
+export const ProgressArranged = ({ children }: { children: ReactNode }) =>
+    createElement(Arranged, { value: useContext(OnProgress) }, children)

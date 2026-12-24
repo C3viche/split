@@ -2,9 +2,9 @@ import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import {authorize,callback,enabled,revoke} from './oauth'
-import {syncCoros} from './coros'
-import type {Connection} from './sync'
+import { authorize, callback, enabled, revoke } from './oauth'
+import { syncCoros } from './coros'
+import type { Connection } from './sync'
 import { reads } from './reads'
 import { accountReads, accountWrites } from './account'
 import { raceWrites } from './races'
@@ -18,225 +18,280 @@ import { groupTargetReads, groupTargetWrites, leaveTargets } from './group-targe
 import { SettingsSchema } from '../src/data'
 import { chosenCategories, healthSwitch } from './privacy'
 import { bounded, maxFile, parseFile } from './files'
-import { resolveMatch,save } from './store'
+import { resolveMatch, save } from './store'
 import { connections, pendingAuth, audit, settings, tokens } from './db'
 import type { ContextEnv } from './app'
+import { settingsFor } from './env'
 
 export const api = new Hono<ContextEnv>()
-const label = z.string().trim().min(1).max(64).regex(/^[\p{L}\p{N} ._()-]+$/u)
+const label = z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[\p{L}\p{N} ._()-]+$/u)
 /** Health is always imported. An older page may still send its choice, which is ignored. */
 const health = z.boolean().optional()
-const tokenInput = z.strictObject({label,source:z.literal('garmin').optional(),health})
+const tokenInput = z.strictObject({ label, source: z.literal('garmin').optional(), health })
 const empty = z.strictObject({})
-const confirmation = z.strictObject({confirm:z.literal('DELETE')})
-const fields = {id:tokens.id,label:tokens.label,createdAt:tokens.createdAt,
-    revokedAt:tokens.revokedAt,lastUsedAt:tokens.lastUsedAt}
-
-const hex = (bytes:Uint8Array) => Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
-export async function digest(secret:string) {
-    return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret))))
+const confirmation = z.strictObject({ confirm: z.literal('DELETE') })
+const fields = {
+    id: tokens.id,
+    label: tokens.label,
+    createdAt: tokens.createdAt,
+    revokedAt: tokens.revokedAt,
+    lastUsedAt: tokens.lastUsedAt,
 }
 
-api.route('/',reads)
-api.route('/',accountReads)
-api.route('/',progressReads)
-api.route('/',mapReads)
-api.route('/',targetReads)
-api.route('/',groupTargetReads)
+const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+/** Hex SHA-256 of an import token. Only this hash is stored. */
+export async function digest(secret: string) {
+    return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))))
+}
 
-api.get('/coros/callback',callback)
-api.get('/connections',async c=>{
-    const {results}=await c.env.DB.prepare(`SELECT id,source,
+api.route('/', reads)
+api.route('/', accountReads)
+api.route('/', progressReads)
+api.route('/', mapReads)
+api.route('/', targetReads)
+api.route('/', groupTargetReads)
+
+api.get('/coros/callback', callback)
+api.get('/connections', async c => {
+    const { results } = await c.env.DB.prepare(
+        `SELECT id,source,
         CASE WHEN instr(state,':') THEN substr(state,1,instr(state,':')-1) ELSE state END AS state,checked,health,
         history.connection AS tracked,reached,done
-        FROM connections LEFT JOIN history ON history.connection=connections.id WHERE owner=?`).bind(c.var.athleteId).all()
-    const links=results.map(({tracked,reached,done,...link})=>({...link,history:tracked?{reached,done:!!done}:null}))
-    return c.json({coros:enabled(c.env),garmin:c.env.GARMIN_ENABLED==='1',connections:links})
+        FROM connections LEFT JOIN history ON history.connection=connections.id WHERE owner=?`,
+    )
+        .bind(c.var.athleteId)
+        .all()
+    const links = results.map(({ tracked, reached, done, ...link }) => ({ ...link, history: tracked ? { reached, done: !!done } : null }))
+    return c.json({ coros: enabled(c.env), garmin: settingsFor(c.env).garmin, connections: links })
 })
 
-api.get('/settings',async c=>{
-    const {db,athleteId} = c.var
-    const [profile] = await db.select().from(settings).where(eq(settings.athleteId,athleteId))
-    const list = await db.select(fields).from(tokens).where(eq(tokens.athleteId,athleteId))
-    if (!profile) return c.json({error:'Unavailable'},503)
-    return c.json({athleteId,revision:profile.revision,confirmed:profile.categories!==null,settings:{
-        visibility:profile.visibility,shareRoutes:profile.shareRoutes,
-        categories:chosenCategories(profile.categories,profile.shareHealthMetrics),
-        privacyZoneRadiusM:profile.privacyZoneRadiusM,
-    },tokens:list})
+/** The member's own sharing choices. `revision` goes back in X-Split-Revision when they are saved. */
+api.get('/settings', async c => {
+    const { db, athleteId } = c.var
+    const [profile] = await db.select().from(settings).where(eq(settings.athleteId, athleteId))
+    const list = await db.select(fields).from(tokens).where(eq(tokens.athleteId, athleteId))
+    if (!profile) return c.json({ error: 'Unavailable' }, 503)
+    return c.json({
+        athleteId,
+        revision: profile.revision,
+        confirmed: profile.categories !== null,
+        settings: {
+            visibility: profile.visibility,
+            shareRoutes: profile.shareRoutes,
+            categories: chosenCategories(profile.categories, profile.shareHealthMetrics),
+            privacyZoneRadiusM: profile.privacyZoneRadiusM,
+        },
+        tokens: list,
+    })
 })
 
-api.post('/activities/upload',async c=>{
-    const type=c.req.header('content-type')??''
-    if(c.req.header('Origin')!==new URL(c.req.url).origin||c.req.header('X-Split-Viewer')!==c.var.athleteId)
-        return c.json({error:'Forbidden'},403)
-    if(!type.startsWith('multipart/form-data;'))return c.json({error:'Expected a file'},400)
-    const bytes=await bounded(c.req.raw,maxFile+16384).catch(()=>null)
-    if(!bytes)return c.json({error:'File too large'},413)
-    const form=await new Response(bytes,{headers:{'content-type':type}}).formData().catch(()=>null)
-    const file=form?.get('file'),zone=form?.get('zone')
-    if(!file||typeof file==='string'||form?.getAll('file').length!==1||typeof zone!=='string')
-        return c.json({error:'Choose one file and a timezone'},400)
-    if(file.size>maxFile)return c.json({error:'File too large'},413)
-    const items=await parseFile(new Uint8Array(await file.arrayBuffer()),file.name,zone).catch(()=>null)
-    if(!items)return c.json({error:'Use a valid FIT activity or timed GPX track and timezone'},400)
-    return c.json({results:await save(c.env,c.var.athleteId,/\.fit$/i.test(file.name)?'fit_upload':'gpx_upload',items)})
+api.post('/activities/upload', async c => {
+    const type = c.req.header('content-type') ?? ''
+    if (c.req.header('Origin') !== new URL(c.req.url).origin || c.req.header('X-Split-Viewer') !== c.var.athleteId)
+        return c.json({ error: 'Forbidden' }, 403)
+    if (!type.startsWith('multipart/form-data;')) return c.json({ error: 'Expected a file' }, 400)
+    const bytes = await bounded(c.req.raw, maxFile + 16384).catch(() => null)
+    if (!bytes) return c.json({ error: 'File too large' }, 413)
+    const form = await new Response(bytes, { headers: { 'content-type': type } }).formData().catch(() => null)
+    const file = form?.get('file'),
+        zone = form?.get('zone')
+    if (!file || typeof file === 'string' || form?.getAll('file').length !== 1 || typeof zone !== 'string')
+        return c.json({ error: 'Choose one file and a timezone' }, 400)
+    if (file.size > maxFile) return c.json({ error: 'File too large' }, 413)
+    const items = await parseFile(new Uint8Array(await file.arrayBuffer()), file.name, zone).catch(() => null)
+    if (!items) return c.json({ error: 'Use a valid FIT activity or timed GPX track and timezone' }, 400)
+    return c.json({ results: await save(c.env, c.var.athleteId, /\.fit$/i.test(file.name) ? 'fit_upload' : 'gpx_upload', items) })
 })
 
-api.use('*',bodyLimit({maxSize:4096,onError:c=>c.json({error:'Request too large'},413)}))
-api.use('*',async(c,next)=>{
-    if(c.req.method !== 'POST') return c.json({error:'Not found'},404)
-    if(c.req.header('Origin') !== new URL(c.req.url).origin ||
-       c.req.header('X-Split-Viewer') !== c.var.athleteId ||
-       c.req.header('Content-Type')?.split(';')[0] !== 'application/json')
-        return c.json({error:'Forbidden'},403)
-    const input = await c.req.json<unknown>().catch(()=>null)
-    if(!input) return c.json({error:'Invalid request'},400)
-    c.set('input',input)
+// JSON changes are small. The upload route above is registered first, so it keeps its own larger limit.
+api.use('*', bodyLimit({ maxSize: 4096, onError: c => c.json({ error: 'Request too large' }, 413) }))
+api.use('*', async (c, next) => {
+    if (c.req.method !== 'POST') return c.json({ error: 'Not found' }, 404)
+    if (
+        c.req.header('Origin') !== new URL(c.req.url).origin ||
+        c.req.header('X-Split-Viewer') !== c.var.athleteId ||
+        c.req.header('Content-Type')?.split(';')[0] !== 'application/json'
+    )
+        return c.json({ error: 'Forbidden' }, 403)
+    const input = await c.req.json().catch(() => null)
+    if (!input) return c.json({ error: 'Invalid request' }, 400)
+    c.set('input', input)
     await next()
 })
-api.route('/',accountWrites)
-api.route('/',blockWrites)
-api.route('/',raceWrites)
-api.route('/',maxHrWrites)
-api.route('/',formulaWrites)
-api.route('/',layoutWrites)
-api.route('/',targetWrites)
-api.route('/',groupTargetWrites)
+api.route('/', accountWrites)
+api.route('/', blockWrites)
+api.route('/', raceWrites)
+api.route('/', maxHrWrites)
+api.route('/', formulaWrites)
+api.route('/', layoutWrites)
+api.route('/', targetWrites)
+api.route('/', groupTargetWrites)
 
-function event(actor:string,action:typeof audit.$inferInsert.action) {
-    return {actor,action,timestamp:Date.now()}
+function event(actor: string, action: typeof audit.$inferInsert.action) {
+    return { actor, action, timestamp: Date.now() }
 }
 
-api.post('/connections/recheck',async c=>{
-    const body=z.strictObject({id:z.uuid()}).safeParse(c.var.input)
-    if(!body.success)return c.json({error:'Invalid request'},400)
+api.post('/connections/recheck', async c => {
+    const body = z.strictObject({ id: z.uuid() }).safeParse(c.var.input)
+    if (!body.success) return c.json({ error: 'Invalid request' }, 400)
     // Schedule a bounded history check without overriding retry-after or an active lease.
-    const change=await c.env.DB.prepare(`UPDATE connections SET cursor='history',state='ready'
+    const change = await c.env.DB.prepare(
+        `UPDATE connections SET cursor='history',state='ready'
         WHERE owner=? AND id=? AND (lease IS NULL OR expires<=?) AND state!='confirm'
-        AND (source='garmin' OR state!='reconnect')`).bind(c.var.athleteId,body.data.id,Date.now()).run()
-    if(!change.meta.changes)return c.json({error:'Unavailable'},409)
-    return c.json({ok:true},202)
+        AND (source='garmin' OR state!='reconnect')`,
+    )
+        .bind(c.var.athleteId, body.data.id, Date.now())
+        .run()
+    if (!change.meta.changes) return c.json({ error: 'Unavailable' }, 409)
+    return c.json({ ok: true }, 202)
 })
 
-api.post('/coros/start',authorize)
-api.post('/coros/:action',async c=>{
-    const owner=c.var.athleteId,db=c.env.DB
-    const body=z.strictObject({id:z.uuid()}).safeParse(c.var.input)
-    if(!body.success)return c.json({error:'Invalid request'},400)
-    const row=await db.prepare("SELECT * FROM connections WHERE owner=? AND id=? AND source='coros'")
-        .bind(owner,body.data.id).first<Connection>()
-    if(!row)return c.json({error:'Not found'},404)
-    switch(c.req.param('action')){
+api.post('/coros/start', authorize)
+api.post('/coros/:action', async c => {
+    const owner = c.var.athleteId,
+        db = c.env.DB
+    const body = z.strictObject({ id: z.uuid() }).safeParse(c.var.input)
+    if (!body.success) return c.json({ error: 'Invalid request' }, 400)
+    const row = await db
+        .prepare("SELECT * FROM connections WHERE owner=? AND id=? AND source='coros'")
+        .bind(owner, body.data.id)
+        .first<Connection>()
+    if (!row) return c.json({ error: 'Not found' }, 404)
+    switch (c.req.param('action')) {
         case 'disconnect':
-            await db.prepare("DELETE FROM connections WHERE id=? AND owner=?").bind(row.id,owner).run()
-            return c.json({ok:true,revoked:await revoke(c.env,row)})
+            await db.prepare('DELETE FROM connections WHERE id=? AND owner=?').bind(row.id, owner).run()
+            return c.json({ ok: true, revoked: await revoke(c.env, row) })
         case 'confirm': {
-            const changed=await db.prepare("UPDATE connections SET state='ready',expires=NULL WHERE id=? AND state='confirm' AND expires>?")
-                .bind(row.id,Date.now()).run()
-            if(!changed.meta.changes)return c.json({error:'Expired'},409)
+            const changed = await db
+                .prepare("UPDATE connections SET state='ready',expires=NULL WHERE id=? AND state='confirm' AND expires>?")
+                .bind(row.id, Date.now())
+                .run()
+            if (!changed.meta.changes) return c.json({ error: 'Expired' }, 409)
             break
         }
-        case 'sync':break
-        default:return c.json({error:'Not found'},404)
+        case 'sync':
+            break
+        default:
+            return c.json({ error: 'Not found' }, 404)
     }
-    c.executionCtx.waitUntil(syncCoros(c.env,row.id))
-    return c.json({ok:true},202)
+    c.executionCtx.waitUntil(syncCoros(c.env, row.id))
+    return c.json({ ok: true }, 202)
 })
 
-api.post('/review',async c=>{
-    const body=z.strictObject({id:z.uuid(),target:z.uuid().nullable()}).safeParse(c.var.input)
-    if(!body.success)return c.json({error:'Invalid request'},400)
-    return await resolveMatch(c.env.DB,c.var.athleteId,body.data.id,body.data.target)
-        ? c.json({ok:true}) : c.json({error:'Not found'},404)
+api.post('/review', async c => {
+    const body = z.strictObject({ id: z.uuid(), target: z.uuid().nullable() }).safeParse(c.var.input)
+    if (!body.success) return c.json({ error: 'Invalid request' }, 400)
+    return (await resolveMatch(c.env.DB, c.var.athleteId, body.data.id, body.data.target))
+        ? c.json({ ok: true })
+        : c.json({ error: 'Not found' }, 404)
 })
 
-api.post('/settings',async c=>{
-    const {db,athleteId,input} = c.var
+api.post('/settings', async c => {
+    const { db, athleteId, input } = c.var
     const parsed = SettingsSchema.safeParse(input)
-    if(!parsed.success) return c.json({error:'Invalid request'},400)
+    if (!parsed.success) return c.json({ error: 'Invalid request' }, 400)
     const previous = c.req.header('X-Split-Revision')
-    if (!previous) return c.json({error:'Missing revision'},400)
+    if (!previous) return c.json({ error: 'Missing revision' }, 400)
     const revision = crypto.randomUUID()
-    const {categories,...choice} = parsed.data
-    const stored = {...choice,categories:JSON.stringify(categories),shareHealthMetrics:healthSwitch(categories)}
+    const { categories, ...choice } = parsed.data
+    const stored = { ...choice, categories: JSON.stringify(categories), shareHealthMetrics: healthSwitch(categories) }
     // Only a successful compare-and-swap can produce this revision and its audit row.
     const [changed] = await db.batch([
-        db.update(settings).set({...stored,revision})
-            .where(and(eq(settings.athleteId,athleteId),eq(settings.revision,previous)))
-            .returning({revision:settings.revision}),
-        db.insert(audit).select(db.select({
-            actor:settings.athleteId,action:sql<string>`'settings'`.as('action'),timestamp:sql<number>`${Date.now()}`.as('timestamp'),
-        }).from(settings).where(and(eq(settings.athleteId,athleteId),eq(settings.revision,revision)))),
+        db
+            .update(settings)
+            .set({ ...stored, revision })
+            .where(and(eq(settings.athleteId, athleteId), eq(settings.revision, previous)))
+            .returning({ revision: settings.revision }),
+        db.insert(audit).select(
+            db
+                .select({
+                    actor: settings.athleteId,
+                    action: sql<string>`'settings'`.as('action'),
+                    timestamp: sql<number>`${Date.now()}`.as('timestamp'),
+                })
+                .from(settings)
+                .where(and(eq(settings.athleteId, athleteId), eq(settings.revision, revision))),
+        ),
     ])
-    if (!changed.length) return c.json({error:'Settings changed'},409)
-    return c.json({ok:true})
+    if (!changed.length) return c.json({ error: 'Settings changed' }, 409)
+    return c.json({ ok: true })
 })
 
-api.post('/tokens',async c=>{
-    const {athleteId,input} = c.var
+api.post('/tokens', async c => {
+    const { athleteId, input } = c.var
     const parsed = tokenInput.safeParse(input)
-    if(!parsed.success) return c.json({error:'Invalid request'},400)
+    if (!parsed.success) return c.json({ error: 'Invalid request' }, 400)
     const id = crypto.randomUUID()
-    const token = 'split_'+hex(crypto.getRandomValues(new Uint8Array(32)))
-    if(!parsed.data.source||c.env.GARMIN_ENABLED!=='1')return c.json({error:'Importer disabled'},403)
-    const store=c.env.DB
-    if(await store.prepare("SELECT id FROM connections WHERE owner=? AND source='garmin'").bind(athleteId).first())
-        return c.json({error:'Already connected'},409)
+    const token = 'split_' + hex(crypto.getRandomValues(new Uint8Array(32)))
+    if (!parsed.data.source || !settingsFor(c.env).garmin) return c.json({ error: 'Importer disabled' }, 403)
+    const store = c.env.DB
+    if (await store.prepare("SELECT id FROM connections WHERE owner=? AND source='garmin'").bind(athleteId).first())
+        return c.json({ error: 'Already connected' }, 409)
     await store.batch([
-        store.prepare("INSERT INTO connections(id,owner,source,health) VALUES(?,?,'garmin',1)").bind(id,athleteId),
-        store.prepare("INSERT INTO ingest_tokens(id,athlete_id,hash,label,created_at) VALUES(?,?,?,?,?)")
-            .bind(id,athleteId,await digest(token),parsed.data.label,Date.now()),
-        store.prepare("INSERT INTO audit_log VALUES(?,'create',?)").bind(athleteId,Date.now()),
+        store.prepare("INSERT INTO connections(id,owner,source,health) VALUES(?,?,'garmin',1)").bind(id, athleteId),
+        store
+            .prepare('INSERT INTO ingest_tokens(id,athlete_id,hash,label,created_at) VALUES(?,?,?,?,?)')
+            .bind(id, athleteId, await digest(token), parsed.data.label, Date.now()),
+        store.prepare("INSERT INTO audit_log VALUES(?,'create',?)").bind(athleteId, Date.now()),
     ])
-    return c.json({id,token},201)
+    return c.json({ id, token }, 201)
 })
 
-api.post('/tokens/clear-revoked',async c=>{
-    const {db,athleteId,input} = c.var
-    if(!empty.safeParse(input).success) return c.json({error:'Invalid request'},400)
-    await db.delete(tokens).where(and(eq(tokens.athleteId,athleteId),isNotNull(tokens.revokedAt)))
-    return c.json({ok:true})
+api.post('/tokens/clear-revoked', async c => {
+    const { db, athleteId, input } = c.var
+    if (!empty.safeParse(input).success) return c.json({ error: 'Invalid request' }, 400)
+    await db.delete(tokens).where(and(eq(tokens.athleteId, athleteId), isNotNull(tokens.revokedAt)))
+    return c.json({ ok: true })
 })
 
-api.post('/tokens/:id/revoke',async c=>{
-    const {db,athleteId,input} = c.var
-    if(!empty.safeParse(input).success) return c.json({error:'Invalid request'},400)
-    const owned = and(eq(tokens.id,c.req.param('id')),eq(tokens.athleteId,athleteId))
-    const [record] = await db.select({id:tokens.id}).from(tokens).where(owned)
-    if(!record) return c.json({error:'Not found'},404)
+api.post('/tokens/:id/revoke', async c => {
+    const { db, athleteId, input } = c.var
+    if (!empty.safeParse(input).success) return c.json({ error: 'Invalid request' }, 400)
+    const owned = and(eq(tokens.id, c.req.param('id')), eq(tokens.athleteId, athleteId))
+    const [record] = await db.select({ id: tokens.id }).from(tokens).where(owned)
+    if (!record) return c.json({ error: 'Not found' }, 404)
     await db.batch([
-        db.delete(connections).where(and(eq(connections.owner,athleteId),eq(connections.id,record.id))),
-        db.update(tokens).set({revokedAt:Date.now()}).where(and(owned,isNull(tokens.revokedAt))),
-        db.insert(audit).values(event(athleteId,'revoke')),
+        db.delete(connections).where(and(eq(connections.owner, athleteId), eq(connections.id, record.id))),
+        db
+            .update(tokens)
+            .set({ revokedAt: Date.now() })
+            .where(and(owned, isNull(tokens.revokedAt))),
+        db.insert(audit).values(event(athleteId, 'revoke')),
     ])
-    return c.json({ok:true})
+    return c.json({ ok: true })
 })
 
-api.post('/disconnect',async c=>{
-    const {db,athleteId,input} = c.var
-    if(!empty.safeParse(input).success) return c.json({error:'Invalid request'},400)
-    const grant=await c.env.DB.prepare("SELECT * FROM connections WHERE owner=? AND source='coros'").bind(athleteId).first<Connection>()
+api.post('/disconnect', async c => {
+    const { db, athleteId, input } = c.var
+    if (!empty.safeParse(input).success) return c.json({ error: 'Invalid request' }, 400)
+    const grant = await c.env.DB.prepare("SELECT * FROM connections WHERE owner=? AND source='coros'").bind(athleteId).first<Connection>()
     await db.batch([
-        db.delete(pendingAuth).where(eq(pendingAuth.owner,athleteId)),
-        db.delete(connections).where(eq(connections.owner,athleteId)),
-        db.delete(tokens).where(eq(tokens.athleteId,athleteId)),
-        db.insert(audit).values(event(athleteId,'disconnect')),
+        db.delete(pendingAuth).where(eq(pendingAuth.owner, athleteId)),
+        db.delete(connections).where(eq(connections.owner, athleteId)),
+        db.delete(tokens).where(eq(tokens.athleteId, athleteId)),
+        db.insert(audit).values(event(athleteId, 'disconnect')),
     ])
-    return c.json({ok:true,revoked:grant?await revoke(c.env,grant):true})
+    return c.json({ ok: true, revoked: grant ? await revoke(c.env, grant) : true })
 })
 
-api.post('/delete',async c=>{
-    const {athleteId,input} = c.var
-    if(!confirmation.safeParse(input).success) return c.json({error:'Invalid request'},400)
-    const db=c.env.DB
-    const grant=await db.prepare("SELECT * FROM connections WHERE owner=? AND source='coros'").bind(athleteId).first<Connection>()
+api.post('/delete', async c => {
+    const { athleteId, input } = c.var
+    if (!confirmation.safeParse(input).success) return c.json({ error: 'Invalid request' }, 400)
+    const db = c.env.DB
+    const grant = await db.prepare("SELECT * FROM connections WHERE owner=? AND source='coros'").bind(athleteId).first<Connection>()
     // An account can always be deleted. The database removes them from their group's goals even if this fails.
-    await leaveTargets(db,athleteId,{},undefined,c.req.header('X-Split-Zone')).catch(()=>console.count('leaving goals failed'))
+    await leaveTargets(db, athleteId, {}, undefined, c.req.header('X-Split-Zone')).catch(() => console.count('leaving goals failed'))
     await db.batch([
-        db.prepare('INSERT OR REPLACE INTO cleanup SELECT object_key,0 FROM activities WHERE owner=? AND object_key IS NOT NULL').bind(athleteId),
+        db
+            .prepare('INSERT OR REPLACE INTO cleanup SELECT object_key,0 FROM activities WHERE owner=? AND object_key IS NOT NULL')
+            .bind(athleteId),
         db.prepare('DELETE FROM users WHERE athlete_id=?').bind(athleteId),
-        db.prepare("INSERT INTO audit_log VALUES(?,'delete',?)").bind(athleteId,Date.now()),
+        db.prepare("INSERT INTO audit_log VALUES(?,'delete',?)").bind(athleteId, Date.now()),
     ])
-    return c.json({ok:true,cleanup:'pending',revoked:grant?await revoke(c.env,grant):true})
+    return c.json({ ok: true, cleanup: 'pending', revoked: grant ? await revoke(c.env, grant) : true })
 })

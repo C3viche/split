@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest'
 import { pickedDay, rowOf } from './pickedDay'
 import { shift } from './metrics'
+import { must } from './testing'
 
 // Thursday, December 24. Its week starts on the 21st.
 const today = '2026-12-24'
 const weeks = [28, 21, 14, 7, 0].map(ago => shift('2026-12-21', -ago))
-const days = Array.from({length: 20}, (_, i) => shift(today, i - 19))
+const days = Array.from({ length: 20 }, (_, i) => shift(today, i - 19))
 /** What the road and the weekly charts pick: the last day of a week. */
 const week = (monday: string) => shift(monday, 6)
 
@@ -37,14 +38,16 @@ it('leaves every chart at now for a week still to come', () => {
 /** A store with frames that come when told. */
 function held() {
     const frames: (() => void)[] = []
-    const store = pickedDay(run => { frames.push(run) })
+    const store = pickedDay(run => {
+        frames.push(run)
+    })
     const seen: (string | null)[] = []
     store.subscribe(() => seen.push(store.day()))
-    return {store, seen, frame: () => frames.splice(0).forEach(run => run())}
+    return { store, seen, frame: () => frames.splice(0).forEach(run => run()) }
 }
 
 it('tells the charts once a frame, and only of a change', () => {
-    const {store, seen, frame} = held()
+    const { store, seen, frame } = held()
     store.pick('2026-12-01', 'a')
     store.pick('2026-12-02', 'a')
     store.pick('2026-12-03', 'a')
@@ -57,7 +60,7 @@ it('tells the charts once a frame, and only of a change', () => {
 })
 
 it('returns to now when the chart that picked is left, and not for another', () => {
-    const {store, frame} = held()
+    const { store, frame } = held()
     store.pick('2026-12-01', 'a')
     frame()
     // By touch the new chart is pressed before the last one loses the focus.
@@ -71,7 +74,7 @@ it('returns to now when the chart that picked is left, and not for another', () 
 })
 
 it('puts back what was picked when a touch turns out to scroll the page', () => {
-    const {store, frame} = held()
+    const { store, frame } = held()
     store.pick('2026-12-01', 'a')
     frame()
     store.press()
@@ -83,4 +86,9 @@ it('puts back what was picked when a touch turns out to scroll the page', () => 
     store.leave('a')
     frame()
     expect(store.day()).toBeNull()
+})
+
+it('picks no row from no weeks, and none before the first', () => {
+    expect(rowOf([], '2026-12-24')).toBeNull()
+    expect(rowOf(weeks, shift(must(weeks[0]), -1))).toBeNull()
 })

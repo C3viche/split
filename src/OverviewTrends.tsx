@@ -6,31 +6,59 @@ import type { Unit } from './metrics'
 import { OverviewCard } from './progressCards'
 import { useSeries, type Loader } from './series'
 
-const Series = createContext<ReturnType<typeof useSeries> & {both: boolean} | null>(null)
+const Series = createContext<(ReturnType<typeof useSeries> & { both: boolean }) | null>(null)
 /** One request for both charts, which the rest of the overview does not wait for. Nothing is asked for when both are hidden. */
-export function Trends({viewer, load, children}: {viewer: string, load: Loader | undefined, children: ReactNode}) {
-    const {cards} = useArranged(), shown = cards.filter(card => !card.off && (card.id === 'mileage' || card.id === 'fitness')).length
+export function Trends({ viewer, load, children }: { viewer: string; load: Loader | undefined; children: ReactNode }) {
+    const { cards } = useArranged(),
+        shown = cards.filter(card => !card.off && (card.id === 'mileage' || card.id === 'fitness')).length
     const series = useSeries(shown ? load : undefined, viewer, viewer, undefined, 'run')
-    return <Series value={{...series, both: shown === 2}}>{children}</Series>
+    return <Series value={{ ...series, both: shown === 2 }}>{children}</Series>
 }
 
 /** One of the viewer's own charts from Progress. */
-export function TrendCard({card, viewer, unit, open}: {
-    card: 'mileage' | 'fitness', viewer: Athlete, unit: Unit
+export function TrendCard({
+    card,
+    viewer,
+    unit,
+    open,
+}: {
+    card: 'mileage' | 'fitness'
+    viewer: Athlete
+    unit: Unit
     /** Opens the Progress page. */
     open: () => void
 }) {
-    const {progress, failed, retry, both} = useContext(Series)!
+    const { progress, failed, retry, both } = useContext(Series)!
     // One of them says for both that they are loading or failed.
     const quiet = both && card === 'fitness'
-    const more = <button type="button" className="text-btn tile-more" onClick={open}>See all trends</button>
+    const more = (
+        <button type="button" className="text-btn tile-more" onClick={open}>
+            See all trends
+        </button>
+    )
     const title = cardNames[card]
-    return progress ? <OverviewCard card={card} progress={progress} unit={unit} name={viewer.name} more={more}/>
-        : <section className="card" aria-label={title}>
-            <div className="card-head"><h2 className="micro">{title}</h2></div>
-            {failed ? <p className="card-empty" role={quiet ? undefined : 'alert'}>Couldn’t load your trends.{' '}
-                <button type="button" className="text-btn" onClick={retry}>Try again</button></p>
-                : <div className="tile-ghost skeleton" role={quiet ? undefined : 'status'}>
-                    {!quiet && <span className="sr-only">Loading trends…</span>}<span/><span/><span/></div>}
+    return progress ? (
+        <OverviewCard card={card} progress={progress} unit={unit} name={viewer.name} more={more} />
+    ) : (
+        <section className="card" aria-label={title}>
+            <div className="card-head">
+                <h2 className="micro">{title}</h2>
+            </div>
+            {failed ? (
+                <p className="card-empty" role={quiet ? undefined : 'alert'}>
+                    Couldn’t load your trends.{' '}
+                    <button type="button" className="text-btn" onClick={retry}>
+                        Try again
+                    </button>
+                </p>
+            ) : (
+                <div className="tile-ghost skeleton" role={quiet ? undefined : 'status'}>
+                    {!quiet && <span className="sr-only">Loading trends…</span>}
+                    <span />
+                    <span />
+                    <span />
+                </div>
+            )}
         </section>
+    )
 }
