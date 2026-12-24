@@ -28,14 +28,14 @@ type Account = {
     groups:{id:string, name:string, shared:boolean, members:(Person & {you:boolean})[]}[],
     people?:Person[], allGroups?:{id:string, name:string, members:string[]}[],
 }
-const account = async (who='mia') => (await get('account', who)).json() as Promise<Account>
+const account = async (who='mia') => (await get('account', who)).json<Account>()
 type Dashboard = {preferences:{unit:string,theme:string}, data:{athletes:{id:string,name:string,photo?:string}[],
     goals:{athleteId:string,weeklyDistanceM:number,event?:string}[], groups:{id:string,athleteIds:string[]}[]}}
-const dashboard = async (who:string, group='club') => (await get('dashboard?group='+group, who)).json() as Promise<Dashboard>
+const dashboard = async (who:string, group='club') => (await get('dashboard?group='+group, who)).json<Dashboard>()
 const visibleTo = async (who:string, group='club') => (await dashboard(who,group)).data.athletes.map(a=>a.id).sort()
 const settings = {visibility:'group', shareRoutes:false, categories:['workouts','goal'], privacyZoneRadiusM:300}
 const share = async (who:string, visibility='group') => {
-    const {revision} = await (await get('settings',who)).json() as {revision:string}
+    const {revision} = await (await get('settings',who)).json<{revision:string}>()
     expect((await post('settings',{...settings,visibility},who,{'x-split-revision':revision})).status).toBe(200)
 }
 const queued = async () => (await DB.prepare('SELECT key FROM cleanup').all<{key:string}>()).results.map(r=>r.key)
@@ -95,7 +95,7 @@ describe('profile', () => {
 })
 
 describe('layout', () => {
-    const layoutOf = async (who:string) => (await (await get('dashboard?group=club', who)).json() as {layout:unknown}).layout
+    const layoutOf = async (who:string) => (await (await get('dashboard?group=club', who)).json<{layout:unknown}>()).layout
     const mine = [{id:'week'},{id:'training',w:6,h:9,tall:5},{id:'goals',off:true},{id:'later'}]
     it('is kept for the member who arranged it, and nobody else is sent it', async () => {
         expect(await layoutOf('mia')).toBeNull()
@@ -123,7 +123,7 @@ describe('layout', () => {
 it('counts the days where the viewer is', async () => {
     // These two are never on the same date.
     const days = await Promise.all(['Pacific/Kiritimati','Etc/GMT+12'].map(async zone => {
-        const read = async (path:string) => ((await (await get(path,'mia',{'x-split-zone':zone})).json()) as {today:string}).today
+        const read = async (path:string) => ((await (await get(path,'mia',{'x-split-zone':zone})).json<{today:string}>())).today
         const day = await read('dashboard')
         expect(await read('progress')).toBe(day)
         return day
@@ -207,13 +207,13 @@ describe('groups', () => {
         await share('eli')
         await share('zoe')
         expect(await visibleTo('mia')).toEqual(['eli','mia'])
-        const {id} = await (await post('admin/groups',{name:' Hill repeats '})).json() as {id:string}
+        const {id} = await (await post('admin/groups',{name:' Hill repeats '})).json<{id:string}>()
         for (const athleteId of ['mia','zoe']) expect((await post('admin/groups/'+id+'/members',{athleteId})).status).toBe(200)
         expect((await post('admin/groups/'+id+'/members',{athleteId:'zoe'})).status).toBe(200)
         // zoe already shares with "My groups", but joining a new one exposes nothing yet.
         expect(await visibleTo('mia',id)).toEqual(['mia'])
         // A newly joined group must not replace the one the dashboard opens on.
-        const opened = await (await get('dashboard')).json() as Dashboard
+        const opened = await (await get('dashboard')).json<Dashboard>()
         expect(opened.data.groups.find(g=>g.athleteIds.length>1)?.id).toBe('club')
         expect((await account('zoe')).groups.find(g=>g.id===id)).toMatchObject({name:'Hill repeats',shared:false})
         expect((await get('activities?group='+id+'&athlete=zoe')).status).toBe(200)
@@ -232,15 +232,15 @@ describe('groups', () => {
         type Named = {data:{groups:{id:string,sharing?:boolean,quiet?:number}[]}}
         const seen = async (who:string, group:string) => {
             const response = await get('dashboard?group='+group,who)
-            return response.status === 200 ? (await response.json() as Named).data.groups.find(g => g.id === group) : response.status
+            return response.status === 200 ? (await response.json<Named>()).data.groups.find(g => g.id === group) : response.status
         }
-        const {id} = await (await post('admin/groups',{name:'Quiet crew'})).json() as {id:string}
+        const {id} = await (await post('admin/groups',{name:'Quiet crew'})).json<{id:string}>()
         const mine = async () => (await account()).groups.find(g => g.id === id)!
         expect((await mine()).shared).toBe(false)
         expect((await mine()).members.map(m => m.id)).toEqual(['mia'])
         await post('admin/groups/'+id+'/members',{athleteId:'zoe'})
         expect(await seen('mia',id)).toMatchObject({sharing:false,quiet:1})
-        const listed = async () => (await (await get('account')).json() as {allGroups:{id:string,quiet:string[]}[]})
+        const listed = async () => (await (await get('account')).json<{allGroups:{id:string,quiet:string[]}[]}>())
             .allGroups.find(g => g.id === id)!.quiet.sort()
         expect(await listed()).toEqual(['mia','zoe'])
         // Both choices are needed: the switch for the group, and a level other than private.
@@ -272,7 +272,7 @@ describe('groups', () => {
     it('invites privately and cancels only invitations that were never used', async () => {
         const res = await post('admin/invite',{email:'  New.Friend@Example.com '})
         expect(res.status).toBe(201)
-        const {id} = await res.json() as {id:string}
+        const {id} = await res.json<{id:string}>()
         expect(await DB.prepare(`SELECT email,role,visibility,share_routes,share_health_metrics FROM users
             JOIN athlete_settings USING(athlete_id) WHERE athlete_id=?`).bind(id).first())
             .toEqual({email:'new.friend@example.com',role:'member',visibility:'private',share_routes:0,share_health_metrics:0})
@@ -282,7 +282,7 @@ describe('groups', () => {
         expect((await post('admin/invite/cancel',{athleteId:id})).status).toBe(200)
         expect(await DB.prepare('SELECT 1 FROM users WHERE athlete_id=?').bind(id).first()).toBeNull()
 
-        const again = await (await post('admin/invite',{email:'joins@example.com'})).json() as {id:string}
+        const again = await (await post('admin/invite',{email:'joins@example.com'})).json<{id:string}>()
         await createApp(metadata,async()=>'joins@example.com').request(origin+'/api/health',{},env)
         expect((await account()).people!.find(p=>p.id===again.id)!.pending).toBe(false)
         expect((await post('admin/invite/cancel',{athleteId:again.id})).status).toBe(409)

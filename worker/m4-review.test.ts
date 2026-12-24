@@ -8,7 +8,7 @@ import {Encoder} from '@garmin/fitsdk'
 import {zipSync} from 'fflate'
 import {syncCoros} from './coros'
 import {syncGarmin} from './garmin'
-import { firsts, must } from '../src/testing'
+import { bodyOf, firsts, must } from '../src/testing'
 
 const DB=await database(),STREAMS=await bucket()
 const origin='https://example.org'
@@ -65,7 +65,7 @@ vi.mock('jose',async importOriginal=>({
 }))
 it('disconnect during COROS exchange cancels the final grant',async()=>{
     const res=await api('coros/start',{health:false})
-    const params=new URL((await res.json() as {url:string}).url).searchParams
+    const params=new URL((await res.json<{url:string}>()).url).searchParams
     nonce=params.get('nonce')!
     const cookie=must(res.headers.get('set-cookie')!.split(';')[0])
     let disconnected=false,revoked=false
@@ -93,7 +93,7 @@ it('subdivides capped COROS windows and resumes the remaining dates',async()=>{
     const redirects = new Set<string|undefined>()
     vi.stubGlobal('fetch',async(_url:string,init:RequestInit)=>{
         redirects.add(init.redirect)
-        const {method,id,params}=JSON.parse(String(init.body))
+        const {method,id,params}=JSON.parse(bodyOf(init))
         const reply=(result:object)=>Response.json({jsonrpc:'2.0',id,result})
         if(method==='initialize')return reply({protocolVersion:'2025-06-18'})
         if(method==='notifications/initialized')return new Response()
@@ -115,7 +115,7 @@ it('identifies unsupported COROS responses without saving any provider text',asy
     await DB.prepare("INSERT INTO connections(id,owner,source,credential) VALUES(?,'eli','coros',?)").bind(id,grant).run()
     onTestFinished(async()=>{await DB.prepare('DELETE FROM connections WHERE id=?').bind(id).run()})
     vi.stubGlobal('fetch',async(_url:string,init:RequestInit)=>{
-        const {method,id}=JSON.parse(String(init.body))
+        const {method,id}=JSON.parse(bodyOf(init))
         const result=method==='initialize'?{protocolVersion:'2025-06-18'}:{content:[{text:'Sport Records — private details'}]}
         return Response.json({jsonrpc:'2.0',id,result})
     })
@@ -137,7 +137,7 @@ it('bad optional Garmin FIT does not stall later recordings or pages',async()=>{
             startTimeGMT:'2026-12-19 11:00:00',startTimeLocal:'2026-12-19 06:00:00',duration:200,distance:1000})))
     }
     await syncGarmin({GARMIN_PERSONAL_API_KEY:'test',SPLIT_TOKEN:'test',SPLIT:{fetch:async req=>{
-        sent.push(await req.json() as Record<string,unknown>)
+        sent.push(await req.json<Record<string,unknown>>())
         return Response.json(req.url.endsWith('/start')?{lease,health:false,checked:null,cursor:null}:{results:[{status:'created'}]})
     }}},provider)
     expect(downloads).toHaveLength(20)
@@ -166,7 +166,7 @@ it('a synthetic Garmin binding publishes one workout after two scheduled checks'
         origin,'content-type':'application/json','x-split-viewer':'zoe'},
         body:JSON.stringify({label:'Watch',source:'garmin'})},bindings)
     expect(res.status).toBe(201)
-    const {id,token}=await res.json() as {id:string,token:string}
+    const {id,token}=await res.json<{id:string,token:string}>()
     const personal={GARMIN_PERSONAL_API_KEY:'synthetic',SPLIT_TOKEN:token,
         SPLIT:{fetch:async(req:Request)=>owner.request(req,{},bindings)}}
     const fit=new Encoder()
@@ -191,7 +191,7 @@ it('a synthetic Garmin binding publishes one workout after two scheduled checks'
         await DB.prepare('UPDATE connections SET retry=0 WHERE id=?').bind(id).run()
     }
     const dashboard=await owner.request(origin+'/api/dashboard',{},bindings)
-    const result=await dashboard.json() as {data:{activities:{startTimeUtc:string}[]}}
+    const result=await dashboard.json<{data:{activities:{startTimeUtc:string}[]}}>()
     expect(result.data.activities.filter(a=>a.startTimeUtc===startStamp)).toEqual([
         expect.objectContaining({source:'garmin',distanceM:200,avgHr:149})])
 })

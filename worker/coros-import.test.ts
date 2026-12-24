@@ -6,7 +6,7 @@ import {database,bucket,metadata,allow} from './fixture'
 import {seal} from './oauth'
 import {parseFile} from './files'
 import {readObject,save} from './store'
-import { must } from '../src/testing'
+import { bodyOf, must } from '../src/testing'
 
 const DB=await database(),STREAMS=await bucket(),owner='mia',id='coros-link'
 const env:Bindings={...metadata,DB,STREAMS:STREAMS as unknown as Bindings['STREAMS'],AUTH_LIMIT:allow,INGEST_LIMIT:allow,ACCESS_AUD:'test',ACCESS_ISSUER:'https://example.org',
@@ -83,7 +83,7 @@ const listings=()=>calls.filter(x=>x.name==='querySportRecords').map(x=>[x.args.
 function serve(){
     vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{
         urls.push(url)
-        const {method,id,params}=JSON.parse(String(init.body))
+        const {method,id,params}=JSON.parse(bodyOf(init))
         if(method==='notifications/initialized')return new Response(null,{status:202})
         if(method==='initialize')return Response.json({jsonrpc:'2.0',id,result:{protocolVersion:'2025-06-18'}})
         calls.push({name:params.name,args:params.arguments})
@@ -251,7 +251,7 @@ it('records an attempt before downloading so an interrupted run moves on',async(
     let during:unknown[]=[]
     provide(runs(...ids),()=>{throw Error('unused')})
     vi.stubGlobal('fetch',async(_url:string,init:RequestInit)=>{
-        const {method,id:rpc,params}=JSON.parse(String(init.body))
+        const {method,id:rpc,params}=JSON.parse(bodyOf(init))
         if(method==='initialize')return Response.json({jsonrpc:'2.0',id:rpc,result:{protocolVersion:'2025-06-18'}})
         if(!params?.name)return new Response(null,{status:202})
         if(params.name==='querySportRecords')return Response.json({jsonrpc:'2.0',id:rpc,result:runs(...ids)})

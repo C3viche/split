@@ -1,5 +1,5 @@
 /** What a member's groups see: the list in Settings, and the once-only confirmation of it. */
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type SubmitEvent } from 'react'
 import { loadAccount, type Account } from './account'
 import { loadSettings, SettingsConflict, update, type Profile } from './client'
 import { categories, type Category } from './data'
@@ -63,9 +63,9 @@ export function SharingForm({profile, groups, busy, save, later}: {
     const {visibility} = profile.settings
     // The groups that sharing would newly reach. At "Only me" that is all of them.
     const names = groups.filter(group => visibility === 'private' || !group.shared).map(group => group.name)
-    function submit(event: FormEvent<HTMLFormElement>) {
+    function submit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
-        const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
+        const button = event.nativeEvent.submitter as HTMLButtonElement | null
         save({...chosen(new FormData(event.currentTarget)), share: button?.value === 'share'})
     }
     const level = visibility === 'summary_only' ? 'your weekly totals and goals' : 'your full workouts, with what is ticked below'

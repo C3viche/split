@@ -12,8 +12,8 @@ const as = (who:string) => createApp(metadata, async () => who+'@example.org')
 const get = async (path:string, who='mia') =>
     (await as(who).request(origin+'/api/'+path, {headers:{'x-split-viewer':who}}, env)).json()
 const post = (path:string, body:unknown, who='mia', headers:Record<string,string>={}) =>
-    as(who).request(origin+'/api/'+path, {method:'POST', headers:{origin,'x-split-viewer':who,
-        'content-type':'application/json',...headers}, body:JSON.stringify(body)}, env)
+    Promise.resolve(as(who).request(origin+'/api/'+path, {method:'POST', headers:{origin,'x-split-viewer':who,
+        'content-type':'application/json',...headers}, body:JSON.stringify(body)}, env))
 const ahead = (days:number) => shift(todayIn(undefined),days)
 const mine = async (who='mia') => (await get('account',who) as {goal:{weeklyDistanceM?:number,races:Race[]}}).goal
 const names = async () => (await mine()).races.map(race => race.event)
@@ -22,7 +22,7 @@ const shown = async (who='mia') => (await get('dashboard?group=club',who) as {da
 const add = async (event:string, date?:string, main=false) => {
     const res = await post('races',{race:{event,...(date ? {date} : {})},main})
     expect(res.status).toBe(201)
-    return (await res.json() as {id:string}).id
+    return (await res.json<{id:string}>()).id
 }
 const store = (goal:object|null) => DB.prepare("UPDATE users SET goal=? WHERE athlete_id='mia'").bind(goal && JSON.stringify(goal)).run()
 

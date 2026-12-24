@@ -11,7 +11,7 @@ it('wrong browser and replay fail before token exchange',async()=>{
     const response=await app.request('https://example.org/api/coros/start',{method:'POST',
         headers:{origin:env.SPLIT_ORIGIN,'content-type':'application/json','x-split-viewer':'mia'},body:'{"health":false}'},env)
     expect(response.status).toBe(200)
-    const url=new URL(((await response.json()) as {url:string}).url)
+    const url=new URL(((await response.json<{url:string}>())).url)
     expect(url.searchParams.get('code_challenge_method')).toBe('S256')
     const callback='https://example.org/api/coros/callback?error=access_denied&state='+url.searchParams.get('state')
     expect((await app.request(callback,{},env)).status).toBe(403)

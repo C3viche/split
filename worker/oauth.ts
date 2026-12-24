@@ -71,7 +71,7 @@ export async function authorize(c:C){
     const query=new URLSearchParams({client_id:c.env.COROS_CLIENT_ID!,response_type:'code',redirect_uri:redirect(c.env),
         state,nonce,scope:'openid mcp.tools offline_access',resource:issuer+'/mcp',code_challenge_method:'S256',
         code_challenge:base64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256',encode(verifier))))})
-    return c.json({url:issuer+'/oauth2/authorize?'+query})
+    return c.json({url:issuer+'/oauth2/authorize?'+query.toString()})
 }
 export async function callback(c:C){
     const {state,iss,code,error}=c.req.query(),browser=getCookie(c,cookie),owner=c.var.athleteId
@@ -89,7 +89,7 @@ export async function callback(c:C){
     try{
         if(error==='access_denied')return c.redirect('/?connection=cancelled')
         if(error||!code)return c.redirect('/?connection=failed')
-        const {verifier,nonce}=JSON.parse(await openSecret(c.env,owner,state,pending))
+        const {verifier,nonce}=JSON.parse(await openSecret(c.env,owner,state,pending)) as {verifier:string,nonce:string}
         failure='exchange'
         const data=await exchange(c.env,{code,grant_type:'authorization_code',redirect_uri:redirect(c.env),code_verifier:verifier})
         failure='identity'
@@ -130,7 +130,7 @@ export async function accessToken(env:Bindings,run:Connection){
 export async function revoke(env:Bindings,row:Connection){
     try{
         const current=grant.parse(JSON.parse(await openSecret(env,row.owner,row.id,row.credential!)))
-        return revokeToken(env,current)
+        return await revokeToken(env,current)
     }catch{return false}
 }
 async function revokeToken(env:Secrets,current:z.infer<typeof grant>){

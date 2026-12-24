@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type SubmitEvent, type ReactNode } from 'react'
 import { Check, Plus } from 'lucide-react'
 import { z } from 'zod'
 import { fewest, type GroupTargetStatus } from './analysis/group-targets'
@@ -10,6 +10,7 @@ import { Consent, GoalForm } from './GoalForm'
 import { Bar, dayText, portion, progressOf, useFresh } from './Goals'
 import { Avatar, Modal } from './ui'
 import './goals.css'
+import { formText } from './formText'
 
 type Member = GroupTargetStatus['members'][number]
 
@@ -115,9 +116,9 @@ function TakeBack({status, unit, act, busy}: Shown) {
 }
 
 function Rename({status, unit, act, busy}: Shown) {
-    function submit(event: FormEvent<HTMLFormElement>) {
+    function submit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
-        const name = String(new FormData(event.currentTarget).get('name')).trim()
+        const name = formText(new FormData(event.currentTarget).get('name')).trim()
         if (!busy) act(status, 'rename', {name: name || null})
     }
     return <form className="goal-rename" onSubmit={submit}>
@@ -222,7 +223,7 @@ function useRoom(group: string, data: unknown) {
         } catch { return undefined }
     })
     useEffect(() => {
-        const height = data && box.current?.firstElementChild?.getBoundingClientRect().height
+        const height = data ? box.current?.firstElementChild?.getBoundingClientRect().height : undefined
         if (height) try { localStorage.setItem(key, `${window.innerWidth} ${height}`) } catch { /* Private browsing: it moves once. */ }
     }, [key, data])
     return [box, room] as const

@@ -78,7 +78,9 @@ export function hardEfforts(rows: Row[], asOf: string, profile: SportProfile, he
     return outdoor(rows, asOf, profile).flatMap(({analysis}, workout) => bestWindows.flatMap(seconds => {
         const speed = analysis?.best[seconds]
         // Without a heart rate there is no telling an all-out effort from an easy one.
-        const hr = analysis?.bestHr?.[seconds]
+        // Analyses stored before version 2 have no heart rates, whatever the type of a fresh one says.
+        const stored: Partial<Pick<WorkoutAnalysis, 'bestHr'>> | undefined = analysis
+        const hr = stored?.bestHr?.[seconds]
         return speed && hr !== undefined && hr >= floor ? [{workout, seconds, speed} as HardEffort] : []
     }))
 }

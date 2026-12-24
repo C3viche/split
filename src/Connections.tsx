@@ -61,7 +61,7 @@ export function ProviderSections({accounts,action,secret,dismiss}:{
                     Recheck last 30 days</button>}
             <button onClick={()=>{
                 if(confirm('Stop imports? Existing workouts and sharing will stay in Split.'))
-                    void action(link.source==='coros'?'coros/disconnect':'tokens/'+link.id+'/revoke',{id:link.source==='coros'?link.id:undefined})
+                    action(link.source==='coros'?'coros/disconnect':'tokens/'+link.id+'/revoke',{id:link.source==='coros'?link.id:undefined})
             }}>Disconnect</button>
         </>
     }
@@ -115,7 +115,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
         let active=true
         const status=new URLSearchParams(location.search).get('connection')
         if(status)history.replaceState({},'',location.pathname)
-        async function refresh(){
+        async function load(){
             try{
                 const data=await loadConnections(viewer.id)
                 if(active)setAccounts(data)
@@ -130,7 +130,8 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
                 }
             }
         }
-        void refresh()
+        const refresh=()=>{void load()}
+        refresh()
         const timer=setInterval(refresh,15000)
         return ()=>{active=false;clearInterval(timer)}
     },[open,revision,viewer.id])
@@ -195,7 +196,7 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
                 <p>Daily health from a Garmin watch (resting heart rate, HRV, sleep and VO2max) is imported too, and only shared with your groups if you tick it in Privacy settings. COROS daily health is not imported yet.</p>
                 <p role="status">{message}</p>
                 <fieldset disabled={busy}>
-                    {accounts&&<ProviderSections accounts={accounts} action={action}
+                    {accounts&&<ProviderSections accounts={accounts} action={(path,body)=>{void action(path,body)}}
                         secret={secret} dismiss={()=>setSecret(undefined)}/>}
                     <section onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void submit(e.dataTransfer.files)}}>
                         <h3>Upload files</h3>
@@ -207,13 +208,13 @@ export function Connections({viewer,unit,first}:{viewer:Athlete,unit:Unit,first:
                             }}/></label>
                         <p role="status">{progress}</p>
                         {results.map((r,i)=><div className="token" key={i}>{r.file} · {labels[r.status]??labels.failed}
-                            {r.id&&r.status!=='review'&&<button onClick={()=>workout(viewer.id,r.id!).then(setSelected).catch(()=>setMessage('Workout unavailable'))}>View workout</button>}
+                            {r.id&&r.status!=='review'&&<button onClick={()=>{void workout(viewer.id,r.id!).then(setSelected).catch(()=>setMessage('Workout unavailable'))}}>View workout</button>}
                         </div>)}
                     </section>
                     {accounts?.review.map(({activity,matches})=><section key={activity.id}>
                         <h3>Possible duplicate</h3><p>{describe(activity)} is private and excluded from totals until you decide.</p>
-                        {matches.map(m=><p key={m.id}>{describe(m)} <button onClick={()=>action('review',{id:activity.id,target:m.id})}>Same workout</button></p>)}
-                        <button onClick={()=>action('review',{id:activity.id,target:null})}>Keep separate</button>
+                        {matches.map(m=><p key={m.id}>{describe(m)} <button onClick={()=>{void action('review',{id:activity.id,target:m.id})}}>Same workout</button></p>)}
+                        <button onClick={()=>{void action('review',{id:activity.id,target:null})}}>Keep separate</button>
                     </section>)}
                 </fieldset>
             </div>

@@ -25,7 +25,7 @@ afterEach(async()=>{
 async function begin(body:object={health:true}){
     const start=await app.request(origin+'/api/coros/start',{method:'POST',headers:{
         origin,'x-split-viewer':'mia','content-type':'application/json'},body:JSON.stringify(body)},env)
-    const params=new URL((await start.json() as {url:string}).url).searchParams
+    const params=new URL((await start.json<{url:string}>()).url).searchParams
     const cookie=must(start.headers.get('set-cookie')!.split(';')[0])
     const callback=(query='code=synthetic')=>app.request(origin+'/api/coros/callback?state='+params.get('state')+'&'+query,
         {headers:{cookie}},env)

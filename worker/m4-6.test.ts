@@ -46,7 +46,7 @@ it('one workout Split cannot store does not block the others',async()=>{
     }
     await syncGarmin({GARMIN_PERSONAL_API_KEY:'synthetic',SPLIT_TOKEN:'synthetic',SPLIT:{fetch:async(req:Request)=>{
         const path=new URL(req.url).pathname.split('/').at(-1)!
-        sent.push({path,body:await req.json() as Record<string,unknown>})
+        sent.push({path,body:await req.json<Record<string,unknown>>()})
         return Response.json(path==='start'?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null}:{results:[{status:'created'}]})
     }}},provider)
     const items=sent.filter(x=>x.path==='activities').flatMap(x=>x.body.items as {upstream:string}[])

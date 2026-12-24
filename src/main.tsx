@@ -23,7 +23,7 @@ function App() {
     useEffect(()=>{
         let active = true
         let latest = 0
-        async function refresh() {
+        async function load() {
             const request = ++latest
             try {
                 const result = await loadDashboard(group)
@@ -46,8 +46,9 @@ function App() {
             latest++
             setView(undefined)
         }
+        const refresh = () => { void load() }
         window.addEventListener('split-refresh',refresh)
-        void refresh()
+        refresh()
         const timer = window.setInterval(refresh,60000)
         window.addEventListener('pagehide',clear)
         window.addEventListener('pageshow',refresh)

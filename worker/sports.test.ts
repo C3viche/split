@@ -84,7 +84,7 @@ it('sends the newer sports only to a dashboard that knows them',async()=>{
     const run=async(offer:object)=>{
         const sports:string[]=[]
         await syncGarmin({GARMIN_PERSONAL_API_KEY:'synthetic',SPLIT_TOKEN:'synthetic',SPLIT:{fetch:async(req:Request)=>{
-            const body=await req.json() as {items?:{sport?:string}[]}
+            const body=await req.json<{items?:{sport?:string}[]}>()
             for(const {sport} of body.items??[])if(sport)sports.push(sport)
             return Response.json(req.url.endsWith('/start')
                 ?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null,...offer}:{results:[{status:'created'}]})

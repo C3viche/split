@@ -478,7 +478,7 @@ export const methodFor = (discipline: Discipline, estimate: Estimate): MethodId 
 
 /** Each zone as Split cuts it, beside the range Pfitzinger gives for the kind of run. */
 export const zoneTable = ['below 70%', '61–75%', '65–78%', '73–84%', '77–88%', '91–96%'].map((published, i) => ({
-    published, from: zoneBounds[i], to: zoneBounds[i + 1] as number | undefined,
+    published, from: zoneBounds[i], to: zoneBounds[i + 1],
 }))
 
 /** The whole beats that fall in a zone. */

@@ -47,12 +47,12 @@ export function peerStore(load: (id: string) => Promise<Progress>, limit = 3) {
     }
 
     return {
-        subscribe(listener: () => void) {
+        subscribe: (listener: () => void) => {
             listeners.add(listener)
             return () => { listeners.delete(listener) }
         },
         snapshot: () => entries,
-        want(ids: string[]) {
+        want: (ids: string[]) => {
             const gone = [...entries.keys()].filter(id => !ids.includes(id))
             const added = ids.filter(id => !entries.has(id))
             if (!gone.length && !added.length) return
@@ -65,15 +65,15 @@ export function peerStore(load: (id: string) => Promise<Progress>, limit = 3) {
             ask(added)
         },
         /** Asks again for everyone held, showing what is here until the reply. */
-        refresh() {
+        refresh: () => {
             ask([...entries.keys()])
         },
-        retry() {
+        retry: () => {
             const failed = [...entries].flatMap(([id, entry]) => entry === 'failed' ? [id] : [])
             publish(next => failed.forEach(id => next.set(id, 'loading')))
             ask(failed)
         },
-        clear() {
+        clear: () => {
             tickets.clear()
             queue = []
             if (entries.size) publish(next => next.clear())

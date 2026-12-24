@@ -6,6 +6,7 @@ import { routeCells } from '../src/analysis/route'
 import { analyzeWorkout } from '../src/analysis/workout'
 import { localDay } from '../src/metrics'
 import { segments } from './privacy'
+import { defined, present } from './present'
 
 export interface StorageEnv {DB:D1Database, STREAMS?:ObjectBucket}
 export interface Fence {id:string,lease:string}
@@ -107,7 +108,7 @@ async function addsTimes(bucket:ObjectBucket,stored:{key:string,radius:number},n
     try{old=parseObject(bytes)}catch{return false}
     const before=old.segments.flat()
     const kinds=({streams}:Recording)=>new Set(streams.flatMap(sample=>
-        Object.entries(sample).flatMap(([kind,value])=>value===undefined?[]:[kind])))
+        Object.entries(sample).flatMap(([kind,value])=>defined(value)?[kind]:[])))
     const has=kinds(next)
     const most=(now:unknown[],then:unknown[])=>now.length>=0.95*then.length
     return before.some(p=>p.t===undefined)&&most(next.streams,old.streams)&&[...kinds(old)].every(kind=>has.has(kind))&&
@@ -165,7 +166,7 @@ async function write(env:StorageEnv,owner:string,source:string,items:Item[],fenc
         seen.add(id)
         const pending=old?.pending??Number(matches.length>1)
         const cleaned=segments(route,user.radius)
-        const measured=Object.fromEntries(Object.entries(fields).filter(([,v])=>v!=null))
+        const measured=Object.fromEntries(Object.entries(fields).filter(([,v])=>present(v)))
         const quality=(streams.length?100:0)+(laps.length?50:0)+(cleaned.length?20:0)+Object.keys(measured).length
         const previous=old?NormalizedActivitySchema.parse(JSON.parse(old.summary)):undefined
         const replace=!old||quality>old.quality||(quality===old.quality&&(!!existing||old.sport==='unknown'&&item.sport!=='unknown'))||
@@ -245,7 +246,7 @@ export async function resolveMatch(db:D1Database,owner:string,id:string,target:s
     if(!row) return false
     const ops=[guard(db,'EXISTS(SELECT 1 FROM activities WHERE id=? AND owner=? AND pending=1)',id,owner)]
     if(target){
-        const a:NormalizedActivity=JSON.parse(row.summary)
+        const a=JSON.parse(row.summary) as NormalizedActivity
         const match=(await candidates(db,owner,a.source,Date.parse(a.startTimeUtc),a.durationSec,a.sport).all<Match>()).results.find(x=>x.id===target)
         if(!match) return false
         const [keep,drop]=row.quality>match.quality?[row,match]:[match,row]

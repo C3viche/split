@@ -41,7 +41,7 @@ it('keeps the cadence unit of the Garmin summary when the recording replaces it'
     const published:{avgCadence?:number}[]=[]
     await syncGarmin({GARMIN_PERSONAL_API_KEY:'synthetic',SPLIT_TOKEN:'synthetic',SPLIT:{fetch:async(req:Request)=>{
         const path=new URL(req.url).pathname.split('/').at(-1)!
-        const body=await req.json() as {items?:{avgCadence?:number}[]}
+        const body=await req.json<{items?:{avgCadence?:number}[]}>()
         if(path==='activities')published.push(...body.items!)
         return Response.json(path==='start'?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null}:{results:[{status:'created'}]})
     }}},async url=>{

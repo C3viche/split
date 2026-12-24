@@ -1,10 +1,11 @@
-import type { FormEvent } from 'react'
+import type { SubmitEvent } from 'react'
 import type { Account } from './account'
 import type { Block } from './analysis/progress'
 import { deviceZone, shift, todayIn } from './metrics'
 import { mainRace } from './races'
 import type { Run } from './Settings'
 import { formatDay } from './ui'
+import { formText } from './formText'
 
 /** The most the server keeps for one athlete. */
 const limit = 50
@@ -24,10 +25,10 @@ const date = (day:string) => formatDay(day,{month:'short',day:'numeric',year:'nu
 function BlockForm({block,action,primary,save}:{
     block?:Omit<Block,'id'>, action:string, primary?:boolean, save:(body:Omit<Block,'id'>,form:HTMLFormElement)=>void
 }) {
-    function submit(event:FormEvent<HTMLFormElement>) {
+    function submit(event:SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
         const data = new FormData(event.currentTarget)
-        const field = (name:string) => String(data.get(name) ?? '').trim()
+        const field = (name:string) => formText(data.get(name)).trim()
         save({name:field('name'),start:field('start'),end:field('end')},event.currentTarget)
     }
     return <form className="inline" onSubmit={submit}>

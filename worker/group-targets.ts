@@ -36,7 +36,7 @@ async function stored(db:D1Database, where:string, ...values:unknown[]):Promise<
     ])
     const found = new Map((goals.results as (Pick<Stored,'id'|'creator'|'streak'|'reached'|'run'|'leftAt'>
         & {mode:string,data:string,excluded:string})[]).map(({mode,data,excluded,...row}) => [row.id,{...row,
-        goal:GroupTargetSchema.parse({mode,target:JSON.parse(data)}), excluded:new Set(JSON.parse(excluded) as string[]),
+        goal:GroupTargetSchema.parse({mode,target:JSON.parse(data) as unknown}), excluded:new Set(JSON.parse(excluded) as string[]),
         people:[] as Person[], weeks:new Map<string,boolean>()}]))
     for (const {target,photo,seen,...person} of people.results as (Omit<Person,'seen'> & {target:string,seen:number})[])
         found.get(target)!.people.push({...person,photo:photoUrl(photo),seen:!!seen})

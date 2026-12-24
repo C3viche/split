@@ -3,6 +3,7 @@ import {database,metadata,allow} from './fixture'
 import {seal} from './oauth'
 import {syncCoros} from './coros'
 import type {Bindings} from './app'
+import { bodyOf } from '../src/testing'
 
 const DB=await database()
 const env={...metadata,AUTH_LIMIT:allow,DB,COROS_CLIENT_ID:'test',SPLIT_ORIGIN:'https://example.org',
@@ -16,7 +17,7 @@ async function state(reply:()=>object,status=200){
     const grant=await seal(env,'mia',id,JSON.stringify({access_token:'synthetic',expires:Date.now()+3600000}))
     await DB.prepare("INSERT INTO connections(id,owner,source,credential) VALUES(?,'mia','coros',?)").bind(id,grant).run()
     vi.stubGlobal('fetch',async(_url:string,init:RequestInit)=>{
-        const {method,id}=JSON.parse(String(init.body))
+        const {method,id}=JSON.parse(bodyOf(init))
         if(method!=='tools/call')return Response.json({jsonrpc:'2.0',id,result:{protocolVersion:'2025-06-18'}})
         return Response.json({jsonrpc:'2.0',id,...reply()},{status})
     })

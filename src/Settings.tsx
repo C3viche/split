@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { downscale, loadAccount, uploadPhoto, type Account } from './account'
 import { raceDistance } from './analysis/sports'
@@ -15,6 +15,7 @@ import { lengthUnit, RaceForm, shownLength } from './RaceForm'
 import { ahead, isAhead, mainRace, type Race } from './races'
 import { Avatar, formatDay, Segments, unnamed } from './ui'
 import './settings.css'
+import { formText } from './formText'
 
 const tabs = {
     profile:'Profile', goals:'Goals', privacy:'Privacy', connections:'Connected accounts',
@@ -32,9 +33,9 @@ export function parseTab(hash:string):Tab|null {
 export type Run = (change:string|(()=>Promise<unknown>),body?:unknown,done?:string,failed?:string)=>Promise<boolean>
 
 const person = (id:string,name:string,photo?:string|null):Athlete => ({id,name,colorIndex:6,...(photo?{photo}:{})})
-const field = (form:HTMLFormElement,name:string) => String(new FormData(form).get(name) ?? '').trim()
+const field = (form:HTMLFormElement,name:string) => formText(new FormData(form).get(name)).trim()
 function submit(action:(form:HTMLFormElement)=>void) {
-    return (event:FormEvent<HTMLFormElement>) => { event.preventDefault(); action(event.currentTarget) }
+    return (event:SubmitEvent<HTMLFormElement>) => { event.preventDefault(); action(event.currentTarget) }
 }
 
 /** What to say when a change is refused. A conflict means something different for each kind. */

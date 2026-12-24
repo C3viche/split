@@ -3,6 +3,7 @@ import {z} from 'zod'
 import {bounded,decodeFit,maxFile,sportOf} from './files'
 import {firstSports,type Sport} from '../src/data'
 import {fingerprint,itemSchema,type Item} from './store'
+import {present} from './present'
 
 interface Personal {
     GARMIN_PERSONAL_API_KEY:string
@@ -54,7 +55,7 @@ function normalize(row:unknown){
 
 // Never extract filenames or trust declared decompressed sizes.
 export function recording(bytes:Uint8Array){
-    let size=0,files=0,complete=false
+    let size=0,files=0,complete=false as boolean
     const chunks:Uint8Array[]=[]
     const zip=new Unzip(file=>{
         if(++files>8)throw RangeError()
@@ -136,7 +137,7 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
         const res=await provider('https://personal.connectapi.garmin.com'+path,{method:auth?'POST':'GET',
             headers:{Authorization:auth?'ApiKey '+env.GARMIN_PERSONAL_API_KEY:'Bearer '+token},
             signal:AbortSignal.timeout(15000),redirect:'manual'})
-            .catch(error=>{throw kindOf(error)==='timeout'?error:new Failure('network')})
+            .catch((error:unknown)=>{throw kindOf(error)==='timeout'?error:new Failure('network')})
         if(res.status===401||res.status===403)failed='reconnect'
         if(res.status===429){
             const retry=res.headers.get('retry-after')??'60'
@@ -193,7 +194,7 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
                 sessions=decodeFit(recording(bytes),item.upstream,item.tzOffsetMinutes)
                 const [only]=sessions
                 if(sessions.length===1&&only){
-                    const measured=Object.fromEntries(Object.entries(only).filter(([,value])=>value!=null))
+                    const measured=Object.fromEntries(Object.entries(only).filter(([,value])=>present(value)))
                     sessions=[itemSchema.parse({...item,...measured})]
                 }
             }catch{
@@ -268,7 +269,7 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
         const days=[...readings].map(([date,values])=>({date,...values}))
         for(let i=0;i<days.length;i+=25)await post('daily-metrics',{items:days.slice(i,i+25)},backfill)
         if(run?.records)await publishRecords(whole,backfill)
-        if(failure)throw failure
+        if(failure)throw failure instanceof Error?failure:Error('Garmin import failed')
     }
     // As many records to a request as its size allows. One too large to store is left out.
     async function publishRecords(whole:object[],backfill:boolean){

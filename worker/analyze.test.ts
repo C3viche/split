@@ -135,7 +135,7 @@ it('retries a recording that storage could not serve, without holding up the res
         if(object===broken)throw Error('Unavailable')
         return STREAMS.get(object)
     }}
-    expect(await backfill({DB,STREAMS:flaky as unknown as typeof STREAMS})).toBe(1)
+    expect(await backfill({DB,STREAMS:flaky})).toBe(1)
     expect((await rows()).map(x=>x.activity)).toEqual([good.id])
     expect(await backfill(env)).toBe(1)
 })
@@ -148,7 +148,7 @@ it('does not write the analysis of a recording replaced meanwhile',async()=>{
         await save(env,'mia','garmin',[{...run,streams:streams.map(x=>({...x,speedMps:4}))}])
         return file
     }}
-    expect(await backfill({DB,STREAMS:replacing as unknown as typeof STREAMS})).toBe(0)
+    expect(await backfill({DB,STREAMS:replacing})).toBe(0)
     expect(await rows()).toMatchObject([{data:{best:{600:4}}}])
 })
 
@@ -197,7 +197,7 @@ it('marks Garmin treadmill summaries',async()=>{
     const types=['treadmill_running','indoor_running','running','indoor_cycling']
     await syncGarmin({GARMIN_PERSONAL_API_KEY:'synthetic',SPLIT_TOKEN:'synthetic',SPLIT:{fetch:async(req:Request)=>{
         const path=new URL(req.url).pathname.split('/').at(-1)!
-        const body=await req.json() as {items?:Record<string,unknown>[]}
+        const body=await req.json<{items?:Record<string,unknown>[]}>()
         if(path==='activities')sent.push(...body.items!)
         const history={target:'2023-12-24',cursor:null,done:true}
         return Response.json(path==='start'?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null,history}

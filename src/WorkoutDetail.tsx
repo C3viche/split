@@ -33,7 +33,7 @@ function useStreams(id: string | undefined, load: StreamLoader | null) {
         streams: current?.recording?.streams,
         segments: current?.recording?.segments,
         failed: !!current && !current.recording,
-        retry() {
+        retry: () => {
             setResult(undefined)
             setAttempt(attempt + 1)
         },

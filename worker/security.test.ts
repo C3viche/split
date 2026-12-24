@@ -36,7 +36,7 @@ it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',
     expect((await send('settings',{...settings,athleteId:'eli'})).status).toBe(400)
     expect((await send('settings',settings)).status).toBe(200)
     expect(await dashboard('eli')).toContain('Mia Chen')
-    const before = await (await get('settings')).json() as {revision:string}
+    const before = await (await get('settings')).json<{revision:string}>()
     const tab = {'x-split-revision':before.revision}
     expect((await send('settings',{...settings,visibility:'private'},'mia',tab)).status).toBe(200)
     expect((await send('settings',{...settings,privacyZoneRadiusM:500},'mia',tab)).status).toBe(409)
@@ -45,7 +45,7 @@ it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',
     expect(await dashboard('eli')).not.toContain('Mia Chen')
     expect((await get('settings','eli')).status).toBe(200)
     expect((await send('tokens',{label:'  '})).status).toBe(400)
-    const create = async () => (await send('tokens',{label:'My watch',source:'garmin'})).json() as Promise<{token:string,id:string}>
+    const create = async () => (await send('tokens',{label:'My watch',source:'garmin'})).json<{token:string,id:string}>()
     const {token,id} = await create()
     expect(token).toMatch(/^split_[0-9a-f]{64}$/)
     const row = await DB.prepare('SELECT * FROM ingest_tokens').first()

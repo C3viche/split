@@ -201,8 +201,7 @@ describe('sharing categories', () => {
 
     it('sends the times of route points to their owner and to no one else', async () => {
         const {id} = must((await DB.prepare("SELECT id FROM activities WHERE owner='mia'").all<{id:string}>()).results[0])
-        const route = async (who?:string) => (await (await get('activities/'+id+'/streams', who)).json() as
-            {segments?:object[][]}).segments
+        const route = async (who?:string) => (await (await get('activities/'+id+'/streams', who)).json<{segments?:object[][]}>()).segments
         await choose(categories, {routes:true})
         const own = await route('mia')
         expect(own!.flat().every(point => 't' in point)).toBe(true)
@@ -253,7 +252,7 @@ describe('sharing categories', () => {
             const managed = await (await get('account')).text()
             expect(managed).toContain('"people"')
             expect(managed).not.toContain('"'+formulas+'"')
-            expect((await (await get('progress','mia')).json() as Progress).formulas).toBe(formulas)
+            expect((await (await get('progress','mia')).json<Progress>()).formulas).toBe(formulas)
         } finally {
             await DB.batch([DB.prepare("UPDATE users SET formulas=NULL WHERE athlete_id='mia'"),
                 DB.prepare("UPDATE users SET role='member' WHERE athlete_id='eli'")])
@@ -270,9 +269,9 @@ describe('sharing categories', () => {
 
     it('computes from the real readings and shows only what is ticked', async () => {
         await choose(categories)
-        const all = await (await get('progress?athlete=mia')).json() as Progress
+        const all = await (await get('progress?athlete=mia')).json<Progress>()
         await choose(['lt1','lt2','fitness','predictions'])
-        const some = await (await get('progress?athlete=mia')).json() as Progress
+        const some = await (await get('progress?athlete=mia')).json<Progress>()
         // Whether there are resting readings is theirs to share, even while the numbers use them.
         expect(some.restingAssumed).toBeNull()
         const pick = (p:Progress) => p.weeks.slice(-4).map(w => [w.lt1Hr, w.thresholdHrLow, w.threshold, w.load, w.predictionSec])
@@ -283,9 +282,9 @@ describe('sharing categories', () => {
     it('does not date a member’s history by readings that are hidden', async () => {
         // The daily readings begin long before the first workout.
         await choose(['fitness'])
-        expect((await (await get('progress?athlete=mia')).json() as Progress).earliest).toBe(ago(24))
+        expect((await (await get('progress?athlete=mia')).json<Progress>()).earliest).toBe(ago(24))
         await choose(['fitness','restingHr'])
-        expect((await (await get('progress?athlete=mia')).json() as Progress).earliest).toBe(ago(79))
+        expect((await (await get('progress?athlete=mia')).json<Progress>()).earliest).toBe(ago(79))
     })
 
     describe('nothing tells of data that is hidden', () => {
@@ -311,7 +310,7 @@ describe('sharing categories', () => {
 
         it('does not end a series on tomorrow because of a hidden reading', async () => {
             const read = async () => {
-                const {today, days} = await (await get('progress?athlete=mia')).json() as Progress
+                const {today, days} = await (await get('progress?athlete=mia')).json<Progress>()
                 return [today, days.at(-1)?.day]
             }
             await late().run()
@@ -321,14 +320,14 @@ describe('sharing categories', () => {
             expect(await read()).toEqual([today, today])
             await choose(['fitness','restingHr'])
             expect(await read()).toEqual([ago(-1), ago(-1)])
-            expect((await (await get('progress','mia')).json() as Progress).today).toBe(ago(-1))
+            expect((await (await get('progress','mia')).json<Progress>()).today).toBe(ago(-1))
             await DB.prepare('DELETE FROM daily WHERE day=?').bind(ago(-1)).run()
         })
 
         it('does not date the first workout to someone who sees only readings', async () => {
             await choose(['restingHr'])
             const seen = await without(`DELETE FROM daily WHERE owner='mia' AND day<'${ago(10)}'`,
-                async () => await (await get('progress?athlete=mia')).json() as Progress)
+                async () => (await get('progress?athlete=mia')).json<Progress>())
             expect([seen.earliest, must(seen.days[0]).day, seen.weeks]).toEqual([ago(10), ago(10), []])
         })
 
@@ -337,7 +336,7 @@ describe('sharing categories', () => {
                 startTimeUtc:ago(2)+'T12:00:00Z', tzOffsetMinutes:0, streams:recording(600,3,120).map(({elapsedSec,hr}) => ({elapsedSec,hr}))}])
                 .then(() => DB.prepare("SELECT id FROM activities WHERE sport='strength'").all<{id:string}>())
             const {id} = must(results[0])
-            const streams = async () => (await (await get('activities/'+id+'/streams')).json() as {streams:object[]}).streams
+            const streams = async () => (await (await get('activities/'+id+'/streams')).json<{streams:object[]}>()).streams
             await choose(['workouts'])
             expect(await streams()).toEqual([])
             await choose(['workouts','heartRate'])
@@ -349,14 +348,14 @@ describe('sharing categories', () => {
     it('totals a day without telling its workouts apart', async () => {
         await save({DB,STREAMS}, 'mia', 'fit_upload', [workout('second', 3, 900, 2.5, 120)])
         await choose(['mileage'])
-        const {volume} = (await (await get('dashboard')).json() as {data:{volume:{date:string}[]}}).data
+        const {volume} = (await (await get('dashboard')).json<{data:{volume:{date:string}[]}}>()).data
         expect(volume.filter(day => day.date === ago(3))).toEqual([{athleteId:'mia', date:ago(3), distanceM:11250,
             durationSec:3900, elevationM:246, partialElevation:false}])
         await DB.prepare("DELETE FROM activities WHERE owner='mia' AND duration=900").run()
     })
 
     describe('a goal of the group', () => {
-        const goals = async (who='eli') => (await (await get('group-targets?group=club',who)).json() as {targets:unknown[]}).targets
+        const goals = async (who='eli') => (await (await get('group-targets?group=club',who)).json<{targets:unknown[]}>()).targets
         const join = () => DB.prepare("INSERT INTO target_members(target,owner,joined) VALUES('g','mia',?)").bind(today).run()
         const leave = () => DB.prepare("DELETE FROM target_members WHERE owner='mia'").run()
         const eli = {id:'eli',name:'Athlete',photo:null,you:true,amount:0,done:false,day:null,starts:null}
@@ -376,7 +375,7 @@ describe('sharing categories', () => {
                 const {seen} = await crawl()
                 expect(seen).toEqual(under(['group-targets[].members[]'],['amount','done','id','name','you']))
                 expect((await get('progress?athlete=mia')).status).toBe(404)
-                expect((await (await get('activities')).json() as {items:unknown[]}).items).toEqual([])
+                expect((await (await get('activities')).json<{items:unknown[]}>()).items).toEqual([])
                 expect(await (await get('dashboard')).text()).not.toContain('Mia Chen')
             } finally {
                 await leave()

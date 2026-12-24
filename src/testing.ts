@@ -13,3 +13,10 @@ export function firsts<T, N extends number>(items: readonly T[], count: N): Tupl
     // The length was checked just above, so the list is the tuple.
     return found as Tuple<T, N>
 }
+
+/** The text a stubbed fetch was sent. Anything but text fails the test, rather than becoming "[object Object]". */
+export function bodyOf(init: RequestInit | undefined): string {
+    const body = init?.body
+    if (typeof body !== 'string') throw new Error('Expected the request body to be text')
+    return body
+}

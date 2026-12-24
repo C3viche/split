@@ -90,7 +90,7 @@ api.use('*',async(c,next)=>{
        c.req.header('X-Split-Viewer') !== c.var.athleteId ||
        c.req.header('Content-Type')?.split(';')[0] !== 'application/json')
         return c.json({error:'Forbidden'},403)
-    const input = await c.req.json<unknown>().catch(()=>null)
+    const input = await c.req.json().catch(()=>null)
     if(!input) return c.json({error:'Invalid request'},400)
     c.set('input',input)
     await next()

@@ -10,8 +10,8 @@ const send=(path:string,body:unknown,token?:string)=>app.request(origin+'/api/'+
 it('revocation fences an active run and stale cursor',async()=>{
     const res=await send('tokens',{label:'Watch',source:'garmin',health:false})
     expect(res.status).toBe(201)
-    const {token,id}=await res.json() as {token:string,id:string}
-    const {lease}=await (await send('ingest/start',{},token)).json() as {lease:string}
+    const {token,id}=await res.json<{token:string,id:string}>()
+    const {lease}=await (await send('ingest/start',{},token)).json<{lease:string}>()
     expect(lease).toBeTruthy()
     expect((await send('ingest/start',{},token)).status).toBe(409)
     const workout={sport:'strength',upstream:'123',startTimeUtc:new Date().toISOString(),durationSec:300,tzOffsetMinutes:0}

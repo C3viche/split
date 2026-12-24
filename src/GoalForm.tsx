@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { z } from 'zod'
 import { parseTarget } from './analysis/estimates'
 import { timedName } from './analysis/targets'
@@ -8,6 +8,7 @@ import { GroupTargetNameSchema, maxRunMps, TargetSchema, timedDistances, targetL
 import { distance, duration, shift, type Unit } from './metrics'
 import { RaceForm } from './RaceForm'
 import { formatDay, Modal } from './ui'
+import { formText } from './formText'
 
 type Kind = Target['kind']
 const kinds: Record<Kind, {name: string, example: (unit: Unit) => string, measures: Measure[]}> = {
@@ -91,10 +92,10 @@ export function GoalForm({viewer, unit, today, group, added, raceSaved, close}: 
                 : 'Could not save the goal. It can start up to three years back or a year ahead, and it cannot end before today.')
         } finally { setBusy(false) }
     }
-    function submit(event: FormEvent<HTMLFormElement>) {
+    function submit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
         const data = new FormData(event.currentTarget)
-        const target = readTarget(Object.fromEntries([...data].map(([key, value]) => [key, String(value)])), unit)
+        const target = readTarget(Object.fromEntries([...data].map(([key, value]) => [key, formText(value)])), unit)
         if (group && target?.name && !GroupTargetNameSchema.safeParse(target.name).success) setProblem('Use plain characters in the name.')
         else if (target) void save(target)
         else setProblem(kind === 'speed' ? 'Enter a time such as 6:00 or 1:45:00, and check the dates.'

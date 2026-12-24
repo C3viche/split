@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { TargetSchema, type Target } from '../data'
+import { TargetSchema } from '../data'
 import { shift } from '../metrics'
 import { amountText, standing, targetTitle, type Run } from './targets'
 import { must } from '../testing'
@@ -127,7 +127,7 @@ test('a near miss is never shown as reached', () => {
 })
 
 test('a goal has only what its kind needs', () => {
-    const refused = (value: object) => expect(TargetSchema.safeParse({start: '2031-01-01', ...value} as Target).success).toBe(false)
+    const refused = (value: object) => expect(TargetSchema.safeParse({start: '2031-01-01', ...value}).success).toBe(false)
     refused({kind: 'habit', measure: 'distance', amount: 1000, weeks: 1})
     refused({kind: 'habit', measure: 'distance', amount: 1000, weeks: 8, end: '2031-02-01'})
     refused({kind: 'single', measure: 'runs', amount: 1})

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { Check, Plus } from 'lucide-react'
 import { z } from 'zod'
 import { amountText, firstWeek, targetTitle, type TargetStatus } from './analysis/targets'
@@ -8,6 +8,7 @@ import { duration, type Unit } from './metrics'
 import { GoalForm } from './GoalForm'
 import { formatDay } from './ui'
 import './goals.css'
+import { formText } from './formText'
 
 export const dayText = (day: string, today: string) => day === today ? 'today' : formatDay(day,
     {month: 'short', day: 'numeric', ...(day.slice(0, 4) === today.slice(0, 4) ? {} : {year: 'numeric'})})
@@ -94,9 +95,9 @@ function MarkForm({status, today, act}: {status: TargetStatus, today: string, ac
     const {id, target} = status
     if (target.kind !== 'speed' || target.start > today) return null
     const last = target.end && target.end < today ? target.end : today
-    function submit(event: FormEvent<HTMLFormElement>) {
+    function submit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
-        act(id, 'mark', {day: String(new FormData(event.currentTarget).get('day'))})
+        act(id, 'mark', {day: formText(new FormData(event.currentTarget).get('day'))})
     }
     return <form className="goal-mark" onSubmit={submit}>
         <p>If the watch measured the course short, mark the goal yourself.</p>

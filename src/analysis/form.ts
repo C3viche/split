@@ -65,10 +65,11 @@ export function formChange(streams: StreamSample[], profile: SportProfile): Form
 
     const first = quarter(0)
     const last = quarter(total * 3 / 4)
+    // A measure is compared only where both ends have it.
     for (const measure of measures) {
         if (first[measure] === undefined || last[measure] === undefined) {
-            delete first[measure]
-            delete last[measure]
+            Reflect.deleteProperty(first, measure)
+            Reflect.deleteProperty(last, measure)
         }
     }
     return {first, last}

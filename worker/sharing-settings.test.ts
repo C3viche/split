@@ -10,7 +10,7 @@ const env = {...metadata, DB, AUTH_LIMIT:allow, INGEST_LIMIT:allow}
 const as = (who:string) => createApp(metadata, async () => who+'@example.org')
 type Read = {revision:string, confirmed:boolean, settings:{visibility:string, shareRoutes:boolean, categories:string[],
     privacyZoneRadiusM:number}}
-const read = async (who='mia') => (await as(who).request(origin+'/api/settings', {headers:{'x-split-viewer':who}}, env)).json() as Promise<Read>
+const read = async (who='mia') => (await as(who).request(origin+'/api/settings', {headers:{'x-split-viewer':who}}, env)).json<Read>()
 const save = async (body:object, who='mia') => as(who).request(origin+'/api/settings', {method:'POST',
     headers:{origin,'x-split-viewer':who,'content-type':'application/json','x-split-revision':(await read(who)).revision},
     body:JSON.stringify(body)}, env)

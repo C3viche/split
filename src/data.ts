@@ -212,7 +212,7 @@ export const NormalizedActivitySchema = z.object({
     streams: z.array(StreamSampleSchema).optional(),
 }).refine(activity => !needsDistance(activity.sport) || activity.distanceM !== undefined, {
     path: ['distanceM'],
-    message: 'Distance is required for this sport',
+    error: 'Distance is required for this sport',
 })
 export type NormalizedActivity = z.infer<typeof NormalizedActivitySchema>
 

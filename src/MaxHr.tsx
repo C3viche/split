@@ -1,4 +1,4 @@
-import { useEffect, useRef, type FormEvent } from 'react'
+import { useEffect, useRef, type SubmitEvent } from 'react'
 import type { Account } from './account'
 import { maxHrRange } from './data'
 import type { Run } from './Settings'
@@ -13,7 +13,7 @@ export function MaxHr({account,run}:{account:Account,run:Run}) {
     const {set,estimate} = account.maxHr
     const input = useRef<HTMLInputElement>(null)
     useEffect(() => { if (location.hash === maxHrLink) input.current?.focus() },[])
-    function save(event:FormEvent<HTMLFormElement>) {
+    function save(event:SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
         void run('max-hr',{maxHr:input.current!.valueAsNumber},'Max heart rate saved.',
             `Could not save that. Use a whole number from ${maxHrRange.min} to ${maxHrRange.max}, above your resting heart rate.`)

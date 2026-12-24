@@ -76,7 +76,7 @@ describe('storing',()=>{
     it('still reads a recording stored without times, and one with',()=>{
         const store=(value:object)=>{
             const bytes=gzipSync(strToU8(JSON.stringify(value)))
-            return parseObject(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length) as ArrayBuffer)
+            return parseObject(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length))
         }
         for(const point of [{lat:1,lng:2},{lat:1,lng:2,t:3}])
             expect(store({segments:[[point,point]],streams:[]}).segments).toEqual([[point,point]])
@@ -172,7 +172,7 @@ describe('the Garmin Worker',()=>{
         const run=async(offer:object)=>{
             const routes:object[][]=[]
             await syncGarmin({GARMIN_PERSONAL_API_KEY:'synthetic',SPLIT_TOKEN:'synthetic',SPLIT:{fetch:async(req:Request)=>{
-                const body=await req.json() as {items?:{route?:object[]}[]}
+                const body=await req.json<{items?:{route?:object[]}[]}>()
                 for(const item of body.items??[])if(item.route)routes.push(item.route)
                 return Response.json(req.url.endsWith('/start')
                     ?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null,...offer}:{results:[{status:'created'}]})
@@ -187,13 +187,13 @@ describe('the Garmin Worker',()=>{
     it('gives an older workout its times when history downloads it again',async()=>{
         const {id,token}=await (await app.request(origin+'/api/tokens',{method:'POST',headers:{
             origin,'content-type':'application/json','x-split-viewer':'zoe'},
-            body:JSON.stringify({label:'Watch',source:'garmin',health:false})},bindings)).json() as {id:string,token:string}
+            body:JSON.stringify({label:'Watch',source:'garmin',health:false})},bindings)).json<{id:string,token:string}>()
         const sync=async(offered:boolean)=>{
             await DB.prepare('UPDATE connections SET retry=0,cursor=NULL,checked=NULL WHERE id=?').bind(id).run()
             await syncGarmin({GARMIN_PERSONAL_API_KEY:'synthetic',SPLIT_TOKEN:token,SPLIT:{fetch:async(req:Request)=>{
                 const res=await app.request(req,{},bindings)
                 if(offered||!req.url.endsWith('/start'))return res
-                const body=await res.json() as Record<string,unknown>
+                const body=await res.json<Record<string,unknown>>()
                 delete body.pointTimes
                 return Response.json(body)
             }}},provider)

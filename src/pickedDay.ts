@@ -28,7 +28,7 @@ export function pickedDay(frame: (run: () => void) => void = run => requestAnima
         /** A finger comes down on a chart. If it turns out to scroll the page, `cancel` puts back what was picked. */
         press: () => { before = [next, holder] },
         cancel: () => pick(...before),
-        subscribe(listener: () => void) {
+        subscribe: (listener: () => void) => {
             listeners.add(listener)
             return () => { listeners.delete(listener) }
         },

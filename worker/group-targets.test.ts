@@ -15,8 +15,8 @@ const env = {...metadata, DB, STREAMS, AUTH_LIMIT:allow, INGEST_LIMIT:allow, GAR
 // Seeded: mia (admin) and eli are in "club"; eli and zoe are in "other". Here dev is in "club" too.
 const as = (who:string) => createApp(metadata, async () => who+'@example.org')
 const get = (path:string, who='mia') => as(who).request(origin+'/api/'+path, {headers:{'x-split-viewer':who}}, env)
-const post = (path:string, body:unknown, who='mia', to:object=env) => as(who).request(origin+'/api/'+path, {method:'POST',
-    headers:{origin,'x-split-viewer':who,'content-type':'application/json'}, body:JSON.stringify(body)}, to)
+const post = (path:string, body:unknown, who='mia', to:object=env) => Promise.resolve(as(who).request(origin+'/api/'+path, {method:'POST',
+    headers:{origin,'x-split-viewer':who,'content-type':'application/json'}, body:JSON.stringify(body)}, to))
 
 const today = new Date().toISOString().slice(0,10)
 const ago = (days:number) => shift(today,-days)
@@ -35,13 +35,13 @@ const habit = {kind:'habit', measure:'runs', amount:1, weeks:4, start:today}
 async function create(mode:string, target:object, who='mia', group='club') {
     const res = await post('group-targets',{group,mode,target},who)
     expect(res.status).toBe(201)
-    return (await res.json() as {id:string}).id
+    return (await res.json<{id:string}>()).id
 }
 const act = async (id:string, action:string, who='mia', body:object={}) => (await post(`group-targets/${id}/${action}`,body,who)).status
 async function list(who='mia', group='club') {
     const res = await get('group-targets?group='+group,who)
     expect(res.status).toBe(200)
-    return (await res.json() as {targets:GroupTargetStatus[]}).targets
+    return (await res.json<{targets:GroupTargetStatus[]}>()).targets
 }
 const one = async (id:string, who='mia') => (await list(who)).find(x => x.id === id)!
 const names = async (id:string) => (await one(id)).members.map(x => x.id).sort()
@@ -523,11 +523,11 @@ describe('a win', () => {
 
 it('leaves solo goals to themselves', async () => {
     const id = await create('together',{...total,amount:5000})
-    const own = (await (await post('targets',total)).json() as {id:string}).id
+    const own = (await (await post('targets',total)).json<{id:string}>()).id
     await add('mia',ago(3))
     // The Worker deployed before this one runs these two on the new tables.
     expect(await recordTargets(DB)).toBe(0)
-    expect((await (await get('targets')).json() as {targets:{id:string}[]}).targets.map(x => x.id)).toEqual([own])
+    expect((await (await get('targets')).json<{targets:{id:string}[]}>()).targets.map(x => x.id)).toEqual([own])
     expect((await post(`targets/${id}/delete`,{})).status).toBe(404)
     expect(await act(own,'delete')).toBe(404)
     expect(await recordGroupTargets(DB)).toBe(1)

@@ -113,7 +113,11 @@ function prepare<T>({label, rows, day, marks, tick, zero, time, span, reversed, 
     const yWidth = Math.max(36, Math.max(...scale.ticks.map(value => tick(value).length)) * 7 + 18)
     const days = rows.map(day)
     const dates = dateTicks(days, 6)
-    const data = days.map((date, i) => Object.fromEntries([['day', date], ...values.map((column, m) => ['m' + m, column[i]])]))
+    const data = days.map((date, i) => {
+        const point: Record<string, string | Value | null | undefined> = {day: date}
+        values.forEach((column, m) => { point['m' + m] = column[i] })
+        return point
+    })
     const text = (m: number, i: number) => {
         const value = values[m]?.[i]
         return value == null ? null : marks[m]?.format(value) ?? null

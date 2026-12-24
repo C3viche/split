@@ -11,7 +11,7 @@ export const demoLayout = {
             return null
         }
     },
-    async save(layout: Layout | null) {
+    save: async (layout: Layout | null) => {
         if (layout) localStorage.setItem(key, JSON.stringify(layout))
         else localStorage.removeItem(key)
     },

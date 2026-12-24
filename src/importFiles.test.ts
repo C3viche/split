@@ -6,7 +6,7 @@ import { must } from './testing'
 
 const zip = (files: Record<string, string>, name = 'export.zip') => {
     const content = Object.fromEntries(Object.entries(files).map(([path, text]) => [path, strToU8(text)]))
-    return new File([zipSync(content) as Uint8Array<ArrayBuffer>], name)
+    return new File([zipSync(content)], name)
 }
 const named = (...names: string[]): Entry[] => names.map(name => ({ name, size: 1, open: async () => new File(['x'], name) }))
 async function run(entries: Entry[], send: (file: File) => Promise<{ status: string }[]>) {

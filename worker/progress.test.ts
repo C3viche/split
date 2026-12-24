@@ -25,7 +25,7 @@ const ago = (days:number) => shift(today,-days)
 async function progress(query='', who='mia') {
     const res = await get('progress'+query, who)
     expect(res.status).toBe(200)
-    return res.json() as Promise<Progress>
+    return res.json<Progress>()
 }
 /** A member who has chosen, with the daily readings ticked only when `health` is. */
 const share = (who:string, visibility='group', health=false) =>
@@ -205,7 +205,7 @@ describe('progress privacy', () => {
 
 describe('max heart rate', () => {
     type MaxHr = {set:number|null, estimate:number|null}
-    const stored = async (who='mia') => (await (await get('account',who)).json() as {maxHr:MaxHr}).maxHr
+    const stored = async (who='mia') => (await (await get('account',who)).json<{maxHr:MaxHr}>()).maxHr
     const set = (maxHr:unknown, who='mia', headers:Record<string,string>={}) => post('max-hr',{maxHr},who,headers)
 
     it('is estimated until set, and goes back to the estimate when cleared', async () => {
@@ -266,7 +266,7 @@ describe('max heart rate', () => {
 })
 
 describe('formula set', () => {
-    const stored = async (who='mia') => (await (await get('account',who)).json() as {formulas:string|null}).formulas
+    const stored = async (who='mia') => (await (await get('account',who)).json<{formulas:string|null}>()).formulas
     const set = (formulas:unknown, who='mia', headers:Record<string,string>={}) => post('formulas',{formulas},who,headers)
     beforeEach(async () => {
         for (const [name,days] of [['one',40],['two',3]] as const) await add(name, ago(days), {streams:recording(150)})
@@ -322,9 +322,9 @@ describe('blocks', () => {
     const create = async (body:object=base, who='mia') => {
         const res = await post('blocks',body,who)
         expect(res.status).toBe(201)
-        return (await res.json() as {id:string}).id
+        return (await res.json<{id:string}>()).id
     }
-    const blocks = async (who='mia') => (await (await get('account',who)).json() as {blocks:Block[]}).blocks
+    const blocks = async (who='mia') => (await (await get('account',who)).json<{blocks:Block[]}>()).blocks
 
     it('adds, edits and deletes my blocks, listed by start', async () => {
         const later = await create({name:'  Race build  ', start:'2026-06-01', end:'2026-09-01'})
@@ -405,7 +405,7 @@ describe('blocks', () => {
 describe('history status', () => {
     type Connections = {connections:{id:string, source:string, history:unknown}[]}
     const connections = async (who='mia') =>
-        (await (await get('connections',who)).json() as Connections).connections
+        (await (await get('connections',who)).json<Connections>()).connections
 
     it('says how far back each of my connections has reached', async () => {
         await DB.batch([

@@ -45,7 +45,7 @@ export async function backfill({DB,STREAMS}:StorageEnv,limit=10):Promise<number>
                 continue
             }
             // What was worked out while it could still be read is worth more than a blank result.
-            const written=!recording&&version!==null?await keepAnalysis(DB,id,key,analysisVersion).run():await analysisUpsert(DB,id,key,sport,JSON.parse(summary).treadmill,
+            const written=!recording&&version!==null?await keepAnalysis(DB,id,key,analysisVersion).run():await analysisUpsert(DB,id,key,sport,(JSON.parse(summary) as {treadmill?:boolean}).treadmill,
                 recording??{segments:[],streams:[]}).run()
             count+=written.meta.changes
         }catch{

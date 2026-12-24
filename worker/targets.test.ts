@@ -32,12 +32,12 @@ const speed = {kind:'speed', distanceM:mile, seconds:420, start:ago(30)}
 async function create(target:object, who='mia') {
     const res = await post('targets',target,who)
     expect(res.status).toBe(201)
-    return (await res.json() as {id:string}).id
+    return (await res.json<{id:string}>()).id
 }
 async function list(query='', who='mia') {
     const res = await get('targets'+query,who)
     expect(res.status).toBe(200)
-    return res.json() as Promise<{targets:TargetStatus[],standing:boolean}>
+    return res.json<{targets:TargetStatus[],standing:boolean}>()
 }
 const one = async (id:string) => (await list()).targets.find(x => x.id === id)!
 /** Takes back the win as the page shows it. */

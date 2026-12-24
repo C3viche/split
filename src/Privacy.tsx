@@ -86,10 +86,10 @@ export function Privacy({viewer,section,saved}:{viewer:string,section:PrivacySec
                             <small>Last used {t.lastUsedAt === null ? 'never' : new Date(t.lastUsedAt).toLocaleString()}</small>
                         </div>
                         {t.revokedAt !== null ? <small>Revoked</small> :
-                            <button onClick={()=>save('tokens/'+t.id+'/revoke',{})}>Revoke</button>}
+                            <button onClick={()=>{void save('tokens/'+t.id+'/revoke',{})}}>Revoke</button>}
                     </div>)}
                     {profile.tokens.some(token=>token.revokedAt!==null) &&
-                        <button className="clear-revoked" onClick={()=>save('tokens/clear-revoked',{})}>Clear revoked tokens</button>}
+                        <button className="clear-revoked" onClick={()=>{void save('tokens/clear-revoked',{})}}>Clear revoked tokens</button>}
                 </section>}
                 {section==='account' && <section>
                     {confirm ? <>
@@ -98,7 +98,7 @@ export function Privacy({viewer,section,saved}:{viewer:string,section:PrivacySec
                         {confirm==='delete' && <input aria-label="Type DELETE" value={typed} onChange={e=>setTyped(e.target.value)}/>}
                         <button onClick={()=>setConfirm(undefined)}>Cancel</button>
                         <button className="danger" disabled={confirm==='delete' && typed!=='DELETE'}
-                            onClick={()=>save(confirm,confirm==='delete'?{confirm:typed}:{})}>Confirm {confirm}</button>
+                            onClick={()=>{void save(confirm,confirm==='delete'?{confirm:typed}:{})}}>Confirm {confirm}</button>
                     </> : <>
                         <button onClick={()=>setConfirm('disconnect')}>Disconnect</button>
                         <button className="danger" onClick={()=>{setTyped('');setConfirm('delete')}}>Delete my data</button>

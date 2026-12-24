@@ -69,7 +69,7 @@ export async function ingest(env:StorageEnv,request:Request,id:string){
         const {results}=await DB.prepare('SELECT data FROM parts WHERE connection=? AND transfer=? AND expires>? ORDER BY part')
             .bind(id,data.transfer,Date.now()).all<{data:string}>()
         if(results.length!==data.total)return fail(409)
-        const items=[{...data.item,streams:results.flatMap(r=>JSON.parse(r.data))}]
+        const items=[{...data.item,streams:results.flatMap(r=>JSON.parse(r.data) as unknown[])}]
         const saved=await save(env,run.owner,'garmin',items,run)
         await DB.prepare('DELETE FROM parts WHERE transfer=? AND connection=?').bind(data.transfer,id).run()
         return Response.json({results:saved})

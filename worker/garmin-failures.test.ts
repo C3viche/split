@@ -13,7 +13,7 @@ const env={DB,STREAMS,...metadata,AUTH_LIMIT:allow,INGEST_LIMIT:allow,ACCESS_AUD
 const app=createApp(metadata,async()=>'zoe@example.org')
 const headers={origin,'content-type':'application/json','x-split-viewer':'zoe'}
 const {id,token}=await (await app.request(origin+'/api/tokens',{method:'POST',headers,
-    body:JSON.stringify({label:'Watch',source:'garmin',health:true})},env)).json() as {id:string,token:string}
+    body:JSON.stringify({label:'Watch',source:'garmin',health:true})},env)).json<{id:string,token:string}>()
 const personal={GARMIN_PERSONAL_API_KEY:'synthetic',SPLIT_TOKEN:token,
     SPLIT:{fetch:async(req:Request):Promise<Response>=>app.request(req,{},env)}}
 
@@ -182,7 +182,7 @@ it('names the reply of Split that ended a run',async()=>{
 it('shows members the state without its reason',async()=>{
     for(const state of ['partial','current','empty','delayed']){
         await DB.prepare('UPDATE connections SET state=? WHERE id=?').bind(state+':download_server',id).run()
-        const {connections}=await (await app.request(origin+'/api/connections',{headers},env)).json() as {connections:{state:string}[]}
+        const {connections}=await (await app.request(origin+'/api/connections',{headers},env)).json<{connections:{state:string}[]}>()
         expect(must(connections[0]).state).toBe(state)
     }
 })
@@ -191,10 +191,10 @@ it('shows members the state without its reason',async()=>{
 it('sends a dashboard that does not ask for reasons none, so either Worker can deploy first',async()=>{
     const sent:Record<string,unknown>[]=[]
     const older={fetch:async(req:Request)=>{
-        if(req.url.endsWith('/finish'))sent.push(await req.clone().json() as Record<string,unknown>)
+        if(req.url.endsWith('/finish'))sent.push(await req.clone().json<Record<string,unknown>>())
         const res=await app.request(req,{},env)
         if(!req.url.endsWith('/start'))return res
-        const body=await res.json() as Record<string,unknown>
+        const body=await res.json<Record<string,unknown>>()
         delete body.reasons
         delete body.failures
         return Response.json(body)
@@ -212,7 +212,7 @@ it('takes a reason only in plain words, and never beside a refused key',async()=
     const send=(path:string,body:object)=>app.request(origin+'/api/ingest/'+path,{method:'POST',
         headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)},env)
     await DB.prepare('UPDATE connections SET retry=0 WHERE id=?').bind(id).run()
-    const {lease}=await (await send('start',{})).json() as {lease:string}
+    const {lease}=await (await send('start',{})).json<{lease:string}>()
     for(const reason of ['Private','https://x','id_123','a b','x'.repeat(41),''])
         expect((await send('finish',{lease,state:'delayed',reason})).status).toBe(400)
     expect((await send('finish',{lease,state:'reconnect',reason:'token_refused'})).status).toBe(200)

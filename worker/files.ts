@@ -8,10 +8,10 @@ import { isRun } from '../src/metrics'
 export const maxFile=10*1024*1024
 export async function bounded(message:Request|Response,max:number){
     if(!message.body||Number(message.headers.get('content-length'))>max)throw RangeError()
-    const reader=message.body.getReader()
+    const reader=message.body.getReader() as ReadableStreamDefaultReader<Uint8Array>
     const chunks:Uint8Array[]=[]
     let n=0
-    while(true){
+    for(;;){
         const {value,done}=await reader.read()
         if(done)break
         n+=value.byteLength

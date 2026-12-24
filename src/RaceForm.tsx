@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { raceDistance } from './analysis/sports'
 import { SettingsConflict, update } from './client'
 import { raceLimit } from './data'
 import { distance, type Unit } from './metrics'
 import type { Race } from './races'
 import { Modal } from './ui'
+import { formText } from './formText'
 
 export type LengthUnit = Unit | 'm'
 const metersIn = (unit:LengthUnit) => unit === 'm' ? 1 : 1 / distance(1,unit)
@@ -52,9 +53,9 @@ export function RaceForm({viewer,unit,race:known,close,back,saved}:{
     })
     const [problem,setProblem] = useState('')
     const [busy,setBusy] = useState(false)
-    async function submit(event:FormEvent<HTMLFormElement>) {
+    async function submit(event:SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
-        const data = new FormData(event.currentTarget), read = (name:string) => String(data.get(name) ?? '')
+        const data = new FormData(event.currentTarget), read = (name:string) => formText(data.get(name))
         const body = raceBody({...race,date:read('date'),target:read('target')},known?.raceDistanceM)
         if (!body.event) return setProblem('Give the race a name.')
         setBusy(true)

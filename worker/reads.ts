@@ -60,7 +60,7 @@ reads.get('/dashboard',async c=>{
         viewerId:viewer,groups,athletes:members.map(({id,name,photo},colorIndex)=>({id,name,colorIndex:colorIndex+6,
             ...(photo?{photo:photoUrl(photo)}:{})})),
         goals:members.flatMap(m=>{const goal=goalOn(readPlan(m.goal),today);return goal?[{...goal,athleteId:m.id}]:[]}),
-        activities:results.map(a=>JSON.parse(a.summary)),dailyMetrics:daily.results.map(d=>JSON.parse(d.data)),
+        activities:results.map(a=>JSON.parse(a.summary) as unknown),dailyMetrics:daily.results.map(d=>JSON.parse(d.data) as unknown),
     })
     const own=await db.prepare('SELECT unit,theme,layout FROM users WHERE athlete_id=?').bind(viewer)
         .first<{unit:string,theme:string,layout:string|null}>()
@@ -101,7 +101,7 @@ reads.get('/activities/:id/similar',async c=>{
         ORDER BY a.start DESC,a.id LIMIT ?5`).bind(viewer,id,JSON.stringify(sports),own.distance,compared)
         .all<{id:string,route:string}>()
     const cells=JSON.parse(own.route) as string[]
-    return c.json({ids:results.filter(x=>sameRoute(cells,JSON.parse(x.route))).slice(0,listed).map(x=>x.id)})
+    return c.json({ids:results.filter(x=>sameRoute(cells,JSON.parse(x.route) as string[])).slice(0,listed).map(x=>x.id)})
 })
 reads.get('/activities/:id/:part?',async c=>{
     const {id,part}=c.req.param()
@@ -118,7 +118,7 @@ reads.get('/activities/:id/:part?',async c=>{
         return c.json({streams:shareStreams(streams,member.access),segments:shareRoute(segments,member.access,row.radius)})
     }
     const laps=await c.env.DB.prepare('SELECT data FROM laps WHERE activity=? ORDER BY position').bind(id).all<{data:string}>()
-    const activity=NormalizedActivitySchema.parse({...JSON.parse(row.summary),laps:laps.results.map(l=>JSON.parse(l.data))})
+    const activity=NormalizedActivitySchema.parse({...JSON.parse(row.summary) as object,laps:laps.results.map(l=>JSON.parse(l.data) as unknown)})
     return c.json(shareActivity(activity,member.access))
 })
 reads.get('/review',async c=>{
@@ -127,6 +127,6 @@ reads.get('/review',async c=>{
     return c.json(await Promise.all(results.map(async row=>{
         const a=NormalizedActivitySchema.parse(JSON.parse(row.summary))
         const options=await candidates(c.env.DB,c.var.athleteId,a.source,Date.parse(a.startTimeUtc),a.durationSec,a.sport).all<{summary:string}>()
-        return {activity:a,matches:options.results.map(r=>JSON.parse(r.summary))}
+        return {activity:a,matches:options.results.map(r=>JSON.parse(r.summary) as unknown)}
     })))
 })

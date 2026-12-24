@@ -43,7 +43,8 @@ it('passes only signed, D1-mapped emails through the production request path',as
         const result = await login.json()
         expect(result).toMatchObject({data:{viewerId:'mia',athletes:[{id:'mia'}]}})
         expect(fetchKeys).toHaveBeenCalledTimes(1)
-        expect(String(must(fetchKeys.mock.calls[0])[0])).toBe(issuer+'/cdn-cgi/access/certs')
+        const [asked] = must(fetchKeys.mock.calls[0])
+        expect(asked instanceof Request ? asked.url : String(asked)).toBe(issuer+'/cdn-cgi/access/certs')
     } finally {
         fetchKeys.mockRestore()
     }

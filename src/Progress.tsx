@@ -18,7 +18,7 @@ const ranges = [['1M', '1M'], ['6M', '6M'], ['1Y', '1Y'], ['3Y', '3Y']] as const
 /** Sports with estimates of their own are worth switching to. */
 const estimated = (Object.keys(profiles) as Discipline[]).filter(d => profiles[d].vo2max || profiles[d].thresholdSpeed)
 
-const noSlots: (string | null)[] = Array(compareLimit).fill(null)
+const noSlots: (string | null)[] = Array.from({length: compareLimit}, () => null)
 
 /** The sports this athlete has distance in, when there is more than one worth choosing between. */
 function useSports(load: Loader | undefined, viewer: string, athlete: string, group: string | undefined): Discipline[] {

@@ -20,12 +20,32 @@ const name = ({id, sub}: Symbol) => id + (sub ? '_' + sub : '')
 
 /** Works out an equation's right side, so that what is printed is checked against what is run. */
 function solve(row: Row, values: Record<string, number>): number {
-    const code = (terms: Row): string => terms.map(term => typeof term === 'number' ? `(${term})`
-        : typeof term === 'string' ? ({'×': '*', '−': '-'} as Record<string, string>)[term] ?? term
-            : 'over' in term ? `((${code(term.over[0])})/(${code(term.over[1])}))`
-                : 'power' in term ? `((${code(term.power[0])})**(${code(term.power[1])}))`
-                    : `(${name(term) === 'e' ? Math.E : values[name(term)]})`).join('')
-    return Function('return ' + code(row.slice(row.indexOf('=') + 1)))() as number
+    type Token = number | '+' | '-' | '*' | '(' | ')'
+    const operators: Record<string, Token> = {'×': '*', '−': '-', '+': '+', '-': '-', '(': '(', ')': ')'}
+    const tokens = (terms: Row): Token[] => terms.flatMap((term): Token[] => {
+        if (typeof term === 'number') return [term]
+        if (typeof term === 'string') return [must(operators[term], `the symbol ${term}`)]
+        if ('over' in term) return [...fraction(term.over[0]), '*', ...fraction(term.over[1], true)]
+        if ('power' in term) return ['(', Math.pow(solve(term.power[0], values), solve(term.power[1], values)), ')']
+        return [name(term) === 'e' ? Math.E : must(values[name(term)], `a value for ${name(term)}`)]
+    })
+    // A fraction's bottom is turned over so that the pair multiplies out.
+    const fraction = (terms: Row, bottom = false): Token[] => ['(', bottom ? 1 / solve(terms, values) : solve(terms, values), ')']
+    const list = tokens(row.slice(row.indexOf('=') + 1))
+    let at = 0
+    const factor = (): number => {
+        const token = list[at++]
+        if (token === '-') return -factor()
+        if (token === '(') { const inner = sum(); at++; return inner }
+        return must(typeof token === 'number' ? token : undefined, 'a number')
+    }
+    const product = (): number => { let result = factor(); while (list[at] === '*') { at++; result *= factor() } return result }
+    const sum = (): number => {
+        let result = product()
+        while (list[at] === '+' || list[at] === '-') result += (list[at++] === '+' ? 1 : -1) * product()
+        return result
+    }
+    return sum()
 }
 const step = (id: MethodId, title: RegExp): Step => (methods[id] as Method).steps.find(s => title.test(s.title))!
 
@@ -84,7 +104,7 @@ describe('equations give what the code gives', () => {
 
     it.each(['women', 'men'] as const)('training load for %s', set => {
         const {equations, versions} = step('fitness', /Training load/)
-        const share = must(equations?.[0]), load = must(versions?.[set]?.[0])
+        const share = must(equations?.[0]), load = must(versions?.[set][0])
         const x = solve(share, {HR: 150, HR_rest: 50, HR_max: 190})
         const oneBin = load.filter(term => term !== 'Σ')
         const row = {day: '2026-12-01', sport: 'road_run' as const, durationSec: 1800, avgHr: 150}

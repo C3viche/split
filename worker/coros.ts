@@ -284,7 +284,7 @@ export async function syncCoros(env:Bindings,id:string){
         if(run.health&&!plan.health){
             // The daily format is unconfirmed. Classify one short reply and save nothing.
             const range={startDate:date(today-day),endDate:date(today)}
-            plan.health=await call('queryDailyHealthData',range).then(x=>'health_'+describe(read(x)),e=>word(e,'health'))
+            plan.health=await call('queryDailyHealthData',range).then(x=>'health_'+describe(read(x)),(e:unknown)=>word(e,'health'))
         }
         // One older window per run, only after the check for new workouts has had its turn
         // and was not catching up over several runs.

@@ -11,7 +11,7 @@ const env={DB,STREAMS,...metadata,AUTH_LIMIT:allow,INGEST_LIMIT:allow,ACCESS_AUD
 const app=createApp(metadata,async()=>'zoe@example.org')
 const created=await (await app.request(origin+'/api/tokens',{method:'POST',headers:{
     origin,'content-type':'application/json','x-split-viewer':'zoe'},
-    body:JSON.stringify({label:'Watch',source:'garmin',health:true})},env)).json() as {id:string,token:string}
+    body:JSON.stringify({label:'Watch',source:'garmin',health:true})},env)).json<{id:string,token:string}>()
 const {id}=created
 const personal={GARMIN_PERSONAL_API_KEY:'synthetic',SPLIT_TOKEN:created.token,
     SPLIT:{fetch:async(req:Request)=>app.request(req,{},env)}}
@@ -184,7 +184,7 @@ it('a workout Split refuses does not hold history back, but still fails the incr
 it('a Worker that knows nothing of history still finishes, and a stale lease writes none',async()=>{
     const send=(path:string,body:object)=>app.request(origin+'/api/ingest/'+path,{method:'POST',
         headers:{authorization:'Bearer '+created.token,'content-type':'application/json'},body:JSON.stringify(body)},env)
-    const begin=await (await send('start',{})).json() as {lease:string,history:unknown}
+    const begin=await (await send('start',{})).json<{lease:string,history:unknown}>()
     expect(begin.history).toEqual({target,cursor:null,done:false})
     const history={cursor:'{}',reached:null,done:true}
     expect((await send('finish',{lease:crypto.randomUUID(),state:'current',history})).status).toBe(409)
@@ -197,7 +197,7 @@ it('a start response without history still syncs',async()=>{
     const fake=garmin({incremental:[activity(ago(1))]})
     await syncGarmin({...personal,SPLIT:{fetch:async(req:Request)=>{
         const path=new URL(req.url).pathname.split('/').at(-1)!
-        sent.push({path,body:await req.json() as Record<string,unknown>})
+        sent.push({path,body:await req.json<Record<string,unknown>>()})
         return Response.json(path==='start'?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null}:{results:[{status:'created'}]})
     }}},fake.provider)
     expect(fake.older).toEqual([])
@@ -210,7 +210,7 @@ it('sends a dashboard that does not offer history none of the newer fields, so e
     const fake=garmin({incremental:[{...activity(ago(1)),activityType:{typeKey:'treadmill_running'}}]})
     const sync=(history?:object)=>syncGarmin({...personal,SPLIT:{fetch:async(req:Request)=>{
         const path=new URL(req.url).pathname.split('/').at(-1)!
-        const body=await req.json() as {items?:Record<string,unknown>[]}
+        const body=await req.json<{items?:Record<string,unknown>[]}>()
         if(path==='activities')published.push(...body.items!)
         return Response.json(path==='start'
             ?{lease:crypto.randomUUID(),health:false,checked:null,cursor:null,history}
@@ -280,7 +280,7 @@ it('sends a dashboard that does not ask for whole records none, so either Worker
     const older={fetch:async(req:Request)=>{
         const res=await app.request(req,{},env)
         if(!new URL(req.url).pathname.endsWith('/start'))return res
-        const body=await res.json() as Record<string,unknown>
+        const body=await res.json<Record<string,unknown>>()
         delete body.records
         return Response.json(body)
     }}
@@ -308,13 +308,13 @@ it('takes records only from the lease holder, one kind and day each',async()=>{
     await DB.prepare('DELETE FROM health_records').run()
     const send=(path:string,body:object)=>app.request(origin+'/api/ingest/'+path,{method:'POST',
         headers:{authorization:'Bearer '+created.token,'content-type':'application/json'},body:JSON.stringify(body)},env)
-    const {lease,records:offered}=await (await send('start',{})).json() as {lease:string,records:boolean}
+    const {lease,records:offered}=await (await send('start',{})).json<{lease:string,records:boolean}>()
     expect(offered).toBe(true)
     const item={date:ago(1),kind:'sleep',record:{a:1}}
     expect((await send('health-records',{lease:crypto.randomUUID(),items:[item]})).status).toBe(409)
     const res=await send('health-records',{lease,items:[item,{...item,kind:'diary'},{...item,date:'soon'},
         {...item,owner:'mia'},{...item,record:[1]}]})
-    expect((await res.json() as {results:{status:string}[]}).results.map(r=>r.status))
+    expect((await res.json<{results:{status:string}[]}>()).results.map(r=>r.status))
         .toEqual(['stored','rejected','rejected','rejected','rejected'])
     expect(await records()).toMatchObject([{owner:'zoe',kind:'sleep',day:ago(1)}])
 })
