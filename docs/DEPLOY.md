@@ -14,6 +14,21 @@ Keep GitHub's production environment restricted to main and require trusted revi
 
 After deployment, sign in and visit `/api/health` to verify the deployed SHA and version. Verify the anonymous, member and importer cases in the setup guide. Protect operational secrets with `npx wrangler secret put SECRET_NAME --env production` after adding validated bindings. That command can publish immediately. M3 needs no additional runtime secrets. Never use VITE_ for sensitive values.
 
+## Settings the Workers read
+
+`worker/env.ts` checks them once, where they come in. A message names a variable and never shows its value.
+
+| Setting | Dashboard (production) | Preview | Local | Garmin Worker |
+| --- | --- | --- | --- | --- |
+| `VERSION`, `COMMIT` | required, or the Worker does not start | required | required (`COMMIT` is `local`) | none |
+| `DB`, `ASSETS`, `AUTH_LIMIT`, `INGEST_LIMIT` | required, or the Worker does not start | required | required | none |
+| `ACCESS_ISSUER`, `ACCESS_AUD` | checked when the deploy is built. At run time, if either is missing or malformed, every request is refused and the names are logged once | not set: every request is refused | not used | none |
+| `GARMIN_ENABLED` | `1` turns the importer on. Anything else, or nothing, leaves it off | off | `1` | none |
+| `COROS_CLIENT_ID`, `SPLIT_ORIGIN`, `COROS_KEYS` | all three, or COROS is off. A blank value counts as not set. Half set also leaves it off and logs the names | off | off | none |
+| `SPLIT`, `SPLIT_TOKEN`, `GARMIN_PERSONAL_API_KEY` | none | none | none | all three required before each run, or the run fails naming them |
+
+COROS needs a client id of at most 256 characters, an `https://` origin without a path, and keys of the form `{"current":"v1","keys":{"v1":"<32 bytes, base64>"}}` where the current key is sound. Older keys are only read when they are needed. A GitHub variable that is empty is the same as one that was never created, so an optional feature is never switched on or broken by it.
+
 ## Recovery and custom domains
 
 For a rollback, confirm the account with `npx wrangler whoami`. Run `npx wrangler deployments list --env production` and select a known protected revision compatible with the database. Use `npx wrangler rollback VERSION_ID --env production` and repeat all access checks. If none exists, block traffic and repair the deployment. Do not restore public M2 while relying on M3 authorization.

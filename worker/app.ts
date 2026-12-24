@@ -5,13 +5,9 @@ import { api, digest } from './api'
 import { verifyAccess } from './access'
 import { connect, tokens, users } from './db'
 import { z } from 'zod'
+import { accessFor, releaseSchema, requireRelease, settingsFor } from './env'
 
-const release = z.object({
-    VERSION: z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+$/),
-    COMMIT: z.union([z.literal('local'), z.string().regex(/^[a-f0-9]{40}$/)]),
-})
-
-export type Bindings = z.infer<typeof release> & import('./oauth').Secrets & {
+export type Bindings = z.infer<typeof releaseSchema> & import('./oauth').Secrets & {
     GARMIN_ENABLED?:string
     STREAMS?: R2Bucket
     DB: D1Database
@@ -43,11 +39,14 @@ type Identity = (req:Request, env:Bindings)=>Promise<string>
 const access: Identity = async (req,env) => {
     const jwt = req.headers.get('Cf-Access-Jwt-Assertion')
     if(!jwt || jwt.length > 16384) throw Error()
-    return verifyAccess(jwt,env.ACCESS_ISSUER,env.ACCESS_AUD)
+    // Without a valid issuer and audience nobody is let in.
+    const who = accessFor(env)
+    if(!who) throw Error()
+    return verifyAccess(jwt,who.issuer,who.audience)
 }
 
 export function createApp(env: unknown, identify:Identity = access) {
-    release.parse(env)
+    settingsFor(requireRelease(env))
     const app = new Hono<ContextEnv>()
     app.onError((_error,c)=>c.json({error:'Unavailable'},503))
     app.notFound(c=>c.json({error:'Not found'},404))
@@ -87,7 +86,7 @@ export function createApp(env: unknown, identify:Identity = access) {
                 .where(and(eq(tokens.hash,await digest(secret)),isNull(tokens.revokedAt)))
                 .returning({athleteId:tokens.athleteId,id:tokens.id})
             if(!owner) return c.json({error:'Unauthorized'},401)
-            if(c.env.GARMIN_ENABLED!=='1')return c.json({error:'Importer disabled'},503)
+            if(!settingsFor(c.env).garmin)return c.json({error:'Importer disabled'},503)
             const active=await c.env.DB.prepare("SELECT id FROM connections WHERE id=? AND owner=? AND source='garmin'")
                 .bind(owner.id,owner.athleteId).first()
             if(!active)return c.json({error:'Unauthorized'},401)
@@ -109,7 +108,7 @@ export function createApp(env: unknown, identify:Identity = access) {
         await next()
     })
     app.get('/api/health', c => {
-        const { VERSION: version, COMMIT: commit } = release.parse(c.env)
+        const { VERSION: version, COMMIT: commit } = releaseSchema.parse(c.env)
         return c.json({ status: 'ok', version, commit })
     })
     app.all('/api/health', c => c.notFound())

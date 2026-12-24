@@ -4,6 +4,7 @@ import {bounded,decodeFit,maxFile,sportOf} from './files'
 import {firstSports,type Sport} from '../src/data'
 import {fingerprint,itemSchema,type Item} from './store'
 import {present} from './present'
+import {requirePersonal} from './env'
 
 interface Personal {
     GARMIN_PERSONAL_API_KEY:string
@@ -354,4 +355,8 @@ export async function syncGarmin(env:Personal,provider:Fetch=fetch){
         await send('finish',{lease,...why(),state:failed,retryMs,history:progress})
     }
 }
-export default {async scheduled(_event:ScheduledController,env:Personal){await syncGarmin(env)}}
+export default {async scheduled(_event:ScheduledController,env:Personal){
+    // A missing secret is named once, here, rather than showing up as a refused request every half hour.
+    requirePersonal(env)
+    await syncGarmin(env)
+}}

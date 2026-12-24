@@ -4,6 +4,7 @@ import type {Context} from 'hono'
 import {z} from 'zod'
 import type {Bindings,ContextEnv} from './app'
 import {bounded} from './files'
+import {settingsFor} from './env'
 import {fingerprint} from './store'
 import type {Connection} from './sync'
 
@@ -35,7 +36,8 @@ export async function openSecret(env:Secrets,owner:string,link:string,stored:str
         additionalData:aad(owner,link,id)},await key(env,id),new Uint8Array(base64url.decode(data))))
 }
 
-export const enabled=(env:Secrets)=>!!(env.COROS_CLIENT_ID&&env.COROS_KEYS&&env.SPLIT_ORIGIN?.match(/^https:\/\/[a-z0-9.-]+$/))
+/** True only when the client id, the origin and a sound key are all set. Otherwise COROS stays off. */
+export const enabled=(env:object)=>settingsFor(env).coros!==undefined
 const redirect=(env:Secrets)=>env.SPLIT_ORIGIN+'/api/coros/callback'
 const tokens=z.object({access_token:z.string().min(1),refresh_token:z.string().min(1).optional(),id_token:z.string().optional(),
     expires_in:z.number().positive().default(300)})

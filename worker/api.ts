@@ -21,6 +21,7 @@ import { bounded, maxFile, parseFile } from './files'
 import { resolveMatch,save } from './store'
 import { connections, pendingAuth, audit, settings, tokens } from './db'
 import type { ContextEnv } from './app'
+import { settingsFor } from './env'
 
 export const api = new Hono<ContextEnv>()
 const label = z.string().trim().min(1).max(64).regex(/^[\p{L}\p{N} ._()-]+$/u)
@@ -51,7 +52,7 @@ api.get('/connections',async c=>{
         history.connection AS tracked,reached,done
         FROM connections LEFT JOIN history ON history.connection=connections.id WHERE owner=?`).bind(c.var.athleteId).all()
     const links=results.map(({tracked,reached,done,...link})=>({...link,history:tracked?{reached,done:!!done}:null}))
-    return c.json({coros:enabled(c.env),garmin:c.env.GARMIN_ENABLED==='1',connections:links})
+    return c.json({coros:enabled(c.env),garmin:settingsFor(c.env).garmin,connections:links})
 })
 
 api.get('/settings',async c=>{
@@ -179,7 +180,7 @@ api.post('/tokens',async c=>{
     if(!parsed.success) return c.json({error:'Invalid request'},400)
     const id = crypto.randomUUID()
     const token = 'split_'+hex(crypto.getRandomValues(new Uint8Array(32)))
-    if(!parsed.data.source||c.env.GARMIN_ENABLED!=='1')return c.json({error:'Importer disabled'},403)
+    if(!parsed.data.source||!settingsFor(c.env).garmin)return c.json({error:'Importer disabled'},403)
     const store=c.env.DB
     if(await store.prepare("SELECT id FROM connections WHERE owner=? AND source='garmin'").bind(athleteId).first())
         return c.json({error:'Already connected'},409)
