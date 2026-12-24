@@ -54,7 +54,8 @@ export type Added = Common & {
 export type Stat = Known | Added
 export const isAdded = (stat: Stat): stat is Added => 'needs' in stat
 
-const count = (v: number) => Math.round(v).toLocaleString('en-US').replace('-', '−')
+/** A whole number. Just below zero is still zero, without a sign. */
+const count = (v: number) => (Math.round(v) || 0).toLocaleString('en-US').replace('-', '−')
 const added = (id: LabCard, stat: Omit<Added, 'id' | 'card' | 'name'>): Added => ({id, card: id, name: labNames[id], ...stat})
 
 /** Distance over time in the weeks that end with this one. */

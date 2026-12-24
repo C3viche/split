@@ -799,7 +799,7 @@ function EfficiencyCard({context}: {context: Context}) {
     </MetricCard>
 }
 
-const whole = (v: number) => String(Math.round(v)).replace('-', '−')
+const whole = (v: number) => String(Math.round(v) || 0).replace('-', '−')
 
 const fitnessLabel = 'Fitness, fatigue and form'
 function fitnessBlank(context: Context): Blank | undefined {

@@ -46,7 +46,7 @@ Progress follows one sport toward one race, and members choose what is on it. So
 
 ## How it looks
 
-The overview is cards on a gray desk, Progress is a colored field with open charts, and the Lab is white paper with thin rules: square corners, no shadows, small type, many numbers. Color belongs only to the sports: green for running, violet for cycling, blue for swimming, gray for the rest. They were checked for color blindness in light and dark. The amber of the mockup failed beside the green.
+The overview is cards on a gray desk, Progress is a colored field with open charts, and the Lab is a ruled sheet: thin rules, no shadows, small type, many numbers. Corners and controls are the same as on the other pages, which the owner asked for. The fitness bands are soft, each under a line of its full color. Every small chart names where it starts and ends, and the week pointed at. Color belongs only to the sports: green for running, violet for cycling, blue for swimming, gray for the rest. They were checked for color blindness in light and dark. The amber of the mockup failed beside the green.
 
 ## Layout on Progress
 

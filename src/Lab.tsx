@@ -53,11 +53,13 @@ function Strata({view, filter}: {view: View, filter: Filter}) {
         let base = shown.map(() => 0)
         const bands = on.map(part => {
             const up = base.map((below, i) => below + (shown[i].lab.fitness?.[part] ?? 0)), line = (values: number[]) => values.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(2)}`)
-            const path = `M${line(up).join('L')}L${line(base).reverse().join('L')}Z`
+            const edge = `M${line(up).join('L')}`, path = `${edge}L${line(base).reverse().join('L')}Z`
             base = up
-            return {part, path}
+            return {part, path, edge}
         })
-        return {shown, on, bands, ticks, top, dates: dateTicks(shown.map(row => row.week), 9)}
+        // A number stands on its line at the left edge, so it is left out where the bands would cover it.
+        const height = Math.max(...base.slice(0, Math.ceil(base.length * .15)))
+        return {shown, on, bands, ticks: ticks.filter(tick => tick > 0).map(tick => ({tick, clear: tick >= height})), top, dates: dateTicks(shown.map(row => row.week), 9)}
     }, [rows, from, filter])
     const {shown, on, bands, ticks, top, dates} = drawn
     const at = active ?? rows.length - 1, values = rows[at].lab.fitness, whole = values && wholeParts(on.map(part => values[part]))
@@ -71,9 +73,10 @@ function Strata({view, filter}: {view: View, filter: Filter}) {
             {filter === 'all' && <ul>{on.map((part, i) => <li key={part} style={tone(part)}><i aria-hidden="true"/>{partName[part]} <b>{whole?.[i] ?? '—'}</b></li>)}</ul>}
         </div>
         <div className="strata-plot">
-            {ticks.filter(tick => tick > 0).map(tick => <span key={tick} className="strata-tick" aria-hidden="true" style={{top: 100 - 100 * tick / top + '%'}}>{tick}</span>)}
+            {ticks.map(({tick, clear}) => <span key={tick} className="strata-tick" aria-hidden="true" style={{top: 100 - 100 * tick / top + '%'}}>{clear && tick}</span>)}
             <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
                 {bands.map(({part, path}) => <path key={part} d={path} style={tone(part)}/>)}
+                {bands.map(({part, edge}) => <path key={part} data-edge d={edge} style={tone(part)}/>)}
             </svg>
             {active !== null && active >= from && <span className="lab-line" aria-hidden="true" style={{left: share(active - from) + '%'}}/>}
             <Probe label="Fitness by sport, by week" text={text} count={shown.length} shown={Math.max(0, at - from)} {...pointed} pick={i => pointed.pick(from + i)}
@@ -87,7 +90,7 @@ function Strata({view, filter}: {view: View, filter: Filter}) {
 }
 
 /** A small chart without an axis: the week of every other chart, and the shape of this one. */
-function Spark({stat, values, active}: {stat: Stat, values: (number | null)[], active: number | null}) {
+function Spark({stat, values, weeks, active}: {stat: Stat, values: (number | null)[], weeks: string[], active: number | null}) {
     const {path, x, y} = useMemo(() => {
         const known = values.filter(v => v !== null), bars = !!stat.total
         const low = bars ? 0 : Math.min(...known), high = Math.max(...known), room = high - low || 1, n = values.length
@@ -99,16 +102,22 @@ function Spark({stat, values, active}: {stat: Stat, values: (number | null)[], a
             : values.map((v, i) => v === null ? '' : `${i && values[i - 1] !== null ? 'L' : 'M'}${x(i).toFixed(2)} ${y(v).toFixed(2)}`).join('')}
     }, [stat, values])
     const at = active ?? values.findLastIndex(v => v !== null), value = values[at]
-    return <div className="spark" aria-hidden="true">
+    // Months are enough for a long time, and only the year tells one January from another.
+    const first = formatDay(weeks[0], weeks.length <= 12 ? {month: 'short', day: 'numeric'} : {month: 'short', ...weeks.length > 40 && {year: 'numeric'}})
+    return <><div className="spark" aria-hidden="true">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d={path} data-bars={!!stat.total || undefined}/></svg>
         {active !== null && active >= 0 && <span className="lab-line" style={{left: x(active) + '%'}}/>}
         {value != null && (!stat.total || active !== null) && <span className="spark-dot" style={{left: x(at) + '%', top: y(value) + '%'}}/>}
     </div>
+    <div className="spark-dates" aria-hidden="true">{active === null || active < 0 ? <><span>{first}</span><span>Now</span></>
+        // It follows the line and stays inside the cell.
+        : <b style={{left: x(active) + '%', translate: -x(active) + '%'}}>{active === weeks.length - 1 ? 'This week' : 'Week of ' + formatDay(weeks[active], {month: 'short', day: 'numeric'})}</b>}</div></>
 }
 
 function Cell({stat, view, open, toggle, pin, span}: {stat: Stat, view: View, open: boolean, toggle: () => void, pin: ReactNode, span: [number, number]}) {
     const {rows, from} = view, {active, pick, leave} = useRow(view)
     const values = useMemo(() => valuesOf(stat, rows), [stat, rows]), shown = useMemo(() => values.slice(from), [values, from])
+    const weeks = useMemo(() => view.starts.slice(from), [view.starts, from])
     const reading = readingOf(stat, rows, values, active), spark = useRef<HTMLDivElement>(null)
     // Fingers scroll the page here, and point on the charts.
     function point(event: PointerEvent) {
@@ -123,7 +132,7 @@ function Cell({stat, view, open, toggle, pin, span}: {stat: Stat, view: View, op
         <p className="lab-value"><b>{reading?.text ?? '—'}</b>
             {stat.total === 'mean' && active === null && !reading?.note && <span> a week</span>}
             {under && <small data-improved={active === null && reading?.improved || undefined}>{under}</small>}</p>
-        <div ref={spark}><Spark stat={stat} values={shown} active={active === null ? null : active - from}/></div>
+        <div ref={spark}><Spark stat={stat} values={shown} weeks={weeks} active={active === null ? null : active - from}/></div>
         {pin}
     </div>
 }
@@ -208,7 +217,7 @@ function Pages({lab, unit}: {lab: Lab, unit: Unit}) {
                         <li key={name}><b>{name}</b> <span>{text}{action && <> {action}</>}</span>{method && <MethodLink {...method} about={name}/>}</li>)}</ul></div>}
                 </section>
             })}
-            <p className="lab-note">Changes are against {since} weeks earlier. Weekly numbers are averages of the last four full weeks.</p>
+            <p className="lab-note">Each point or bar is one week. Changes are against {since} weeks earlier. Weekly numbers are averages of the last four full weeks.</p>
         </div>
         <div className="lab-told" role={told?.failed ? 'alert' : 'status'}>{told && <Toast key={told.text + String(told.failed)} told={told} close={() => setTold(undefined)}/>}</div>
     </>

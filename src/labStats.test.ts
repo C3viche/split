@@ -70,3 +70,9 @@ it('rounds parts so that they add up', () => {
 it('never leaves one cell alone in a row', () => {
     for (let n = 2; n <= 12; n++) expect(n % cellsAcross(n), String(n)).not.toBe(1)
 })
+
+it('shows a form just below zero as zero, without a sign', () => {
+    const form = statsIn('mi').find(stat => stat.id === 'form')!
+    expect(form.format(-.3)).toBe('0')
+    expect(form.format(-12.4)).toBe('−12')
+})
