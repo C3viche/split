@@ -213,8 +213,10 @@ function weekOf(context: Context, week: string, today: string): Week {
     }
 }
 
-/** Fitness, fatigue and form for every day from the first known load. */
-/** Fitness and fatigue are the daily load averaged over 42 and 7 days. Form is fitness minus fatigue as the day began, and null on the first day. */
+/**
+ * Fitness, fatigue and form for every day from the first known load. Fitness and fatigue are running averages of the daily load,
+ * weighted toward recent days over 42 and 7 days. Form is fitness minus fatigue as the day began, and null on the first day.
+ */
 export function training(loads: Map<Row, number>, today: string) {
     const daily = new Map<string, number>()
     for (const [row, load] of loads) daily.set(row.day, (daily.get(row.day) ?? 0) + load)
