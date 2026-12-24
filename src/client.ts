@@ -104,10 +104,14 @@ const accounts = z.object({
             checked: z.number().nullable(),
             id: z.string(),
             health: z.number(),
+            /** True when Split holds the member's key, false for a private Worker and for COROS. */
+            managed: z.boolean(),
             history: z.object({ reached: z.iso.date().nullable(), done: z.boolean() }).nullable(),
         }),
     ),
 })
+export type Accounts = Awaited<ReturnType<typeof loadConnections>>
+export type Connection = Accounts['connections'][number]
 export async function loadConnections(viewer: string) {
     const init = { headers: { 'X-Split-Viewer': viewer } }
     const [status, review] = await Promise.all([request('connections', init), request('review', init)])
