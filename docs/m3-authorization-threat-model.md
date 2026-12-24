@@ -1,10 +1,10 @@
 ## Executive summary
 
-The highest risks are a compromised deployment, an incorrectly mapped invitation and accidental disclosure between athletes. The application gates requests at Cloudflare Access and again inside the Worker. M3 serves synthetic training records, but email addresses, sharing choices and importer credentials are sensitive immediately. Deployment configuration still requires operator verification.
+The highest risks are a compromised deployment, an incorrectly mapped invitation and accidental disclosure between athletes. The application gates requests at Cloudflare Access and again inside the Worker. M3 serves synthetic training records, but email addresses, sharing choices and importer credentials are sensitive immediately. Split now also holds each connected member's Garmin key, sealed in D1 (TM-008). Deployment configuration still requires operator verification.
 
 ## Scope and assumptions
 
-The scope covers the M3 code in worker, src, migrations, scripts and the hosting workflow. Users confirmed overlapping groups, no application administrator override, and trusted infrastructure operators. Assume an internet-facing friends group, HTTPS via Cloudflare and controlled GitHub production access. No real training import, upload parser, provider credentials or R2 storage are in scope. M4 must revisit data retention, route inference and importer quotas.
+The scope covers the M3 code in worker, src, migrations, scripts and the hosting workflow. Users confirmed overlapping groups, no application administrator override, and trusted infrastructure operators. Assume an internet-facing friends group, HTTPS via Cloudflare and controlled GitHub production access. No real training import, upload parser, provider credentials or R2 storage are in scope of the M3 review. Stored Garmin keys came later and are covered by TM-008. M4 must revisit data retention, route inference and importer quotas.
 
 Open questions include the operator's audit and backup retention period, other hostname exposure, and whether stronger sign-in than email possession will be needed before importing real data.
 
@@ -21,6 +21,7 @@ Cloudflare Access manages sign-in. Hono routes requests in worker/app.ts. The se
 - Importer → Worker over HTTPS. Only the ingest path bypasses Access. IP limits precede bearer lookup and a conditional D1 write verifies revocation. No payload is processed.
 - Worker → D1 over the runtime binding. Parameterized queries scope mutations to the authenticated athlete. Batches commit account changes and audit events atomically.
 - Server mock → browser. Membership intersection, visibility, health and trimmed route checks run before serialization. The client revalidates on focus and periodically.
+- Browser → API → Garmin. A member pastes their own Garmin key. The Worker checks it with Garmin, seals it with AES-GCM using the COROS_KEYS keyring and stores it in D1. Scheduled runs and a short run after saving unseal it to call Garmin. Nothing returns it.
 - Operator → Access and D1 via authenticated dashboard or Wrangler. Private seed files map invitations. GitHub → Cloudflare via production-only deployment credentials. Local tests use separate runtime bindings.
 
 #### Diagram
@@ -46,6 +47,7 @@ flowchart LR
 | Email mapping and session | Confers identity | C/I |
 | Sharing settings, health and location | Controls disclosure, including future private data | C/I |
 | Ingest token and digest | Grants scoped importer authority | C/I |
+| Stored Garmin key and the keyring | Reads one member's Garmin data until it expires or is deleted | C |
 | Build, DB and Access policy | Defines all runtime controls | I/A |
 | Audit records | Incident review, limited personal data | C/I |
 
@@ -67,6 +69,7 @@ Ordinary members have no direct D1 or deploy access. Assume intact Cloudflare si
 | Dashboard and settings reads | GET | Member to D1 | Owner or projected records | worker/api.ts, worker/privacy.ts |
 | Settings, token creation and revocation | POST | Browser to Worker | Origin, viewer, ownership, validation | worker/api.ts |
 | Disconnect and deletion | POST | Member to D1 | Cascades and audit | migrations/0001_auth.sql |
+| Garmin connect, sync and disconnect | POST | Member to Worker, Worker to Garmin | Own connection only, key checked before saving, rate limited, never returned | worker/garmin-connect.ts |
 | Ingest subtree | Bearer requests | Importer to D1 | 501 after authentication | worker/app.ts |
 | Access login and logout, team keys | HTTPS | Provider to app | Managed session, signed assertions | worker/access.ts, src/Privacy.tsx |
 | Deploy, provision, audit | CI and operator CLI | Maintainer to production | Secrets, configuration, SQL files | .github/workflows/hosting.yml, scripts |
@@ -81,6 +84,7 @@ Ordinary members have no direct D1 or deploy access. Assume intact Cloudflare si
 5. Approve an unsafe release change → expose the deployment token or change policy code → affect every member.
 6. Send repeated requests → exhaust verification or database capacity → degrade availability.
 7. Correlate shared routes and totals → infer a location or routine → reduce privacy.
+8. Get into the operator's Cloudflare account, or read D1 together with the keyring → unseal stored Garmin keys → read members' Garmin data.
 
 ## Threat model table
 
@@ -93,6 +97,7 @@ Ordinary members have no direct D1 or deploy access. Assume intact Cloudflare si
 | TM-005 | Compromised maintainer | Production release access | Change app or deployment | All controls affected | Code, D1 and secrets | Main-only deployment job and scripts/prepare.mjs | Operators and dependencies trusted | Require branch review and minimal token scope, review seed files, keep dev isolated | Alert on deployment and Access policy changes | Low, privileged path | High, all members | high |
 | TM-006 | Automated traffic | Internet access | Repeated login or ingest requests | Reduced availability | Worker and D1 | Rate bindings in wrangler.jsonc and worker/app.ts | Distributed clients, failed auth limits run after verification | Monitor quotas and apply edge rules for spikes | Aggregate error rates and CPU | Medium, public URL | Medium, temporary outage | medium |
 | TM-007 | Recipient | Voluntary sharing | Infer routines | Sensitive location inference | Routes and health | Private defaults, endpoint trimming and daily metric gates in worker/privacy.ts | Screenshots, retained copies and sparse routes | Require explicit consent and test real route redaction before M4 | Synthetic route regression tests | Low, mock records today | Medium, higher after M4 | low |
+| TM-008 | Intruder in the operator's Cloudflare account, or a leak through a response or log | Access to D1 and the COROS_KEYS secret, or a code path that returns or logs a key | Unseal stored Garmin keys, or read one that leaked | Read connected members' Garmin data until each key expires or is deleted | Stored Garmin keys, keyring | AES-GCM bound to member and connection (seal() in worker/oauth.ts), key never returned, logged or kept in state, checked with Garmin before saving, rate limited, own connection only, removed on disconnect and account deletion, one import path (saving a key revokes the importer token) | Whoever gets into the operator's Cloudflare account could read the members' Garmin data. Sealed copies stay in D1's backups (Time Travel) until those expire. | Members can delete the key at Garmin at any time. Pick a short key lifetime. After suspected exposure, rotate the keyring and ask members to delete their key at Garmin and make a new one | Unexpected deployments and secret changes. Tests that a key never appears in a response or log | Low, operator-level access needed | High, personal health and location | medium |
 
 ## Criticality calibration
 
@@ -106,6 +111,7 @@ Critical means unrestricted identity impersonation or bulk real health disclosur
 | worker/api.ts, migrations/0001_auth.sql | Authorization, auditing and cascades | TM-002, TM-003, TM-004 |
 | worker/privacy.ts, src/Activities.tsx | Projection and withdrawal of shared details | TM-002, TM-007 |
 | src/client.ts, src/Privacy.tsx | Credential lifetime and state changes | TM-003, TM-004 |
+| worker/garmin-connect.ts | Sealing, checking and removing stored Garmin keys | TM-008 |
 | scripts, wrangler.jsonc, .github/workflows/hosting.yml | Production credentials, deployment and local isolation | TM-005, TM-006 |
 
 Coverage check includes all listed HTTP surfaces, privileged operators, local and CI separation, confirmed trust boundaries and the remaining rollout assumptions. No live Access or D1 configuration is asserted by this review.
