@@ -355,7 +355,7 @@ describe('sharing categories', () => {
         const leave = () => DB.prepare("DELETE FROM target_members WHERE owner='mia'").run()
         const eli = {id:'eli',name:'Athlete',photo:null,you:true,amount:0,done:false,day:null,starts:null}
         const mia = {id:'mia',name:'Mia Chen',photo:null,you:false,amount:52_020,done:false,day:null,starts:null}
-        const open = {id:'g',mode:'everyone',target:groupGoal,current:0,week:null,streak:null,reached:null,checking:false,
+        const open = {id:'g',mode:'everyone',target:groupGoal,current:0,week:null,lost:false,streak:null,reached:null,checking:false,
             joined:true,manage:true,seen:false,members:[eli]}
 
         it('shows a private member who joined, as far as they are on it and no further', async () => {

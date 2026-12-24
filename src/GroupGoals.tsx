@@ -46,21 +46,22 @@ function Members({status, unit, today}: {status: GroupTargetStatus, unit: Unit, 
 
 /** How the group stands on a goal that is not reached. */
 function groupProgress(status: GroupTargetStatus, unit: Unit, today: string) {
-    const {mode, target, current, members} = status, stands = progressOf(status, unit, today)
+    const {mode, target, current, members, lost} = status, stands = progressOf(status, unit, today)
     if (mode === 'together') return stands
     const done = current ?? 0, whole = target.kind === 'habit' ? target.weeks : members.length
     const over = target.kind !== 'habit' && !!target.end && target.end < today
     const waits = !over && (members.length < fewest ? 'Needs at least two people.' : done >= whole && 'The next run that counts completes it.')
-    return target.kind === 'habit' ? {...stands, notes: [...stands.notes, waits]}
+    const missed = lost && 'This week counts as missed, because someone left partway. The streak starts again on Monday.'
+    return target.kind === 'habit' ? {...stands, notes: [...stands.notes, missed, waits]}
         : {main: `${done} of ${whole} done`, share: whole ? done / whole : 0, notes: [...stands.notes, waits]}
 }
 
 /** `today` is the viewer's day. A week is owed once it has begun in UTC too, as `weeksToKeep` has it. */
-export function leaveQuestion({mode, target, members}: GroupTargetStatus, today: string, utc = todayIn(undefined)) {
+export function leaveQuestion({mode, target, members, lost}: GroupTargetStatus, today: string, utc = todayIn(undefined)) {
     const plain = 'Leave this goal? Your name and numbers disappear from it.'
     if (members.length === 1) return plain + ' Nobody else has joined it, so it is deleted.'
     if (target.kind !== 'habit') return plain
-    const owed = mode === 'everyone' && monday(today) <= utc && members.some(({you, done, starts}) => you && !done && !starts)
+    const owed = mode === 'everyone' && !lost && monday(today) <= utc && members.some(({you, done, starts}) => you && !done && !starts)
     return plain + (owed ? ' You have not reached this week’s amount, so this week will count as missed for everyone.' : '')
         + ' Finished weeks stay as they were.'
 }

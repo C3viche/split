@@ -75,7 +75,7 @@ describe('group goals', () => {
         await fast('mia',ago(5))
         const id = await create('everyone',speed)
         expect(await act(id,'join','eli')).toBe(200)
-        expect(await one(id)).toEqual({id,mode:'everyone',target:speed,current:1,week:null,streak:null,reached:null,checking:false,
+        expect(await one(id)).toEqual({id,mode:'everyone',target:speed,current:1,week:null,lost:false,streak:null,reached:null,checking:false,
             joined:true,manage:true,seen:false,members:[
                 {id:'eli',name:'Athlete',photo:null,you:false,amount:null,done:false,day:null,starts:null},
                 {id:'mia',name:'Mia Chen',photo:null,you:true,amount:402.4,done:true,day:ago(5),starts:null}]})
@@ -223,7 +223,8 @@ describe('joining and leaving', () => {
         expect(await weeks(id)).toEqual([[week(0),1],[week(1),0]])
         await add('mia',today,{startTimeUtc:new Date(Date.now()+60_000).toISOString()})
         await recordGroupTargets(DB)
-        expect(await one(id)).toMatchObject({current:0,streak:1,reached:null})
+        // The others are told, so nobody runs for a week that cannot count.
+        expect(await one(id)).toMatchObject({current:0,streak:1,reached:null,lost:true})
     })
 
     it('leaves the week that is under way to the others when the leaver has met it', async () => {
@@ -233,7 +234,7 @@ describe('joining and leaving', () => {
         await act(id,'leave','eli')
         expect(await weeks(id)).toEqual([[week(0),1]])
         await add('dev',today)
-        expect(await one(id)).toMatchObject({current:2})
+        expect(await one(id)).toMatchObject({current:2,lost:false})
     })
 
     it('gives the others the whole day of grace, wherever the leaver is', async () => {

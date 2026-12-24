@@ -215,10 +215,10 @@ export function shareGroupTarget({id, goal, streak, reached, live, checking, peo
     const day = reached ?? live.win?.day
     const shared = {id, mode:goal.mode, target:goal.target, joined:!!own, manage, seen:!!own?.seen}
     // A reached goal is closed: the day, and nobody's name or amount.
-    if (day) return {...shared, current:null, week:null, streak:null, reached:{day,value:null}, checking:false, members:[]}
+    if (day) return {...shared, current:null, week:null, lost:false, streak:null, reached:{day,value:null}, checking:false, members:[]}
     const standing = new Map(live.members.map(member => [member.id,member]))
     return {
-        ...shared, current:live.current, week:live.week, reached:null, checking,
+        ...shared, current:live.current, week:live.week, lost:live.lost, reached:null, checking,
         streak:goal.target.kind === 'habit' ? Math.max(streak,live.bestStreak) : null,
         members:people.flatMap(({id,name,photo}) => {
             const member = standing.get(id)

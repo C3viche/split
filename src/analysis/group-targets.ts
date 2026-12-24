@@ -37,6 +37,8 @@ export interface GroupStanding {
     /** What they ran together this week. */
     week: number | null
     bestStreak: number
+    /** Whether this week of a habit was settled as missed when someone left. */
+    lost: boolean
     win: Win | null
     members: MemberStanding[]
 }
@@ -48,6 +50,8 @@ export const GroupTargetStatusSchema = z.object({
     target: TargetSchema,
     current: z.number().nullable(),
     week: z.number().nullable(),
+    /** Whether this week of a habit can no longer be met, because someone left partway. */
+    lost: z.boolean(),
     /** The most weeks in a row. */
     streak: z.number().nullable(),
     reached: z.object({day: z.iso.date(), value: z.null()}).nullable(),
@@ -115,7 +119,7 @@ export function groupStanding(goal: GroupTarget, joined: Joined[], kept: Kept, t
         const {current, bestStreak, win} = inARow(goal.target, today, outcome)
         return {
             current, bestStreak, win: sinceLeaving(goal, joined, win, kept),
-            week: everyone || first > today ? null : total(week),
+            week: everyone || first > today ? null : total(week), lost: kept.weeks.get(week) === false,
             members: people.map(({id, starts, totals, metBy}) => {
                 const begins = everyone ? starts : first
                 return {id, amount: begins > today ? null : totals.get(week) ?? 0, day: null,
@@ -126,7 +130,7 @@ export function groupStanding(goal: GroupTarget, joined: Joined[], kept: Kept, t
     const each = joined.map(({id, runs}) => ({id, ...standing(target, runs, today)}))
     const members = each.map(({id, current, win}) =>
         ({id, amount: current, done: everyone && !!win, day: everyone && win ? win.day : null, starts: null}))
-    const whole = {week: null, bestStreak: 0, members}
+    const whole = {week: null, lost: false, bestStreak: 0, members}
     if (!everyone) return {...whole, ...standing(target, pooled(joined), today)}
     const wins = each.flatMap(({win}) => win ?? [])
     const runs = new Map(joined.flatMap(({runs}) => runs.map(run => [run.id, run])))

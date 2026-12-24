@@ -13,7 +13,7 @@ type Member = GroupTargetStatus['members'][number]
 const person = (name: string, extra: Partial<Member> = {}): Member => ({id: name.toLowerCase(), name, photo: null, you: false,
     amount: 0, done: false, day: null, starts: null, ...extra})
 const status = (mode: 'together' | 'everyone', target: object, extra: Partial<GroupTargetStatus> = {}): GroupTargetStatus => ({id: 'g', mode,
-    current: 0, week: null, streak: null, reached: null, checking: false, joined: true, manage: false, seen: false, members: [], ...extra,
+    current: 0, week: null, lost: false, streak: null, reached: null, checking: false, joined: true, manage: false, seen: false, members: [], ...extra,
     target: TargetSchema.parse({start: '2026-11-30', ...target})})
 const habit = {kind: 'habit', measure: 'distance', amount: 20 * mile, weeks: 8}
 const year = {kind: 'milestone', measure: 'distance', amount: 3000 * mile, start: '2026-01-01', end: '2026-12-31'}
@@ -76,6 +76,9 @@ describe('group goals', () => {
         // A near miss does not read as the amount.
         expect(text).toContain('Dee 19.9 of 20 mi')
         expect(html([item]).match(/<svg[^>]*lucide-check/g)).toHaveLength(1)
+        const missed = 'This week counts as missed, because someone left partway. The streak starts again on Monday.'
+        expect(text).not.toContain(missed)
+        expect(view({...item, lost: true})).toContain(missed)
         expect(view(item, 'km')).toMatch(/Everyone: 32.2 km a week.*Met: 35.4 km.*22.5 of 32.2 km/)
     })
 
@@ -201,6 +204,7 @@ describe('what joining says', () => {
         // Monday in Sydney while it is Sunday in UTC: the server does not count the new week yet.
         expect(leaveQuestion(status('everyone', habit, {members: two}), '2026-12-21', '2026-12-20')).toBe(plain + finished)
         expect(leaveQuestion(status('everyone', habit, {members: two}), '2026-12-20', '2026-12-21')).toBe(plain + owed + finished)
+        expect(leaveQuestion(status('everyone', habit, {members: two, lost: true}))).toBe(plain + finished)
         expect(leaveQuestion(status('everyone', habit, {members: two.slice(0, 1)}))).toBe(plain + ' Nobody else has joined it, so it is deleted.')
     })
 })
