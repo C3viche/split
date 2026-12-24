@@ -12,6 +12,7 @@ import { formulaWrites } from './formulas'
 import { mapReads } from './map'
 import { maxHrWrites } from './maxHr'
 import { targetReads, targetWrites } from './targets'
+import { groupTargetReads, groupTargetWrites, leaveTargets } from './group-targets'
 import { SettingsSchema } from '../src/data'
 import { chosenCategories, healthSwitch } from './privacy'
 import { bounded, maxFile, parseFile } from './files'
@@ -39,6 +40,7 @@ api.route('/',accountReads)
 api.route('/',progressReads)
 api.route('/',mapReads)
 api.route('/',targetReads)
+api.route('/',groupTargetReads)
 
 api.get('/coros/callback',callback)
 api.get('/connections',async c=>{
@@ -96,6 +98,7 @@ api.route('/',blockWrites)
 api.route('/',maxHrWrites)
 api.route('/',formulaWrites)
 api.route('/',targetWrites)
+api.route('/',groupTargetWrites)
 
 function event(actor:string,action:typeof audit.$inferInsert.action) {
     return {actor,action,timestamp:Date.now()}
@@ -224,6 +227,8 @@ api.post('/delete',async c=>{
     if(!confirmation.safeParse(input).success) return c.json({error:'Invalid request'},400)
     const db=c.env.DB
     const grant=await db.prepare("SELECT * FROM connections WHERE owner=? AND source='coros'").bind(athleteId).first<Connection>()
+    // An account can always be deleted. The database removes them from their group's goals even if this fails.
+    await leaveTargets(db,athleteId,{},undefined,c.req.header('X-Split-Zone')).catch(()=>console.count('leaving goals failed'))
     await db.batch([
         db.prepare('INSERT OR REPLACE INTO cleanup SELECT object_key,0 FROM activities WHERE owner=? AND object_key IS NOT NULL').bind(athleteId),
         db.prepare('DELETE FROM users WHERE athlete_id=?').bind(athleteId),

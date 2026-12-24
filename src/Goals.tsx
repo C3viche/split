@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, Plus } from 'lucide-react'
 import { z } from 'zod'
 import { amountText, firstWeek, targetTitle, type TargetStatus } from './analysis/targets'
@@ -9,11 +9,11 @@ import { GoalForm } from './GoalForm'
 import { formatDay } from './ui'
 import './goals.css'
 
-const dayText = (day: string, today: string) => day === today ? 'today' : formatDay(day,
+export const dayText = (day: string, today: string) => day === today ? 'today' : formatDay(day,
     {month: 'short', day: 'numeric', ...(day.slice(0, 4) === today.slice(0, 4) ? {} : {year: 'numeric'})})
 
 /** Such as "12 of 20 mi". */
-function portion(measure: Measure, value: number, amount: number, unit: Unit) {
+export function portion(measure: Measure, value: number, amount: number, unit: Unit) {
     // One more decimal tells a near miss from the real thing.
     const [now, goal] = [1, 2].map(decimals => [amountText(measure, value, unit, false, decimals), amountText(measure, amount, unit, true, decimals)])
         .find(([now, goal], i) => i === 1 || now !== goal || value >= amount)!
@@ -21,7 +21,7 @@ function portion(measure: Measure, value: number, amount: number, unit: Unit) {
 }
 
 /** How a goal that is not reached stands, in words, with the part of it that is done. */
-export function progressOf({target, current, week, streak, checking}: TargetStatus, unit: Unit, today: string) {
+export function progressOf({target, current, week, streak, checking}: Pick<TargetStatus, 'target' | 'current' | 'week' | 'streak' | 'checking'>, unit: Unit, today: string) {
     const begins = target.kind === 'habit' ? firstWeek(target.start) : target.start
     const end = target.kind === 'habit' ? undefined : target.end
     const dates = begins > today ? `Starts ${dayText(begins, today)}` : !end ? target.kind === 'habit' ? '' : `Since ${dayText(target.start, today)}`
@@ -50,8 +50,7 @@ export function winText({target, reached}: TargetStatus, unit: Unit, today: stri
     return `Reached ${dayText(day, today)}${shown && ' with ' + shown}`
 }
 
-function Bar({status, share, label}: {status: TargetStatus, share: number, label: string}) {
-    const {target, current} = status
+export function Bar({target, current, share, label}: Pick<TargetStatus, 'target' | 'current'> & {share: number, label: string}) {
     if (target.kind === 'habit' && target.weeks <= 12) return <span className="goal-weeks" role="img" aria-label={label}>
         {Array.from({length: target.weeks}, (_, i) => <i key={i} data-met={i < (current ?? 0)}/>)}
     </span>
@@ -66,7 +65,7 @@ function Open({status, unit, today, standing = true, children}: {
     const {main, notes, share} = progressOf(status, unit, today)
     return <li>
         <b>{title}</b><span className="goal-main">{main}</span>
-        {share !== null && <Bar status={status} share={share} label={`${title}: ${main}`}/>}
+        {share !== null && <Bar target={status.target} current={status.current} share={share} label={`${title}: ${main}`}/>}
         <small>{notes.filter(Boolean).join(' · ')}</small>
         {children}
     </li>
@@ -154,31 +153,36 @@ export function MemberList({data, name, unit, today}: {data: Targets, name: stri
 }
 
 /** Loads goals and keeps them fresh. Nothing is kept once a refresh fails, because access may have been withdrawn. */
-function useTargets(viewer: string, athlete?: string, group?: string) {
-    const [result, setResult] = useState<{key: string, data?: Targets}>()
-    const [attempt, setAttempt] = useState(0)
-    const key = JSON.stringify([viewer, athlete, group])
+export function useFresh<T>(load: () => Promise<T>) {
+    const [result, setResult] = useState<{load: () => Promise<T>, data?: T}>()
+    const again = useRef<() => Promise<void>>(undefined)
     useEffect(() => {
         let latest = 0
         let active = true
         const refresh = () => {
             const request = ++latest
-            const settle = (data?: Targets) => { if (active && request === latest) setResult({key, data}) }
-            loadTargets(viewer, athlete, group).then(settle, () => settle())
+            const settle = (data?: T) => { if (active && request === latest) setResult({load, data}) }
+            return load().then(settle, () => settle())
         }
-        refresh()
-        window.addEventListener('focus', refresh)
-        window.addEventListener('split-refresh', refresh)
+        const focused = () => void refresh()
+        again.current = refresh
+        void refresh()
+        window.addEventListener('focus', focused)
+        window.addEventListener('split-refresh', focused)
         return () => {
             active = false
-            window.removeEventListener('focus', refresh)
-            window.removeEventListener('split-refresh', refresh)
+            window.removeEventListener('focus', focused)
+            window.removeEventListener('split-refresh', focused)
         }
-    }, [viewer, athlete, group, key, attempt])
-    const reload = useCallback(() => setAttempt(n => n + 1), [])
-    const current = result?.key === key ? result : undefined
+    }, [load])
+    /** Settles once the answer is in. */
+    const reload = useCallback(async () => { await again.current?.() }, [])
+    // What was loaded for someone else is not shown for this one.
+    const current = result?.load === load ? result : undefined
     return {data: current?.data, failed: !!current && !current.data, reload}
 }
+const useTargets = (viewer: string, athlete?: string, group?: string) =>
+    useFresh(useCallback(() => loadTargets(viewer, athlete, group), [viewer, athlete, group]))
 
 export function Goals({viewer, unit, today, title}: {viewer: string, unit: Unit, today: string, title?: string}) {
     const {data, failed, reload} = useTargets(viewer)
@@ -193,13 +197,13 @@ export function Goals({viewer, unit, today, title}: {viewer: string, unit: Unit,
             ? 'Newer workouts have changed this goal. Look again before you change it.' : 'Could not save that. Try again.')).finally(reload)
     }
     if (failed) return <section className="goals" aria-label="Goals"><p role="alert">Couldn’t load your goals.
-        <button type="button" className="text-btn" onClick={reload}>Try again</button></p></section>
+        <button type="button" className="text-btn" onClick={() => void reload()}>Try again</button></p></section>
     if (!data) return null
     return <>
         <GoalList title={title} targets={data.targets} unit={unit} today={today} act={act} add={() => setAdding(true)}/>
         <p className="goal-message" role="status">{message}</p>
         {adding && <GoalForm viewer={viewer} unit={unit} today={today} close={() => setAdding(false)}
-            added={() => { setAdding(false); reload() }}/>}
+            added={() => { setAdding(false); void reload() }}/>}
     </>
 }
 

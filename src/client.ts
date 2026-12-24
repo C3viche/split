@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ProgressSchema, type Progress } from './analysis/progress'
 import type { Discipline } from './analysis/sports'
+import { GroupTargetStatusSchema } from './analysis/group-targets'
 import { TargetStatusSchema } from './analysis/targets'
 import { deviceZone } from './metrics'
 import { NormalizedActivitySchema, DashboardDataSchema, PreferencesSchema, RoutePointSchema, SettingsSchema,
@@ -84,6 +85,13 @@ export type Targets=z.infer<typeof targets>
 export async function loadTargets(viewer:string,athlete?:string,group?:string):Promise<Targets>{
     const query=new URLSearchParams(Object.entries({athlete,group}).flatMap(([k,v])=>v?[[k,v]]:[])).toString()
     return targets.parse(await request('targets'+(query?'?'+query:''),{headers:{'X-Split-Viewer':viewer}}))
+}
+const groupTargets=z.object({group:z.string(),targets:z.array(GroupTargetStatusSchema)})
+/** Goals of a group the viewer is in, with those who joined them. */
+export async function loadGroupTargets(viewer:string,group:string){
+    const result=groupTargets.parse(await request('group-targets?group='+encodeURIComponent(group),{headers:{'X-Split-Viewer':viewer}}))
+    if(result.group!==group)throw Error('Group changed')
+    return result.targets
 }
 const recording=z.object({streams:z.array(StreamSampleSchema),
     /** The route, in pieces around what is hidden. Left out when the viewer may not see it. */

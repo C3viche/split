@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { parseTarget } from './analysis/estimates'
 import { timedName } from './analysis/targets'
 import { SettingsConflict, update } from './client'
-import { maxRunMps, TargetSchema, timedDistances, targetLimit, type Measure, type Target } from './data'
+import { GroupTargetNameSchema, maxRunMps, TargetSchema, timedDistances, targetLimit, type Measure, type Target,
+    type TargetMode } from './data'
 import { distance, duration, shift, type Unit } from './metrics'
 import { formatDay, Modal } from './ui'
 
@@ -39,12 +40,32 @@ export function readTarget(fields: Record<string, string>, unit: Unit): Target |
     return target && !(end && start && end < start) ? target : undefined
 }
 
-const answer = z.object({met: z.object({day: z.iso.date(), value: z.number().nullable()}).optional()})
+const answer = z.object({id: z.string().optional(), met: z.object({day: z.iso.date(), value: z.number().nullable()}).optional()})
 
-export function GoalForm({viewer, unit, today, added, close}: {
-    viewer: string, unit: Unit, today: string, added: () => void, close: () => void
+/** What joining shows. Joining and making a goal say it before anything is sent. */
+export function Consent({group, creating}: {group: string, creating?: boolean}) {
+    return <p className="goal-consent">{creating && 'You join by adding it. '}People in {group} will see your name, and how far you are on this goal.</p>
+}
+
+/** A time and one big run cannot be added up. */
+const pools = (kind: Kind) => kind === 'habit' || kind === 'milestone'
+
+export function Mode({kind, mode, choose}: {kind: Kind, mode: TargetMode, choose: (mode: TargetMode) => void}) {
+    if (!pools(kind)) return <p className="goal-each">Each person does it.</p>
+    return <fieldset className="goal-mode"><legend>How</legend>
+        {([['together', 'Together', 'everyone’s runs add up'], ['everyone', 'Everyone', 'each person does it']] as const).map(([value, name, how]) =>
+            <label key={value}><input type="radio" name="mode" value={value} checked={mode === value} onChange={() => choose(value)}/>
+                <span><b>{name}:</b> {how}</span></label>)}
+    </fieldset>
+}
+
+export function GoalForm({viewer, unit, today, group, added, close}: {
+    viewer: string, unit: Unit, today: string, added: (id?: string) => void, close: () => void
+    /** Whose goal it is, when it is not the viewer's alone. */
+    group?: {id: string, name: string}
 }) {
     const [kind, setKind] = useState<Kind>()
+    const [mode, setMode] = useState<TargetMode>('together')
     const [measure, setMeasure] = useState<Measure>('distance')
     const [dates, setDates] = useState({start: today, end: ''})
     const [met, setMet] = useState<{target: Target, day: string, value: number | null}>()
@@ -56,11 +77,13 @@ export function GoalForm({viewer, unit, today, added, close}: {
         setBusy(true)
         setProblem('')
         try {
-            const result = answer.parse(await update(viewer, 'targets', target))
+            const result = answer.parse(await (group
+                ? update(viewer, 'group-targets', {group: group.id, mode: pools(target.kind) ? mode : 'everyone', target})
+                : update(viewer, 'targets', target)))
             if (result.met) return setMet({target, ...result.met})
-            added()
+            added(result.id)
         } catch (error) {
-            setProblem(error instanceof SettingsConflict ? `You already have ${targetLimit} unfinished goals. Delete one to add another.`
+            setProblem(error instanceof SettingsConflict ? `${group ? group.name + ' already has' : 'You already have'} ${targetLimit} unfinished goals. Delete one to add another.`
                 : 'Could not save the goal. It can start up to three years back or a year ahead, and it cannot end before today.')
         } finally { setBusy(false) }
     }
@@ -68,7 +91,8 @@ export function GoalForm({viewer, unit, today, added, close}: {
         event.preventDefault()
         const data = new FormData(event.currentTarget)
         const target = readTarget(Object.fromEntries([...data].map(([key, value]) => [key, String(value)])), unit)
-        if (target) void save(target)
+        if (group && target?.name && !GroupTargetNameSchema.safeParse(target.name).success) setProblem('Use plain characters in the name.')
+        else if (target) void save(target)
         else setProblem(kind === 'speed' ? 'Enter a time such as 6:00 or 1:45:00, and check the dates.'
             : 'Enter an amount above zero, and check the dates.')
     }
@@ -93,20 +117,23 @@ export function GoalForm({viewer, unit, today, added, close}: {
             <button type="button" onClick={() => { setMet(undefined); setProblem('') }}>Change the goal</button>
         </div></Modal>
     }
-    if (!kind) return <Modal title="Add a goal" close={close}>
+    if (!kind) return <Modal title={group ? 'Add a group goal' : 'Add a goal'} close={close}>
         <div className="goal-kinds">{(Object.keys(kinds) as Kind[]).map(value =>
             <button key={value} type="button" onClick={() => choose(value)}>
                 <b>{kinds[value].name}</b><small>{kinds[value].example(unit)}</small>
             </button>)}</div>
     </Modal>
     const {name, measures} = kinds[kind]
-    return <Modal title={name} close={close}><form className="settings-form goal-form" onSubmit={submit}>
+    // Nobody can have been expected in a week before anyone had joined.
+    const held = !!group && kind === 'habit' && mode === 'everyone'
+    return <Modal title={name} close={close}><form className="settings-form goal-form" onSubmit={submit} onChange={() => setProblem('')}>
         <input type="hidden" name="kind" value={kind}/>
+        {group && <Mode kind={kind} mode={mode} choose={setMode}/>}
         {kind === 'speed' ? <div className="goal-pair">
             <label>Distance<select name="timed" defaultValue={unit === 'mi' ? 1609.344 : 5000}>
                 {timedDistances.map(meters => <option key={meters} value={meters}>{timedName(meters)}</option>)}
             </select></label>
-            <label>Time<input name="time" required maxLength={8} placeholder={unit === 'mi' ? '6:00' : '20:00'}/></label>
+            <label>Time<input name="time" required maxLength={8} autoComplete="off" placeholder={unit === 'mi' ? '6:00' : '20:00'}/></label>
         </div> : <>
             <label>Count<select name="measure" value={measure} onChange={event => setMeasure(event.target.value as Measure)}>
                 {measures.map(value => <option key={value} value={value}>
@@ -119,19 +146,21 @@ export function GoalForm({viewer, unit, today, added, close}: {
             </div>
         </>}
         <div className="goal-pair">
-            <label>Count from<input name="start" type="date" required value={dates.start}
+            <label>Count from<input name="start" type="date" required min={held ? today : undefined} value={dates.start}
                 onChange={event => setDates({...dates, start: event.target.value})}/></label>
             {kind !== 'habit' && <label>Last day (optional)<input name="end" type="date" min={today} value={dates.end}
                 onChange={event => setDates({...dates, end: event.target.value})}/></label>}
         </div>
         {kind === 'milestone' && <div>{[year, year + 1].map(value => <button key={value} type="button"
             onClick={() => setDates({start: value + '-01-01', end: value + '-12-31'})}>All of {value}</button>)}</div>}
-        <small>{kind === 'habit' ? 'Weeks run Monday to Sunday, and the first full week counts first. Miss one and the streak starts over.'
+        <small>{kind === 'habit' ? 'Weeks run Monday to Sunday, and the first full week counts first. '
+            + (held ? 'If one of you misses a week, the streak starts over for all. Whoever joins later counts from their next full week.' : 'Miss one and the streak starts over.')
             : kind === 'speed' ? 'Timed over the fastest stretch of any outdoor run. The clock keeps running through stops.'
-                : 'Only runs count, on a treadmill or outdoors.'} People you share your goals with can see this one.</small>
-        <label>Name (optional)<input name="name" maxLength={40}/></label>
+                : 'Only runs count, on a treadmill or outdoors.'}{!group && ' People you share your goals with can see this one.'}</small>
+        <label>Name (optional)<input name="name" maxLength={40} autoComplete="off"/></label>
+        {group && <Consent group={group.name} creating/>}
         {problem && <p role="alert">{problem}</p>}
-        <button className="primary" disabled={busy}>Add goal</button>
+        <button className="primary" disabled={busy}>{busy ? 'Adding…' : 'Add goal'}</button>
         <button type="button" onClick={() => setKind(undefined)}>Back</button>
     </form></Modal>
 }

@@ -4,6 +4,7 @@ import type { Block } from '../src/analysis/progress'
 import type { ContextEnv } from './app'
 import { bounded } from './files'
 import { formulasOf } from './formulas'
+import { leaveTargets } from './group-targets'
 import { maxHrOf } from './maxHr'
 import { cleanJpeg, maxPhoto } from './photo'
 import { guard } from './store'
@@ -203,8 +204,10 @@ accountWrites.post('/admin/groups/:id/members', admin, async c => {
 accountWrites.post('/admin/groups/:id/members/remove', admin, async c => {
     const body = member.safeParse(c.var.input)
     if (!body.success) return c.json(invalid,400)
-    const change = await c.env.DB.prepare('DELETE FROM members WHERE group_id=? AND owner=?')
-        .bind(c.req.param('id'),body.data.athleteId).run()
+    const group = c.req.param('id'), owner = body.data.athleteId, db = c.env.DB
+    // Someone can always be removed. The database takes them out of the group's goals even if this fails.
+    await leaveTargets(db,owner,{group},undefined,c.req.header('X-Split-Zone')).catch(() => console.count('leaving goals failed'))
+    const change = await db.prepare('DELETE FROM members WHERE group_id=? AND owner=?').bind(group,owner).run()
     return change.meta.changes ? c.json({ok:true}) : c.json(missing,404)
 })
 

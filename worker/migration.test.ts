@@ -69,6 +69,29 @@ it('adds goals that belong to one member or one group, and leaves everything els
         expect(() => db.exec(`INSERT INTO targets(id,owner,group_id,mode,data,created) VALUES('c',${values},'{}',0)`)).toThrow(/CHECK/)
 })
 
+it('adds group goals beside solo ones, and lets go of whoever leaves', () => {
+    const db = upgraded()
+    for (const file of ['0006_trends', '0007_miles', '0008_sharing_categories', '0009_max_hr', '0010_formulas', '0011_targets']) db.exec(read('migrations/' + file + '.sql'))
+    db.exec("INSERT INTO targets(id,owner,data,created,reached) VALUES('own','mia','{}',0,'2026-01-01')")
+    const before = db.prepare('SELECT * FROM targets').get()
+    db.exec(read('migrations/0012_group_targets.sql'))
+    expect(db.prepare('SELECT * FROM targets').get()).toEqual({...before, creator: null, left_at: null})
+    // As the deployed Worker adds and deletes a goal, and then removes a member and an account.
+    db.exec(`INSERT INTO targets(id,owner,data,created) SELECT 'b','eli','{}',0; DELETE FROM targets WHERE id='b';
+        INSERT INTO targets(id,group_id,mode,data,created,creator) VALUES('g','club','everyone','{}',0,'eli');
+        INSERT INTO target_members(target,owner,joined) VALUES('g','mia','2026-01-01'),('g','eli','2026-01-01');
+        DELETE FROM members WHERE group_id='club' AND owner='eli'`)
+    const left = () => db.prepare("SELECT left_at n FROM targets WHERE id='g'").get()?.n as number
+    const first = left()
+    expect(first).toBeGreaterThan(Date.now() - 60_000)
+    expect(db.prepare('SELECT owner,seen FROM target_members').all()).toEqual([{owner: 'mia', seen: 0}])
+    db.exec("INSERT INTO target_members(target,owner,joined) VALUES('g','eli','2026-01-01'); DELETE FROM users WHERE athlete_id='eli'")
+    expect(left()).toBeGreaterThan(first)
+    expect(db.prepare("SELECT creator FROM targets WHERE id='g'").get()).toEqual({creator: null})
+    db.exec("DELETE FROM users WHERE athlete_id='mia'")
+    expect(db.prepare('SELECT count(*) n FROM targets').get()).toEqual({n: 0})
+})
+
 /** Production as it is, with members in each state of health import and sharing, then the unreleased migrations. */
 function categorised(history = false) {
     const db = upgraded()

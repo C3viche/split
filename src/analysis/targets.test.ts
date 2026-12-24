@@ -5,7 +5,7 @@ import { amountText, standing, targetTitle, type Run } from './targets'
 
 const mile = 1609.344
 let made = 0
-const run = (day: string, extra: Partial<Run> = {}): Run => ({id: 'r' + ++made, day, durationSec: 3600, distanceM: 10_000, ...extra})
+const run = (day: string, extra: Partial<Run> = {}): Run => ({id: 'r' + ++made, day, startedAt: Date.parse(day), durationSec: 3600, distanceM: 10_000, ...extra})
 const target = (value: object) => TargetSchema.parse({start: '2031-01-01', ...value})
 const today = '2031-12-31'
 
