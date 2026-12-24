@@ -1,6 +1,6 @@
-.goals { margin-top: 20px; padding: 18px 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface) }
+:is(.goals, .group-goals) { margin-top: 20px; padding: 18px 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface) }
 .goals .between { min-height: 38px }
-.goals .text-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; white-space: nowrap; padding: 6px 10px }
+:is(.goals, .group-goals) .text-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; white-space: nowrap; padding: 6px 10px }
 .goals .between .text-btn { margin-right: -10px }
 .goal-empty { color: var(--muted); font-size: .9rem }
 .goals li { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) 92px; gap: 2px 20px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line) }
@@ -9,15 +9,15 @@
 .goals li > small { grid-column: 1 }
 .goal-main { text-align: right; font-size: .9rem }
 .goals li > progress, .goal-weeks { grid-column: 2; grid-row: 2; width: 100%; height: 8px }
-.goals progress { appearance: none; border: 0; border-radius: 4px; overflow: hidden; background: var(--soft) }
-.goals progress::-webkit-progress-bar { background: var(--soft) }
-.goals progress::-webkit-progress-value { background: var(--mark) }
-.goals progress::-moz-progress-bar { background: var(--mark) }
+:is(.goals, .group-goals) progress { appearance: none; border: 0; border-radius: 4px; overflow: hidden; background: var(--soft) }
+:is(.goals, .group-goals) progress::-webkit-progress-bar { background: var(--soft) }
+:is(.goals, .group-goals) progress::-webkit-progress-value { background: var(--mark) }
+:is(.goals, .group-goals) progress::-moz-progress-bar { background: var(--mark) }
 .goal-weeks { display: flex; gap: 3px }
 .goal-weeks i { flex: 1; border-radius: 2px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line-hover) }
 .goal-weeks i[data-met=true] { background: var(--mark); box-shadow: none }
-.goals details > summary { width: fit-content; padding: 8px 10px; border-radius: 8px; color: var(--muted); font-size: .8125rem; font-weight: 600; cursor: pointer }
-.goals details > summary:hover { background: var(--soft) }
+:is(.goals, .group-goals) details > summary { width: fit-content; padding: 8px 10px; border-radius: 8px; color: var(--muted); font-size: .8125rem; font-weight: 600; cursor: pointer }
+:is(.goals, .group-goals) details > summary:hover { background: var(--soft) }
 .goals li > details { grid-column: 3; grid-row: 1 / span 2 }
 .goals li > details[open] { grid-column: 1 / -1; grid-row: 3 }
 .goal-past { margin-top: 8px }
@@ -38,6 +38,73 @@
 .goal-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-items: end }
 .goal-form > small { margin-top: 14px }
 .goal-form input[type=date] { min-width: 0; padding-inline: 8px }
+/* The goals of a group follow the width of their own card, which may be a third of the page. */
+.group-goals { container: group-goals / inline-size; padding-inline: clamp(16px, 4%, 24px) }
+.goal-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 12px; min-height: 38px }
+.goal-head h2 { min-width: 0; overflow-wrap: anywhere }
+.goal-head h2 > span { margin-left: 4px; color: var(--muted); font-weight: 500 }
+.goal-add { margin-inline: -10px }
+.group-goal, .group-goals .goal-past li { padding: 16px 0; border-top: 1px solid var(--line) }
+.group-goals > ul, .group-goals .goal-past ul { margin-top: 8px }
+.group-goal { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px 20px }
+.group-goal > b, .group-goals .goal-past b { font-weight: 600; overflow-wrap: anywhere }
+.group-goal .goal-main { text-align: left; font-weight: 500 }
+.group-goal > progress, .group-goal > .goal-weeks { grid-column: auto; grid-row: auto; width: 100%; height: 8px }
+.goal-members { margin-top: 6px }
+.goal-members ul { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,300px),1fr)); column-gap: 32px }
+.goal-members li { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: .875rem }
+.goal-members .avatar { width: 26px }
+.goal-who { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.goal-who .you { display: inline-block; white-space: nowrap }
+.goal-amount { flex: none; max-width: 66%; text-align: right }
+.goal-amount svg { display: inline; margin-right: 4px; vertical-align: -3px; color: var(--accent) }
+.goal-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: -10px }
+.goal-foot > details[open] { flex-basis: 100% }
+.group-goals .goal-leave { color: var(--muted) }
+.group-goals .goal-delete { color: var(--danger) }
+.goal-button { min-height: 38px; padding: 7px 16px; border: 1px solid var(--line); border-radius: 8px; font-size: .9rem; font-weight: 600 }
+.goal-button:hover { border-color: var(--line-hover) }
+.goal-join { margin-left: 10px; background: var(--ink); border-color: var(--ink); color: var(--surface) }
+.goal-rename { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 8px 10px }
+.goal-rename label { flex: 1 1 180px; max-width: 360px; font-size: .875rem; font-weight: 600 }
+.goal-rename input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 1rem; font-weight: 400 }
+.group-goals [aria-disabled=true], .goal-form [aria-disabled=true] { opacity: .6; cursor: default }
+.group-goals .goal-won p { flex-basis: 160px }
+.group-goals > .goal-empty { margin-top: 4px }
+.group-goals .goal-past > summary { margin-left: -10px }
+.group-goals .goal-past li { display: grid; gap: 4px }
+.goal-ghost { display: grid; gap: 12px; margin-top: 8px; padding: 18px 0; border-top: 1px solid var(--line) }
+.goal-ghost span { height: 12px; width: 45%; border-radius: 4px; background: var(--soft) }
+.goal-ghost span:nth-child(2) { height: 8px; width: 100% }
+@container group-goals (min-width: 440px) {
+    .group-goal { grid-template-columns: minmax(0,1fr) auto }
+    .group-goal > * { grid-column: 1 / -1 }
+    .group-goal > b { grid-column: 1 }
+    .group-goal > .goal-main { grid-column: 2; text-align: right }
+    .group-goal > progress, .group-goal > .goal-weeks { grid-column: 1 / -1 }
+}
+@container group-goals (min-width: 840px) {
+    /* What it is and what to do on the left, how it goes on the right. */
+    .group-goal { grid-template: "title main" auto "notes bar" auto "foot members" 1fr / minmax(0,2fr) minmax(0,3fr); column-gap: 48px }
+    .group-goal > b { grid-area: title }
+    .group-goal > .goal-main { grid-area: main; text-align: left }
+    .group-goal > progress, .group-goal > .goal-weeks { grid-area: bar; align-self: center }
+    .group-goal > small { grid-area: notes }
+    .group-goal > .goal-members { grid-area: members }
+    .group-goal > .goal-foot { grid-area: foot; align-self: start }
+}
+@media (pointer: coarse) {
+    .group-goals :is(.text-btn, .goal-button, summary, input), .goal-mode label, .goal-form button { min-height: 44px }
+    .group-goals summary { align-content: center }
+    .goal-mode label { align-items: center }
+}
+
+.settings-form .goal-mode label { display: flex; align-items: baseline; margin-top: 8px; font-weight: 400 }
+.goal-mode label b { font-weight: 600 }
+.settings-form .goal-mode { margin-top: 12px }
+.goal-each, .goal-joining { margin-top: 12px }
+.goal-joining { font-weight: 600; overflow-wrap: anywhere }
+.goal-consent { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--tint); font-size: .9rem }
 
 @media (max-width: 720px) {
     .goals { padding: 14px 16px }
