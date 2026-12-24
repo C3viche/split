@@ -1,6 +1,6 @@
 /**
  * Goals of a group. Progress is counted fresh from the runs of those who joined. What is kept is the first win, the
- * best streak and, once somebody leaves, the finished weeks. The database itself removes whoever leaves the group,
+ * best streak and, once somebody leaves, the weeks that have begun. The database itself removes whoever leaves the group,
  * notes when, and deletes an open goal nobody is left in (0012_group_targets.sql).
  */
 import { Hono, type Context } from 'hono'
@@ -79,15 +79,15 @@ export async function recordGroupTargets(db:D1Database, now = new Date(), group:
 
 /**
  * Takes someone out of one goal, of a group's or of all. What the others have reached by then is saved first, and the
- * finished weeks are written down, so that leaving neither loses a win nor erases a missed week.
+ * weeks that have begun are settled, so that leaving neither loses a win nor gets anyone out of a week.
  */
 export async function leaveTargets(db:D1Database, owner:string, {group = null,target = null}:{group?:string|null,target?:string|null} = {},
     now = new Date(), zone?:string):Promise<void> {
     const rows = await stored(db,`EXISTS(SELECT 1 FROM target_members j WHERE j.target=t.id AND j.owner=?1)
         AND (?2 IS NULL OR t.group_id=?2) AND (?3 IS NULL OR t.id=?3)`,owner,group,target)
     if (!rows.length) return
-    // Whichever day is later. A week that is over where they are, or by the common clock, can no longer be escaped.
-    const [today] = [todayIn(undefined,now),todayIn(zone,now)].sort().reverse()
+    // Whichever day is earlier. A week is owed, and its day of grace is over, once that is so on both clocks.
+    const [today] = [todayIn(undefined,now),todayIn(zone,now)].sort()
     const runs = await runsFor(db,rows,ahead(now))
     await db.batch([
         ...rows.flatMap(row => {
@@ -194,18 +194,27 @@ groupTargetWrites.post('/group-targets/:id/undo', async c => {
     if (!body.success) return c.json(invalid,400)
     const found = await current(c)
     if (!found) return c.json(missing,404)
-    const {row,win} = found, {kind} = row.goal.target, db = c.env.DB, viewer = c.var.athleteId
+    const {row,live,win} = found, {kind} = row.goal.target, db = c.env.DB, viewer = c.var.athleteId, {day} = body.data
     if (!managed(c,row)) return c.json({error:'Forbidden'},403)
     // What was run is never shown with a win of the group.
-    if (win?.day !== body.data.day || body.data.value !== null) return c.json(changed,409)
-    await db.batch([
+    if (win?.day !== day || body.data.value !== null) return c.json(changed,409)
+    // Only the win that was shown, which may not be saved yet, and not another that came in since.
+    const shown = `${manages} AND (reached IS NULL OR reached=?3)`
+    // With nobody in it, only weeks that were settled can still reach a goal.
+    const settled = !row.people.length && !!live.win
+    const results = await db.batch([
         // For a goal that one run does: the run of whoever did it last no longer counts. A total is simply counted again.
         ...(win.run && (kind === 'speed' || kind === 'single') ? [db.prepare(`INSERT OR IGNORE INTO target_exclusions
-            SELECT t.id,a.id FROM targets t, activities a WHERE t.id=?1 AND a.id=?3 AND t.${manages}`).bind(row.id,viewer,win.run)] : []),
-        db.prepare(`UPDATE target_members SET seen=0 WHERE target IN (SELECT id FROM targets WHERE id=?1 AND ${manages})`).bind(row.id,viewer),
-        db.prepare(`UPDATE targets SET reached=NULL,value=NULL,run=NULL,streak=0 WHERE id=?1 AND ${manages}`).bind(row.id,viewer),
+            SELECT t.id,a.id FROM targets t, activities a WHERE t.id=?1 AND a.id=?4 AND t.${shown}`).bind(row.id,viewer,day,win.run)] : []),
+        db.prepare(`UPDATE target_members SET seen=0 WHERE target IN (SELECT id FROM targets WHERE id=?1 AND ${shown})`).bind(row.id,viewer,day),
+        db.prepare(`UPDATE targets SET reached=NULL,value=NULL,run=NULL,streak=0 WHERE id=?1 AND ${shown}`).bind(row.id,viewer,day),
+        // Whoever left while it was reached did not delete it.
+        ...(settled ? [] : [db.prepare(`DELETE FROM targets WHERE id=?1 AND reached IS NULL AND ${manages}
+            AND NOT EXISTS(SELECT 1 FROM target_members WHERE target=?1)`).bind(row.id,viewer)]),
     ])
-    return c.json({reached:!!(await current(c))?.win})
+    if (!results.at(settled ? -1 : -2)!.meta.changes) return c.json(changed,409)
+    const after = await current(c)
+    return c.json({reached:!!after?.win, ...(after ? {} : {deleted:true})})
 })
 
 groupTargetWrites.post('/group-targets/:id/seen', async c => {

@@ -5,7 +5,7 @@ import { fewest, type GroupTargetStatus } from './analysis/group-targets'
 import { amountText, targetTitle } from './analysis/targets'
 import { loadGroupTargets, SettingsConflict, update } from './client'
 import { targetLimit } from './data'
-import { duration, type Unit } from './metrics'
+import { duration, monday, todayIn, type Unit } from './metrics'
 import { Consent, GoalForm } from './GoalForm'
 import { Bar, dayText, portion, progressOf, useFresh } from './Goals'
 import { Avatar, Modal } from './ui'
@@ -55,9 +55,30 @@ function groupProgress(status: GroupTargetStatus, unit: Unit, today: string) {
         : {main: `${done} of ${whole} done`, share: whole ? done / whole : 0, notes: [...stands.notes, waits]}
 }
 
-export function leaveQuestion({target, members}: GroupTargetStatus) {
-    return 'Leave this goal? Your name and numbers disappear from it.'
-        + (members.length === 1 ? ' Nobody else has joined it, so it is deleted.' : target.kind === 'habit' ? ' Finished weeks stay as they were.' : '')
+/** `today` is the viewer's day. A week is owed once it has begun in UTC too, as `weeksToKeep` has it. */
+export function leaveQuestion({mode, target, members}: GroupTargetStatus, today: string, utc = todayIn(undefined)) {
+    const plain = 'Leave this goal? Your name and numbers disappear from it.'
+    if (members.length === 1) return plain + ' Nobody else has joined it, so it is deleted.'
+    if (target.kind !== 'habit') return plain
+    const owed = mode === 'everyone' && monday(today) <= utc && members.some(({you, done, starts}) => you && !done && !starts)
+    return plain + (owed ? ' You have not reached this week’s amount, so this week will count as missed for everyone.' : '')
+        + ' Finished weeks stay as they were.'
+}
+
+const settled = 'Weeks settled when someone left do not change.'
+export function takeBackQuestion({target: {kind}}: GroupTargetStatus) {
+    return (kind === 'habit' ? 'Count this goal again? It opens if its weeks no longer add up. ' + settled
+        : kind === 'milestone' ? 'Count this goal again? It opens if the workouts no longer add up to it.'
+            : 'Leave out the run of whoever did it last and open the goal again? The workout itself stays.')
+        + ' If nobody is in it any more, it is deleted.'
+}
+
+const TakenBackSchema = z.object({reached: z.boolean(), deleted: z.boolean().optional()})
+/** What came of taking a win back. */
+export function takenBack({target}: GroupTargetStatus, title: string, {reached, deleted}: z.infer<typeof TakenBackSchema>) {
+    if (deleted) return `Taken back. Nobody is in “${title}” any more, so it is deleted.`
+    if (!reached) return `Opened again: “${title}”.`
+    return 'Counted again, and the goal is still reached.' + (target.kind === 'habit' ? ' ' + settled : '')
 }
 
 type Action = 'leave' | 'rename' | 'undo' | 'seen' | 'delete'
@@ -87,12 +108,8 @@ function Remove({status, group, unit, act, busy}: Shown) {
 }
 
 function TakeBack({status, unit, act, busy}: Shown) {
-    const {target, reached} = status
-    const question = target.kind === 'speed' || target.kind === 'single'
-        ? 'Leave out the run of whoever did it last and open the goal again? The workout itself stays.'
-        : 'Count this goal again? It opens if the workouts no longer add up to it.'
     return <Button busy={busy} label={'This is not right: ' + titleOf(status, unit)} run={() => {
-        if (confirm(question)) act(status, 'undo', {day: reached!.day, value: reached!.value})
+        if (confirm(takeBackQuestion(status))) act(status, 'undo', {day: status.reached!.day, value: status.reached!.value})
     }}>This is not right</Button>
 }
 
@@ -122,7 +139,7 @@ function Open({join, today, ...shown}: Shown & {today: string, join: (status: Gr
         <Members status={status} unit={unit} today={today}/>
         <div className="goal-foot">{status.joined
             ? <Button key="leave" busy={busy} label={'Leave ' + title} className="text-btn goal-leave"
-                run={() => { if (confirm(leaveQuestion(status))) act(status, 'leave') }}>Leave</Button>
+                run={() => { if (confirm(leaveQuestion(status, today))) act(status, 'leave') }}>Leave</Button>
             : <Button key="join" busy={busy} label={'Join ' + title} className="goal-button goal-join" run={() => join(status)}>Join</Button>}
             {status.manage && <details><summary aria-label={'Options for ' + title}>Options</summary>
                 <Rename {...shown}/><Remove {...shown}/>
@@ -214,7 +231,7 @@ const conflicts = {
     join: 'This goal has just been reached, so nobody can join it any more.',
     other: 'Newer workouts have changed this goal. Look again before you change it.',
 }
-const saved: Record<Action | 'join', string> = {join: 'You joined', leave: 'You left', rename: 'Renamed', undo: 'Opened again:',
+const saved: Record<Exclude<Action, 'undo'> | 'join', string> = {join: 'You joined', leave: 'You left', rename: 'Renamed',
     seen: 'Moved to the reached goals:', delete: 'Deleted'}
 
 export function GroupGoals({viewer, group, unit, today}: {viewer: string, group: {id: string, name: string}, unit: Unit, today: string}) {
@@ -238,14 +255,19 @@ export function GroupGoals({viewer, group, unit, today}: {viewer: string, group:
 
     /** Sends a change and shows the goals as they are after it. Returns what went wrong. */
     async function send(status: GroupTargetStatus, action: Action | 'join', body: object = {}): Promise<string | undefined> {
-        const {id} = status
+        const {id} = status, title = titleOf(status, unit)
         setNote({text: '', wrong: false})
         setBusy(id)
-        let text = `${saved[action]} “${titleOf(status, unit)}”.`, problem: string | undefined
+        let text: string, problem: string | undefined
         try {
             const result = await update(viewer, `group-targets/${encodeURIComponent(id)}/${action}`, body)
-            if (action === 'undo' && z.object({reached: z.boolean()}).parse(result).reached)
-                text = problem = 'Counted again. The workouts still reach this goal.'
+            if (action === 'undo') {
+                const outcome = TakenBackSchema.parse(result)
+                text = takenBack(status, title, outcome)
+                // Shown and not only said: the goal is not open, as was asked, or it is gone.
+                if (outcome.reached || outcome.deleted) problem = text
+            }
+            else text = `${saved[action]} “${title}”.`
         } catch (error) {
             text = problem = !(error instanceof SettingsConflict) ? 'Could not save that. Try again.' : action === 'join' ? conflicts.join : conflicts.other
         }

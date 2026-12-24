@@ -139,24 +139,41 @@ describe('weeks that were written down', () => {
         expect(groupStanding(together, empty, kept({[week(0)]: true}), week(1))).toMatchObject({current: 1})
     })
 
-    test('are missed if the leaver missed them, met if all met them, and left open in the day of grace', () => {
-        const missed = (id: string) => member(id, meets(0)), met = (id: string) => member(id, meets(0, 1))
-        const keep = (joined: Joined[], today = week(2), before = none, how = everyone) =>
-            Object.fromEntries(weeksToKeep(how, joined, before, 'ada', today))
-        expect(keep([missed('ada'), met('ben'), met('cy')])).toEqual({[week(0)]: true, [week(1)]: false})
+    const missed = (id: string) => member(id, meets(0)), met = (id: string) => member(id, meets(0, 1))
+    /** Ada leaves on this day. Week 1 is under way until its Sunday. */
+    const keep = (joined: Joined[], today = week(1, 3), before = none, how = everyone) =>
+        Object.fromEntries(weeksToKeep(how, joined, before, 'ada', today))
+
+    test('are missed from the day they begin if the leaver has not met them, met if all have, and else left open', () => {
+        for (const day of [0, 3, 6]) expect(keep([missed('ada'), met('ben'), met('cy')], week(1, day))).toEqual({[week(0)]: true, [week(1)]: false})
         expect(keep([met('ada'), met('ben'), met('cy')])).toEqual({[week(0)]: true, [week(1)]: true})
         expect(keep([met('ada'), missed('ben'), met('cy')])).toEqual({[week(0)]: true})
-        expect(keep([met('ada'), missed('ben'), met('cy')], week(2, 1))).toEqual({[week(0)]: true, [week(1)]: false})
-        // The week in progress is not over, and one written before does not change.
-        expect(keep([missed('ada'), met('ben')], week(1, 6))).toEqual({[week(0)]: true})
-        expect(keep([missed('ada'), met('ben')], week(2), kept({[week(1)]: true}))).toEqual({[week(0)]: true})
+        // The next week has not begun, and one written before does not change.
+        expect(keep([missed('ada'), met('ben')], week(0, 6))).toEqual({[week(0)]: true})
+        expect(keep([missed('ada'), met('ben')], week(1, 3), kept({[week(1)]: true}))).toEqual({[week(0)]: true})
         // Somebody who was not expected did not miss it.
         expect(keep([member('ada', [], week(1, 1)), met('ben'), met('cy')])).toEqual({[week(0)]: true, [week(1)]: true})
+        expect(keep([member('ada', [], week(1, 1)), missed('ben'), met('cy')])).toEqual({[week(0)]: true})
         // Together, nobody misses a week alone.
-        expect(keep([missed('ada'), met('ben')], week(2), none, together)).toEqual({[week(0)]: true, [week(1)]: true})
+        expect(keep([missed('ada'), met('ben')], week(1, 3), none, together)).toEqual({[week(0)]: true, [week(1)]: true})
+        expect(keep([missed('ada'), missed('ben')], week(1, 3), none, together)).toEqual({[week(0)]: true})
+        expect(keep([met('ada'), met('ben')], week(1, 3), none, goal('everyone', {kind: 'milestone', measure: 'runs', amount: 9}))).toEqual({})
+    })
+
+    test('stay open in the day of grace while only others have not met them', () => {
+        // On that Monday the next week has begun, and Ada owes it as well.
+        expect(keep([missed('ada'), met('ben'), met('cy')], week(2))).toEqual({[week(0)]: true, [week(1)]: false, [week(2)]: false})
+        expect(keep([met('ada'), missed('ben'), met('cy')], week(2))).toEqual({[week(0)]: true, [week(2)]: false})
+        expect(keep([met('ada'), missed('ben'), met('cy')], week(2, 1))).toEqual({[week(0)]: true, [week(1)]: false, [week(2)]: false})
         expect(keep([missed('ada'), missed('ben')], week(2), none, together)).toEqual({[week(0)]: true})
         expect(keep([missed('ada'), missed('ben')], week(2, 1), none, together)).toEqual({[week(0)]: true, [week(1)]: false})
-        expect(keep([met('ada'), met('ben')], week(2), none, goal('everyone', {kind: 'milestone', measure: 'runs', amount: 9}))).toEqual({})
+    })
+
+    test('end the streak at once when missed, and reach nothing on a day that is still to come when met', () => {
+        const pair = [member('ben', meets(0, 1)), member('cy', meets(0, 1))]
+        expect(groupStanding(everyone, pair, kept({[week(0)]: true, [week(1)]: false}), week(1, 3))).toMatchObject({current: 0, bestStreak: 1})
+        const two = goal('together', {...habit, weeks: 2})
+        expect(groupStanding(two, [member('ben', [])], kept({[week(0)]: true, [week(1)]: true}), week(1, 3)).win).toMatchObject({day: week(1, 3)})
     })
 })
 

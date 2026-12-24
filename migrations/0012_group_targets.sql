@@ -12,7 +12,7 @@ CREATE TABLE target_members(
  PRIMARY KEY(target,owner)
 );
 CREATE INDEX target_member_owner ON target_members(owner);
--- Finished weeks of a habit, written down when somebody leaves. They name nobody.
+-- Weeks of a habit that had begun when somebody left, settled then. They name nobody.
 CREATE TABLE target_weeks(
  target TEXT NOT NULL REFERENCES targets(id) ON DELETE CASCADE,
  week TEXT NOT NULL, met INTEGER NOT NULL CHECK(met IN (0,1)), PRIMARY KEY(target,week)

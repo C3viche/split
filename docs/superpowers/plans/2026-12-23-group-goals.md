@@ -27,12 +27,13 @@
 1. **Modes.** `together` for habit and milestone only. `everyone` for all four kinds.
 2. **When a member is expected** in an Everyone habit: from the first Monday on or after the day they joined, and never before the goal's first week. An Everyone habit cannot start before today, because nobody had joined yet.
 3. **Fewer than two expected** in a finished week: the week was not met, so the streak starts over. "In a row" allows no holes.
-4. **What is kept when someone leaves.** Before the member goes, every week that has ended is written down as met or missed, for both modes of habit. A written week never changes again, whoever leaves, joins or syncs late. One exception: a week that ended yesterday and is still in its day of grace. For Everyone it is written as missed if the leaver missed it, as met if all met it, and otherwise left open. For Together it is written if met, and otherwise left open.
+4. **What is settled when someone leaves.** A week that has begun is owed. Before the member goes, every week that has begun, on the earlier of the UTC day and the leaver's own, is written down. For Everyone it is missed if the leaver was expected and had not met it, and met if everyone expected had. For Together it is written if met. Anything else stays open until its day of grace is over on that same earlier day, and is then missed. A written week never changes again, whoever leaves, joins or syncs late, and it names nobody.
+   Known limit: with two members, if the one who met last week leaves on its Monday of grace, a late run of the other cannot save that week any more, because fewer than two are left.
 5. **Leaving never completes a goal.** `targets.left_at` holds the time of the last departure. An Everyone milestone, speed or one-big-run goal then needs a counted run that started after it. Its day is the later of that run's day and the day the last member had done it.
 6. **A win is saved before anyone leaves**, so that a goal that was met but not yet saved is not lost.
 7. **A reached goal is closed.** Its first saved day stands, even if an earlier one turns up. It shows its day and no names or amounts. Who had joined is kept only to tell each of them once.
 8. **Which run is taken back** in "This is not right" for speed and one big run: the run of the member who did it last.
-9. **Who manages.** The creator or the admin, each only while in the group: rename, delete, take back. The last member to leave deletes an unreached goal.
+9. **Who manages.** The creator or the admin, each only while in the group: rename, delete, take back. The last member to leave deletes an unreached goal. Taking back a win deletes the goal if that leaves it unreached and nobody is in it.
 
 ## Review Focus
 
@@ -146,7 +147,7 @@ Read a goal, its members, weeks and `left_at` in one `db.batch`, so that they be
 - The form first asks the kind, then how, for habit and total: "Together: everyone's runs add up" (chosen at first) or "Everyone: each person does it". Speed and one big run say "Each person does it".
 - Creating and joining both show: "People in {group} will see your name, and how far you are on this goal." Joining asks in a dialog with that sentence and a Join button. A creator is told that they join.
 - An open goal shows its title, what the group has done, and a row for each joined member. A habit shows the week's amount with a check mark once met. Everyone goals title as "Everyone: 20 mi a week, 8 weeks". One member joined in an Everyone goal: "Needs at least two people."
-- Leave asks first: "Leave this goal? Your name and numbers disappear from it." For a habit it adds "Finished weeks stay as they were."
+- Leave asks first: "Leave this goal? Your name and numbers disappear from it." For a habit it adds "Finished weeks stay as they were." For an Everyone habit whose week the member still owes, it first says "You have not reached this week's amount, so this week will count as missed for everyone."
 - A win is highlighted once for each member who had joined, then moves to "Reached group goals".
 - Reuse the form's parsing, amounts, `portion`, `Bar` and the reload behaviour of solo goals. State is never told by color alone, and buttons name their goal for a screen reader.
 

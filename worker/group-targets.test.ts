@@ -14,8 +14,8 @@ const env = {...metadata, DB, STREAMS, AUTH_LIMIT:allow, INGEST_LIMIT:allow, GAR
 // Seeded: mia (admin) and eli are in "club"; eli and zoe are in "other". Here dev is in "club" too.
 const as = (who:string) => createApp(metadata, async () => who+'@example.org')
 const get = (path:string, who='mia') => as(who).request(origin+'/api/'+path, {headers:{'x-split-viewer':who}}, env)
-const post = (path:string, body:unknown, who='mia') => as(who).request(origin+'/api/'+path, {method:'POST',
-    headers:{origin,'x-split-viewer':who,'content-type':'application/json'}, body:JSON.stringify(body)}, env)
+const post = (path:string, body:unknown, who='mia', to:object=env) => as(who).request(origin+'/api/'+path, {method:'POST',
+    headers:{origin,'x-split-viewer':who,'content-type':'application/json'}, body:JSON.stringify(body)}, to)
 
 const today = new Date().toISOString().slice(0,10)
 const ago = (days:number) => shift(today,-days)
@@ -196,7 +196,7 @@ describe('joining and leaving', () => {
         // The Monday after, and later that week: Eli leaves and comes back.
         const before = await DB.prepare("SELECT joined FROM target_members WHERE owner='eli'").first('joined')
         await leaveTargets(DB,'eli',{group:'club'},new Date(week(3)+'T09:00:00Z'))
-        expect(await weeks(id)).toEqual([[week(0),1],[week(1),1],[week(2),0]])
+        expect(await weeks(id)).toEqual([[week(0),1],[week(1),1],[week(2),0],[week(3),0]])
         await act(id,'join','eli')
         expect(await joined(id)).not.toBe(before)
         expect(await one(id)).toMatchObject({current:0,streak:2})
@@ -207,11 +207,50 @@ describe('joining and leaving', () => {
 
     it('keeps the weeks through the route as well', async () => {
         const {id,week} = await begun('everyone',3,['mia','eli','dev'])
-        for (const n of [0,1,2]) for (const who of ['mia','dev']) await add(who,week(n,1))
-        for (const n of [0,2]) await add('eli',week(n,1))
+        for (const day of [week(0,1),week(1,1),week(2,1),today]) for (const who of ['mia','dev']) await add(who,day)
+        for (const day of [week(0,1),week(2,1),today]) await add('eli',day)
         await act(id,'leave','eli')
-        expect(await weeks(id)).toEqual([[week(0),1],[week(1),0],[week(2),1]])
+        expect(await weeks(id)).toEqual([[week(0),1],[week(1),0],[week(2),1],[week(3),1]])
+        expect(await one(id)).toMatchObject({current:2})
+    })
+
+    it('does not let someone out of the week that is under way, also when they join again', async () => {
+        const {id,week} = await begun('everyone',1,['mia','eli','dev'],2)
+        for (const who of ['mia','eli','dev']) await add(who,week(0,1))
+        for (const who of ['mia','dev']) await add(who,week(1))
         expect(await one(id)).toMatchObject({current:1})
+        await act(id,'leave','eli'); await act(id,'join','eli')
+        expect(await weeks(id)).toEqual([[week(0),1],[week(1),0]])
+        await add('mia',today,{startTimeUtc:new Date(Date.now()+60_000).toISOString()})
+        await recordGroupTargets(DB)
+        expect(await one(id)).toMatchObject({current:0,streak:1,reached:null})
+    })
+
+    it('leaves the week that is under way to the others when the leaver has met it', async () => {
+        const {id,week} = await begun('everyone',1,['mia','eli','dev'])
+        for (const who of ['mia','eli','dev']) await add(who,week(0,1))
+        for (const who of ['mia','eli']) await add(who,week(1))
+        await act(id,'leave','eli')
+        expect(await weeks(id)).toEqual([[week(0),1]])
+        await add('dev',today)
+        expect(await one(id)).toMatchObject({current:2})
+    })
+
+    it('gives the others the whole day of grace, wherever the leaver is', async () => {
+        // Monday evening in Los Angeles is already Tuesday in UTC.
+        const monday = (day:string) => new Date(day+'T01:00:00Z'), zone = 'America/Los_Angeles'
+        const {id,week} = await begun('everyone',3,['mia','eli','dev'])
+        for (const n of [0,1,2]) for (const who of ['mia','dev']) await add(who,week(n,1))
+        for (const n of [0,1]) await add('eli',week(n,1))
+        await leaveTargets(DB,'dev',{target:id},monday(week(3,1)),zone)
+        expect(await weeks(id)).toEqual([[week(0),1],[week(1),1],[week(3),0]])
+        const pooled = await begun('together',2,['mia','eli','dev'])
+        await DB.prepare('DELETE FROM activities').run()
+        await add('mia',pooled.week(0,1))
+        await leaveTargets(DB,'dev',{target:pooled.id},monday(pooled.week(2,1)),zone)
+        expect(await weeks(pooled.id)).toEqual([[pooled.week(0),1]])
+        await add('eli',pooled.week(1,6))
+        expect(await one(pooled.id)).toMatchObject({streak:2})
     })
 
     it('counts a week as over as soon as it is somewhere', async () => {
@@ -298,7 +337,7 @@ describe('someone who goes by another way', () => {
         const {id,week,pooled} = await goals()
         expect((await post('admin/groups/club/members/remove',{athleteId:'dev'})).status).toBe(200)
         await gone(id,pooled)
-        expect(await weeks(id)).toEqual([[week(0),0],[week(1),1]])
+        expect(await weeks(id)).toEqual([[week(0),0],[week(1),1],[week(2),0]])
     })
 
     it('deletes their account: the name and numbers go, the weeks stay', async () => {
@@ -306,7 +345,7 @@ describe('someone who goes by another way', () => {
         await act(theirs,'join','mia')
         expect((await post('delete',{confirm:'DELETE'},'dev')).status).toBe(200)
         await gone(id,pooled)
-        expect(await weeks(id)).toEqual([[week(0),0],[week(1),1]])
+        expect(await weeks(id)).toEqual([[week(0),0],[week(1),1],[week(2),0]])
         // What they made for others stays, under the admin.
         expect(await one(theirs)).toMatchObject({manage:true})
         expect(await one(theirs,'eli')).toMatchObject({manage:false})
@@ -397,6 +436,54 @@ describe('a win', () => {
         await DB.prepare("UPDATE targets SET streak=9,reached=? WHERE id=?").bind(ago(3),id).run()
         expect(await (await undo(id)).json()).toEqual({reached:false})
         expect(await row(id)).toMatchObject({reached:null,streak:0})
+    })
+
+    it('goes with the goal when it is taken back and nobody is left in it', async () => {
+        const pooled = await create('together',{...total,amount:5000}), {id} = await won()
+        await recordGroupTargets(DB)
+        await act(id,'leave','eli'); await act(id,'leave'); await act(pooled,'leave')
+        for (const goal of [id,pooled]) {
+            const res = await undo(goal)
+            expect([res.status,await res.json()]).toEqual([200,{reached:false,deleted:true}])
+        }
+        expect(await list()).toEqual([])
+        expect(await DB.prepare('SELECT count(*) n FROM targets').first('n')).toBe(0)
+    })
+
+    it('stays when weeks that were settled still reach it, with nobody left', async () => {
+        const {id,week} = await begun('together',2,['mia','eli'],2)
+        for (const n of [0,1]) await add('mia',week(n,1))
+        await act(id,'leave'); await act(id,'leave','eli')
+        const res = await undo(id)
+        expect([res.status,await res.json()]).toEqual([200,{reached:true}])
+        await recordGroupTargets(DB)
+        expect((await row(id))!.reached).not.toBeNull()
+    })
+
+    it('is not taken back in place of another that came in between', async () => {
+        const {id,last} = await won()
+        await fast('eli',ago(2)); await recordGroupTargets(DB)
+        let armed = false, between = false
+        const slow = new Proxy(DB,{get(db,key) {
+            if (key === 'prepare') return (sql:string) => { armed ||= sql.startsWith('UPDATE targets SET reached=NULL'); return db.prepare(sql) }
+            if (key === 'batch') return async (statements:D1PreparedStatement[]) => {
+                if (armed && !between) {
+                    between = true
+                    // The other manager was first, the next win is saved, and Eli has been told of it.
+                    await DB.batch([DB.prepare('INSERT INTO target_exclusions VALUES(?,?)').bind(id,last),
+                        DB.prepare('UPDATE targets SET reached=NULL,run=NULL WHERE id=?').bind(id)])
+                    await recordGroupTargets(DB)
+                    await act(id,'seen','eli')
+                }
+                return db.batch(statements)
+            }
+            const value = Reflect.get(db,key) as unknown
+            return typeof value === 'function' ? value.bind(db) as unknown : value
+        }})
+        expect((await post(`group-targets/${id}/undo`,{day:ago(3),value:null},'mia',{...env,DB:slow})).status).toBe(409)
+        expect(between).toBe(true)
+        expect(await row(id)).toMatchObject({reached:ago(2)})
+        expect(await one(id,'eli')).toMatchObject({seen:true})
     })
 
     it('keeps its first saved day, whatever arrives or goes later', async () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { GroupTargetStatus } from './analysis/group-targets'
 import { TargetSchema } from './data'
 import { Consent, Mode } from './GoalForm'
-import { GroupGoalList, GroupGoalsWaiting, JoinDialog, leaveQuestion } from './GroupGoals'
+import { GroupGoalList, GroupGoalsWaiting, JoinDialog, leaveQuestion as ask, takeBackQuestion, takenBack } from './GroupGoals'
 import type { Unit } from './metrics'
 
 const mile = 1609.344
@@ -147,6 +147,24 @@ describe('a win of the group', () => {
     })
 })
 
+describe('taking a win back', () => {
+    it('says first what is counted again, and that a goal nobody is in is deleted', () => {
+        const deleted = ' If nobody is in it any more, it is deleted.'
+        expect(takeBackQuestion(status('everyone', speed))).toBe('Leave out the run of whoever did it last and open the goal again? The workout itself stays.' + deleted)
+        expect(takeBackQuestion(status('together', year))).toBe('Count this goal again? It opens if the workouts no longer add up to it.' + deleted)
+        expect(takeBackQuestion(status('together', habit)))
+            .toBe('Count this goal again? It opens if its weeks no longer add up. Weeks settled when someone left do not change.' + deleted)
+    })
+
+    it('says what came of it, also when settled weeks and not workouts still reach it', () => {
+        expect(takenBack(status('everyone', speed), 'Fast one', {reached: false})).toBe('Opened again: “Fast one”.')
+        expect(takenBack(status('everyone', speed), 'Fast one', {reached: false, deleted: true})).toBe('Taken back. Nobody is in “Fast one” any more, so it is deleted.')
+        expect(takenBack(status('together', year), 'Our year', {reached: true})).toBe('Counted again, and the goal is still reached.')
+        expect(takenBack(status('together', habit), 'Winter', {reached: true}))
+            .toBe('Counted again, and the goal is still reached. Weeks settled when someone left do not change.')
+    })
+})
+
 describe('what joining says', () => {
     const consent = 'People in Track club will see your name, and how far you are on this goal.'
 
@@ -172,8 +190,17 @@ describe('what joining says', () => {
     it('says before leaving what goes and what stays', () => {
         const two = [person('Ada', {you: true}), person('Ben')]
         const plain = 'Leave this goal? Your name and numbers disappear from it.'
+        const leaveQuestion = (item: GroupTargetStatus, day = today, utc = day) => ask(item, day, utc)
         expect(leaveQuestion(status('everyone', speed, {members: two}))).toBe(plain)
-        expect(leaveQuestion(status('everyone', habit, {members: two}))).toBe(plain + ' Finished weeks stay as they were.')
+        const finished = ' Finished weeks stay as they were.'
+        const owed = ' You have not reached this week’s amount, so this week will count as missed for everyone.'
+        expect(leaveQuestion(status('everyone', habit, {members: two}))).toBe(plain + owed + finished)
+        expect(leaveQuestion(status('together', habit, {members: two}))).toBe(plain + finished)
+        for (const you of [{done: true}, {amount: null, starts: '2026-12-28'}])
+            expect(leaveQuestion(status('everyone', habit, {members: [{...two[0], ...you}, two[1]]}))).toBe(plain + finished)
+        // Monday in Sydney while it is Sunday in UTC: the server does not count the new week yet.
+        expect(leaveQuestion(status('everyone', habit, {members: two}), '2026-12-21', '2026-12-20')).toBe(plain + finished)
+        expect(leaveQuestion(status('everyone', habit, {members: two}), '2026-12-20', '2026-12-21')).toBe(plain + owed + finished)
         expect(leaveQuestion(status('everyone', habit, {members: two.slice(0, 1)}))).toBe(plain + ' Nobody else has joined it, so it is deleted.')
     })
 })

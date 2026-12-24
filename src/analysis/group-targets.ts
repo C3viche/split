@@ -12,7 +12,7 @@ export interface Joined {
 
 /** What stays of people who left. It names nobody. */
 export interface Kept {
-    /** Whether a finished week was met. It never changes again. */
+    /** Whether a week that was settled when someone left was met. It never changes again. */
     weeks: ReadonlyMap<string, boolean>
     /** When somebody last left, in milliseconds. */
     leftAt: number | null
@@ -72,7 +72,7 @@ type Habit = GroupTarget & {target: {kind: 'habit'}}
 const isHabit = (goal: GroupTarget): goal is Habit => goal.target.kind === 'habit'
 
 /** How each week of a habit went for the people joined now, and what it asks of each of them. */
-function weeksOf({mode, target}: Habit, joined: Joined[], kept: Kept) {
+function weeksOf({mode, target}: Habit, joined: Joined[], kept: Kept, today: string) {
     const first = firstWeek(target.start)
     const people = joined.map(({id, joined, runs}) => {
         // Nobody is held to a week that was under way when they joined.
@@ -89,8 +89,10 @@ function weeksOf({mode, target}: Habit, joined: Joined[], kept: Kept) {
     function outcome(week: string): Outcome {
         const met = run(week), written = kept.weeks.get(week)
         if (written === false) return 'missed'
-        // Whoever met it may have left since, so it falls on the last day of the week.
-        return met ? winBy(met) : written ? {day: shift(week, 6), value: null, run: ''} : 'open'
+        if (met) return winBy(met)
+        // Whoever met it may have left since, so it falls on the last day of the week, or on today while that is ahead.
+        const last = shift(week, 6)
+        return written ? {day: last < today ? last : today, value: null, run: ''} : 'open'
     }
     return {people, outcome, first, total: (week: string) => all.totals.get(week) ?? 0}
 }
@@ -109,7 +111,7 @@ function sinceLeaving({mode, target}: GroupTarget, joined: Joined[], win: Win | 
 export function groupStanding(goal: GroupTarget, joined: Joined[], kept: Kept, today: string): GroupStanding {
     const {mode, target} = goal, everyone = mode === 'everyone'
     if (isHabit(goal)) {
-        const {people, outcome, first, total} = weeksOf(goal, joined, kept), week = monday(today)
+        const {people, outcome, first, total} = weeksOf(goal, joined, kept, today), week = monday(today)
         const {current, bestStreak, win} = inARow(goal.target, today, outcome)
         return {
             current, bestStreak, win: sinceLeaving(goal, joined, win, kept),
@@ -134,15 +136,17 @@ export function groupStanding(goal: GroupTarget, joined: Joined[], kept: Kept, t
 }
 
 /**
- * The finished weeks of a habit to write down before `leaver` goes, so that nobody can erase a miss by leaving.
- * In its day of grace a week that only others have not met is left open. They are still there to be counted.
+ * The weeks of a habit to settle before `leaver` goes, so that nobody can get out of one by leaving. A week that has
+ * begun is owed: it is missed if the leaver was expected and has not met it. One that only others have not met is left
+ * open until its day of grace is over. They are still there to be counted.
+ * `today` is the earlier of the days it is for the leaver and in UTC, so nobody owes a week that has not begun for them.
  */
 export function weeksToKeep(goal: GroupTarget, joined: Joined[], kept: Kept, leaver: string, today: string): Map<string, boolean> {
     const written = new Map<string, boolean>()
     if (!isHabit(goal)) return written
-    const {people, outcome, first} = weeksOf(goal, joined, kept)
+    const {people, outcome, first} = weeksOf(goal, joined, kept, today)
     const own = people.find(({id}) => id === leaver)
-    for (let week = first; shift(week, 7) <= today; week = shift(week, 7)) {
+    for (let week = first; week <= today; week = shift(week, 7)) {
         if (kept.weeks.has(week)) continue
         const missed = goal.mode === 'everyone' && !!own && own.starts <= week && !own.metBy.has(week)
         if (outcome(week) !== 'open') written.set(week, true)
