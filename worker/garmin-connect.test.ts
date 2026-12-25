@@ -310,9 +310,8 @@ it('a first check cut short is taken up again by the next run, with nothing pass
     const mine = account('short', page(20, ago(20)))
     await connect(mine.key)
     await settle()
-    const { id } = must(await DB.prepare("SELECT id FROM connections WHERE owner='zoe' AND source='garmin'").first<{ id: string }>())
+    const { id } = must(await connection())
     await DB.prepare('UPDATE connections SET checked=NULL,cursor=NULL,retry=0 WHERE id=?').bind(id).run()
-    const row = () => DB.prepare('SELECT state,checked,cursor,failures FROM connections WHERE id=?').bind(id).first<Record<string, unknown>>()
     const check = (stopAt?: number) =>
         importGarmin({ split: request => ingest(bindings(), request, id), key: async () => mine.key, provider: garmin, stopAt })
 
@@ -320,7 +319,7 @@ it('a first check cut short is taken up again by the next run, with nothing pass
     downloads.length = 0
     await check(Date.now() - 1)
     expect(downloads).toEqual([])
-    const stopped = must(await row())
+    const stopped = must(await connection())
     expect(stopped).toMatchObject({ state: 'partial', checked: null, failures: 0 })
     expect(JSON.parse(String(stopped.cursor))).toMatchObject({ startDate: ago(29), offset: 0 })
 
