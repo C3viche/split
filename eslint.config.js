@@ -16,6 +16,12 @@ const workerRedirect = {
     message: "Workers reject redirect:'error'. Use redirect:'manual' and treat a non-2xx reply as a failure.",
 }
 
+// Only Chrome gives a card its content's height this way. In Safari and Firefox every card collapsed onto the next.
+const cardHeight = {
+    selector: ':matches(Literal[value=/min-height: *min-content/], TemplateElement[value.raw=/min-height: *min-content/])',
+    message: 'Safari and Firefox ignore min-height:min-content. Use height:min-content.',
+}
+
 const tests = ['**/*.test.{ts,tsx}']
 
 export default [
@@ -69,6 +75,7 @@ export default [
         rules: {
             'react-hooks/rules-of-hooks': 'error',
             'react-hooks/exhaustive-deps': 'error',
+            'no-restricted-syntax': ['error', cardHeight],
         },
     },
     // Tests read JSON from answers typed `any` by the platform, and stub modules. They still may not write `any`.
