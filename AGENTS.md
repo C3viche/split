@@ -10,3 +10,4 @@ Each rule exists because the mistake happened. `npm run lint`, `npm test` and `n
 | Worker code never fetches with `redirect:'error'`. | `no-restricted-syntax` in `eslint.config.js` |
 | A new field sent by the Garmin Worker waits until the dashboard shows it understands it, because ingest rejects unknown fields and the two deploy separately. | `worker/history-garmin.test.ts` (covers `treadmill` and whole health records), `worker/route-times.test.ts` (route point times) and `worker/garmin-failures.test.ts` (failure reasons); a new field needs its own case |
 | A page about another athlete never says "your". Say "the" or use their name. | `src/Progress.test.tsx` |
+| Page code never measures with `min-height:min-content`, which Safari and Firefox ignore. A layout change is looked at in Safari and Firefox too, not only Chrome. | `no-restricted-syntax` in `eslint.config.js`. The second part is by hand |
