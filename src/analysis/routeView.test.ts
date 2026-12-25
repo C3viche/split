@@ -15,6 +15,7 @@ import {
     zoomBy,
     type Track,
 } from './routeView'
+import { median } from './progress'
 import { must } from '../testing'
 
 /** A line heading east from `lng`, a point every `step` degrees and second. */
@@ -202,9 +203,13 @@ describe('coloring', () => {
         )
         strokes(track, t => Math.round(read(t)!.hr! % 5))
         expect(performance.now() - began).toBeLessThan(1000)
-        const search = performance.now()
-        for (let i = 0; i < 20; i++) nearestOn(track, i, i, 1000)
-        expect((performance.now() - search) / 20).toBeLessThan(16)
+        const searches = Array.from({ length: 21 }, (_, i) => {
+            const search = performance.now()
+            nearestOn(track, i, i, 1000)
+            return performance.now() - search
+        })
+        // One frame. The median, because a busy machine can hold up any one search.
+        expect(median(searches)).toBeLessThan(16)
     })
 })
 
