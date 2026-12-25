@@ -11,3 +11,16 @@ description = "Synthetic Garmin key in a deleted test"
 condition = "AND"
 paths = ['''^worker/garmin-connect\.test\.ts$''']
 regexes = ['''synthetic-garmin-key-\d+''']
+
+# The local app's stand-in Garmin takes these made-up keys.
+[[allowlists]]
+description = "Practice keys of the stand-in Garmin"
+condition = "AND"
+paths = ['''^worker/garmin-fake\.ts$''']
+regexes = ['''^practice-garmin-key-\d$''']
+
+[[allowlists]]
+description = "Synthetic key in the test of the Garmin key field"
+condition = "AND"
+paths = ['''^src/GarminConnection\.test\.tsx$''']
+regexes = ['''^synthetic-key-0123456789$''']

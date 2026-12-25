@@ -164,7 +164,8 @@ export function CardGrid({
             return face ? [{ id, w, face, was: face.style.cssText }] : []
         })
         // All are changed before any is read, so the browser lays the page out once.
-        for (const { w, face } of list) face.style.cssText += `;width:${w * column - gap}px;height:0;min-height:min-content`
+        // Safari and Firefox take a min-height of min-content as none, and a card of no height would hide under the next.
+        for (const { w, face } of list) face.style.cssText += `;width:${w * column - gap}px;height:min-content;min-height:0`
         const fresh = list.map(({ id, w, face }) => {
             const card = shown.find(card => card.id === id),
                 picked = across === 1 ? card?.tall : card?.h
