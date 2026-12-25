@@ -89,7 +89,10 @@ export function createApp(env: unknown, identify: Identity = access) {
                 .returning({ athleteId: tokens.athleteId, id: tokens.id })
             if (!owner) return c.json({ error: 'Unauthorized' }, 401)
             if (!settingsFor(c.env).garmin) return c.json({ error: 'Importer disabled' }, 503)
-            const active = await c.env.DB.prepare("SELECT id FROM connections WHERE id=? AND owner=? AND source='garmin'")
+            // A connection with a stored key imports for itself, and refuses the private Worker's token.
+            const active = await c.env.DB.prepare(
+                "SELECT id FROM connections WHERE id=? AND owner=? AND source='garmin' AND credential IS NULL",
+            )
                 .bind(owner.id, owner.athleteId)
                 .first()
             if (!active) return c.json({ error: 'Unauthorized' }, 401)

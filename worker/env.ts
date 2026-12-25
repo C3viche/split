@@ -100,6 +100,8 @@ export interface Settings {
     garmin: boolean
     /** The COROS connection, or undefined while any part of it is unset or wrong. */
     coros: z.infer<typeof corosSchema> | undefined
+    /** Whether COROS_KEYS is sound, with or without the rest of COROS. Stored Garmin keys are sealed with it. */
+    keys: boolean
 }
 
 const names = ['GARMIN_ENABLED', 'COROS_CLIENT_ID', 'SPLIT_ORIGIN', 'COROS_KEYS', 'ACCESS_ISSUER', 'ACCESS_AUD'] as const
@@ -121,9 +123,19 @@ export function settingsFor(env: object): Settings {
     // Nothing set is a choice. Some of it set is a mistake worth saying once.
     if (!coros.success && ['COROS_CLIENT_ID', 'SPLIT_ORIGIN', 'COROS_KEYS'].some(name => raw[name] !== undefined))
         console.error(`Split configuration: COROS is off, check ${namesOf(coros.error).join(', ')}`)
-    const found: Settings = { garmin: raw.GARMIN_ENABLED === '1', coros: coros.success ? coros.data : undefined }
+    const found: Settings = {
+        garmin: raw.GARMIN_ENABLED === '1',
+        coros: coros.success ? coros.data : undefined,
+        keys: corosKeys.safeParse(raw.COROS_KEYS).success,
+    }
     settings.set(env, found)
     return found
+}
+
+/** Whether members can connect Garmin with their own key: the importer is on and there is a sound key to seal it with. */
+export function storedKeysOn(env: object) {
+    const { garmin, keys } = settingsFor(env)
+    return garmin && keys
 }
 
 /**

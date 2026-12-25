@@ -143,17 +143,23 @@ export function nearestOn(track: Track, x: number, y: number, reach: number, nea
     const apart = reach / 4
     let closest = reach
     const passes: { t: number; away: number }[] = []
-    for (const part of track.parts)
-        for (const [a, b] of pairs(part)) {
+    // Runs on every move over the map, so it does not build a list of pairs first: a long workout has tens of thousands.
+    for (const part of track.parts) {
+        let before: (typeof part)[number] | undefined
+        for (const b of part) {
+            const a = before
+            before = b
+            if (!a) continue
             const dx = b.x - a.x,
                 dy = b.y - a.y
             const length = dx * dx + dy * dy
             const share = length ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) : 0
-            const away = Math.hypot(a.x + dx * share - x, a.y + dy * share - y)
+            const away = Math.sqrt((a.x + dx * share - x) ** 2 + (a.y + dy * share - y) ** 2)
             if (away > Math.min(reach, closest + apart)) continue
             closest = Math.min(closest, away)
             passes.push({ t: a.t + (b.t - a.t) * share, away })
         }
+    }
     const candidates = passes.filter(pass => pass.away <= closest + apart)
     if (!candidates.length) return undefined
     const gap = (pass: { t: number }) => (near === -Infinity ? pass.t : Math.abs(pass.t - near))

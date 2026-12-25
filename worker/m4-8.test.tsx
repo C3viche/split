@@ -16,30 +16,28 @@ it('empty dashboard offers connection and upload without invented workouts', () 
     expect(html).not.toContain('Demo data')
 })
 
-it('keeps provider positions stable and confines the one-time token to its Garmin connection', () => {
-    const garmin = { id: 'g1', source: 'garmin' as const, state: 'ready', checked: null, health: 0 }
-    const coros = { ...garmin, id: 'c1', source: 'coros' as const, state: 'current' }
+it('keeps provider positions stable and has no importer token to create', () => {
+    const garmin = { id: 'g1', source: 'garmin' as const, state: 'ready', checked: null, health: 0, managed: true }
+    const coros = { ...garmin, id: 'c1', source: 'coros' as const, state: 'current', managed: false }
     function sections(connections: (typeof garmin | typeof coros)[], enabled = false) {
         const html = renderToStaticMarkup(
             <ProviderSections
                 accounts={{ connections, garmin: true, coros: enabled, review: [] }}
                 action={() => {}}
-                secret={{ id: 'g1', token: 'synthetic' }}
-                dismiss={() => {}}
+                connect={async () => {}}
             />,
         )
         expect([...html.matchAll(/<h3>(.*?)<\/h3>/g)].map(match => match[1])).toEqual(['COROS', 'Garmin'])
+        expect(html).not.toContain('Create importer token')
         return html.split('</section>')
     }
     const [pending, empty] = sections([])
     expect(pending).toMatch(/<button[^>]*disabled[^>]*>Connect COROS/)
     expect(pending).toContain('FIT')
-    expect(empty).not.toContain('synthetic')
+    expect(empty).toContain('Connect Garmin')
     const [available, connected] = sections([garmin], true)
     expect(available).toContain('>Connect COROS</button>')
     expect(available).not.toContain('disabled')
-    expect(available).not.toContain('synthetic')
-    expect(connected).toContain('<code>synthetic</code>')
+    expect(connected).toContain('Sync now')
     expect(sections([garmin, coros], true)[0]).toContain('Sync now')
-    expect(sections([{ ...garmin, id: 'replacement' }])[1]).not.toContain('synthetic')
 })

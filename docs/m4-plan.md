@@ -9,7 +9,7 @@ The design revises three assumptions from the original handoff. Match source IDs
 | Path | Observable result |
 | --- | --- |
 | File upload | An authenticated athlete uploads FIT or timed GPX files, sees individual results and a real workout in the feed and charts. Replaying it leaves totals unchanged. |
-| Garmin | The owner's scheduled Worker imports a new workout with their computer asleep. Split never receives the personal API key. Revocation blocks the next import. |
+| Garmin | The owner's scheduled Worker imports a new workout with their computer asleep. Split never receives the personal API key in M4. Members' own keys came later, see [Garmin setup](MILESTONES.md#garmin-setup). Revocation blocks the next import. |
 | COROS | An invited athlete connects through COROS, sees recent workouts and gets an automatic update without repeating authorization while the grant remains valid. |
 | Shared groups | Two athletes in overlapping groups can change sharing and see only permitted records. Existing demo settings cannot expose live workouts. |
 | Data lifecycle | Disconnect stops ingestion. Deletion removes access immediately and verifies cleanup across D1 and private R2. |

@@ -5,7 +5,47 @@ import { chosen, SharingChoices } from './Sharing'
 
 export type PrivacySection = 'privacy' | 'tokens' | 'account'
 
-/** Sharing choices, importer tokens and account removal, each shown in its own Settings tab. */
+/** Tokens of personal Garmin Workers. Shown only to a member who has some, since none can be created any more. */
+export function ImporterTokens({ tokens, save }: { tokens: Profile['tokens']; save: (path: string, body: unknown) => Promise<void> }) {
+    if (tokens.length === 0) return null
+    return (
+        <section>
+            <h3>Importer tokens</h3>
+            <small>Tokens for personal Garmin Workers set up before Split could hold your key. Revoke any you no longer use.</small>
+            {tokens.map(t => (
+                <div className="between token" key={t.id}>
+                    <div className="token-details">
+                        <span>{t.label}</span>
+                        <small>Last used {t.lastUsedAt === null ? 'never' : new Date(t.lastUsedAt).toLocaleString()}</small>
+                    </div>
+                    {t.revokedAt !== null ? (
+                        <small>Revoked</small>
+                    ) : (
+                        <button
+                            onClick={() => {
+                                void save('tokens/' + t.id + '/revoke', {})
+                            }}
+                        >
+                            Revoke
+                        </button>
+                    )}
+                </div>
+            ))}
+            {tokens.some(token => token.revokedAt !== null) && (
+                <button
+                    className="clear-revoked"
+                    onClick={() => {
+                        void save('tokens/clear-revoked', {})
+                    }}
+                >
+                    Clear revoked tokens
+                </button>
+            )}
+        </section>
+    )
+}
+
+/** Sharing choices and account removal, each in its own Settings tab, and importer tokens under Connected accounts. */
 export function Privacy({
     viewer,
     section,
@@ -71,7 +111,7 @@ export function Privacy({
     return (
         <div className="privacy">
             <p role="status">{message}</p>
-            {!profile && !message && <p>Loading settings…</p>}
+            {!profile && !message && section !== 'tokens' && <p>Loading settings…</p>}
             {profile && (
                 <fieldset disabled={busy}>
                     {section === 'privacy' && (
@@ -115,42 +155,7 @@ export function Privacy({
                             <button className="primary">Save privacy</button>
                         </form>
                     )}
-                    {section === 'tokens' && (
-                        <section>
-                            <h3>Importer tokens</h3>
-                            <small>Tokens for personal Garmin Workers. Create one with the Connected accounts button.</small>
-                            {profile.tokens.length === 0 && <p className="token-empty">No importer tokens.</p>}
-                            {profile.tokens.map(t => (
-                                <div className="between token" key={t.id}>
-                                    <div className="token-details">
-                                        <span>{t.label}</span>
-                                        <small>Last used {t.lastUsedAt === null ? 'never' : new Date(t.lastUsedAt).toLocaleString()}</small>
-                                    </div>
-                                    {t.revokedAt !== null ? (
-                                        <small>Revoked</small>
-                                    ) : (
-                                        <button
-                                            onClick={() => {
-                                                void save('tokens/' + t.id + '/revoke', {})
-                                            }}
-                                        >
-                                            Revoke
-                                        </button>
-                                    )}
-                                </div>
-                            ))}
-                            {profile.tokens.some(token => token.revokedAt !== null) && (
-                                <button
-                                    className="clear-revoked"
-                                    onClick={() => {
-                                        void save('tokens/clear-revoked', {})
-                                    }}
-                                >
-                                    Clear revoked tokens
-                                </button>
-                            )}
-                        </section>
-                    )}
+                    {section === 'tokens' && <ImporterTokens tokens={profile.tokens} save={save} />}
                     {section === 'account' && (
                         <section>
                             {confirm ? (

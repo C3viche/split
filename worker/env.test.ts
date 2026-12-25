@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp } from './app'
-import { accessFor, requireBindings, requirePersonal, settingsFor } from './env'
+import { accessFor, requireBindings, requirePersonal, settingsFor, storedKeysOn } from './env'
 import { enabled } from './oauth'
 import { allow, database, metadata } from './fixture'
 
@@ -51,7 +51,7 @@ it('refuses to start without what it cannot run without, naming it and nothing i
 
 it('leaves COROS and Garmin off when nothing is set, and says nothing', () => {
     for (const env of [preview, production, { ...production, GARMIN_ENABLED: undefined }]) {
-        expect(settingsFor({ ...env })).toEqual({ garmin: false, coros: undefined })
+        expect(settingsFor({ ...env })).toEqual({ garmin: false, coros: undefined, keys: false })
         expect(enabled({ ...env })).toBe(false)
     }
     expect(said()).toBe('')
@@ -59,7 +59,7 @@ it('leaves COROS and Garmin off when nothing is set, and says nothing', () => {
 
 it('reads blank variables as unset, as an empty GitHub variable arrives', () => {
     const blank = { ...production, GARMIN_ENABLED: '', COROS_CLIENT_ID: '', SPLIT_ORIGIN: ' ', COROS_KEYS: '' }
-    expect(settingsFor(blank)).toEqual({ garmin: false, coros: undefined })
+    expect(settingsFor(blank)).toEqual({ garmin: false, coros: undefined, keys: false })
     expect(said()).toBe('')
 })
 
@@ -80,6 +80,15 @@ it('turns COROS on only with a client id, a secure origin and a sound current ke
     expect(said()).toBe('')
     // A key that rotated out may be gone or broken. Only the current one seals new values.
     expect(enabled({ ...on, COROS_KEYS: JSON.stringify({ current: 'v2', keys: { v1: 'old', v2: key } }) })).toBe(true)
+})
+
+it('counts a sound COROS_KEYS for stored Garmin keys even without the rest of COROS', () => {
+    const only = { ...production, GARMIN_ENABLED: '1', COROS_KEYS: keys }
+    expect(settingsFor({ ...only })).toMatchObject({ garmin: true, coros: undefined, keys: true })
+    expect(storedKeysOn({ ...only })).toBe(true)
+    expect(storedKeysOn({ ...only, GARMIN_ENABLED: '0' })).toBe(false)
+    expect(storedKeysOn({ ...only, COROS_KEYS: undefined })).toBe(false)
+    expect(storedKeysOn({ ...only, COROS_KEYS: JSON.stringify({ current: 'v1', keys: { v1: btoa('short') } }) })).toBe(false)
 })
 
 it('keeps COROS off, without failing, when it is half set, and names what to check', () => {

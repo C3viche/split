@@ -25,13 +25,13 @@ it('keeps raw callback details and unknown status values out of the panel', () =
 })
 
 it('shows how far back each connection has reached', () => {
-    const link = { source: 'garmin' as const, state: 'current', checked: null, id: 'g', health: 0 }
+    const link = { source: 'garmin' as const, state: 'current', checked: null, id: 'g', health: 0, managed: true }
     const shown = (history: { reached: string | null; done: boolean } | null) =>
         renderToStaticMarkup(
             <ProviderSections
                 accounts={{ garmin: true, coros: true, review: [], connections: [{ ...link, history }] }}
                 action={() => {}}
-                dismiss={() => {}}
+                connect={async () => {}}
             />,
         )
     expect(shown({ reached: '2025-03-09', done: false })).toContain('Still importing older history, back to Mar 9, 2025 so far')
@@ -48,21 +48,21 @@ it('says that health is imported and only shared when ticked, in place of asking
 })
 
 it('does not claim daily health for a connection that imports none', () => {
-    const link = { state: 'current', checked: null, id: 'c', health: 1, history: null }
+    const link = { state: 'current', checked: null, id: 'c', health: 1, history: null, managed: false }
     const shown = (source: 'garmin' | 'coros') =>
         renderToStaticMarkup(
             <ProviderSections
                 accounts={{ garmin: true, coros: true, review: [], connections: [{ ...link, source }] }}
                 action={() => {}}
-                dismiss={() => {}}
+                connect={async () => {}}
             />,
         )
     expect(shown('garmin')).toContain('Workouts and daily health')
-    expect(shown('coros')).not.toMatch(/daily health|Workouts only/i)
+    expect(shown('coros').split('</section>')[0]).not.toMatch(/daily health|Workouts only/i)
 })
 
 it('offers the faster way in while COROS history is still coming', () => {
-    const link = { state: 'current', checked: null, id: 'c', health: 0 }
+    const link = { state: 'current', checked: null, id: 'c', health: 0, managed: false }
     const shown = (source: 'garmin' | 'coros', done: boolean) =>
         renderToStaticMarkup(
             <ProviderSections
@@ -73,7 +73,7 @@ it('offers the faster way in while COROS history is still coming', () => {
                     connections: [{ ...link, source, history: { reached: '2025-03-09', done } }],
                 }}
                 action={() => {}}
-                dismiss={() => {}}
+                connect={async () => {}}
             />,
         )
     expect(shown('coros', false)).toContain('Export Data')

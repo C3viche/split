@@ -1,6 +1,6 @@
 # Deploying Split
 
-Read [Access and D1 setup](ACCESS_SETUP.md) before merging M3. Until that configuration and deployment are complete, the M2 site still serves a public demo. Keep all workouts fictional. Provider credentials belong in individual importers.
+Read [Access and D1 setup](ACCESS_SETUP.md) before merging M3. Until that configuration and deployment are complete, the M2 site still serves a public demo. Keep all workouts fictional. Garmin keys are stored sealed in D1. See [Garmin setup](MILESTONES.md#garmin-setup).
 
 ## Verification
 
@@ -27,11 +27,13 @@ The Hosting workflow runs gitleaks over every commit, with a pinned version and 
 | `VERSION`, `COMMIT` | required, or the Worker does not start | required | required (`COMMIT` is `local`) | none |
 | `DB`, `ASSETS`, `AUTH_LIMIT`, `INGEST_LIMIT` | required, or the Worker does not start | required | required | none |
 | `ACCESS_ISSUER`, `ACCESS_AUD` | checked when the deploy is built. At run time, if either is missing or malformed, every request is refused and the names are logged once | not set: every request is refused | not used | none |
-| `GARMIN_ENABLED` | `1` turns the importer on. Anything else, or nothing, leaves it off | off | `1` | none |
-| `COROS_CLIENT_ID`, `SPLIT_ORIGIN`, `COROS_KEYS` | all three, or COROS is off. A blank value counts as not set. Half set also leaves it off and logs the names | off | off | none |
+| `GARMIN_ENABLED` | `1` turns Garmin imports on, for stored keys and for the private Worker. Anything else, or nothing, leaves them off. Disconnecting still works | off | `1` | none |
+| `COROS_CLIENT_ID`, `SPLIT_ORIGIN`, `COROS_KEYS` | all three, or COROS is off. A blank value counts as not set. Half set also leaves it off and logs the names. `COROS_KEYS` also seals members' Garmin keys | off | off | none |
 | `SPLIT`, `SPLIT_TOKEN`, `GARMIN_PERSONAL_API_KEY` | none | none | none | all three required before each run, or the run fails naming them |
 
 COROS needs a client id of at most 256 characters, an `https://` origin without a path, and keys of the form `{"current":"v1","keys":{"v1":"<32 bytes, base64>"}}` where the current key is sound. Older keys are only read when they are needed. A GitHub variable that is empty is the same as one that was never created, so an optional feature is never switched on or broken by it.
+
+Garmin keys need `GARMIN_ENABLED=1` and a sound `COROS_KEYS`. The Worker itself does not need `COROS_CLIENT_ID` for that. But `cloudflare.config.ts` binds `COROS_KEYS` in production only when `COROS_CLIENT_ID` is set, and then also requires `SPLIT_ORIGIN`. So a deploy through `cf deploy` needs all three set, which also turns COROS on. Removing a version from the keyring makes every value it sealed unreadable, for COROS grants and Garmin keys alike. Those members must paste a new Garmin key.
 
 ## Recovery and custom domains
 
@@ -133,3 +135,15 @@ Deploy the Garmin personal Worker soon after the dashboard. An older one still i
 When a Garmin run or one of its recordings fails, `connections.state` keeps the reason after the state, as in `delayed:download_timeout` or `partial:history_download_server`: the part of the run, then the kind of failure, in fixed words. `split_` marks a reply from the dashboard rather than Garmin. Members see the state alone. Either Worker can be deployed first, and reasons appear once both are.
 
 Until a member confirms the list, their groups see nothing they did not see before. Either Worker can be deployed or rolled back first: the Garmin Worker sends whole health records only to a dashboard that asks for them. Rolling the dashboard back after members have chosen ignores their ticks and shows what full sharing showed before. That includes the workouts, heart rate and goal of someone who had unticked them. Health shared with the old switch turned off during a rollback stays off afterwards.
+
+## Garmin keys
+
+Members connect Garmin with their own key, stored sealed in `connections.credential`. It needs no migration. It adds a second schedule, so the dashboard runs at :00 and :30 for COROS and at :15 and :45 for Garmin.
+
+After deploying, check:
+
+- In Cloudflare, open the Worker's Cron Events and confirm the :15 and :45 runs show no failure. A new cron trigger can take up to 15 minutes to take effect.
+- Count rows, never read contents. For example `SELECT count(*) FROM connections WHERE source='garmin' AND credential IS NOT NULL;`. Do not select `credential`.
+- A second run adds no duplicate workouts. Compare the count of a member's workouts before and after.
+
+To roll back, do not roll the dashboard back to stop imports. The older dashboard does not know stored keys. They stay sealed and unused there. Its Garmin Disconnect works by the importer token. A connection moved from a private Worker still has a revoked one, so Disconnect there removes the connection and its stored key. Any other stored key has none, and stays. To stop imports, set `GARMIN_ENABLED` to 0 instead. Disconnecting in the newer dashboard still works while it is 0.

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileUp, Watch } from 'lucide-react'
 import { z } from 'zod'
-import { loadConnections, update, upload, workout } from './client'
+import { loadConnections, update, upload, workout, type Accounts, type Connection } from './client'
+import { GarminSection } from './GarminConnection'
 import { importAll, recordings, summarize, type Outcome } from './importFiles'
 import { formatDay, Modal, sportInfo } from './ui'
 import { Workout } from './Activities'
@@ -44,8 +45,7 @@ function describe(a: NormalizedActivity) {
     return [sportInfo[a.sport][0], localDay(a), duration(a.durationSec), a.source].join(' · ')
 }
 
-type Accounts = Awaited<ReturnType<typeof loadConnections>>
-function reached({ history }: Accounts['connections'][number]) {
+function reached({ history }: Connection) {
     if (!history) return null
     if (history.done) return 'History complete'
     return history.reached
@@ -54,22 +54,19 @@ function reached({ history }: Accounts['connections'][number]) {
               ' so far'
         : 'Older history not imported yet'
 }
-type ImporterToken = { id: string; token: string }
-
 export function ProviderSections({
     accounts,
     action,
-    secret,
-    dismiss,
+    connect,
 }: {
     accounts: Accounts
     action: (path: string, body: object) => void
-    secret?: ImporterToken
-    dismiss: () => void
+    /** Sends a pasted Garmin key. Rejects with RequestFailed when it is turned down. */
+    connect: (key: string) => Promise<void>
 }) {
     const coros = accounts.connections.find(link => link.source === 'coros')
     const garmin = accounts.connections.find(link => link.source === 'garmin')
-    function controls(link: Accounts['connections'][number]) {
+    function status(link: Connection) {
         return (
             <>
                 <p>
@@ -83,17 +80,22 @@ export function ProviderSections({
                     </p>
                 )}
                 {link.history && <p>{reached(link)}</p>}
-                {link.source === 'coros' && link.history && !link.history.done && (
+            </>
+        )
+    }
+    function corosControls(link: Connection) {
+        return (
+            <>
+                {status(link)}
+                {link.history && !link.history.done && (
                     <p>
                         COROS allows 50 recordings a day. To add the rest at once, open COROS Training Hub on a computer, choose Activity
                         List, then Export Data, and pick FIT. Upload the files COROS emails you below. Workouts already in Split are not
                         added twice.
                     </p>
                 )}
-                {link.source === 'coros' && link.state === 'confirm' && (
-                    <p>Confirm that you signed in to your own COROS account to start importing.</p>
-                )}
-                {link.source === 'coros' && link.state !== 'reconnect' && (
+                {link.state === 'confirm' && <p>Confirm that you signed in to your own COROS account to start importing.</p>}
+                {link.state !== 'reconnect' && (
                     <button
                         disabled={link.state === 'checking'}
                         onClick={() => action(link.state === 'confirm' ? 'coros/confirm' : 'coros/sync', { id: link.id })}
@@ -101,10 +103,7 @@ export function ProviderSections({
                         {link.state === 'confirm' ? 'Confirm and import' : 'Sync now'}
                     </button>
                 )}
-                {link.state === 'reconnect' && link.source === 'garmin' && (
-                    <p>Replace your personal Worker key at Garmin, then queue a check.</p>
-                )}
-                {link.state !== 'confirm' && (link.source === 'garmin' || link.state !== 'reconnect') && (
+                {link.state !== 'confirm' && link.state !== 'reconnect' && (
                     <button disabled={link.state === 'checking'} onClick={() => action('connections/recheck', { id: link.id })}>
                         Recheck last 30 days
                     </button>
@@ -112,9 +111,7 @@ export function ProviderSections({
                 <button
                     onClick={() => {
                         if (confirm('Stop imports? Existing workouts and sharing will stay in Split.'))
-                            action(link.source === 'coros' ? 'coros/disconnect' : 'tokens/' + link.id + '/revoke', {
-                                id: link.source === 'coros' ? link.id : undefined,
-                            })
+                            action('coros/disconnect', { id: link.id })
                     }}
                 >
                     Disconnect
@@ -127,7 +124,7 @@ export function ProviderSections({
             <section>
                 <h3>COROS</h3>
                 {coros ? (
-                    controls(coros)
+                    corosControls(coros)
                 ) : (
                     <>
                         {accounts.coros ? (
@@ -154,30 +151,7 @@ export function ProviderSections({
             </section>
             <section>
                 <h3>Garmin</h3>
-                {garmin ? (
-                    <>
-                        {controls(garmin)}
-                        {secret?.id === garmin.id && (
-                            <div className="importer-token">
-                                <h4>Garmin importer token</h4>
-                                <p>Save this once as SPLIT_TOKEN in your personal Garmin Worker.</p>
-                                <code>{secret.token}</code>
-                                <button onClick={dismiss}>Saved</button>
-                            </div>
-                        )}
-                    </>
-                ) : (
-                    <>
-                        <p>Store your Garmin API key and Split importer token in your personal Garmin Worker.</p>
-                        {accounts.garmin ? (
-                            <button onClick={() => action('tokens', { source: 'garmin', label: 'Personal Garmin importer' })}>
-                                Create importer token
-                            </button>
-                        ) : (
-                            <small>Personal importer is disabled. You can upload files below.</small>
-                        )}
-                    </>
-                )}
+                <GarminSection accounts={accounts} link={garmin} status={garmin && status(garmin)} action={action} connect={connect} />
             </section>
         </>
     )
@@ -190,8 +164,6 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
     const [open, setOpen] = useState(initialMessage !== undefined)
     const [accounts, setAccounts] = useState<Accounts>()
     const [busy, setBusy] = useState(false)
-    const [secret, setSecret] = useState<ImporterToken>()
-    const panelSession = useRef(0)
     const [zone, setZone] = useState(deviceZone)
     const [results, setResults] = useState<Outcome[]>([])
     const [selected, setSelected] = useState<NormalizedActivity>()
@@ -211,7 +183,6 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
             } catch {
                 if (active) {
                     setAccounts(undefined)
-                    setSecret(undefined)
                     setResults([])
                     setSelected(undefined)
                     setMessage('Unable to check accounts. Refresh to sign in again.')
@@ -234,7 +205,6 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
         window.dispatchEvent(new Event('split-refresh'))
     }
     async function action(path: string, body: object) {
-        const session = panelSession.current
         setBusy(true)
         setMessage('')
         try {
@@ -245,22 +215,25 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
                 location.assign(url)
                 return
             }
-            if (path === 'tokens' && session === panelSession.current)
-                setSecret(z.object({ id: z.uuid(), token: z.string() }).parse(result))
             if (z.object({ revoked: z.literal(false) }).safeParse(result).success)
                 setMessage('Disconnected here. Remove the authorization in COROS too.')
             if (path === 'connections/recheck') setMessage('30-day check queued for the next scheduled run.')
             if (path === 'coros/sync') setMessage('Check requested. Please allow a minute between checks.')
-            if (path.includes('/revoke')) {
-                setSecret(undefined)
-                setMessage('Disable the personal Worker and revoke your key at Garmin.')
-            }
+            if (path === 'garmin/sync') setMessage('Check requested. Please allow a minute between checks.')
+            if (path === 'garmin/disconnect')
+                setMessage('Garmin disconnected. Split deleted the stored key and kept your workouts. Delete the key at Garmin too.')
+            if (path.includes('/revoke')) setMessage('Disable the personal Worker and revoke your key at Garmin.')
             changed()
         } catch {
             setMessage('Could not confirm this change. Check the connection and try again.')
         } finally {
             setBusy(false)
         }
+    }
+    async function connect(key: string) {
+        await update(viewer.id, 'garmin/connect', { key })
+        setMessage('Garmin connected. Recent workouts appear first. Recordings, health and older history follow on the schedule.')
+        changed()
     }
     async function submit(input: FileList) {
         const chosen = Array.from(input)
@@ -320,8 +293,6 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
                     <Modal
                         title="Connected accounts"
                         close={() => {
-                            panelSession.current++
-                            setSecret(undefined)
                             setAccounts(undefined)
                             setMessage('')
                             setOpen(false)
@@ -344,8 +315,7 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
                                         action={(path, body) => {
                                             void action(path, body)
                                         }}
-                                        secret={secret}
-                                        dismiss={() => setSecret(undefined)}
+                                        connect={connect}
                                     />
                                 )}
                                 <section

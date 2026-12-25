@@ -19,11 +19,21 @@ Use Node 24, npm ci, npm run lint, npm test and npm run build. Use npm run dev o
 2. Use the Hosting workflow to dry-run `cf deploy` in preview, production and garmin modes with synthetic configuration. The dashboard schedule runs every 30 minutes. Keep both sources off initially. A rollout must preserve the email PIN, JWT verification, D1 membership and privacy controls. Prevent infrastructure and application logs from collecting callback query strings, headers, credentials or personal records. Validate logging before enabling OAuth.
 3. Test a synthetic upload twice and a different browser identity with and without group permissions. Verify private R2 objects, deletion and failure recovery. Keep production importers disabled until the checks below succeed in an isolated pilot. Roll back only to an authenticated revision compatible with the database. Reverting to M3 must not re-enable demo consent or strand live uploads.
 
-## Personal Garmin setup
+## Garmin setup
 
-- Owner only. Confirm the current Garmin personal terms permit the intended import and sharing. The official [personal API FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/) explains the key exchange. Complete the initial service-binding rehearsal with synthetic requests. Never send a personal key to the shared app, GitHub or chat.
-- Use separate operator-controlled deployment credentials. The personal Worker has no public URL. Verify the SPLIT binding references the protected dashboard in the same account. Deploy the personal Worker with `SPLIT_PAUSE_GARMIN_CRON=1 npx --no-install cf deploy --no-provision --mode garmin` during commissioning. Enable GARMIN_ENABLED=1 in the dashboard production environment for the pilot. In Split open Connected accounts and create the one-time importer token. Daily health is imported with it and shared only if the member ticks it. Set SPLIT_TOKEN and GARMIN_PERSONAL_API_KEY as separate personal Worker secrets via secure prompts. Do not use command arguments or plaintext config.
-- Trigger a private check, inspect the owner's feed, verify no repeated workout, then deploy Garmin mode without `SPLIT_PAUSE_GARMIN_CRON` to enable the 30-minute schedule. Verify it progresses while the browser and personal computer are closed. Check /api/ingest/activities externally still requires Access. Revoke the Split token and verify no further provider requests. For disconnect, disable the schedule and remove credentials in the personal account too. After replacing an expired Garmin key in the personal Worker, choose **Recheck last 30 days** in Connected accounts. The next eligible scheduled run handles the request. A missing or unreadable FIT file leaves its summary available and marks the check partial. Disable GARMIN_ENABLED to pause all Garmin runs.
+Each member connects Garmin with their own key. Split stores it sealed in D1 and imports for them. The operator deploys nothing per member and never handles anyone's key.
+
+- **Make a key.** Open [Garmin's personal key page](https://connect.garmin.com/app/settings/personalApiToken) while signed in to your own Garmin account. Read Garmin's terms there, including the Supplemental Terms for Personal API Access. Make a key that lasts 30, 90, 180 days or one year.
+- **Connect.** In Split open Connected accounts, paste the key and connect. Daily health is imported too, and shared only if the member ticks it in Privacy. Split checks it with Garmin before saving it. A refused key changes nothing. The first workouts arrive at once. The schedule brings the other recordings, health and older history.
+- **Personal use only.** Garmin's [personal API FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/) limits the key to personal, non-commercial use. A commercial Split would need the Garmin Connect Developer Program instead.
+- **Replace a key.** Paste a new key before the old one expires, or after Garmin refuses it. It must come from the same Garmin account. History is kept.
+- **Disconnect.** It deletes the stored key and keeps the workouts. It works while `GARMIN_ENABLED` is 0. Delete the key at Garmin too if you want it dead there.
+- **Never send a key** by chat, email or GitHub. Paste it only into Connected accounts.
+- **For the operator.** Keys are sealed with the `COROS_KEYS` keyring, so keep it set. Imports run at :15 and :45, apart from COROS at :00 and :30. See [Deploying Split](DEPLOY.md) and the threat model row TM-008.
+
+### Moving from a private Worker
+
+An existing private Garmin Worker keeps working. A member can move to a stored key in the app by pasting a key. Saving it revokes the Worker's token, and the connection and its history stay. Then pause the Worker with `SPLIT_PAUSE_GARMIN_CRON=1 npx --no-install cf deploy --no-provision --mode garmin`. After an import succeeds from the stored key, delete the Worker and its secrets.
 
 ## COROS setup
 

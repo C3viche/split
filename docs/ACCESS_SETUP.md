@@ -12,7 +12,7 @@ Complete this before merging M3. The currently deployed M2 Worker serves public 
 
 ## 2. Protect every public path
 
-For M4, keep Cloudflare Access active on the entire public hostname. Remove any legacy importer bypass before launch. The operator-owned Garmin Worker uses a private service binding with a separate bearer token. Follow [M4 operations](MILESTONES.md) for the new release gates.
+For M4, keep Cloudflare Access active on the entire public hostname. Remove any legacy importer bypass before launch. Members now connect Garmin with their own key inside Split, so no new Garmin Worker is needed. An existing operator-owned Garmin Worker still uses a private service binding with a separate bearer token. Follow [M4 operations](MILESTONES.md) for the new release gates.
 
 ## 3. Create the database and invite athletes
 

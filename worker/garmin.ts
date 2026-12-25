@@ -12,6 +12,15 @@ interface Personal {
     SPLIT: { fetch(request: Request): Promise<Response> }
 }
 type Fetch = (url: string, init: RequestInit) => Promise<Response>
+export interface Import {
+    /** Answers the requests under /api/ingest/. */
+    split: (request: Request) => Promise<Response>
+    /** Read once the run holds its lease, so a key replaced before that is never used. Null when there is none to use. */
+    key: () => Promise<string | null>
+    provider?: Fetch
+    /** From this time on nothing new is started, and what is left waits for the next run. */
+    stopAt?: number
+}
 // An older Split sends no history, and then none is read. One that does not ask for records or point times gets none.
 // One that does not know the newer sports gets them as unknown.
 const begin = z.object({
@@ -158,13 +167,37 @@ const page = z.object({
 })
 // Each end is the newest day still to read, or null once that part has reached the target.
 const older = z.object({ end: z.iso.date().nullable(), offset: z.int().nonnegative(), healthEnd: z.iso.date().nullable() })
-export async function syncGarmin(env: Personal, provider: Fetch = fetch) {
+const host = 'https://personal.connectapi.garmin.com'
+const patience = 15000
+/** Asks Garmin for a day's access token. The key goes in the header alone, never in the address. */
+export function exchangeKey(key: string, provider: Fetch = fetch, timeout = patience) {
+    return provider(host + '/personalapitoken-service/personal-api/personal-api-key/token', {
+        method: 'POST',
+        headers: { Authorization: 'ApiKey ' + key },
+        signal: AbortSignal.timeout(timeout),
+        redirect: 'manual',
+    })
+}
+/** A run of the private Worker, which holds one person's key and reaches Split with a token. */
+export function syncGarmin(env: Personal, provider?: Fetch) {
+    return importGarmin({
+        provider,
+        key: async () => env.GARMIN_PERSONAL_API_KEY,
+        split: request => {
+            request.headers.set('authorization', 'Bearer ' + env.SPLIT_TOKEN)
+            return env.SPLIT.fetch(request)
+        },
+    })
+}
+/** One run for one connection. Rejects only when Split itself cannot be reached. */
+export async function importGarmin({ split, key, provider = fetch, stopAt = Infinity }: Import) {
+    const late = () => Date.now() >= stopAt
     const send = async (path: string, body: unknown) => {
-        const res = await env.SPLIT.fetch(
+        const res = await split(
             new Request('https://split.internal/api/ingest/' + path, {
                 method: 'POST',
                 redirect: 'manual',
-                headers: { authorization: 'Bearer ' + env.SPLIT_TOKEN, 'content-type': 'application/json' },
+                headers: { 'content-type': 'application/json' },
                 body: JSON.stringify(body),
             }),
         )
@@ -217,7 +250,8 @@ export async function syncGarmin(env: Personal, provider: Fetch = fetch) {
     let retryMs = 0,
         failed = 'delayed',
         token = '',
-        outage = false
+        outage = false,
+        stopped = false as boolean
     // The part of the run at work, and the first thing that went wrong in it.
     let stage = 'token',
         reason: string | undefined
@@ -228,13 +262,19 @@ export async function syncGarmin(env: Personal, provider: Fetch = fetch) {
     const waited = (run.failures ?? outageLimit) >= outageLimit
     // A refused key, a rate limit or an outage ends the run. Anything else costs only its own part.
     const ends = () => failed === 'reconnect' || retryMs > 0 || outage
-    async function get(path: string, auth = false) {
-        const res = await provider('https://personal.connectapi.garmin.com' + path, {
-            method: auth ? 'POST' : 'GET',
-            headers: { Authorization: auth ? 'ApiKey ' + env.GARMIN_PERSONAL_API_KEY : 'Bearer ' + token },
-            signal: AbortSignal.timeout(15000),
-            redirect: 'manual',
-        }).catch((error: unknown) => {
+    // A request already under way when the time is up gets no more than its usual wait from then.
+    const timeout = () => Math.min(patience, Math.max(1, stopAt + patience - Date.now()))
+    const get = (path: string) =>
+        checked(
+            provider(host + path, {
+                method: 'GET',
+                headers: { Authorization: 'Bearer ' + token },
+                signal: AbortSignal.timeout(timeout()),
+                redirect: 'manual',
+            }),
+        )
+    async function checked(request: Promise<Response>) {
+        const res = await request.catch((error: unknown) => {
             throw kindOf(error) === 'timeout' ? error : new Failure('network')
         })
         if (res.status === 401 || res.status === 403) failed = 'reconnect'
@@ -284,6 +324,10 @@ export async function syncGarmin(env: Personal, provider: Fetch = fetch) {
             note(error)
         }
         for (const item of items) {
+            if (late()) {
+                stopped = missing = true
+                break
+            }
             stage = part + 'download'
             let bytes: Uint8Array
             try {
@@ -428,6 +472,8 @@ export async function syncGarmin(env: Personal, provider: Fetch = fetch) {
         if (end)
             await attempt(async () => {
                 const { rows } = await activities(target, end, at.offset, true)
+                // The same page is read again next time, or the recordings it has left would be lost.
+                if (stopped) return
                 if (rows.length < 20) {
                     Object.assign(at, { end: null, offset: 0 })
                     reached = target
@@ -437,7 +483,7 @@ export async function syncGarmin(env: Personal, provider: Fetch = fetch) {
                     at.offset += 20
                 }
             })
-        if (consent && healthEnd)
+        if (consent && healthEnd && !late())
             await attempt(async () => {
                 const back = (days: number) => date(Date.parse(healthEnd) - days * 86400000)
                 const from = back(27) > target ? back(27) : target
@@ -446,7 +492,12 @@ export async function syncGarmin(env: Personal, provider: Fetch = fetch) {
             })
     }
     try {
-        const auth = await get('/personalapitoken-service/personal-api/personal-api-key/token', true)
+        const secret = await key()
+        if (!secret) {
+            failed = 'reconnect'
+            throw new Failure('refused')
+        }
+        const auth = await checked(exchangeKey(secret, provider, timeout()))
         token = new TextDecoder().decode(await bounded(auth, 16384)).trim()
         if (!auth.ok || !token) throw new Failure(auth.ok ? 'empty' : replied(auth.status))
         const now = Date.now()
@@ -463,7 +514,8 @@ export async function syncGarmin(env: Personal, provider: Fetch = fetch) {
         const { rows, items, missing } = await activities(startDate, endDate, offset)
         let missingDetails = incomplete || missing
         // Health that cannot be read leaves the check incomplete. It does not undo the workouts.
-        if (run.health && !offset)
+        if (run.health && !offset) stopped ||= late()
+        if (run.health && !offset && !stopped)
             try {
                 await health(startDate, endDate)
             } catch (error) {
@@ -472,13 +524,21 @@ export async function syncGarmin(env: Personal, provider: Fetch = fetch) {
                 note(error)
             }
         const more = rows.length === 20
-        if (!more && run.history) await history(run.history, run.health, now)
+        // History has a place of its own, so running out of time there does not repeat this check.
+        const again = stopped
+        if (!more && run.history && !late()) await history(run.history, run.health, now)
         stage = 'finish'
         await send('finish', {
             lease,
             ...why(),
-            state: more || missingDetails ? 'partial' : items || offset ? 'current' : 'empty',
-            cursor: more ? JSON.stringify({ startDate, endDate, offset: offset + 20, incomplete: missingDetails }) : '',
+            state: more || missingDetails || again ? 'partial' : items || offset ? 'current' : 'empty',
+            // A run out of time starts at the same page again, so nothing it left is passed over. The page is
+            // always named: an empty cursor would tell Split that these days were checked in full.
+            cursor: again
+                ? run.cursor || JSON.stringify({ startDate, endDate, offset, incomplete })
+                : more
+                  ? JSON.stringify({ startDate, endDate, offset: offset + 20, incomplete: missingDetails })
+                  : '',
             history: progress,
         })
     } catch (error) {

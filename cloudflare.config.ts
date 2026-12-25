@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { bindings, defineConfig, triggers } from 'cf/config'
 import { z } from 'zod'
+import { dashboardCron, garminCron } from './worker/schedule.ts'
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 const dashboardName = 'split-dashboard'
 const compatibilityDate = '2026-12-01'
-const cron = triggers.scheduled({ schedule: '*/30 * * * *' })
+// The private Garmin Worker runs on its own, every half hour.
+const privateCron = triggers.scheduled({ schedule: '*/30 * * * *' })
 const release = z.object({
     SPLIT_COMMIT: z.string().regex(/^[a-f0-9]{40}$/),
     SPLIT_D1_ID: z.uuid().refine(id => !/^00000000-0000-4000-8000-00000000000[012]$/i.test(id)),
@@ -86,7 +88,7 @@ export default defineConfig(({ mode }) => {
                     name: dashboardName,
                     entrypoint: './worker/index.ts',
                     workersDev: true,
-                    triggers: [cron],
+                    triggers: [dashboardCron, garminCron].map(schedule => triggers.scheduled({ schedule })),
                     env: {
                         VERSION: bindings.text(version),
                         COMMIT: bindings.text(settings.SPLIT_COMMIT),
@@ -111,7 +113,7 @@ export default defineConfig(({ mode }) => {
                     compatibilityDate,
                     workersDev: false,
                     previewUrls: false,
-                    triggers: process.env.SPLIT_PAUSE_GARMIN_CRON === '1' ? [] : [cron],
+                    triggers: process.env.SPLIT_PAUSE_GARMIN_CRON === '1' ? [] : [privateCron],
                     env: {
                         SPLIT: bindings.worker({ worker: dashboardName }),
                         GARMIN_PERSONAL_API_KEY: bindings.secret(),

@@ -451,9 +451,17 @@ body:has(dialog[open]) { overflow: hidden }
 .connect-start button:first-of-type { background:var(--ink); color:var(--surface); padding:11px 14px; border-radius:8px }
 .connections { margin-top:16px }
 .connections fieldset { min-width:0 }
-.connections .importer-token { margin-top:16px }
-.connections .importer-token h4 { font-weight:650; margin-bottom:4px }
-.connections .importer-token code { white-space:pre-wrap; overflow-wrap:anywhere }
+.connections .garmin-steps { margin:0 0 12px; padding-left:22px; list-style:decimal }
+.connections .garmin-steps li { margin-bottom:6px }
+.connections .garmin-steps a, .connections .key-disclosure a { color:var(--accent); font-weight:600; text-decoration:underline }
+.connections .key-form { margin-top:12px }
+.connections .key-form input[aria-invalid=true] { border-color:var(--danger) }
+.connections .key-form button { min-height:44px }
+.connections .field-error { color:var(--danger); font-weight:600; margin:-4px 0 10px }
+.connections section > button { margin-bottom:8px }
+.connections .key-disclosure { margin:0 0 8px }
+.connections .key-disclosure > summary { width:fit-content; padding:11px 10px; margin-left:-10px; border-radius:8px; color:var(--accent); font-weight:600; cursor:pointer }
+.connections .key-disclosure > summary:hover { background:var(--soft) }
 .connections .drop { padding:16px; background:var(--soft); border:1px dashed var(--muted); border-radius:10px }
 .drop input::file-selector-button { cursor:pointer; color:var(--accent); font-weight:600; margin-right:8px }
 .connections .token button { margin-left:8px }
