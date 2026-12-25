@@ -532,9 +532,10 @@ export async function importGarmin({ split, key, provider = fetch, stopAt = Infi
             lease,
             ...why(),
             state: more || missingDetails || again ? 'partial' : items || offset ? 'current' : 'empty',
-            // A run out of time starts at the same page again, so nothing it left is passed over.
+            // A run out of time starts at the same page again, so nothing it left is passed over. The page is
+            // always named: an empty cursor would tell Split that these days were checked in full.
             cursor: again
-                ? (run.cursor ?? '')
+                ? run.cursor || JSON.stringify({ startDate, endDate, offset, incomplete })
                 : more
                   ? JSON.stringify({ startDate, endDate, offset: offset + 20, incomplete: missingDetails })
                   : '',

@@ -146,4 +146,4 @@ After deploying, check:
 - Count rows, never read contents. For example `SELECT count(*) FROM connections WHERE source='garmin' AND credential IS NOT NULL;`. Do not select `credential`.
 - A second run adds no duplicate workouts. Compare the count of a member's workouts before and after.
 
-To roll back, do not roll the dashboard back to stop imports. The older dashboard does not know stored keys. They stay sealed and unused there. Its Garmin Disconnect looks for an importer token and finds none, so it cannot remove a stored key. To stop imports, set `GARMIN_ENABLED` to 0 instead. Disconnecting in the newer dashboard still works while it is 0.
+To roll back, do not roll the dashboard back to stop imports. The older dashboard does not know stored keys. They stay sealed and unused there. Its Garmin Disconnect works by the importer token. A connection moved from a private Worker still has a revoked one, so Disconnect there removes the connection and its stored key. Any other stored key has none, and stays. To stop imports, set `GARMIN_ENABLED` to 0 instead. Disconnecting in the newer dashboard still works while it is 0.

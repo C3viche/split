@@ -73,7 +73,8 @@ it('stops taking recordings when its time is up, and leaves the page for the nex
     const { downloads, asked, finished } = await run({ seconds: 3, recent: page(100, 10) })
     expect(downloads).toHaveLength(3)
     expect(asked.some(path => path.includes('dailysummaries'))).toBe(false)
-    expect(finished).toMatchObject({ state: 'partial', cursor: '' })
+    expect(finished.state).toBe('partial')
+    expect(JSON.parse(String(finished.cursor))).toEqual({ startDate: '2026-11-25', endDate: '2026-12-24', offset: 0, incomplete: false })
     expect(finished.history).toBeUndefined()
 })
 

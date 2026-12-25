@@ -6,7 +6,7 @@ import { createApp, type Bindings } from './app'
 import { garminCron, dashboardCron } from './schedule'
 import { allow, bucket, database, metadata } from './fixture'
 import { scheduledGarmin } from './garmin-connect'
-import { syncGarmin } from './garmin'
+import { importGarmin, syncGarmin } from './garmin'
 import { ingest } from './ingest'
 import { openSecret, seal } from './oauth'
 import { must } from '../src/testing'
@@ -305,6 +305,30 @@ it.each(['refused', 'down', 'empty'] as const)(
         expect(await snapshot()).toBe(before)
     },
 )
+
+it('a first check cut short is taken up again by the next run, with nothing passed over', async () => {
+    const mine = account('short', page(20, ago(20)))
+    await connect(mine.key)
+    await settle()
+    const { id } = must(await DB.prepare("SELECT id FROM connections WHERE owner='zoe' AND source='garmin'").first<{ id: string }>())
+    await DB.prepare('UPDATE connections SET checked=NULL,cursor=NULL,retry=0 WHERE id=?').bind(id).run()
+    const row = () => DB.prepare('SELECT state,checked,cursor,failures FROM connections WHERE id=?').bind(id).first<Record<string, unknown>>()
+    const check = (stopAt?: number) =>
+        importGarmin({ split: request => ingest(bindings(), request, id), key: async () => mine.key, provider: garmin, stopAt })
+
+    // Out of time before the first recording.
+    downloads.length = 0
+    await check(Date.now() - 1)
+    expect(downloads).toEqual([])
+    const stopped = must(await row())
+    expect(stopped).toMatchObject({ state: 'partial', checked: null, failures: 0 })
+    expect(JSON.parse(String(stopped.cursor))).toMatchObject({ startDate: ago(29), offset: 0 })
+
+    // The next run reads the same 29 days, and so gets the recordings from 20 days ago.
+    await DB.prepare('UPDATE connections SET retry=0 WHERE id=?').bind(id).run()
+    await check()
+    expect(downloads).toHaveLength(20)
+})
 
 it('checks the request like every other change, and the key itself', async () => {
     const made = account('checks')
