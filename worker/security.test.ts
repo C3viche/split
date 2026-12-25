@@ -86,7 +86,11 @@ it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',
     expect(await (await get('settings')).json()).toMatchObject({
         tokens: expect.arrayContaining([expect.objectContaining({ id, revokedAt: expect.any(Number) })]),
     })
-    await DB.prepare("INSERT INTO ingest_tokens VALUES('other-revoked','eli',?,'Other watch',1,NULL,2)").bind('4'.repeat(64)).run()
+    await DB.prepare(
+        "INSERT INTO ingest_tokens(id,athlete_id,hash,label,created_at,last_used_at,revoked_at) VALUES('other-revoked','eli',?,'Other watch',1,NULL,2)",
+    )
+        .bind('4'.repeat(64))
+        .run()
     expect((await send('tokens/clear-revoked', {}, 'mia', { origin: 'https://evil.org' })).status).toBe(403)
     expect((await send('tokens/clear-revoked', { athleteId: 'eli' })).status).toBe(400)
     expect((await send('tokens/clear-revoked', {})).status).toBe(200)

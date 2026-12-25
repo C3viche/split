@@ -455,6 +455,10 @@ body:has(dialog[open]) { overflow: hidden }
 .connections .garmin-steps li { margin-bottom:6px }
 .connections .garmin-steps a, .connections .key-disclosure a { color:var(--accent); font-weight:600; text-decoration:underline }
 .connections .key-form { margin-top:12px }
+.connections .copy-value { margin:8px 0 12px }
+.connections .copy-value > div { display:flex; gap:8px; align-items:center }
+.connections .copy-value input { flex:1; min-width:0; margin:0 }
+.connections .copy-value button { min-height:44px }
 .connections .key-form input[aria-invalid=true] { border-color:var(--danger) }
 .connections .key-form button { min-height:44px }
 .connections .field-error { color:var(--danger); font-weight:600; margin:-4px 0 10px }

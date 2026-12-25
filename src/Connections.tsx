@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FileUp, Watch } from 'lucide-react'
 import { z } from 'zod'
 import { loadConnections, update, upload, workout, type Accounts, type Connection } from './client'
+import { AppleSection } from './AppleConnection'
 import { GarminSection } from './GarminConnection'
 import { importAll, recordings, summarize, type Outcome } from './importFiles'
 import { formatDay, Modal, sportInfo } from './ui'
@@ -222,6 +223,8 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
             if (path === 'garmin/sync') setMessage('Check requested. Please allow a minute between checks.')
             if (path === 'garmin/disconnect')
                 setMessage('Garmin disconnected. Split deleted the stored key and kept your workouts. Delete the key at Garmin too.')
+            if (path === 'apple/disconnect')
+                setMessage('Apple Watch disconnected. Delete the automation in Health Auto Export too. Your workouts stay.')
             if (path.includes('/revoke')) setMessage('Disable the personal Worker and revoke your key at Garmin.')
             changed()
         } catch {
@@ -234,6 +237,11 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
         await update(viewer.id, 'garmin/connect', { key })
         setMessage('Garmin connected. Recent workouts appear first. Recordings, health and older history follow on the schedule.')
         changed()
+    }
+    async function connectApple() {
+        const { token } = z.object({ token: z.string() }).parse(await update(viewer.id, 'apple/connect', {}))
+        changed()
+        return token
     }
     async function submit(input: FileList) {
         const chosen = Array.from(input)
@@ -316,6 +324,13 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
                                             void action(path, body)
                                         }}
                                         connect={connect}
+                                    />
+                                )}
+                                {accounts && (
+                                    <AppleSection
+                                        apple={accounts.apple}
+                                        connect={connectApple}
+                                        disconnect={() => void action('apple/disconnect', {})}
                                     />
                                 )}
                                 <section

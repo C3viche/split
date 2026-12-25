@@ -29,7 +29,7 @@ it('shows how far back each connection has reached', () => {
     const shown = (history: { reached: string | null; done: boolean } | null) =>
         renderToStaticMarkup(
             <ProviderSections
-                accounts={{ garmin: true, coros: true, review: [], connections: [{ ...link, history }] }}
+                accounts={{ garmin: true, coros: true, apple: { on: false, link: null }, review: [], connections: [{ ...link, history }] }}
                 action={() => {}}
                 connect={async () => {}}
             />,
@@ -52,7 +52,7 @@ it('does not claim daily health for a connection that imports none', () => {
     const shown = (source: 'garmin' | 'coros') =>
         renderToStaticMarkup(
             <ProviderSections
-                accounts={{ garmin: true, coros: true, review: [], connections: [{ ...link, source }] }}
+                accounts={{ garmin: true, coros: true, apple: { on: false, link: null }, review: [], connections: [{ ...link, source }] }}
                 action={() => {}}
                 connect={async () => {}}
             />,
@@ -69,6 +69,7 @@ it('offers the faster way in while COROS history is still coming', () => {
                 accounts={{
                     garmin: true,
                     coros: true,
+                    apple: { on: false, link: null },
                     review: [],
                     connections: [{ ...link, source, history: { reached: '2025-03-09', done } }],
                 }}

@@ -14,7 +14,8 @@
                 "VERSION": "0.1.0",
                 "COMMIT": "local",
                 "DEV_EMAIL": "mia@example.org",
-                "GARMIN_ENABLED": "1"
+                "GARMIN_ENABLED": "1",
+                "APPLE_ENABLED": "1"
             },
             "d1_databases": [
                 {

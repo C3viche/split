@@ -1,7 +1,9 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { ingest } from './ingest'
 import { Hono } from 'hono'
-import { api, digest } from './api'
+import { api } from './api'
+import { receiveApple } from './apple'
+import { digest } from './token'
 import { verifyAccess } from './access'
 import { connect, tokens, users } from './db'
 import { z } from 'zod'
@@ -10,6 +12,7 @@ import { accessFor, releaseSchema, requireRelease, settingsFor } from './env'
 export type Bindings = z.infer<typeof releaseSchema> &
     import('./oauth').Secrets & {
         GARMIN_ENABLED?: string
+        APPLE_ENABLED?: string
         STREAMS?: R2Bucket
         DB: D1Database
         ACCESS_ISSUER: string
@@ -86,8 +89,14 @@ export function createApp(env: unknown, identify: Identity = access) {
                 .update(tokens)
                 .set({ lastUsedAt: Date.now() })
                 .where(and(eq(tokens.hash, await digest(secret)), isNull(tokens.revokedAt)))
-                .returning({ athleteId: tokens.athleteId, id: tokens.id })
+                .returning({ athleteId: tokens.athleteId, id: tokens.id, source: tokens.source })
             if (!owner) return c.json({ error: 'Unauthorized' }, 401)
+            // A token opens one door only.
+            if ((owner.source === 'apple') !== (url.pathname === '/api/ingest/apple')) return c.json({ error: 'Unauthorized' }, 401)
+            if (owner.source === 'apple')
+                return settingsFor(c.env).apple
+                    ? receiveApple(c.env, request, owner.athleteId)
+                    : c.json({ error: 'Apple Watch sync is off' }, 503)
             if (!settingsFor(c.env).garmin) return c.json({ error: 'Importer disabled' }, 503)
             // A connection with a stored key imports for itself, and refuses the private Worker's token.
             const active = await c.env.DB.prepare(

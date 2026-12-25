@@ -10,7 +10,13 @@ afterEach(() => vi.unstubAllGlobals())
 
 const base = { source: 'garmin' as const, state: 'current', checked: null, id: 'g1', health: 1, history: null, managed: true }
 function panel(connection: Partial<typeof base> | null, garmin = true) {
-    const accounts: Accounts = { garmin, coros: true, review: [], connections: connection ? [{ ...base, ...connection }] : [] }
+    const accounts: Accounts = {
+        garmin,
+        coros: true,
+        apple: { on: false, link: null },
+        review: [],
+        connections: connection ? [{ ...base, ...connection }] : [],
+    }
     return renderToStaticMarkup(<ProviderSections accounts={accounts} action={() => {}} connect={async () => {}} />).split('</section>')[1]!
 }
 
@@ -79,7 +85,13 @@ it('disconnects each kind of connection by its own path', () => {
     vi.stubGlobal('confirm', () => true)
     const calls: [string, object][] = []
     for (const managed of [true, false]) {
-        const accounts: Accounts = { garmin: true, coros: true, review: [], connections: [{ ...base, managed }] }
+        const accounts: Accounts = {
+            garmin: true,
+            coros: true,
+            apple: { on: false, link: null },
+            review: [],
+            connections: [{ ...base, managed }],
+        }
         const tree = ProviderSections({ accounts, action: (path, body) => calls.push([path, body]), connect: async () => {} })
         const found: { onClick?: () => void }[] = []
         const walk = (node: unknown): void => {

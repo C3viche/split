@@ -33,6 +33,7 @@ export const tokens = sqliteTable('ingest_tokens', {
     createdAt: integer('created_at').notNull(),
     lastUsedAt: integer('last_used_at'),
     revokedAt: integer('revoked_at'),
+    source: text({ enum: ['garmin', 'apple'] }).notNull(),
 })
 export const audit = sqliteTable('audit_log', {
     actor: text().notNull(),

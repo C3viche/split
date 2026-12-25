@@ -3,7 +3,7 @@ import { z } from 'zod'
 // Avoid the runtime code generation probe under the Worker’s script policy.
 z.config({ jitless: true })
 
-export const SourceSchema = z.enum(['garmin', 'coros', 'fit_upload', 'gpx_upload', 'mock'])
+export const SourceSchema = z.enum(['garmin', 'coros', 'apple_health', 'fit_upload', 'gpx_upload', 'mock'])
 /** Split's first sports. An older dashboard knows only these. */
 export const firstSports = ['road_run', 'track_run', 'trail_run', 'ocr', 'strength', 'cycling', 'swimming', 'hiking', 'unknown'] as const
 /** The rest get a name, an icon and their own totals. Nothing else is worked out from them. */

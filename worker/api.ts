@@ -23,6 +23,8 @@ import { connections, pendingAuth, audit, settings, tokens } from './db'
 import type { ContextEnv } from './app'
 import { settingsFor, storedKeysOn } from './env'
 import { garmin } from './garmin-connect'
+import { apple } from './apple'
+import { digest, newToken } from './token'
 
 export const api = new Hono<ContextEnv>()
 const label = z
@@ -42,12 +44,6 @@ const fields = {
     createdAt: tokens.createdAt,
     revokedAt: tokens.revokedAt,
     lastUsedAt: tokens.lastUsedAt,
-}
-
-const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
-/** Hex SHA-256 of an import token. Only this hash is stored. */
-export async function digest(secret: string) {
-    return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))))
 }
 
 api.route('/', reads)
@@ -72,15 +68,26 @@ api.get('/connections', async c => {
         managed: !!managed,
         history: tracked ? { reached, done: !!done } : null,
     }))
-    // Whether Garmin can be connected with a key, which is more than the private Worker's switch.
-    return c.json({ coros: enabled(c.env), garmin: storedKeysOn(c.env), connections: links })
+    const phone = await c.env.DB.prepare("SELECT last_used_at AS used FROM ingest_tokens WHERE athlete_id=? AND source='apple'")
+        .bind(c.var.athleteId)
+        .first<{ used: number | null }>()
+    return c.json({
+        coros: enabled(c.env),
+        // Whether Garmin can be connected with a key, which is more than the private Worker's switch.
+        garmin: storedKeysOn(c.env),
+        apple: { on: settingsFor(c.env).apple, link: phone },
+        connections: links,
+    })
 })
 
 /** The member's own sharing choices. `revision` goes back in X-Split-Revision when they are saved. */
 api.get('/settings', async c => {
     const { db, athleteId } = c.var
     const [profile] = await db.select().from(settings).where(eq(settings.athleteId, athleteId))
-    const list = await db.select(fields).from(tokens).where(eq(tokens.athleteId, athleteId))
+    const list = await db
+        .select(fields)
+        .from(tokens)
+        .where(and(eq(tokens.athleteId, athleteId), eq(tokens.source, 'garmin')))
     if (!profile) return c.json({ error: 'Unavailable' }, 503)
     return c.json({
         athleteId,
@@ -138,6 +145,7 @@ api.route('/', layoutWrites)
 api.route('/', targetWrites)
 api.route('/', groupTargetWrites)
 api.route('/garmin', garmin)
+api.route('/apple', apple)
 
 function event(actor: string, action: typeof audit.$inferInsert.action) {
     return { actor, action, timestamp: Date.now() }
@@ -234,7 +242,7 @@ api.post('/tokens', async c => {
     const parsed = tokenInput.safeParse(input)
     if (!parsed.success) return c.json({ error: 'Invalid request' }, 400)
     const id = crypto.randomUUID()
-    const token = 'split_' + hex(crypto.getRandomValues(new Uint8Array(32)))
+    const token = newToken()
     if (!parsed.data.source || !settingsFor(c.env).garmin) return c.json({ error: 'Importer disabled' }, 403)
     const store = c.env.DB
     if (await store.prepare("SELECT id FROM connections WHERE owner=? AND source='garmin'").bind(athleteId).first())

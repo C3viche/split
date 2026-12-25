@@ -31,6 +31,7 @@ jobs:
           ACCESS_AUD: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           ACCESS_ISSUER: https://split-test.cloudflareaccess.com
           GARMIN_ENABLED: '1'
+          APPLE_ENABLED: '1'
           COROS_CLIENT_ID: synthetic
           SPLIT_ORIGIN: https://split-test.example.org
         run: |
@@ -94,6 +95,7 @@ jobs:
           ACCESS_ISSUER: ${{ vars.ACCESS_ISSUER }}
           ACCESS_AUD: ${{ vars.ACCESS_AUD }}
           GARMIN_ENABLED: ${{ vars.GARMIN_ENABLED }}
+          APPLE_ENABLED: ${{ vars.APPLE_ENABLED }}
           COROS_CLIENT_ID: ${{ vars.COROS_CLIENT_ID }}
           SPLIT_ORIGIN: ${{ vars.SPLIT_ORIGIN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

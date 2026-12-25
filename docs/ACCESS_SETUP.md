@@ -14,6 +14,16 @@ Complete this before merging M3. The currently deployed M2 Worker serves public 
 
 For M4, keep Cloudflare Access active on the entire public hostname. Remove any legacy importer bypass before launch. Members now connect Garmin with their own key inside Split, so no new Garmin Worker is needed. An existing operator-owned Garmin Worker still uses a private service binding with a separate bearer token. Follow [M4 operations](MILESTONES.md) for the new release gates.
 
+### Apple Watch
+
+An iPhone cannot sign in through Access, so the app that sends workouts shows a service token instead. Do not add a Bypass policy.
+
+1. In Zero Trust, create a [service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) named **Split iPhone**. Copy the Client ID and Client Secret. Cloudflare shows the secret once. Note when it expires, because imports stop then.
+2. Create a second self-hosted application for the same hostname with the path `api/ingest/apple`. The more specific path takes precedence, and the rest of Split keeps its own policy.
+3. Give it one policy with the action **Service Auth** that includes only that service token.
+4. Check that a POST to `/api/ingest/apple` without the two `CF-Access` headers is refused by Access. With them and no Split token, Split answers 401. The same headers on `/api/dashboard` must not get through.
+5. Give the two values to each member who sets up an Apple Watch, privately. They only reach this one path, and each member's own Split token is still needed there. When a member leaves, make a new service token.
+
 ## 3. Create the database and invite athletes
 
 From the checked-out M3 revision, use Node 24 and npm. Confirm the Cloudflare account before any remote write. Review rate limit namespace IDs in `cloudflare.config.ts` (or `wrangler.jsonc` on M3) for collisions with existing bindings in that account. They must be distinct from unrelated services.

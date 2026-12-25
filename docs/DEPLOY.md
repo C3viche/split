@@ -28,6 +28,7 @@ The Hosting workflow runs gitleaks over every commit, with a pinned version and 
 | `DB`, `ASSETS`, `AUTH_LIMIT`, `INGEST_LIMIT` | required, or the Worker does not start | required | required | none |
 | `ACCESS_ISSUER`, `ACCESS_AUD` | checked when the deploy is built. At run time, if either is missing or malformed, every request is refused and the names are logged once | not set: every request is refused | not used | none |
 | `GARMIN_ENABLED` | `1` turns Garmin imports on, for stored keys and for the private Worker. Anything else, or nothing, leaves them off. Disconnecting still works | off | `1` | none |
+| `APPLE_ENABLED` | `1` lets iPhones send Apple Watch workouts. Anything else, or nothing, leaves it off. Disconnecting still works | off | `1` | none |
 | `COROS_CLIENT_ID`, `SPLIT_ORIGIN`, `COROS_KEYS` | all three, or COROS is off. A blank value counts as not set. Half set also leaves it off and logs the names. `COROS_KEYS` also seals members' Garmin keys | off | off | none |
 | `SPLIT`, `SPLIT_TOKEN`, `GARMIN_PERSONAL_API_KEY` | none | none | none | all three required before each run, or the run fails naming them |
 
@@ -147,3 +148,19 @@ After deploying, check:
 - A second run adds no duplicate workouts. Compare the count of a member's workouts before and after.
 
 To roll back, do not roll the dashboard back to stop imports. The older dashboard does not know stored keys. They stay sealed and unused there. Its Garmin Disconnect works by the importer token. A connection moved from a private Worker still has a revoked one, so Disconnect there removes the connection and its stored key. Any other stored key has none, and stays. To stop imports, set `GARMIN_ENABLED` to 0 instead. Disconnecting in the newer dashboard still works while it is 0.
+
+## Apple Watch
+
+`migrations/0015_apple.sql` adds a `source` column to `ingest_tokens`. Apply it **before** merging. It is additive, so the running version keeps working with it. The new version reads the column on every import and in Settings, and fails without it.
+
+The feature is off until it is turned on, so it can be merged first. To turn it on:
+
+1. Let phones through Cloudflare Access, as [Access setup](ACCESS_SETUP.md) describes under **Apple Watch**.
+2. Set the GitHub variable `APPLE_ENABLED` to `1` in the production environment and deploy again.
+3. Try one real iPhone before inviting others. Compare a run's distance, time, route and heart rate with Apple Fitness.
+
+To stop imports, set `APPLE_ENABLED` to `0` and deploy. Do not roll the dashboard back once a workout has come from an iPhone. An older Worker does not know the source `apple_health`, and the overview then fails to load for everyone who can see that workout. Count them first:
+
+```sql
+SELECT count(*) FROM activities WHERE json_extract(summary,'$.source')='apple_health';
+```

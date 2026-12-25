@@ -35,6 +35,18 @@ Each member connects Garmin with their own key. Split stores it sealed in D1 and
 
 An existing private Garmin Worker keeps working. A member can move to a stored key in the app by pasting a key. Saving it revokes the Worker's token, and the connection and its history stay. Then pause the Worker with `SPLIT_PAUSE_GARMIN_CRON=1 npx --no-install cf deploy --no-provision --mode garmin`. After an import succeeds from the stored key, delete the Worker and its secrets.
 
+## Apple Watch setup
+
+Members need the iPhone app [Health Auto Export](https://apps.apple.com/app/id1115567069) with its Premium plan. The operator first turns the feature on, as [Deploying Split](DEPLOY.md) describes.
+
+- **Set up.** In Connected accounts choose **Set up Apple Watch** and follow the steps on the iPhone. The authorization is shown once.
+- **Older workouts.** Use Manual Upload in the app, a few weeks at a time.
+- **When workouts arrive.** iOS lets the app run only while the phone is unlocked, and not at fixed times.
+- **What is imported.** Workouts with route, heart rate, elevation, and power and cadence of rides. No daily health, laps or running power.
+- **Two watches.** A workout that a Garmin or COROS recorded too is joined with it.
+- **Trouble.** The run's **Server response** in the app says what to change, or how many workouts were imported and skipped. A workout is skipped when its times or units cannot be read.
+- **Disconnect** deletes the token and keeps the workouts. Delete the automation in the app too.
+
 ## COROS setup
 
 - The [COROS integration](https://support.coros.com/hc/en-us/articles/53181619102996-Build-on-COROS-MCP) is initially limited to the reviewed US issuer. Verify discovery and register a public PKCE client for the exact HTTPS Split origin plus /api/coros/callback. Configure SPLIT_ORIGIN and COROS_CLIENT_ID as production variables. Leave the client ID empty to disable. Set COROS_KEYS as a Worker secret through a secure prompt. Use a JSON keyring with current set to a version string and keys mapping versions to independent base64-encoded 32-byte random keys. Retain old versions until every active grant has rotated or been reauthorized. Store no key in D1.
