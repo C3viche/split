@@ -62,7 +62,7 @@ function page(plan: Plan, open = ['2030-01-07', '2030-01-14', '2030-01-21']) {
 describe('the weeks of a plan', () => {
     it('tells every state in words', () => {
         const { text } = page(mine)
-        expect(text).toMatch(/8 mi Recovery Missed/)
+        expect(text).toMatch(/8 mi Recovery Nothing recorded/)
         expect(text).toMatch(/Push Missed/)
         expect(text).toContain('Rest day')
         expect(text).toMatch(/9–13 mi Long run To do/)
@@ -98,7 +98,7 @@ describe('the plan of someone else', () => {
     })
     it('does not say that the gym was missed, which only they can know', () => {
         const { text } = page(theirs)
-        expect(text).toMatch(/8 mi Recovery Missed/)
+        expect(text).toMatch(/8 mi Recovery Nothing recorded/)
         expect(text).not.toMatch(/Push Missed/)
         expect(text).toContain('Gym 1 planned')
         const lifted: Actual = { ...did('2030-01-15', 0), sport: 'other', strength: true }

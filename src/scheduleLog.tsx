@@ -38,11 +38,11 @@ export function brief({ plan, done, state }: Day, main: PlanSport, unit: Unit): 
 }
 
 /** What a day holds, for a screen reader. */
-export const daySaid = (day: Day, unit: Unit, today: string, { shared }: Rights) =>
+export const daySaid = (day: Day, unit: Unit, today: string, { shared, own }: Rights) =>
     [
         day.plan && (day.plan.sessions.length ? 'planned ' + day.plan.sessions.map(item => sessionWords(item, unit)).join(' and ') : ''),
         day.done.length > 0 && day.done.map(item => doneWords(item, unit)[0]).join(' and ') + ' done',
-        shared && stateWords(day, unit, today),
+        shared && stateWords(day, unit, today, own),
     ]
         .filter(Boolean)
         .join(', ') || 'nothing planned'
@@ -227,7 +227,7 @@ export function DayRow({
             <p className="day-state">
                 {Mark && (
                     <>
-                        <Mark size={17} aria-hidden="true" /> {stateWords(day, unit, today)}
+                        <Mark size={17} aria-hidden="true" /> {stateWords(day, unit, today, rights.own)}
                     </>
                 )}
             </p>
