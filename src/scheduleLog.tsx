@@ -54,7 +54,7 @@ export const stateShown = (day: Day, week: Week, { shared }: Rights) =>
 function Cell({ day, main, unit, today, rights }: { day: Day; main: PlanSport; unit: Unit; today: string; rights: Rights }) {
     const { text, sport } = brief(day, main, unit)
     const Mark = day.state && states[day.state][1],
-        Icon = sport && sport !== main ? sportNames[sport][1] : undefined
+        Icon = sport && (sport !== main || !text) ? sportNames[sport][1] : undefined
     return (
         <li
             className="cell-day"
@@ -321,7 +321,7 @@ function OpenWeek({ week, unit, today, rights, edits }: { week: Week; unit: Unit
                     ))}
                 </ol>
             ) : (
-                <p className="week-empty">{week.when === 'ahead' ? 'The days are still open.' : 'No days were planned.'}</p>
+                <p className="week-empty">{week.when !== 'past' ? 'The days are still open.' : 'No days were planned.'}</p>
             )}
         </div>
     )

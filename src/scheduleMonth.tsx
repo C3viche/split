@@ -198,7 +198,7 @@ export function MonthView({
                             {week.days.map(day => {
                                 const edit = editing(day),
                                     { text, sport } = brief(day, main, unit),
-                                    Icon = sport && sport !== main ? sportNames[sport][1] : undefined
+                                    Icon = sport && (sport !== main || !text) ? sportNames[sport][1] : undefined
                                 const date = Number(day.day.slice(8))
                                 return (
                                     <td
