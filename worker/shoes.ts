@@ -30,9 +30,18 @@ export function rackOf({ shoes, usual, runs, typed }: Stored, today: string): Sh
         const last = shoe && retired.get(shoe)
         return last && day > last ? null : shoe
     }
+    /** The pair written down for a day whose run was recorded as well: of several, that of the typed run closest in length. */
+    const noted = (day: string, distanceM: number) => {
+        const gap = (run: Stored['typed'][number]) => Math.abs(run.distanceM - distanceM)
+        return typed.filter(run => run.day === day && run.shoe && retired.has(run.shoe)).sort((a, b) => gap(a) - gap(b))[0]?.shoe
+    }
     const recorded = new Set(runs.map(run => run.day))
     const worn = [
-        ...runs.map(run => ({ ...run, activity: run.id, shoe: run.chosen ? run.shoe : usualOn(run.day) })),
+        ...runs.map(run => ({
+            ...run,
+            activity: run.id,
+            shoe: run.chosen ? run.shoe : (noted(run.day, run.distanceM ?? 0) ?? usualOn(run.day)),
+        })),
         // The same rule as actuals() in plan.ts: what was recorded takes the place of what was typed that day.
         ...typed
             .filter(({ day }) => !recorded.has(day))

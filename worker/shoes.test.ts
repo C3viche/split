@@ -176,6 +176,22 @@ describe('one run', () => {
 })
 
 describe('typed training', () => {
+    it('gives its pair to the recorded run of that day, unless the run has a choice of its own', async () => {
+        const usual = await add('Usual'),
+            noted = await add('Noted'),
+            racer = await add('Racer')
+        await post(`shoes/${usual}/usual`, { from: ago(30) })
+        await workout('easy', ago(9), 8000)
+        await workout('fast', ago(9), 3000)
+        await workout('other', ago(8), 5000)
+        await typed(ago(9), { sport: 'run', distanceM: 3100, shoe: racer }, { sport: 'run', distanceM: 8100, shoe: noted })
+        expect(await wornBy()).toEqual({ easy: noted, fast: racer, other: usual })
+        // Its own length counts, and not the typed one.
+        expect((await one(noted)).distanceM).toBe(8000)
+        await post('shoes/wear', { activity: 'easy', shoe: null })
+        expect(await wornBy()).toEqual({ fast: racer, other: usual })
+    })
+
     it('counts on a day without a recorded run, with its own pair or the usual one', async () => {
         const [usual, other] = [await add('Usual'), await add('Other')]
         await post(`shoes/${usual}/usual`, { from: ago(20) })
@@ -185,7 +201,7 @@ describe('typed training', () => {
             { sport: 'run', distanceM: 3000, shoe: other },
             { sport: 'ride', distanceM: 9000 },
         )
-        // A recorded run takes its place. A ride, or a run still waiting for review, does not.
+        // A recorded run takes its place, and its pair. A ride, or a run still waiting for review, does not.
         await typed(ago(8), { sport: 'run', distanceM: 5000, shoe: other })
         await workout('a', ago(8), 5100)
         await typed(ago(7), { sport: 'run', distanceM: 6000, shoe: other })
@@ -195,10 +211,10 @@ describe('typed training', () => {
         expect((await rack()).worn).toEqual([
             { day: ago(9), activity: null, shoe: usual, distanceM: 4000 },
             { day: ago(9), activity: null, shoe: other, distanceM: 3000 },
-            { day: ago(8), activity: 'a', shoe: usual, distanceM: 5100 },
+            { day: ago(8), activity: 'a', shoe: other, distanceM: 5100 },
             { day: ago(7), activity: null, shoe: other, distanceM: 6000 },
         ])
-        expect(await one(other)).toMatchObject({ distanceM: 9000, runs: 2 })
+        expect(await one(other)).toMatchObject({ distanceM: 14_100, runs: 3 })
     })
 
     it('with a pair that is not one of theirs counts for none', async () => {
