@@ -74,18 +74,22 @@ export const dayWords = (sessions: Session[] | undefined, unit: Unit) =>
 export const goalWords = (goals: PlannedWeek['goals'], unit: Unit) =>
     planSports.flatMap(sport => (goals[sport] ? [rangeText(goals[sport], sport, unit) + ' ' + sport] : [])).join(', ') || 'no goal'
 
+/** Someone else's day may have training they typed in, which stays with them, so all that can be said is that none was recorded. */
+export const stateName = (state: NonNullable<DayState>, own: boolean) =>
+    state === 'missed' && !own ? 'Nothing recorded' : states[state][0]
+
 /** What is left of a day that is not all done: "3 mi short", or "3 mi to go" while it lasts. */
-export function stateWords({ state, plan, done, day }: Day, unit: Unit, today: string): string {
+export function stateWords({ state, plan, done, day }: Day, unit: Unit, today: string, own: boolean): string {
     if (!state) return ''
     // Begun today and not all of it yet.
-    if (state !== 'short' && !(state === 'ahead' && done.length)) return states[state][0]
+    if (state !== 'short' && !(state === 'ahead' && done.length)) return stateName(state, own)
     for (const sport of planSports) {
         const range = planned(plan?.sessions ?? [], sport),
             left = range && range.min - (done.find(item => item.sport === sport)?.distanceM ?? 0)
         if (range && left && left > range.min * 0.1)
             return `${length(left, sport, unit, sport === 'swim' ? 0 : 1)} ${day === today ? 'to go' : 'short'}`
     }
-    return states[state][0]
+    return stateName(state, own)
 }
 
 /** How fast it was: pace for runs, speed for rides, and time for a hundred of either in the water. */

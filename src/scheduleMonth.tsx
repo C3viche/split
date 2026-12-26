@@ -5,7 +5,7 @@ import type { Unit } from './metrics'
 import { planSports, type PlanSport, type Session } from './plan'
 import { isPlanSport } from './scheduleDraft'
 import { Bar, brief, DayRow, daySaid, stateShown, Total, type Edits, type Rights } from './scheduleLog'
-import { dated, doneText, span, spoken, sportNames, states, weekTone } from './scheduleParts'
+import { dated, doneText, span, spoken, sportNames, stateName, states, weekTone } from './scheduleParts'
 import { minutesText, rangeText, unitOf } from './scheduleUnits'
 import { monthBy, planned, weeksOfMonth, type Block, type Day, type Phase, type Week } from './scheduleWeeks'
 import { formatDay } from './ui'
@@ -89,11 +89,11 @@ function Entry({ day, sport, unit }: { day: Day; sport: Session['sport']; unit: 
 
 function Marks({ day, week, rights, small }: { day: Day; week: Week; rights: Rights; small?: boolean }) {
     const shown = day.outside ? undefined : stateShown(day, week, rights),
-        [name, Mark] = shown && shown !== 'rest' && shown !== 'ahead' ? states[shown] : []
+        Mark = shown && shown !== 'rest' && shown !== 'ahead' && states[shown][1]
     return (
         <span className="month-marks">
             {!small && day.log?.note && <NotebookPen size={14} role="img" aria-label="Has a note" />}
-            {Mark && <Mark size={small ? 13 : 16} role="img" aria-label={name} />}
+            {Mark && <Mark size={small ? 13 : 16} role="img" aria-label={stateName(shown, rights.own)} />}
         </span>
     )
 }
