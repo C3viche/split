@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { loadPlan, loadShoes, RequestFailed, update } from './client'
 import { BlockInputSchema } from './data'
-import { monday, shift } from './metrics'
+import { deviceZone, monday, shift, todayIn } from './metrics'
 import { DayLogSchema, PlannedDaySchema, PlannedWeekSchema, planSpan, type DayLog, type Plan, type Planners } from './plan'
 import { fit, type FoundDay, type FoundPlan } from './planSheetRead'
 
@@ -207,9 +207,9 @@ export function changes(choice: Choice, existing: Plan, replace: boolean, shoes:
 }
 export type Changes = ReturnType<typeof changes>
 
-/** Every pair named in the training of these plans, with how far each went. The same pair may be written in two ways. */
+/** Every pair named in the training of these plans, with how far each went and the last day it did. The same pair may be written in two ways. */
 export function shoesIn(choices: Choice[]) {
-    const pairs = new Map<string, { name: string; distanceM: number }>()
+    const pairs = new Map<string, { name: string; distanceM: number; last: string }>()
     for (const { plan, training, start, end } of choices)
         if (training)
             for (const { day, typed } of plan.days)
@@ -217,7 +217,11 @@ export function shoesIn(choices: Choice[]) {
                     for (const { shoe, distanceM } of typed) {
                         if (!shoe) continue
                         const known = pairs.get(shoe.toLowerCase())
-                        pairs.set(shoe.toLowerCase(), { name: known?.name ?? shoe, distanceM: (known?.distanceM ?? 0) + distanceM })
+                        pairs.set(shoe.toLowerCase(), {
+                            name: known?.name ?? shoe,
+                            distanceM: (known?.distanceM ?? 0) + distanceM,
+                            last: known && known.last > day ? known.last : day,
+                        })
                     }
     return [...pairs.values()].sort((a, b) => b.distanceM - a.distanceM)
 }
@@ -249,20 +253,30 @@ export interface Saved {
 }
 const calls = { loadPlan, loadShoes, update }
 
+/** A new pair not worn for this many days before today is put away, so that a log of years does not fill the shelf. */
+const restedDays = 90
+
 /** Shoes by name, made when they are not there. Without a shoe page to ask, nothing is named. */
-async function shoesFor(viewer: string, choices: Choice[], saved: Saved, { loadShoes, update }: typeof calls): Promise<Shoes> {
+async function shoesFor(
+    viewer: string,
+    choices: Choice[],
+    saved: Saved,
+    { loadShoes, update }: typeof calls,
+    today: string,
+): Promise<Shoes> {
     const wanted = shoesIn(choices),
         ids = new Map<string, string>()
     if (!wanted.length) return () => undefined
     try {
         const days = choices.map(({ start }) => start).sort()
         for (const { id, name } of (await loadShoes(viewer, days[0]!, days[0]!)).shoes) ids.set(name.toLowerCase(), id)
-        for (const { name } of wanted) {
+        for (const { name, last } of wanted) {
             const key = name.toLowerCase()
             if (ids.has(key)) continue
             const made = z.object({ id: z.uuid() }).parse(await update(viewer, 'shoes', { name: fit(name, 60), startM: 0, limitM: null }))
             ids.set(key, made.id)
             saved.shoes++
+            if (last < shift(today, -restedDays)) await update(viewer, `shoes/${made.id}/retire`, { day: last })
         }
     } catch (error) {
         // Any other failure stops the import, because the same call may work a minute later.
@@ -276,10 +290,17 @@ async function shoesFor(viewer: string, choices: Choice[], saved: Saved, { loadS
  * Saves the choices. Each step first looks at what is in Split, so running it again after a failure adds only what is
  * missing. `saved` counts what was done, also when this throws.
  */
-export async function bringIn(viewer: string, choices: Choice[], replace: boolean, saved: Saved, api = calls) {
+export async function bringIn(
+    viewer: string,
+    choices: Choice[],
+    replace: boolean,
+    saved: Saved,
+    api = calls,
+    today = todayIn(deviceZone()),
+) {
     const send = async (path: string, body: unknown) => api.update(viewer, path, body)
     const written = new Set<string>()
-    const shoes = await shoesFor(viewer, choices, saved, api)
+    const shoes = await shoesFor(viewer, choices, saved, api, today)
     for (const choice of [...choices].sort((a, b) => a.start.localeCompare(b.start))) {
         const { owner, start, end } = choice
         const existing = await loadRange(viewer, owner, monday(start), end, api.loadPlan)

@@ -53,6 +53,7 @@ describe('bringing a workbook in', () => {
                 shoes?.set((body as { name: string }).name, id)
                 return { id }
             }
+            if (path.endsWith('/retire')) return { ok: true }
             const headers = { origin, 'content-type': 'application/json' }
             const answer = await send(path, { method: 'POST', headers, body: JSON.stringify(body) }, viewer)
             if (answer.status === 409) throw new SettingsConflict()
@@ -190,8 +191,23 @@ describe('bringing a workbook in', () => {
         expect([null, 'Mia Lee', 'Eli'].map(person => ownerOf({ ...found, person }, planners))).toEqual(['mia', 'mia', null])
     })
 
+    it('puts a new pair away when it was last worn long ago', async () => {
+        const retired = async (today: string) => {
+            const asked: unknown[] = [],
+                { update, ...rest } = api(undefined, new Map())
+            const watched = async (viewer: string, path: string, body: unknown) => {
+                if (path.endsWith('/retire')) asked.push(body)
+                return update(viewer, path, body)
+            }
+            await bringIn('mia', [choice()], false, nothing(), { ...rest, update: watched }, today)
+            return asked
+        }
+        expect(await retired('2030-04-09')).toEqual([])
+        expect(await retired('2030-04-10')).toEqual([{ day: '2030-01-09' }])
+    })
+
     it('counts a pair written in two ways once', () => {
-        expect(shoesIn([choice()])).toEqual([{ name: 'Blue pair', distanceM: 16700 }])
+        expect(shoesIn([choice()])).toEqual([{ name: 'Blue pair', distanceM: 16700, last: '2030-01-09' }])
         expect(shoesIn([choice({ training: false })])).toEqual([])
     })
 })

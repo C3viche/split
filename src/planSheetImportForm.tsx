@@ -416,6 +416,7 @@ function Preview({
                             </li>
                         ))}
                     </ul>
+                    {fresh > 0 && <small>New pairs you have not worn for three months go with the retired ones.</small>}
                 </More>
             )}
             {found.left.length > 0 && (
