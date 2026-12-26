@@ -41,6 +41,7 @@ export async function database(live = true) {
                   'migrations/0013_layout.sql',
                   'migrations/0014_progress_layout.sql',
                   'migrations/0015_apple.sql',
+                  'migrations/0016_plans.sql',
                   'seeds/local.sql',
               ]
             : []),

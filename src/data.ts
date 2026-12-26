@@ -220,7 +220,7 @@ export const SettingsSchema = z.strictObject({
 export type Settings = z.infer<typeof SettingsSchema>
 
 // Control and text-direction characters could disguise a name.
-const text = (max: number) =>
+export const text = (max: number) =>
     z
         .string()
         .trim()

@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import type { Row } from '../src/analysis/estimates'
 import { buildLab, LabSchema } from '../src/analysis/lab'
@@ -135,13 +135,11 @@ export const blockWrites = new Hono<ContextEnv>()
 const overlap = 'EXISTS(SELECT 1 FROM blocks WHERE owner=?2 AND id!=?1 AND start_day<=?5 AND end_day>=?4)'
 const overlapping = { error: 'Blocks cannot overlap' }
 
-blockWrites.post('/blocks', async c => {
-    const body = BlockInputSchema.safeParse(c.var.input)
-    if (!body.success) return c.json(invalid, 400)
-    const { name, start, end } = body.data,
-        db = c.env.DB,
+/** Adds a block to `owner`. Whether the caller may is decided before this. */
+export async function addBlock(c: Context<ContextEnv>, owner: string, { name, start, end }: z.infer<typeof BlockInputSchema>) {
+    const db = c.env.DB,
         id = crypto.randomUUID()
-    const values = [id, c.var.athleteId, name, start, end]
+    const values = [id, owner, name, start, end]
     // Checked and written in one statement, so two requests cannot both pass.
     const added = await db
         .prepare(
@@ -157,26 +155,42 @@ blockWrites.post('/blocks', async c => {
         .first('clash'))
         ? c.json(overlapping, 409)
         : c.json({ error: 'Too many blocks' }, 400)
+}
+
+/** Changes one block of `owner`, or answers 412 when it is no longer as it was in `was`. */
+export async function changeBlock(
+    c: Context<ContextEnv>,
+    owner: string,
+    id: string,
+    { name, start, end }: z.infer<typeof BlockInputSchema>,
+    was?: z.infer<typeof BlockInputSchema>,
+) {
+    const db = c.env.DB
+    const changed = await db
+        .prepare(
+            `UPDATE blocks SET name=?3,start_day=?4,end_day=?5
+        WHERE id=?1 AND owner=?2 AND NOT ${overlap} AND (?6 IS NULL OR (name=?6 AND start_day=?7 AND end_day=?8))`,
+        )
+        .bind(id, owner, name, start, end, was?.name ?? null, was?.start ?? null, was?.end ?? null)
+        .run()
+    if (changed.meta.changes) return c.json({ ok: true })
+    const now = await db
+        .prepare('SELECT name,start_day start,end_day end FROM blocks WHERE id=? AND owner=?')
+        .bind(id, owner)
+        .first<z.infer<typeof BlockInputSchema>>()
+    if (!now) return c.json(missing, 404)
+    const stale = was && (now.name !== was.name || now.start !== was.start || now.end !== was.end)
+    return stale ? c.json({ error: 'Block changed' }, 412) : c.json(overlapping, 409)
+}
+
+blockWrites.post('/blocks', async c => {
+    const body = BlockInputSchema.safeParse(c.var.input)
+    return body.success ? addBlock(c, c.var.athleteId, body.data) : c.json(invalid, 400)
 })
 
 blockWrites.post('/blocks/:id', async c => {
     const body = BlockInputSchema.safeParse(c.var.input)
-    if (!body.success) return c.json(invalid, 400)
-    const { name, start, end } = body.data,
-        db = c.env.DB,
-        id = c.req.param('id'),
-        owner = c.var.athleteId
-    const changed = await db
-        .prepare(
-            `UPDATE blocks SET name=?3,start_day=?4,end_day=?5
-        WHERE id=?1 AND owner=?2 AND NOT ${overlap}`,
-        )
-        .bind(id, owner, name, start, end)
-        .run()
-    if (changed.meta.changes) return c.json({ ok: true })
-    return (await db.prepare('SELECT 1 FROM blocks WHERE id=? AND owner=?').bind(id, owner).first())
-        ? c.json(overlapping, 409)
-        : c.json(missing, 404)
+    return body.success ? changeBlock(c, c.var.athleteId, c.req.param('id'), body.data) : c.json(invalid, 400)
 })
 
 blockWrites.post('/blocks/:id/delete', async c => {
