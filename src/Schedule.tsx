@@ -1,50 +1,420 @@
 /** The training schedule: what is planned, and what was done against it. */
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Pencil, Plus } from 'lucide-react'
 import { loadPlan, loadPlanners } from './client'
+import type { Goal } from './data'
 import { useFresh } from './Goals'
 import { monday, shift, type Unit } from './metrics'
+import { planSpan, planSports, type Plan, type Planners, type PlanSport } from './plan'
 import { PlanFiles } from './PlanFiles'
 import { PlanFriends } from './PlanFriends'
+import { DayForm, DaysForm, WeeksForm } from './scheduleForms'
+import { WeekLog } from './scheduleLog'
+import { progressWords, dated, sportNames } from './scheduleParts'
+import { EditPlan, NewPlan } from './schedulePlans'
+import { Season } from './scheduleSeason'
+import { currentBlock, phasesOf, planWeeks, type Block, type Week } from './scheduleWeeks'
 import { Shoes } from './Shoes'
+import { Segments } from './ui'
+import './schedule.css'
+
+/** Loads as much as one answer may hold, with today somewhat past the middle. */
+const around = (today: string) => {
+    const from = shift(monday(today), -371)
+    return { from, to: shift(from, planSpan - 1) }
+}
+/** The stretch that holds all of a plan. */
+const holding = (block: Block) => {
+    const from = shift(monday(block.start), -7)
+    return { from, to: shift(from, planSpan - 1) }
+}
+
+/** What a dialog was opened on. It keeps that, so that nothing the page reads meanwhile can take away what is typed. */
+type Dialog =
+    | { kind: 'day'; plan: Plan; block: Block; weeks: Week[]; day: string }
+    | { kind: 'days' | 'week'; plan: Plan; block: Block; weeks: Week[]; week: Week }
+    | { kind: 'weeks' | 'edit'; plan: Plan; block: Block; weeks: Week[] }
+    | { kind: 'new'; plan: Plan }
+
+/** The sports with a goal somewhere in the plan, most weeks first. */
+function sportsOf(weeks: Week[]): PlanSport[] {
+    const count = (sport: PlanSport) => weeks.filter(week => week.sports.some(item => item.sport === sport && item.goal)).length
+    const found = planSports.filter(count)
+    return found.length ? found.sort((a, b) => count(b) - count(a)) : ['run']
+}
+
+function Loading() {
+    return (
+        <div role="status" className="schedule-ghost">
+            <span className="sr-only">Loading the schedule…</span>
+            <i />
+            <i />
+            <i />
+            <i />
+        </div>
+    )
+}
+
+/** Opening another plan. The browser's own list works with keys and fingers, however many plans there are. */
+function PlanPicker({
+    blocks,
+    today,
+    open,
+    choose,
+    earlier,
+}: {
+    blocks: Block[]
+    today: string
+    open: Block
+    choose: (id: string) => void
+    earlier: () => void
+}) {
+    const sorted = [...blocks].sort((a, b) => b.start.localeCompare(a.start))
+    const groups = [
+        ['Coming up', sorted.filter(block => block.start > today)],
+        ['Now', sorted.filter(block => block.start <= today && block.end >= today)],
+        ['Finished', sorted.filter(block => block.end < today)],
+    ] as const
+    return (
+        <select
+            className="plan-picker"
+            aria-label="Open another plan"
+            value={open.id}
+            onChange={event => (event.target.value === 'earlier' ? earlier() : choose(event.target.value))}
+        >
+            {groups.map(
+                ([name, items]) =>
+                    items.length > 0 && (
+                        <optgroup key={name} label={name}>
+                            {items.map(block => (
+                                <option key={block.id} value={block.id}>
+                                    {block.name}, {dated(block.end)}
+                                </option>
+                            ))}
+                        </optgroup>
+                    ),
+            )}
+            <optgroup label="More">
+                <option value="earlier">Look further back…</option>
+            </optgroup>
+        </select>
+    )
+}
+
+/** One plan: its shape, then its weeks. */
+function OpenPlan({
+    plan,
+    block,
+    unit,
+    show,
+    files,
+    picker,
+}: {
+    plan: Plan
+    block: Block
+    unit: Unit
+    show: (dialog: Dialog) => void
+    files: ReactNode
+    picker: ReactNode
+}) {
+    const weeks = planWeeks(plan, block),
+        phases = phasesOf(weeks),
+        sports = sportsOf(weeks)
+    const { today, own, canEdit } = plan
+    const now = weeks.find(week => week.when === 'now'),
+        start = now ?? (today < block.start ? weeks[0] : undefined)
+    const [open, setOpen] = useState<string[]>(start ? [start.week] : [])
+    const [earlier, setEarlier] = useState(!now)
+    const [chosen, setSport] = useState<PlanSport>()
+    const [target, setTarget] = useState<{ week: string }>()
+    const main = chosen && sports.includes(chosen) ? chosen : sports[0]!
+    useEffect(() => {
+        if (!target) return
+        const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+        document.getElementById('week-' + target.week)?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' })
+    }, [target])
+    function pick(week: string) {
+        if (now && week < now.week) setEarlier(true)
+        setOpen([week])
+        setTarget({ week })
+    }
+    const before = now ? weeks.filter(week => week.week < now.week) : []
+    const base = { plan, block, weeks }
+    const find = (week: string) => weeks.find(item => item.week === week)!
+    return (
+        <>
+            <div className="plan-head">
+                <div className="plan-title">
+                    <h1>{block.name}</h1>
+                    <p>
+                        {own ? '' : plan.athlete.name.split(' ')[0] + '’s plan. '}
+                        {progressWords(block, weeks, today)}
+                    </p>
+                </div>
+                <div className="plan-actions">
+                    {picker}
+                    {canEdit && (
+                        <>
+                            <button type="button" className="soft-button" onClick={() => show({ kind: 'weeks', ...base })}>
+                                Goals by week
+                            </button>
+                            <button type="button" className="soft-button" onClick={() => show({ kind: 'edit', ...base })}>
+                                <Pencil size={15} aria-hidden="true" /> Edit plan
+                            </button>
+                        </>
+                    )}
+                    {files}
+                </div>
+            </div>
+            <section className="season-box" aria-label="The whole plan">
+                {sports.length > 1 && (
+                    <Segments
+                        label="Sport"
+                        options={planSports.filter(s => sports.includes(s)).map(s => [s, sportNames[s][0]] as const)}
+                        selected={main}
+                        select={setSport}
+                    />
+                )}
+                <Season {...{ phases, unit, pick }} sport={main} open={open.at(-1)} />
+            </section>
+            {!plan.actual && (
+                <p className="schedule-note">
+                    {plan.athlete.name.split(' ')[0]} does not share their mileage with you, so this is the plan without what was done.
+                </p>
+            )}
+            {before.length > 0 && (
+                <button type="button" className="soft-button earlier" aria-expanded={earlier} onClick={() => setEarlier(!earlier)}>
+                    {earlier ? 'Hide' : 'Show'} {before.length === 1 ? 'the week' : `the ${before.length} weeks`} before this one
+                </button>
+            )}
+            <WeekLog
+                {...{ phases, main, unit, today, open }}
+                from={earlier || !now ? '' : now.week}
+                rights={{ own, canEdit, shared: !!plan.actual }}
+                edits={{
+                    day: day => show({ kind: 'day', ...base, day }),
+                    days: week => show({ kind: 'days', ...base, week: find(week) }),
+                    week: week => show({ kind: 'week', ...base, week: find(week) }),
+                }}
+                toggle={week => setOpen(open.includes(week) ? open.filter(item => item !== week) : [...open, week])}
+            />
+        </>
+    )
+}
 
 export function Schedule({
     viewer,
     unit,
     today,
     demo,
+    goals = [],
     back,
 }: {
     viewer: string
     unit: Unit
     today: string
     demo: boolean
+    /** For the races a new plan can lead up to. */
+    goals?: Goal[]
     back: ReactNode
 }) {
     const [athlete, setAthlete] = useState(viewer)
-    const from = shift(monday(today), -28),
-        to = shift(from, 181)
-    const { data: plan, reload } = useFresh(useCallback(() => loadPlan(viewer, athlete, from, to), [viewer, athlete, from, to]))
-    const { data: planners } = useFresh(useCallback(() => loadPlanners(viewer), [viewer]))
+    const [{ from, to }, setSpan] = useState(() => around(today))
+    const [chosen, setChosen] = useState<string>()
+    const [dialog, setDialog] = useState<Dialog>()
+    /** What a dialog was opened from. A dialog that is taken off the page does not give the focus back by itself. */
+    const opener = useRef<Element>(null)
+    const show = (next: Dialog) => {
+        opener.current = document.activeElement
+        say('')
+        setDialog(next)
+    }
+    useEffect(() => {
+        if (!dialog && opener.current instanceof HTMLElement) opener.current.focus()
+    }, [dialog])
+    /** What was just saved. Counted, so that the same words show again. */
+    const [message, setMessage] = useState({ text: '', at: 0 })
+    const say = (text: string) => setMessage(last => ({ text, at: last.at + 1 }))
+    const load = useCallback(async () => (demo ? undefined : loadPlan(viewer, athlete, from, to)), [demo, viewer, athlete, from, to])
+    const { data, failed, reload } = useFresh(load)
+    const { data: planners } = useFresh(useCallback(async (): Promise<Planners> => (demo ? [] : loadPlanners(viewer)), [demo, viewer]))
+    // The plan before stays, dimmed, until the next one is in. Nothing stays once a plan can no longer be read.
+    const [last, setLast] = useState<Plan>()
+    if (data && data !== last) setLast(data)
+    if (failed && last) setLast(undefined)
+    const plan = data ?? (failed ? undefined : last)
+
+    function openAthlete(id: string) {
+        setAthlete(id)
+        setChosen(undefined)
+        setSpan(around(today))
+        say('')
+    }
+    function openBlock(block: Block) {
+        setChosen(block.id)
+        if (block.start < from || block.end > to) setSpan(holding(block))
+    }
+    const close = () => {
+        setDialog(undefined)
+        void reload()
+    }
+    const saved = (text: string) => {
+        say(text)
+        close()
+    }
+    async function made(id: string, block: Block, blank: boolean) {
+        close()
+        if (id !== athlete) openAthlete(id)
+        openBlock(block)
+        say(block.name + ' is ready.')
+        if (!blank) return
+        // The goals come next. When they cannot be read just now, the page is still there with a button for them.
+        const { from, to } = holding(block)
+        const fresh = await loadPlan(viewer, id, from, to).catch(() => undefined)
+        if (fresh) setDialog({ kind: 'weeks', plan: fresh, block, weeks: planWeeks(fresh, block) })
+    }
+
+    const block = plan && (plan.blocks.find(item => item.id === chosen) ?? currentBlock(plan.blocks, plan.today))
+    const name = plan?.athlete.name.split(' ')[0]
+    const place = dialog &&
+        dialog.kind !== 'new' && { viewer, unit, saved, close, plan: dialog.plan, block: dialog.block, weeks: dialog.weeks }
+    const files = plan && planners && (
+        <PlanFiles viewer={viewer} unit={unit} plan={plan} planners={planners} changed={() => void reload()} />
+    )
+    const further = () => {
+        const start = shift(from, 1 - planSpan)
+        setChosen(undefined)
+        setSpan({ from: start, to: shift(start, planSpan - 1) })
+    }
+    const recent = from !== around(today).from && (
+        <button
+            type="button"
+            className="soft-button"
+            onClick={() => {
+                setChosen(undefined)
+                setSpan(around(today))
+            }}
+        >
+            Back to now
+        </button>
+    )
     return (
-        <>
-            {back}
-            <h1>Schedule</h1>
-            {demo ? (
-                <p>Sign in to plan your training.</p>
-            ) : plan && planners ? (
-                <>
-                    <PlanFriends
-                        viewer={viewer}
-                        unit={unit}
-                        plan={plan}
-                        planners={planners}
-                        open={setAthlete}
-                        changed={() => void reload()}
-                    />
-                    <PlanFiles viewer={viewer} unit={unit} plan={plan} planners={planners} changed={() => void reload()} />
-                    {plan.own && <Shoes viewer={viewer} unit={unit} today={today} changed={() => void reload()} />}
-                </>
-            ) : null}
-        </>
+        <div className="schedule-page">
+            <div className="wrap">
+                <div className="schedule-bar">
+                    {back}
+                    {plan?.canEdit && planners && (block || recent) && (
+                        <button type="button" className="soft-button strong" onClick={() => show({ kind: 'new', plan })}>
+                            <Plus size={16} aria-hidden="true" /> New plan
+                        </button>
+                    )}
+                </div>
+                {demo ? (
+                    <div className="schedule-empty">
+                        <h1>Schedule</h1>
+                        <p>Plan your weeks, and Split sets every run, ride and swim beside them. Sign in to start a plan.</p>
+                    </div>
+                ) : failed ? (
+                    <div className="schedule-empty" role="alert">
+                        <h1>Schedule</h1>
+                        <p>
+                            {athlete === viewer
+                                ? 'Couldn’t load your schedule.'
+                                : 'This schedule can’t be opened right now. It may no longer be shared with you.'}
+                        </p>
+                        <button type="button" className="soft-button" onClick={() => void reload()}>
+                            Try again
+                        </button>
+                        {athlete !== viewer && (
+                            <button type="button" className="soft-button" onClick={() => openAthlete(viewer)}>
+                                Open my plan
+                            </button>
+                        )}
+                    </div>
+                ) : plan ? (
+                    <div className="schedule-open" aria-busy={!data} data-stale={!data || undefined}>
+                        {planners && (
+                            <PlanFriends
+                                viewer={viewer}
+                                unit={unit}
+                                plan={plan}
+                                planners={planners}
+                                open={openAthlete}
+                                changed={() => void reload()}
+                            />
+                        )}
+                        {block ? (
+                            <OpenPlan
+                                key={plan.athlete.id + block.id}
+                                {...{ plan, block, unit }}
+                                show={show}
+                                files={files}
+                                picker={
+                                    <>
+                                        <PlanPicker
+                                            blocks={plan.blocks}
+                                            today={plan.today}
+                                            open={block}
+                                            choose={id => openBlock(plan.blocks.find(item => item.id === id) ?? block)}
+                                            earlier={further}
+                                        />
+                                        {recent}
+                                    </>
+                                }
+                            />
+                        ) : (
+                            <div className="schedule-empty">
+                                <h1>{plan.own ? 'No plan yet' : `${name} has no plan here`}</h1>
+                                <p>
+                                    {from !== around(today).from
+                                        ? 'There is nothing this far back.'
+                                        : plan.own
+                                          ? 'Start with a goal for each week, then fill in the days as they come closer. Your workouts appear beside them on their own.'
+                                          : plan.canEdit
+                                            ? `You can make one for ${name}. It is set against ${name}’s own training.`
+                                            : 'It will show here once there is one.'}
+                                </p>
+                                <div className="plan-actions">
+                                    {recent}
+                                    {plan.canEdit && planners && !recent && (
+                                        <button type="button" className="soft-button strong" onClick={() => show({ kind: 'new', plan })}>
+                                            <Plus size={16} aria-hidden="true" /> Make a plan
+                                        </button>
+                                    )}
+                                    {files}
+                                </div>
+                            </div>
+                        )}
+                        {plan.own && <Shoes viewer={viewer} unit={unit} today={today} changed={() => void reload()} />}
+                    </div>
+                ) : (
+                    <Loading />
+                )}
+            </div>
+            <div role="status" className="schedule-message">
+                {message.text && <p key={message.at}>{message.text}</p>}
+            </div>
+            {place && dialog.kind === 'day' && <DayForm {...place} day={dialog.day} />}
+            {place && dialog.kind === 'days' && <DaysForm {...place} week={dialog.week} />}
+            {place && dialog.kind === 'week' && <WeeksForm {...place} only={dialog.week} />}
+            {place && dialog.kind === 'weeks' && <WeeksForm {...place} />}
+            {place && dialog.kind === 'edit' && (
+                <EditPlan
+                    {...{ viewer, plan: place.plan, block: place.block, close }}
+                    saved={next => {
+                        if (next) openBlock(next)
+                        else setChosen(undefined)
+                        saved(next ? 'Plan saved.' : place.block.name + ' was removed.')
+                    }}
+                />
+            )}
+            {dialog?.kind === 'new' && planners && (
+                <NewPlan
+                    {...{ viewer, planners, goals, close }}
+                    plan={dialog.plan}
+                    made={(id, next, blank) => void made(id, next, blank)}
+                />
+            )}
+        </div>
     )
 }

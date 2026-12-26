@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { categories } from '../src/data'
 import type { Plan, Planners } from '../src/plan'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
@@ -110,6 +111,49 @@ describe('a plan of one’s own', () => {
     })
 })
 
+describe('removing a plan', () => {
+    const add = async (name: string, start: string, end: string) =>
+        (await (await post('plan/blocks', { athlete: 'mia', block: { name, start, end } })).json<{ id: string }>()).id
+    const left = async () => {
+        const { blocks, days, weeks, logs } = await plan()
+        return [blocks.map(b => b.name), days.map(d => d.day), weeks.map(w => w.week), logs?.length]
+    }
+    let first = ''
+    beforeEach(async () => {
+        first = await add('First', '2030-01-07', '2030-01-16')
+        await add('Second', '2030-01-17', '2030-02-10')
+        const days = ['2030-01-08', '2030-01-16', '2030-01-17'].map(date => day(date, run(5)))
+        await post('plan/days', { athlete: 'mia', days })
+        const weeks = ['2030-01-07', '2030-01-14'].map(week => ({ week, plan: { goals: {}, phase: 'Base' }, revision: null }))
+        await post('plan/weeks', { athlete: 'mia', weeks })
+        await post('plan/log', { day: '2030-01-08', log: { note: 'Kept' } })
+    })
+
+    it('takes its days and weeks along when asked, but none of the plan beside it, and never a note', async () => {
+        expect((await post(`plan/blocks/${first}/delete`, { athlete: 'mia', days: true })).status).toBe(200)
+        // The week of January 14 belongs to both.
+        expect(await left()).toEqual([['Second'], ['2030-01-17'], ['2030-01-14'], 1])
+        expect((await post(`plan/blocks/${first}/delete`, { athlete: 'mia', days: true })).status).toBe(404)
+    })
+
+    it('can leave what was planned', async () => {
+        expect((await post(`plan/blocks/${first}/delete`, { athlete: 'mia', days: false })).status).toBe(200)
+        expect(await left()).toEqual([['Second'], ['2030-01-08', '2030-01-16', '2030-01-17'], ['2030-01-07', '2030-01-14'], 1])
+    })
+
+    it('is for the athlete and their helpers', async () => {
+        await share(null)
+        const remove = (who: string, athlete = 'mia') => post(`plan/blocks/${first}/delete`, { athlete, days: true }, who)
+        expect((await remove('eli')).status).toBe(404)
+        // A plan is not found under someone else's name either.
+        expect((await remove('eli', 'eli')).status).toBe(404)
+        expect((await post(`plan/blocks/${first}/delete`, { athlete: 'mia' })).status).toBe(400)
+        expect((await left())[0]).toEqual(['First', 'Second'])
+        await sql("INSERT INTO plan_helpers VALUES('mia','eli')")
+        expect((await remove('eli')).status).toBe(200)
+    })
+})
+
 describe('someone else’s plan', () => {
     beforeEach(async () => {
         await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', run(9))] })
@@ -145,6 +189,24 @@ describe('someone else’s plan', () => {
         await share(['workouts'])
         expect((await plan('eli')).actual).toBeNull()
         expect(JSON.stringify([full, await plan('eli')])).not.toContain('Private thought')
+    })
+
+    it('never carries training that was typed in, not even in a total', async () => {
+        const typed = [{ sport: 'run', distanceM: 7777 }]
+        await post('plan/log', { day: '2030-01-10', log: { note: 'Watch was flat', logged: typed } })
+        const runs = (item: Plan) => item.actual?.filter(({ sport }) => sport === 'run').map(({ day, distanceM }) => [day, distanceM])
+        expect(runs(await plan())).toEqual([
+            ['2030-01-08', 8000],
+            ['2030-01-10', 7777],
+        ])
+        await share([...categories])
+        expect(runs(await plan('eli'))).toEqual([['2030-01-08', 8000]])
+        await sql("INSERT INTO plan_helpers VALUES('mia','eli')")
+        expect(runs(await plan('eli'))).toEqual([['2030-01-08', 8000]])
+        expect(JSON.stringify(await plan('eli'))).not.toMatch(/7777|flat/)
+        // A helper with whom nothing is shared.
+        await sql("UPDATE athlete_settings SET visibility='private',share_plan=0")
+        expect((await plan('eli')).actual).toBeNull()
     })
 
     it('can be read but not written by the group', async () => {

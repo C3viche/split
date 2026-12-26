@@ -1,0 +1,302 @@
+/** Making a plan, and changing its name and dates. */
+import { useState } from 'react'
+import { z } from 'zod'
+import { loadPlan, SettingsConflict, update } from './client'
+import type { Goal } from './data'
+import type { Plan, Planners } from './plan'
+import { ahead } from './races'
+import { FormModal, refusal } from './scheduleForms'
+import { dated } from './scheduleParts'
+import { copied, startFor, weekCount, type Block } from './scheduleWeeks'
+import { shift } from './metrics'
+import { formatDay } from './ui'
+
+const taken = 'Another plan covers some of these days. Choose other dates, or change that plan first.'
+const firstOf = (name: string) => name.split(' ')[0] ?? name
+const isDay = (text: string) => z.iso.date().safeParse(text).success
+
+/** The races of an athlete that are still to come, as far as the page knows them. */
+function racesOf(goals: Goal[], athlete: string, today: string) {
+    const goal = goals.find(item => item.athleteId === athlete)
+    const all = [...(goal?.event ? [{ ...goal, event: goal.event }] : []), ...(goal?.others ?? [])]
+    return ahead(
+        all.map((race, i) => ({ ...race, id: String(i) })),
+        today,
+    ).flatMap(({ event, date }) => (date ? [{ event, date }] : []))
+}
+
+/** A plan that can be copied, and who it belongs to. */
+interface Source {
+    owner: string
+    name: string
+    block: Block
+}
+
+export function NewPlan({
+    viewer,
+    plan,
+    planners,
+    goals,
+    made,
+    close,
+}: {
+    viewer: string
+    /** The plan on the page. Its athlete is offered first, and its blocks can be copied. */
+    plan: Plan
+    planners: Planners
+    goals: Goal[]
+    made: (athlete: string, block: Block, blank: boolean) => void
+    close: () => void
+}) {
+    const mayWrite = planners.filter(person => person.canEdit)
+    const [athlete, setAthlete] = useState(plan.canEdit ? plan.athlete.id : viewer)
+    const races = racesOf(goals, athlete, plan.today)
+    const [first] = races
+    const [fields, setFields] = useState({ name: '', end: first?.date ?? '', weeks: '16', from: '' })
+    const [problem, setProblem] = useState('')
+    const [busy, setBusy] = useState(false)
+    /** Set once the plan is there, so that a second try only copies. */
+    const [added, setAdded] = useState<Block>()
+    const sources: Source[] = [...plan.blocks].reverse().map(block => ({ owner: plan.athlete.id, name: plan.athlete.name, block }))
+    const source = sources.find(({ block }) => block.id === fields.from)
+    const weeks = Number(fields.weeks),
+        counted = Number.isInteger(weeks) && weeks >= 1 && weeks <= 104 && isDay(fields.end)
+    const start = counted ? startFor(fields.end, weeks) : undefined
+    const set = (part: Partial<typeof fields>) => setFields({ ...fields, ...part })
+    const who = planners.find(person => person.id === athlete)
+
+    async function copy({ owner, block }: Source, to: Block) {
+        const [old, now] = await Promise.all([loadPlan(viewer, owner, block.start, block.end), loadPlan(viewer, athlete, to.start, to.end)])
+        const next = copied(old, block, to)
+        // What is already planned in these weeks is somebody's work.
+        const days = next.days.filter(({ day }) => !now.days.some(item => item.day === day)),
+            rows = next.weeks.filter(({ week }) => !now.weeks.some(item => item.week === week))
+        if (rows.length) await update(viewer, 'plan/weeks', { athlete, weeks: rows.map(row => ({ ...row, revision: null })) })
+        if (days.length) await update(viewer, 'plan/days', { athlete, days: days.map(row => ({ ...row, revision: null })) })
+    }
+    async function submit() {
+        const name = fields.name.trim()
+        if (!name) return setProblem('Give the plan a name, such as the race it leads to.')
+        if (!isDay(fields.end)) return setProblem('Choose the last day of the plan.')
+        if (!start) return setProblem('A plan can be 1 to 104 weeks long.')
+        setBusy(true)
+        setProblem('')
+        let block = added
+        try {
+            if (!block) {
+                const wanted = { name, start, end: fields.end }
+                block = {
+                    ...wanted,
+                    id: z.object({ id: z.string() }).parse(await update(viewer, 'plan/blocks', { athlete, block: wanted })).id,
+                }
+                setAdded(block)
+            }
+            if (source) await copy(source, block)
+            return made(athlete, block, !source)
+        } catch (error) {
+            setProblem(
+                block
+                    ? 'The plan is there, but not all of it could be copied. Try again to copy the rest.'
+                    : error instanceof SettingsConflict
+                      ? taken
+                      : refusal(error),
+            )
+        }
+        setBusy(false)
+    }
+    return (
+        <FormModal
+            title="New plan"
+            typed={!!fields.name.trim() && !added}
+            {...{ busy, problem }}
+            action={added ? 'Copy again' : 'Make the plan'}
+            submit={() => void submit()}
+            close={() => (added ? made(athlete, added, false) : close())}
+        >
+            <fieldset disabled={!!added}>
+                {mayWrite.length > 1 && (
+                    <label>
+                        Whose plan
+                        <select
+                            value={athlete}
+                            onChange={event => {
+                                setAthlete(event.target.value)
+                                set({ end: racesOf(goals, event.target.value, plan.today)[0]?.date ?? '' })
+                            }}
+                        >
+                            {mayWrite.map(person => (
+                                <option key={person.id} value={person.id}>
+                                    {person.id === viewer ? 'Mine' : person.name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                )}
+                {athlete !== viewer && who && (
+                    <small>
+                        It becomes {firstOf(who.name)}’s plan, set against {firstOf(who.name)}’s training. Only what they share of it is
+                        shown to you.
+                    </small>
+                )}
+                <label>
+                    Name
+                    <input
+                        value={fields.name}
+                        onChange={event => set({ name: event.target.value })}
+                        autoComplete="off"
+                        maxLength={40}
+                        placeholder="Spring marathon"
+                    />
+                </label>
+                {sources.length > 0 && (
+                    <label>
+                        Start from
+                        <select
+                            value={fields.from}
+                            onChange={event => {
+                                const block = sources.find(item => item.block.id === event.target.value)?.block
+                                set({ from: event.target.value, ...(block && { weeks: String(weekCount(block)) }) })
+                            }}
+                        >
+                            <option value="">Blank weeks</option>
+                            {sources.map(({ name, block }) => (
+                                <option key={block.id} value={block.id}>
+                                    A copy of {plan.own ? '' : firstOf(name) + '’s '}
+                                    {block.name}, {formatDay(block.end, { month: 'short', year: 'numeric' })}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                )}
+                {races.length > 0 && (
+                    <label>
+                        Ends with
+                        <select
+                            value={races.some(race => race.date === fields.end) ? fields.end : ''}
+                            onChange={event => set({ end: event.target.value })}
+                        >
+                            {races.map(race => (
+                                <option key={race.event + race.date} value={race.date}>
+                                    {race.event}, {formatDay(race.date)}
+                                </option>
+                            ))}
+                            <option value="">Another day</option>
+                        </select>
+                    </label>
+                )}
+                <div className="form-pair">
+                    <label>
+                        Last day
+                        <input type="date" value={fields.end} onChange={event => set({ end: event.target.value })} />
+                    </label>
+                    <label>
+                        Weeks
+                        <input
+                            value={fields.weeks}
+                            onChange={event => set({ weeks: event.target.value })}
+                            inputMode="numeric"
+                            autoComplete="off"
+                            maxLength={3}
+                        />
+                    </label>
+                </div>
+            </fieldset>
+            <p className="quiet" aria-live="polite">
+                {start ? `Starts on Monday, ${dated(start)}. ` : ''}
+                {source
+                    ? 'Days keep their weekday, and anything already planned in these weeks stays.'
+                    : 'Set a goal for each week next, and the days when they come closer.'}
+            </p>
+        </FormModal>
+    )
+}
+
+export function EditPlan({
+    viewer,
+    plan,
+    block,
+    saved,
+    close,
+}: {
+    viewer: string
+    plan: Plan
+    block: Block
+    /** With undefined, the plan is gone. */
+    saved: (block?: Block) => void
+    close: () => void
+}) {
+    const [fields, setFields] = useState({ name: block.name, start: block.start, end: block.end })
+    const [removing, setRemoving] = useState(false)
+    const [days, setDays] = useState(true)
+    const [problem, setProblem] = useState('')
+    const [busy, setBusy] = useState(false)
+    const set = (part: Partial<typeof fields>) => setFields({ ...fields, ...part })
+    const athlete = plan.athlete.id,
+        path = 'plan/blocks/' + encodeURIComponent(block.id)
+    async function send(work: () => Promise<unknown>, result?: Block) {
+        setBusy(true)
+        setProblem('')
+        try {
+            await work()
+            return saved(result)
+        } catch (error) {
+            setProblem(error instanceof SettingsConflict ? taken : refusal(error))
+        }
+        setBusy(false)
+    }
+    function submit() {
+        const next = { ...fields, name: fields.name.trim() }
+        if (!next.name) return setProblem('Give the plan a name.')
+        if (!isDay(next.start) || !isDay(next.end) || next.end < next.start || next.end > shift(next.start, 729))
+            return setProblem('The last day comes after the first, and a plan can last up to two years.')
+        void send(() => update(viewer, path, { athlete, block: next }), { ...next, id: block.id })
+    }
+    return (
+        <FormModal
+            title="Edit plan"
+            typed={fields.name !== block.name || fields.start !== block.start || fields.end !== block.end}
+            {...{ busy, problem, submit, close }}
+            action="Save plan"
+        >
+            <label>
+                Name
+                <input value={fields.name} onChange={event => set({ name: event.target.value })} autoComplete="off" maxLength={40} />
+            </label>
+            <div className="form-pair">
+                <label>
+                    First day
+                    <input type="date" value={fields.start} onChange={event => set({ start: event.target.value })} />
+                </label>
+                <label>
+                    Last day
+                    <input type="date" value={fields.end} onChange={event => set({ end: event.target.value })} />
+                </label>
+            </div>
+            <small>What is planned stays on its dates. The plan is also a training block on the Progress page.</small>
+            {removing ? (
+                <div className="removing">
+                    <label className="row">
+                        <input type="checkbox" checked={days} onChange={event => setDays(event.target.checked)} />
+                        Also remove its planned days and weekly goals
+                    </label>
+                    <small>Workouts and notes stay.</small>
+                    <button
+                        type="button"
+                        className="soft-button danger"
+                        disabled={busy}
+                        onClick={() => void send(() => update(viewer, path + '/delete', { athlete, days }))}
+                    >
+                        Remove {block.name}
+                    </button>
+                    <button type="button" className="soft-button" onClick={() => setRemoving(false)}>
+                        Keep it
+                    </button>
+                </div>
+            ) : (
+                <button type="button" className="danger quiet-danger" onClick={() => setRemoving(true)}>
+                    Remove this plan…
+                </button>
+            )}
+        </FormModal>
+    )
+}
