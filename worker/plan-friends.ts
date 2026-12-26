@@ -1,9 +1,17 @@
 /** The plans of a group beside each other, and whom an athlete lets see or help with their own. */
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { GroupPlansSchema, groupPlanSpan, PlanSharingSchema, type FriendPlan, type GroupPlans, type PlanSharing } from '../src/friendPlans'
+import {
+    daySums,
+    GroupPlansSchema,
+    groupPlanSpan,
+    PlanSharingSchema,
+    type FriendPlan,
+    type GroupPlans,
+    type PlanSharing,
+} from '../src/friendPlans'
 import { monday, shift, todayIn } from '../src/metrics'
-import { planSports, type DayLog, type Plan, type PlannedDay, type PlannedWeek, type Session } from '../src/plan'
+import type { DayLog, Plan, PlannedDay, PlannedWeek } from '../src/plan'
 import type { Sport } from '../src/data'
 import { photoUrl } from './account'
 import type { ContextEnv } from './app'
@@ -20,19 +28,6 @@ export const planFriendReads = new Hono<ContextEnv>()
 const window = z
     .object({ group: z.string().min(1), from: z.iso.date(), to: z.iso.date() })
     .refine(({ from, to }) => from <= to && to < shift(from, groupPlanSpan))
-
-/** What the sessions of a day add up to for each sport with a distance. */
-function sums(sessions: Session[]) {
-    return planSports.flatMap(sport => {
-        const those = sessions.filter(session => session.sport === sport)
-        if (!those.length) return []
-        const ranges = those.flatMap(({ distanceM }) => distanceM ?? [])
-        const distanceM = ranges.length
-            ? { min: ranges.reduce((sum, { min }) => sum + min, 0), max: ranges.reduce((sum, { max }) => sum + max, 0) }
-            : null
-        return [{ sport, distanceM, durationSec: those.reduce((sum, { durationSec = 0 }) => sum + durationSec, 0) || null }]
-    })
-}
 
 /** The little of a plan that is set beside others: no workout details, notes, heart rate or editors. */
 function outline({ athlete, own, canEdit, blocks, days, weeks, actual, logs }: Plan, photo: string | null): FriendPlan {
@@ -53,13 +48,7 @@ function outline({ athlete, own, canEdit, blocks, days, weeks, actual, logs }: P
             const sessions = plans.get(day)
             return {
                 day,
-                planned: sessions
-                    ? {
-                          sports: sums(sessions),
-                          gym: sessions.some(({ sport }) => sport === 'gym'),
-                          other: sessions.some(({ sport }) => sport === 'other'),
-                      }
-                    : null,
+                planned: sessions ? daySums(sessions) : null,
                 done: (actual ?? []).flatMap(({ sport, distanceM, durationSec, ...item }) =>
                     item.day === day && sport !== 'other' ? [{ sport, distanceM, durationSec }] : [],
                 ),

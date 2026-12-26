@@ -1,4 +1,5 @@
 /** A plan by week, set against what was done. No text and no units here. */
+import { daySums, dayState as sharedState, type DayState as SharedState } from './friendPlans'
 import { monday, shift } from './metrics'
 import { planSports, type Actual, type DayLog, type Plan, type PlannedDay, type PlannedWeek, type PlanSport, type Range } from './plan'
 
@@ -7,15 +8,8 @@ export type StoredDay = Plan['days'][number]
 export type StoredWeek = Plan['weeks'][number]
 export type Log = DayLog & { day: string }
 
-/** Done from this much of what was planned, as a watch never says exactly 9. */
-const enough = 0.9
-
-/**
- * How a day went, with the same meaning as in the group's view. `short` is less than planned once the day is over, `extra`
- * is training where none was planned, and `ahead` is still to come, which today is until it is done. Undefined is a day
- * with nothing to say about it: neither plan nor training, or one that only its athlete could know about.
- */
-export type DayState = 'done' | 'short' | 'missed' | 'rest' | 'extra' | 'ahead' | undefined
+/** Undefined is a day with nothing to say about it: neither plan nor training, or one that only its athlete could know about. */
+export type DayState = SharedState | undefined
 
 export interface Day {
     day: string
@@ -63,31 +57,20 @@ export function planned(sessions: PlannedDay['sessions'], sport: PlanSport): Ran
     return ranges.reduce((sum, { min, max }) => ({ min: sum.min + min, max: sum.max + max }))
 }
 
-/** A gym session counts by itself only on a day without a run, ride or swim. `own` is whether the notes were sent too. */
+/** `own` is whether the notes were sent too. */
 export function dayState(
     plan: PlannedDay | undefined,
     done: Actual[],
     log: DayLog | undefined,
-    on: { day: string; today: string; own: boolean },
+    { day, today, own }: { day: string; today: string; own: boolean },
 ): DayState {
-    const sports = done.filter(({ sport }) => sport !== 'other'),
-        gym = !!log?.gym || done.some(({ strength }) => strength)
-    if (!plan?.sessions.length) return sports.length || gym ? 'extra' : plan && 'rest'
-    const over = on.day < on.today
-    const wanted = planSports.filter(sport => plan.sessions.some(session => session.sport === sport))
-    const met = wanted.filter(sport => {
-        const sum = sports.find(item => item.sport === sport),
-            range = planned(plan.sessions, sport)
-        if (!sum) return range?.min === 0 && over
-        const seconds = plan.sessions.reduce((total, s) => total + (s.sport === sport ? (s.durationSec ?? 0) : 0), 0)
-        return range ? sum.distanceM >= enough * range.min : sum.durationSec >= enough * seconds
-    })
-    const lifting = plan.sessions.some(({ sport }) => sport === 'gym')
-    if (wanted.length ? met.length === wanted.length : lifting && gym) return 'done'
-    if (!over) return 'ahead'
-    if (wanted.length) return sports.length ? 'short' : 'missed'
-    // Someone else may have written their gym in their notes, which nobody but them is told.
-    return lifting && on.own ? 'missed' : undefined
+    const entry = {
+        day,
+        planned: plan ? daySums(plan.sessions) : null,
+        done: done.flatMap(({ sport, distanceM, durationSec }) => (sport === 'other' ? [] : [{ sport, distanceM, durationSec }])),
+        gym: !!log?.gym || done.some(({ strength }) => strength),
+    }
+    return sharedState({ you: own, trained: true }, entry, today) ?? undefined
 }
 
 export const weekOf = (block: Block, today: string) =>

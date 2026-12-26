@@ -1,7 +1,7 @@
 /** Plans of a group beside each other: what the group plan API sends, and what is worked out from it. Metres and seconds. */
 import { z } from 'zod'
 import { distance, monday, shift, type Unit } from './metrics'
-import { planSports, RangeSchema, type PlanSport, type Range } from './plan'
+import { planSports, RangeSchema, type PlanSport, type Range, type Session } from './plan'
 
 const day = z.iso.date()
 const PersonSchema = z.object({ id: z.string(), name: z.string(), photo: z.string().nullable() })
@@ -57,6 +57,26 @@ export type GroupPlans = z.infer<typeof GroupPlansSchema>
 /** The longest stretch of a group's plans read at once. */
 export const groupPlanSpan = 100
 
+/** What the sessions of a day add up to for each sport with a distance. */
+function sums(sessions: Session[]) {
+    return planSports.flatMap(sport => {
+        const those = sessions.filter(session => session.sport === sport)
+        if (!those.length) return []
+        const ranges = those.flatMap(({ distanceM }) => distanceM ?? [])
+        const distanceM = ranges.length
+            ? { min: ranges.reduce((sum, { min }) => sum + min, 0), max: ranges.reduce((sum, { max }) => sum + max, 0) }
+            : null
+        return [{ sport, distanceM, durationSec: those.reduce((sum, { durationSec = 0 }) => sum + durationSec, 0) || null }]
+    })
+}
+
+/** A day's sessions as the group's view has them. */
+export const daySums = (sessions: Session[]): NonNullable<FriendDay['planned']> => ({
+    sports: sums(sessions),
+    gym: sessions.some(({ sport }) => sport === 'gym'),
+    other: sessions.some(({ sport }) => sport === 'other'),
+})
+
 /** The words for how a day went. */
 export const dayStates = {
     done: 'Done',
@@ -72,7 +92,7 @@ export type DayState = keyof typeof dayStates
 const enough = 0.9
 
 /**
- * How a day went against the plan, or null when there is nothing to say: no plan and no training, training that is not
+ * How a day went against the plan, on the Schedule page and in the group's view alike, or null when there is nothing to say: no plan and no training, training that is not
  * shared, or a session that only its athlete could know about.
  */
 export function dayState(person: Pick<FriendPlan, 'you' | 'trained'>, entry: FriendDay | undefined, today: string): DayState | null {
