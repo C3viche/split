@@ -1,0 +1,362 @@
+/* Taking plans to and from a spreadsheet. */
+.sheet-actions {
+    display: contents;
+}
+.sheet .text-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 6px 10px;
+}
+.sheet-actions button:disabled {
+    opacity: 0.6;
+}
+.sheet-message {
+    flex-basis: 100%;
+    padding-inline: 10px;
+    color: var(--danger);
+    font-size: 0.9rem;
+}
+dialog:has(> .modal-body > .sheet-in) {
+    width: min(94vw, 640px);
+}
+/* A focused control is never left under what stays at the bottom. */
+dialog:has(.sheet-foot) {
+    scroll-padding-bottom: 120px;
+}
+.sheet {
+    margin-top: 12px;
+    font-size: 0.94rem;
+}
+.sheet p {
+    max-width: 65ch;
+}
+.sheet .quiet {
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+.sheet [role='alert'] {
+    color: var(--danger);
+    font-weight: 600;
+}
+
+/* The place to drop a file is the button itself. */
+.sheet-drop {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    margin-top: 16px;
+    padding: 36px 20px;
+    border: 1px dashed var(--line-hover);
+    border-radius: 12px;
+    text-align: center;
+    cursor: pointer;
+    transition:
+        background-color 0.15s,
+        border-color 0.15s;
+}
+.sheet-drop:is(:hover, [data-over='true']) {
+    background: var(--soft);
+    border-color: var(--muted);
+}
+.sheet-drop[data-over='true'] {
+    background: var(--tint);
+    border-color: var(--accent);
+}
+.sheet-drop:has(:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+.sheet-drop input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+.sheet-drop svg {
+    margin-bottom: 6px;
+    color: var(--accent);
+}
+.sheet-drop b {
+    font-weight: 600;
+}
+.sheet-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 16px;
+    margin-top: 12px;
+}
+.sheet-file {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+.sheet-row .text-btn {
+    margin-right: -10px;
+}
+.sheet-plans {
+    margin-top: 14px;
+}
+.sheet-plans > li {
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+}
+.sheet-pick {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 2px 10px;
+    cursor: pointer;
+}
+.sheet-pick input {
+    width: 17px;
+    height: 17px;
+    margin-top: 2px;
+    accent-color: var(--mark);
+}
+.sheet-pick b {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.sheet-pick small {
+    grid-column: 2;
+}
+.sheet-more {
+    margin: 4px 0 0 30px;
+}
+.sheet-more > p {
+    margin-top: 6px;
+}
+.sheet-more label:not(.sheet-check) {
+    display: block;
+    margin-top: 10px;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+.sheet-more :is(input:not([type='checkbox']), select) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin-top: 4px;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background-color: var(--surface);
+    color: var(--ink);
+    font-size: 1rem;
+    font-weight: 400;
+}
+.sheet-more select {
+    max-width: 320px;
+    padding-right: 34px;
+}
+.sheet-more [aria-invalid='true'] {
+    border-color: var(--danger);
+}
+.sheet-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 10px;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+.sheet-check input {
+    flex: none;
+    width: 17px;
+    height: 17px;
+    margin-top: 2px;
+    accent-color: var(--mark);
+}
+.sheet-dates {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    gap: 0 12px;
+}
+.sheet-dates label:first-child {
+    grid-column: 1 / -1;
+}
+.sheet details {
+    interpolate-size: allow-keywords;
+}
+.sheet summary {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: fit-content;
+    min-height: 36px;
+    margin-left: -10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    color: var(--accent);
+    font-size: 0.875rem;
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+}
+.sheet summary::-webkit-details-marker {
+    display: none;
+}
+.sheet summary:hover {
+    background: var(--soft);
+}
+.sheet summary svg {
+    flex: none;
+    transition: rotate 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+.sheet details[open] > summary svg {
+    rotate: 180deg;
+}
+.sheet details::details-content {
+    height: 0;
+    opacity: 0;
+    overflow-y: clip;
+    transition:
+        height 0.22s cubic-bezier(0.2, 0, 0, 1),
+        opacity 0.22s,
+        content-visibility 0.22s allow-discrete;
+}
+.sheet details[open]::details-content {
+    height: auto;
+    opacity: 1;
+}
+.sheet-cells {
+    max-height: 240px;
+    margin: 2px 0 6px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    font-size: 0.875rem;
+}
+.sheet-cells li {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 0 10px;
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+.sheet-cells li:first-child {
+    border-top: 0;
+}
+.sheet-tabs li {
+    grid-template-columns: minmax(52px, auto) minmax(0, 2fr);
+}
+.sheet-shoes li {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+.sheet-cells code {
+    color: var(--muted);
+    font-family: inherit;
+}
+
+/* What happens next stays in sight under a long list. */
+.sheet-foot {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin: 16px -22px -22px;
+    padding: 14px 22px;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+}
+.sheet-foot p {
+    flex: 1 1 200px;
+    font-size: 0.875rem;
+}
+.sheet-foot button {
+    min-height: 42px;
+    padding: 8px 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-weight: 600;
+}
+.sheet-foot button:hover {
+    border-color: var(--line-hover);
+}
+.sheet-foot .primary {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--surface);
+}
+.sheet-foot .primary:hover {
+    opacity: 0.88;
+}
+.sheet-foot button[aria-disabled='true'] {
+    opacity: 0.6;
+    cursor: default;
+}
+.sheet-list {
+    margin-top: 12px;
+}
+.sheet-list li {
+    border-top: 1px solid var(--line);
+}
+.sheet-list label {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    min-height: 48px;
+    padding: 8px 0;
+    cursor: pointer;
+}
+.sheet-list input {
+    flex: none;
+    width: 17px;
+    height: 17px;
+    accent-color: var(--mark);
+}
+.sheet-list span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 550;
+}
+.sheet-list small {
+    flex: none;
+}
+.sheet-ghost {
+    height: 14px;
+    width: 60%;
+    margin: 17px 0;
+    border-radius: 4px;
+    background: var(--soft);
+}
+
+@media (pointer: coarse) {
+    .sheet :is(.text-btn, summary, .segments button) {
+        min-height: 44px;
+    }
+    .sheet-check {
+        min-height: 32px;
+    }
+}
+@media (max-width: 640px) {
+    .sheet-actions svg { display: none }
+    .sheet-foot {
+        margin: 16px -16px -16px;
+        padding: 12px 16px;
+    }
+    .sheet-foot .primary {
+        flex: 1 1 100%;
+    }
+    .sheet-list label {
+        flex-wrap: wrap;
+    }
+    .sheet-more {
+        margin-left: 0;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sheet-drop,
+    .sheet details::details-content,
+    .sheet summary svg {
+        transition: none;
+    }
+}
