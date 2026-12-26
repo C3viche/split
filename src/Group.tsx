@@ -22,11 +22,19 @@ export function PeerShape({ slot, cx, cy, r, fill }: { slot: number; cx: number;
     return <path d={path} {...look} />
 }
 
-/** The key to one peer's line. */
-export function Swatch({ slot, stroke }: { slot: number; stroke: string }) {
+/** The key to one peer's line. A faint one, of what they planned, is thin and not dashed. */
+export function Swatch({ slot, stroke, faint }: { slot: number; stroke: string; faint?: boolean }) {
     return (
         <svg className="swatch" width="22" height="10" viewBox="0 0 22 10" aria-hidden="true">
-            <line x1="0" y1="5" x2="22" y2="5" stroke={stroke} strokeWidth="2" strokeDasharray={peerDashes[slot]} />
+            <line
+                x1="0"
+                y1="5"
+                x2="22"
+                y2="5"
+                stroke={stroke}
+                strokeWidth={faint ? 1.25 : 2}
+                strokeDasharray={faint ? undefined : peerDashes[slot]}
+            />
             <PeerShape slot={slot} cx={11} cy={5} r={3.2} fill={stroke} />
         </svg>
     )

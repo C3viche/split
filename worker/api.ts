@@ -14,6 +14,7 @@ import { formulaWrites } from './formulas'
 import { layoutWrites } from './layout'
 import { mapReads } from './map'
 import { planReads, planWrites } from './plan'
+import { planFriendReads, planFriendWrites } from './plan-friends'
 import { planImport } from './plan-import'
 import { maxHrWrites } from './maxHr'
 import { shoeReads, shoeWrites } from './shoes'
@@ -57,6 +58,7 @@ api.route('/', mapReads)
 api.route('/', targetReads)
 api.route('/', groupTargetReads)
 api.route('/', planReads)
+api.route('/', planFriendReads)
 api.route('/', shoeReads)
 
 api.get('/coros/callback', callback)
@@ -154,6 +156,7 @@ api.route('/', layoutWrites)
 api.route('/', targetWrites)
 api.route('/', groupTargetWrites)
 api.route('/', planWrites)
+api.route('/', planFriendWrites)
 api.route('/', shoeWrites)
 api.route('/', planImport)
 api.route('/garmin', garmin)
