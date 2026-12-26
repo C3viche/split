@@ -593,7 +593,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                 <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)} unit={unit} saved={setChosen} />
             ) : page === 'schedule' ? (
                 <main>
-                    <Schedule viewer={viewer.id} unit={unit} today={today} demo={demo} back={back} />
+                    <Schedule viewer={viewer.id} unit={unit} today={today} demo={demo} goals={data.goals} back={back} />
                 </main>
             ) : page === 'lab' ? (
                 <main>
