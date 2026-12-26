@@ -241,6 +241,7 @@ nav { min-height: 72px }
 .personal { font-size: .875rem }
 .icon:hover, .picker:hover, .personal:hover, .group-option:hover, .text-btn:hover { background: var(--soft) }
 .personal[aria-pressed=true] { background: var(--tint); color: var(--accent) }
+.nav-more, .nav-list { display: none }
 .avatar {
     display: inline-grid;
     place-items: center;
@@ -385,7 +386,17 @@ body:has(dialog[open]) { overflow: hidden }
     .brand::after { margin: 0 6px }
     .picker { gap: 3px; font-size: .84rem; padding: 8px 0 }
     .picker > svg:first-child { display: none }
-    .preferences { gap: 1px }
+    .preferences { display: none }
+    .nav-more { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -11px; border-radius: 8px }
+    .nav-more:hover, .nav-more:has(+ :popover-open) { background: var(--soft) }
+    /* It hangs from the bar, which scrolls with the page. */
+    .nav-list:popover-open { display: block; position: absolute; inset: 58px 12px auto auto; width: min(264px, calc(100vw - 24px)); padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--pop); animation: nav-in .18s cubic-bezier(.2, 0, 0, 1) }
+    .nav-list button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 10px; border-radius: 8px; font-size: 1rem; font-weight: 570; text-align: left }
+    .nav-list button:hover { background: var(--soft) }
+    .nav-list button[aria-current] { background: var(--tint); color: var(--accent) }
+    .nav-list span { display: grid; place-items: center; width: 26px; color: var(--muted) }
+    .nav-list [aria-current] span { color: inherit }
+    @keyframes nav-in { from { opacity: 0; translate: 0 -6px } }
     .icon { width: 32px }
     .personal { padding: 3px }
     .personal .avatar { width: 26px }
@@ -411,6 +422,7 @@ body:has(dialog[open]) { overflow: hidden }
 }
 @media (prefers-reduced-motion: reduce) {
     button { transition: none }
+    .nav-list:popover-open { animation: none }
 }
 .privacy-link { margin: -12px 0 16px }
 .privacy-link button, .privacy a { color: var(--accent); font-weight: 600; font-size: .875rem }

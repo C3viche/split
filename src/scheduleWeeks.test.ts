@@ -6,6 +6,7 @@ import {
     cutDay,
     cutWeek,
     dayState,
+    monthBy,
     percentOf,
     phasesOf,
     planWeeks,
@@ -13,6 +14,7 @@ import {
     same,
     startFor,
     weekCount,
+    weeksOfMonth,
 } from './scheduleWeeks'
 import { firsts, must } from './testing'
 
@@ -234,4 +236,17 @@ describe('after someone else changed the plan', () => {
         expect(same({ a: [1, 2] }, { a: [2, 1] })).toBe(false)
         expect(must([same(undefined, null)][0])).toBe(false)
     })
+})
+
+it('puts a week that runs over into both of its months', () => {
+    const weeks = planWeeks(make({}), { ...block, start: '2030-01-28', end: '2030-03-10' })
+    expect(weeksOfMonth(weeks, '2030-01').map(({ week }) => week)).toEqual(['2030-01-28'])
+    expect(weeksOfMonth(weeks, '2030-02').map(({ week }) => week)).toEqual([
+        '2030-01-28',
+        '2030-02-04',
+        '2030-02-11',
+        '2030-02-18',
+        '2030-02-25',
+    ])
+    expect([monthBy('2030-12', 1), monthBy('2030-01', -1)]).toEqual(['2031-01', '2029-12'])
 })

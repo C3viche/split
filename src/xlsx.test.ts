@@ -149,3 +149,7 @@ describe('a file from somebody', () => {
         expect(cells.get(2)?.get(1)?.value).toBe(2)
     })
 })
+
+it('ends no tab name with an apostrophe, also when it was cut there', () => {
+    expect(tabNames(['a'.repeat(30) + "'s plan"])).toEqual(['a'.repeat(30)])
+})

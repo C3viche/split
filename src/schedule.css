@@ -3,7 +3,6 @@
 .schedule-page {
     --cell: var(--surface);
     --hair: color-mix(in srgb, var(--ink) 9%, transparent);
-    --rise: var(--glass-shadow);
     padding-bottom: 88px;
 }
 .dashboard[data-theme='dark'] .schedule-page {
@@ -34,48 +33,39 @@
     font-weight: 400;
 }
 
-/* Raised a little from the page, and round like everything here. */
-.soft-button,
-.plan-picker {
+/* Controls are words on the page. A ground shows under the pointer, and it starts where the text beside it starts. */
+.soft-button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 7px;
-    min-height: 38px;
-    padding: 0 16px;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 10px;
     border: 0;
-    border-radius: 19px;
-    background-color: var(--raised);
-    box-shadow:
-        var(--rise),
-        inset 0 0 0 1px var(--hair);
+    border-radius: 8px;
     color: var(--ink);
     font-size: 0.875rem;
-    font-weight: 600;
+    font-weight: 570;
     white-space: nowrap;
-    transition:
-        background-color 0.15s,
-        box-shadow 0.15s,
-        translate 0.15s;
+    transition: background-color 0.15s;
 }
-.plan-picker {
-    max-width: 100%;
-    padding-right: 36px;
-    text-overflow: ellipsis;
+.soft-button svg {
+    flex: none;
+    color: var(--muted);
 }
-.soft-button:hover,
-.plan-picker:hover {
-    box-shadow:
-        var(--rise),
-        inset 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent);
-}
-.soft-button:active {
-    translate: 0 1px;
+.soft-button:hover {
     background-color: var(--soft);
 }
+.soft-button:active {
+    background-color: color-mix(in srgb, var(--soft) 80%, var(--ink) 8%);
+}
 .soft-button.strong {
+    padding-inline: 14px;
     background-color: var(--ink);
     color: var(--surface);
+}
+.soft-button.strong svg {
+    color: inherit;
 }
 .soft-button.strong:hover {
     background-color: color-mix(in srgb, var(--ink) 86%, var(--canvas));
@@ -86,8 +76,8 @@
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 16px 32px;
-    margin-top: 14px;
+    gap: 14px 32px;
+    margin-top: 22px;
 }
 .plan-title {
     min-width: 0;
@@ -100,8 +90,43 @@
     letter-spacing: -0.04em;
     overflow-wrap: anywhere;
 }
-.plan-title p {
+/* The list lies over the name, so that all of it opens. */
+.plan-name {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    max-width: 100%;
+    border-radius: 8px;
+}
+.plan-name h1 {
+    min-width: 0;
+}
+.plan-name svg {
+    flex: none;
     margin-top: 6px;
+    color: var(--muted);
+    transition: color 0.15s;
+}
+.plan-name:hover svg {
+    color: var(--ink);
+}
+.plan-name select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 1rem;
+}
+.plan-name:has(select:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 4px;
+}
+.plan-title p {
+    margin-top: 4px;
     font-size: 1.0625rem;
     color: var(--muted);
 }
@@ -109,8 +134,9 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 2px;
     min-width: 0;
+    margin-inline: -10px;
 }
 /* Says that something was saved wherever the page is scrolled to, and goes by itself. */
 .schedule-message {
@@ -159,13 +185,7 @@
     margin-top: 26px;
 }
 .season-box > .segments {
-    margin-bottom: 14px;
-    border-radius: 19px;
-}
-.season-box > .segments button {
-    min-height: 32px;
-    padding-inline: 15px;
-    border-radius: 16px;
+    margin-bottom: 12px;
 }
 .season {
     display: flex;
@@ -174,7 +194,7 @@
     padding: 4px;
     margin: -4px;
     scrollbar-width: thin;
-    border-radius: 26px;
+    border-radius: 14px;
 }
 .season-phase {
     container-type: inline-size;
@@ -183,7 +203,7 @@
     flex-direction: column;
     min-width: calc(var(--count) * 14px + 16px);
     padding: 12px 8px 10px;
-    border-radius: 22px;
+    border-radius: 12px;
     background: color-mix(in oklab, var(--tone) 10%, var(--canvas));
 }
 .season-weeks {
@@ -194,14 +214,13 @@
     position: relative;
     flex: 1 0 14px;
     padding: 6px clamp(1.5px, 0.3vw, 5px);
-    border-radius: 14px;
+    border-radius: 8px;
 }
 .season-weeks button:hover {
     background: color-mix(in oklab, var(--tone) 12%, transparent);
 }
 .season-weeks button[data-open] {
     background: var(--cell);
-    box-shadow: var(--rise);
 }
 .season-weeks button:focus-visible {
     outline-offset: -1px;
@@ -218,7 +237,7 @@
     bottom: 0;
     max-width: 30px;
     margin-inline: auto;
-    border-radius: 9px;
+    border-radius: 5px;
 }
 .pillar-goal {
     height: var(--goal);
@@ -276,19 +295,30 @@
     }
 }
 
-/* The weeks, held together by their phase. */
-.earlier {
-    margin-top: 22px;
+/* How the plan is shown, and what goes with it. */
+.log-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    min-height: 38px;
+    margin-top: 26px;
 }
+.log-bar > .soft-button {
+    margin-right: -10px;
+}
+
+/* The weeks, held together by their phase. */
 .log {
     display: grid;
     gap: 14px;
-    margin-top: 18px;
+    margin-top: 12px;
 }
 .phase {
     min-width: 0;
-    padding: 10px;
-    border-radius: 28px;
+    padding: 6px;
+    border-radius: 14px;
     background: color-mix(in oklab, var(--tone) 9%, var(--canvas));
 }
 .phase-name {
@@ -313,7 +343,7 @@
 .week {
     position: relative;
     min-width: 0;
-    border-radius: 20px;
+    border-radius: 9px;
     scroll-margin-top: 16px;
     transition: background-color 0.15s;
 }
@@ -322,7 +352,6 @@
 }
 .week[data-open] {
     background: var(--surface);
-    box-shadow: var(--rise);
 }
 .week-head {
     position: relative;
@@ -350,7 +379,7 @@
     content: '';
     position: absolute;
     inset: 0;
-    border-radius: 20px;
+    border-radius: 9px;
 }
 .week-name h3 button:focus-visible {
     outline: none;
@@ -462,7 +491,7 @@
     gap: 3px;
     width: 100%;
     height: 32px;
-    border-radius: 12px;
+    border-radius: 7px;
     background: color-mix(in srgb, var(--cell) 62%, transparent);
     font-size: 0.875rem;
     color: var(--muted);
@@ -500,7 +529,7 @@
 }
 .cell-day[data-today] .cell-letter {
     padding-inline: 5px;
-    border-radius: 8px;
+    border-radius: 5px;
     background: var(--ink);
     color: var(--surface);
     font-weight: 650;
@@ -606,7 +635,7 @@
 }
 .day:has(h4 button:hover) {
     background: color-mix(in oklab, var(--tone) 7%, transparent);
-    border-radius: 14px;
+    border-radius: 8px;
 }
 .day h4 {
     grid-row: 1 / span 4;
@@ -629,7 +658,7 @@
     content: '';
     position: absolute;
     inset: 0;
-    border-radius: 14px;
+    border-radius: 8px;
 }
 .day h4 button:focus-visible {
     outline: none;
@@ -642,7 +671,7 @@
     width: fit-content;
     margin-left: -7px;
     padding: 0 7px;
-    border-radius: 9px;
+    border-radius: 6px;
     background: var(--ink);
     color: var(--surface);
 }
@@ -759,7 +788,7 @@
 }
 .schedule-ghost i {
     height: 76px;
-    border-radius: 26px;
+    border-radius: 12px;
     background: var(--soft);
     animation: pulse 1.4s ease-in-out infinite;
 }
@@ -775,9 +804,6 @@
 .plan-form fieldset + .quiet {
     margin-top: 14px;
 }
-.schedule-page dialog:has(> .modal-body > .plan-form) {
-    border-radius: 24px;
-}
 .schedule-page dialog:has([data-wide]) {
     width: min(94vw, 760px);
 }
@@ -789,7 +815,6 @@
     margin-top: 0;
 }
 .plan-form :is(input:not([type='checkbox']), textarea, select) {
-    border-radius: 12px !important;
     min-width: 0;
 }
 .plan-form textarea {
@@ -814,12 +839,8 @@
     min-width: 0;
     margin: 0;
 }
-.plan-form .segments {
-    border-radius: 16px;
-}
 .plan-form .segments button {
     min-height: 34px;
-    border-radius: 13px;
 }
 .plan-form > .segments {
     display: flex;
@@ -837,6 +858,26 @@
 }
 .form-three {
     grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+}
+.plan-length {
+    margin-top: 14px;
+}
+.plan-length > p {
+    font-weight: 600;
+}
+.plan-length > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+.plan-length .segments button {
+    min-width: 52px;
+}
+.settings-form.plan-form .plan-length input:not([type='checkbox']) {
+    width: 76px;
+    margin: 0;
 }
 .plan-form label.row {
     display: flex;
@@ -868,7 +909,7 @@
     border: 0 !important;
     margin: 14px 0 0 -8px !important;
     padding: 8px 12px 8px 8px !important;
-    border-radius: 14px !important;
+    border-radius: 8px !important;
     color: var(--accent);
 }
 .plan-form .add:hover {
@@ -877,14 +918,14 @@
 .plan-form .keep {
     margin-top: 18px;
     padding: 12px 14px;
-    border-radius: 14px;
+    border-radius: 8px;
     background: var(--soft);
     overflow-wrap: anywhere;
 }
 .theirs {
     margin-top: 10px;
     padding: 10px 14px;
-    border-radius: 14px;
+    border-radius: 8px;
     background: var(--tint);
     font-size: 0.9rem;
     overflow-wrap: anywhere;
@@ -911,13 +952,11 @@
     width: 100%;
     min-height: 46px;
     margin: 4px 0 0;
-    border-radius: 23px;
 }
 .settings-form .soft-button:not(.icon) {
     margin: 12px 8px 0 0;
-    border: 0;
-    border-radius: 20px;
-    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 8px;
 }
 .soft-button.danger {
     color: var(--danger);
@@ -929,7 +968,7 @@
 .removing {
     margin-top: 16px;
     padding: 4px 16px 16px;
-    border-radius: 16px;
+    border-radius: 8px;
     background: var(--soft);
 }
 
@@ -1042,6 +1081,271 @@
 }
 .sheet .sheet-head {
     display: none;
+}
+
+/* The calendar: one sheet, ruled with hairlines. */
+.month-bar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-right: -10px;
+}
+.month-bar h2 {
+    min-width: 9.2em;
+    text-align: center;
+    font-size: 1rem;
+    font-weight: 640;
+}
+.month-bar .icon {
+    border-radius: 8px;
+    color: var(--ink);
+}
+.month-bar .icon:disabled {
+    background: none;
+    color: var(--line-hover);
+    cursor: default;
+}
+.month {
+    width: 100%;
+    margin-top: 8px;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.875rem;
+}
+.month th {
+    padding: 4px 10px 6px;
+    text-align: left;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--muted);
+}
+.month tbody td {
+    position: relative;
+    height: 118px;
+    padding: 6px 10px 12px;
+    border-top: 1px solid var(--hair);
+    border-left: 1px solid var(--hair);
+    background: color-mix(in oklab, var(--tone) 8%, var(--canvas));
+    vertical-align: top;
+}
+.month tbody td:first-child {
+    border-left: 0;
+}
+.month tbody tr:first-child td:first-child {
+    border-top-left-radius: 12px;
+}
+.month tbody tr:first-child td:last-child {
+    border-top-right-radius: 12px;
+}
+.month tbody tr:last-child td:first-child {
+    border-bottom-left-radius: 12px;
+}
+.month tbody tr:last-child td:last-child {
+    border-bottom-right-radius: 12px;
+}
+.month tbody td[data-state='done'],
+.month tbody td[data-state='extra'] {
+    background: color-mix(in oklab, var(--tone) 20%, var(--canvas));
+}
+.month tbody td[data-today] {
+    background: var(--surface);
+}
+.month tbody td[data-outside] {
+    background: none;
+}
+.month tbody td:has(button:hover) {
+    background: color-mix(in oklab, var(--tone) 26%, var(--canvas));
+}
+.month-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 24px;
+}
+.month-top :is(button, time),
+.month-week button {
+    font-weight: 600;
+    text-align: left;
+}
+/* The whole day opens it. */
+.month tbody td button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+.month tbody td button:focus-visible {
+    outline: none;
+}
+.month tbody td button:focus-visible::after {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    border-radius: 8px;
+}
+.month td[data-other] .month-top :is(button, time) {
+    color: var(--muted);
+    font-weight: 400;
+}
+.month td[data-today] .month-top :is(button, time) {
+    margin-left: -6px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--ink);
+    color: var(--surface);
+}
+.month-marks {
+    display: flex;
+    gap: 5px;
+    color: var(--muted);
+}
+.month td[data-state='done'] .month-marks svg:last-child {
+    color: color-mix(in oklab, var(--tone) 75%, var(--ink));
+}
+.month-entries {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    margin-top: 4px;
+}
+.month-far {
+    display: flex;
+    gap: 6px;
+    line-height: 1.3;
+    color: var(--muted);
+}
+.month-far svg {
+    flex: none;
+    margin-top: 2px;
+}
+@media (min-width: 1040px) {
+    .month-far span span {
+        white-space: nowrap;
+    }
+}
+.month-far b {
+    font-size: 0.9375rem;
+    font-weight: 640;
+    color: var(--ink);
+}
+.month td[data-state='missed'] .month-far b {
+    color: var(--muted);
+}
+.month-type {
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+.month-entries .bar {
+    height: 4px;
+    margin-top: 5px;
+}
+.month-entries .bar i {
+    border-radius: 2px;
+}
+.month-rest {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    color: var(--muted);
+}
+.month-week {
+    display: flex;
+    align-items: center;
+    min-height: 24px;
+    font-size: 0.8125rem;
+    color: var(--muted);
+}
+.month-week svg {
+    display: inline;
+    margin-left: 3px;
+    vertical-align: -2px;
+}
+.month-sum .total {
+    display: block;
+    margin-top: 4px;
+    white-space: normal;
+    line-height: 1.3;
+}
+.month-sum .total b {
+    display: block;
+}
+.month-other {
+    display: block;
+    margin-top: 2px;
+    font-size: 0.8125rem;
+    color: var(--muted);
+}
+.month-other svg {
+    display: inline;
+    vertical-align: -2px;
+}
+@media (max-width: 759px) {
+    .month-bar {
+        flex: 1 1 260px;
+        justify-content: flex-end;
+    }
+    .month {
+        margin-inline: -8px;
+        width: calc(100% + 16px);
+    }
+    .month th {
+        padding: 2px 0 4px;
+        text-align: center;
+    }
+    .month tbody td {
+        height: 68px;
+        padding: 5px 0;
+        border-left: 0;
+        text-align: center;
+    }
+    .month-top {
+        justify-content: center;
+        min-height: 20px;
+        font-size: 0.8125rem;
+    }
+    .month td[data-today] .month-top button {
+        margin-left: 0;
+    }
+    .month-brief {
+        display: grid;
+        place-items: center;
+        min-height: 22px;
+        color: var(--muted);
+    }
+    .month-brief b {
+        font-size: 0.875rem;
+        font-weight: 640;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+    }
+    .month td[data-state='missed'] .month-brief b {
+        color: var(--muted);
+    }
+    .month-brief svg {
+        margin: 2px 0;
+    }
+    .month-marks {
+        justify-content: center;
+        height: 14px;
+    }
+    .month td[data-picked] button::after {
+        border: 2px solid var(--ink);
+        border-radius: 8px;
+    }
+    .month-day {
+        margin-top: 6px;
+    }
+    .month-day .day {
+        margin-inline: 0;
+        padding-inline: 0;
+        border-top: 0;
+    }
 }
 
 @media (min-width: 700px) {
@@ -1160,7 +1464,7 @@
     .day-done:not(:empty) {
         margin: 2px 0 2px -10px;
         padding: 7px 10px;
-        border-radius: 13px;
+        border-radius: 8px;
         background: color-mix(in oklab, var(--tone) 11%, var(--surface));
     }
 }
@@ -1171,7 +1475,6 @@
     .season-phase {
         min-width: calc(var(--count) * 16px + 8px);
         padding: 10px 4px 9px;
-        border-radius: 18px;
     }
     .season-weeks {
         height: 140px;
@@ -1180,7 +1483,7 @@
         padding-inline: 1.5px;
     }
     .pillar i {
-        border-radius: 6px;
+        border-radius: 4px;
     }
     .pillar b {
         font-size: 0.6875rem;
@@ -1191,8 +1494,7 @@
         font-size: 0.75rem;
     }
     .phase {
-        padding: 6px;
-        border-radius: 24px;
+        padding: 4px;
         margin-inline: -8px;
     }
     .week-head {
@@ -1211,13 +1513,14 @@
 }
 @media (pointer: coarse) {
     .soft-button,
-    .plan-picker {
+    .month-bar .icon {
+        min-width: 44px;
         min-height: 44px;
-        border-radius: 22px;
     }
     .plan-form .segments button,
     .plan-form button:not(.primary),
-    .season-box > .segments button {
+    .season-box > .segments button,
+    .log-bar > .segments button {
         min-height: 44px;
     }
     .session-pick .icon {
@@ -1244,6 +1547,7 @@
         }
     }
     .soft-button,
+    .plan-name svg,
     .week-turn,
     .week,
     .schedule-open {

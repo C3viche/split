@@ -1,6 +1,6 @@
 /** The training schedule: what is planned, and what was done against it. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Pencil, Plus } from 'lucide-react'
+import { ChevronDown, ChevronUp, Plus } from 'lucide-react'
 import { loadPlan, loadPlanners } from './client'
 import type { Goal } from './data'
 import { useFresh } from './Goals'
@@ -10,12 +10,13 @@ import { PlanFiles } from './PlanFiles'
 import { PlanFriends } from './PlanFriends'
 import { DayForm, DaysForm, WeeksForm } from './scheduleForms'
 import { WeekLog } from './scheduleLog'
+import { MonthBar, MonthView } from './scheduleMonth'
 import { progressWords, dated, sportNames } from './scheduleParts'
 import { EditPlan, NewPlan } from './schedulePlans'
 import { Season } from './scheduleSeason'
 import { currentBlock, phasesOf, planWeeks, type Block, type Week } from './scheduleWeeks'
 import { Shoes } from './Shoes'
-import { Segments } from './ui'
+import { Segments, useRemembered } from './ui'
 import './schedule.css'
 
 /** Loads as much as one answer may hold, with today somewhat past the middle. */
@@ -55,8 +56,8 @@ function Loading() {
     )
 }
 
-/** Opening another plan. The browser's own list works with keys and fingers, however many plans there are. */
-function PlanPicker({
+/** The name of the plan, which opens another one. The browser's own list lies over it and works with keys and fingers. */
+function PlanTitle({
     blocks,
     today,
     open,
@@ -76,28 +77,31 @@ function PlanPicker({
         ['Finished', sorted.filter(block => block.end < today)],
     ] as const
     return (
-        <select
-            className="plan-picker"
-            aria-label="Open another plan"
-            value={open.id}
-            onChange={event => (event.target.value === 'earlier' ? earlier() : choose(event.target.value))}
-        >
-            {groups.map(
-                ([name, items]) =>
-                    items.length > 0 && (
-                        <optgroup key={name} label={name}>
-                            {items.map(block => (
-                                <option key={block.id} value={block.id}>
-                                    {block.name}, {dated(block.end)}
-                                </option>
-                            ))}
-                        </optgroup>
-                    ),
-            )}
-            <optgroup label="More">
-                <option value="earlier">Look further back…</option>
-            </optgroup>
-        </select>
+        <div className="plan-name">
+            <h1>{open.name}</h1>
+            <ChevronDown size={22} aria-hidden="true" />
+            <select
+                aria-label="Open another plan"
+                value={open.id}
+                onChange={event => (event.target.value === 'earlier' ? earlier() : choose(event.target.value))}
+            >
+                {groups.map(
+                    ([name, items]) =>
+                        items.length > 0 && (
+                            <optgroup key={name} label={name}>
+                                {items.map(block => (
+                                    <option key={block.id} value={block.id}>
+                                        {block.name}, {dated(block.end)}
+                                    </option>
+                                ))}
+                            </optgroup>
+                        ),
+                )}
+                <optgroup label="More">
+                    <option value="earlier">Look further back…</option>
+                </optgroup>
+            </select>
+        </div>
     )
 }
 
@@ -108,14 +112,16 @@ function OpenPlan({
     unit,
     show,
     files,
-    picker,
+    title,
+    recent,
 }: {
     plan: Plan
     block: Block
     unit: Unit
     show: (dialog: Dialog) => void
     files: ReactNode
-    picker: ReactNode
+    title: ReactNode
+    recent: ReactNode
 }) {
     const weeks = planWeeks(plan, block),
         phases = phasesOf(weeks),
@@ -127,6 +133,8 @@ function OpenPlan({
     const [earlier, setEarlier] = useState(!now)
     const [chosen, setSport] = useState<PlanSport>()
     const [target, setTarget] = useState<{ week: string }>()
+    const [asWeeks, switchView] = useRemembered('split-schedule-weeks')
+    const [month, setMonth] = useState((start ?? weeks.at(-1)!).week.slice(0, 7))
     const main = chosen && sports.includes(chosen) ? chosen : sports[0]!
     useEffect(() => {
         if (!target) return
@@ -136,30 +144,37 @@ function OpenPlan({
     function pick(week: string) {
         if (now && week < now.week) setEarlier(true)
         setOpen([week])
+        setMonth(week.slice(0, 7) < block.start.slice(0, 7) ? block.start.slice(0, 7) : week.slice(0, 7))
         setTarget({ week })
     }
     const before = now ? weeks.filter(week => week.week < now.week) : []
     const base = { plan, block, weeks }
     const find = (week: string) => weeks.find(item => item.week === week)!
+    const rights = { own, canEdit, shared: !!plan.actual }
+    const edits = {
+        day: (day: string) => show({ kind: 'day', ...base, day }),
+        days: (week: string) => show({ kind: 'days', ...base, week: find(week) }),
+        week: (week: string) => show({ kind: 'week', ...base, week: find(week) }),
+    }
     return (
         <>
             <div className="plan-head">
                 <div className="plan-title">
-                    <h1>{block.name}</h1>
+                    {title}
                     <p>
                         {own ? '' : plan.athlete.name.split(' ')[0] + '’s plan. '}
                         {progressWords(block, weeks, today)}
                     </p>
                 </div>
                 <div className="plan-actions">
-                    {picker}
+                    {recent}
                     {canEdit && (
                         <>
                             <button type="button" className="soft-button" onClick={() => show({ kind: 'weeks', ...base })}>
                                 Goals by week
                             </button>
                             <button type="button" className="soft-button" onClick={() => show({ kind: 'edit', ...base })}>
-                                <Pencil size={15} aria-hidden="true" /> Edit plan
+                                Edit plan
                             </button>
                         </>
                     )}
@@ -182,22 +197,36 @@ function OpenPlan({
                     {plan.athlete.name.split(' ')[0]} does not share their mileage with you, so this is the plan without what was done.
                 </p>
             )}
-            {before.length > 0 && (
-                <button type="button" className="soft-button earlier" aria-expanded={earlier} onClick={() => setEarlier(!earlier)}>
-                    {earlier ? 'Hide' : 'Show'} {before.length === 1 ? 'the week' : `the ${before.length} weeks`} before this one
-                </button>
+            <div className="log-bar">
+                <Segments
+                    label="Show the plan as"
+                    options={[
+                        ['weeks', 'Weeks'],
+                        ['calendar', 'Calendar'],
+                    ]}
+                    selected={asWeeks ? 'weeks' : 'calendar'}
+                    select={view => (view === 'weeks') !== asWeeks && switchView()}
+                />
+                {!asWeeks ? (
+                    <MonthBar {...{ month, block, today }} move={setMonth} />
+                ) : (
+                    before.length > 0 && (
+                        <button type="button" className="soft-button" aria-expanded={earlier} onClick={() => setEarlier(!earlier)}>
+                            {earlier ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronUp size={16} aria-hidden="true" />}
+                            {earlier ? 'Hide' : 'Show'} {before.length === 1 ? 'the week before' : `${before.length} earlier weeks`}
+                        </button>
+                    )
+                )}
+            </div>
+            {asWeeks ? (
+                <WeekLog
+                    {...{ phases, main, unit, today, open, rights, edits }}
+                    from={earlier || !now ? '' : now.week}
+                    toggle={week => setOpen(open.includes(week) ? open.filter(item => item !== week) : [...open, week])}
+                />
+            ) : (
+                <MonthView {...{ phases, month, main, unit, today, rights, edits }} />
             )}
-            <WeekLog
-                {...{ phases, main, unit, today, open }}
-                from={earlier || !now ? '' : now.week}
-                rights={{ own, canEdit, shared: !!plan.actual }}
-                edits={{
-                    day: day => show({ kind: 'day', ...base, day }),
-                    days: week => show({ kind: 'days', ...base, week: find(week) }),
-                    week: week => show({ kind: 'week', ...base, week: find(week) }),
-                }}
-                toggle={week => setOpen(open.includes(week) ? open.filter(item => item !== week) : [...open, week])}
-            />
         </>
     )
 }
@@ -349,17 +378,15 @@ export function Schedule({
                                 {...{ plan, block, unit }}
                                 show={show}
                                 files={files}
-                                picker={
-                                    <>
-                                        <PlanPicker
-                                            blocks={plan.blocks}
-                                            today={plan.today}
-                                            open={block}
-                                            choose={id => openBlock(plan.blocks.find(item => item.id === id) ?? block)}
-                                            earlier={further}
-                                        />
-                                        {recent}
-                                    </>
+                                recent={recent}
+                                title={
+                                    <PlanTitle
+                                        blocks={plan.blocks}
+                                        today={plan.today}
+                                        open={block}
+                                        choose={id => openBlock(plan.blocks.find(item => item.id === id) ?? block)}
+                                        earlier={further}
+                                    />
                                 }
                             />
                         ) : (

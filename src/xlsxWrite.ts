@@ -75,7 +75,8 @@ export function tabNames(wanted: string[]): string[] {
             const suffix = copy > 1 ? ` (${copy})` : ''
             let short = plain
             while ((short + suffix).length > 31) short = [...short].slice(0, -1).join('')
-            const candidate = short.trimEnd() + suffix
+            // Excel allows no apostrophe at the end, also not one that ends up there.
+            const candidate = short.replace(/['\s]+$/, '') + suffix
             if (taken.has(candidate.toLowerCase())) continue
             taken.add(candidate.toLowerCase())
             return candidate

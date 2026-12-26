@@ -48,6 +48,8 @@ export interface FoundPlan {
     unsure: Unsure[]
     /** The tab has no training and no run types, so its descriptions say what is planned. On any other they are private notes. */
     planOnly: boolean
+    /** Goals on a tab with training that have words, or are nothing else. The words are part of the plan, so others may see them. */
+    worded: number
 }
 export interface Found {
     plans: FoundPlan[]
@@ -96,7 +98,9 @@ const said = (unit: string | undefined): SheetUnit | undefined =>
 const numeric = (text: string) => Number(text.replace(',', '.'))
 const furthest = 2_000_000
 
-function readAmount(text: string, unit: SheetUnit): Amount | null {
+function readAmount(cell: string, unit: SheetUnit): Amount | null {
+    // A long run of spaces would take the patterns below minutes.
+    const text = cell.replace(/[^\S\n]+/g, ' ').slice(0, 1000)
     const time = times.exec(text)
     if (time) {
         const [, length = '', name = '', words] = time
@@ -331,6 +335,7 @@ function readTab(sheet: ReadSheet, header: Header, unit: Unit, today: string, fr
         planOnly = !ours && !trained && !rows.some(row => cell(row, 'type'))
 
     const days = new Map<string, FoundDay>()
+    let worded = 0
     for (const row of rows) {
         const at = (name: Column) => cell(row, name),
             written = (name: Column) => textOf(at(name)),
@@ -395,6 +400,7 @@ function readTab(sheet: ReadSheet, header: Header, unit: Unit, today: string, fr
             goal = goalCell ? readGoal(goalCell, measure, from1904) : null
         if (goal?.guess) unclear('goal', goal.guess)
         if (goal?.other) unclear('goal', 'kept as text')
+        if (!planOnly && !ours && (goal?.other || goal?.now?.some(({ words }) => words))) worded++
         const described = written('note')
         let gym = written('gym')
         const sessions: Session[] = []
@@ -466,6 +472,15 @@ function readTab(sheet: ReadSheet, header: Header, unit: Unit, today: string, fr
         else days.set(row.day, found)
     }
 
+    /** A remark beside the weeks. Next to training it can be about anything, so there it is a note of its day, which is private. */
+    const remark = (row: Row, column: Column, text: string, notes: string[]) => {
+        const open = ours || planOnly
+        if (!ours || column === 'week')
+            doubt(row.row, row.columns[column] ?? 0, open ? 'kept as a note of the week' : 'kept in your notes of that day')
+        if (open) return void notes.push(text)
+        const day = days.get(row.day) ?? { day: row.day, plan: null, log: {}, typed: [] }
+        days.set(row.day, { ...day, log: { ...day.log, note: fit([day.log.note, text].filter(Boolean).join('\n'), 2000) } })
+    }
     // Weeks are seven rows each. Their number, goal and remarks may be on any of them.
     const weeks: FoundWeek[] = []
     let phase: string | undefined
@@ -488,10 +503,7 @@ function readTab(sheet: ReadSheet, header: Header, unit: Unit, today: string, fr
                     phase = fit(sentence(name ?? text), 60)
                     begun = true
                     heading = null
-                } else {
-                    notes.push(text)
-                    doubt(row.row, row.columns.week ?? 0, 'kept as a note of the week')
-                }
+                } else remark(row, 'week', text, notes)
             }
             if (heading) phase = sentence(heading)
             for (const row of group) {
@@ -501,15 +513,14 @@ function readTab(sheet: ReadSheet, header: Header, unit: Unit, today: string, fr
                 if (!found || /^done\b/i.test(text)) continue
                 if (/\b(?:down|cutback|deload|recovery) ?week\b/i.test(text)) {
                     plan.down = true
-                    if (text.length > 14) notes.push(text)
+                    if (text.length > 14) remark(row, 'week goal', text, notes)
                     continue
                 }
                 const goal = readGoal(found, measure, from1904),
                     [now, more] = goal.now ?? [],
                     [was] = goal.was ?? []
                 if (plan.goals[sport] || more || now?.words || !goal.now || (now && !now.distanceM)) {
-                    notes.push(text)
-                    if (!ours) doubt(row.row, row.columns['week goal'] ?? 0, 'kept as a note of the week')
+                    remark(row, 'week goal', text, notes)
                     continue
                 }
                 if (!now && !was) {
@@ -541,7 +552,7 @@ function readTab(sheet: ReadSheet, header: Header, unit: Unit, today: string, fr
         tabs: [sheet.name],
         name: fit(label(labels.plan) || plain(clean(sheet.name)), 40) || 'Plan',
         person: label(labels.name) || null,
-        ...{ start, end: until, unsure, planOnly },
+        ...{ start, end: until, unsure, planOnly, worded },
         days: [...days.values()].filter(({ day }) => day >= start && day <= until).sort((a, b) => a.day.localeCompare(b.day)),
         weeks: weeks.filter(({ week, plan }) => week <= until && shift(week, 6) >= start && (real({ week, plan }) || plan.phase)),
     }
