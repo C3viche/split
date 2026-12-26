@@ -5,8 +5,10 @@ import {
     Fog,
     HemisphereLight,
     Matrix4,
+    Mesh,
     PCFShadowMap,
     PerspectiveCamera,
+    PlaneGeometry,
     PMREMGenerator,
     Quaternion,
     Raycaster,
@@ -18,11 +20,12 @@ import {
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import type { CourseId, Fuel } from '../data'
+import type { CourseId, Fuel, RaceSport } from '../data'
+import { bikeShape } from './bike'
 import { kits, landmarks } from './catalog'
-import { itemOf, loadRunner, loadLandmark, personOf, type Model, type Person } from './figures'
+import { itemOf, loadAthlete, loadLandmark, personOf, type Model, type Person } from './figures'
 import type { CourseFile } from './model'
-import { seen as view, setPage } from './paint'
+import { seen as makeSeen, setPage, wakePaint } from './paint'
 import { lights } from './palette'
 import { sceneryOf, type Scenery } from './scenery'
 import { loadShapes, type Shapes } from './shapes'
@@ -31,8 +34,8 @@ import { terrainOf, type Terrain } from './terrain'
 export interface Figure {
     id: string
     name: string
-    /** Which of the eight runners. */
-    runner: number
+    /** Which of the athletes of the sport. */
+    athlete: number
     /** A CSS color, such as `var(--athlete-2)`. */
     color: string
     /** How far beside the middle of the road they run. */
@@ -78,6 +81,13 @@ interface Runner {
     person?: Person
 }
 
+/** What differs in the picture: how high a name floats, how high the camera looks, how close it comes, and how far apart people go. */
+const views = {
+    run: { head: 2.05, look: 1, near: 1, apart: 1 },
+    ride: { head: 2.1, look: 1, near: 0.92, apart: 1.4 },
+    swim: { head: 0.6, look: 0.35, near: 0.52, apart: 2.4 },
+} as const satisfies Record<RaceSport, unknown>
+
 /**
  * `host` gets the picture and the names over it. `corner` and `dock` are the words that lie over it, top left and at the bottom,
  * and are kept clear. `tap` is told of a place on the road that was tapped.
@@ -86,6 +96,7 @@ export function openStage(
     host: HTMLElement,
     corner: HTMLElement,
     dock: HTMLElement,
+    sport: RaceSport,
     still: () => boolean,
     tap: (place: number) => void,
 ): Stage {
@@ -106,7 +117,7 @@ export function openStage(
         fog = new Fog(lights.sky, 30, 60),
         page = new Color(),
         done = new Color(),
-        seen = view()
+        seen = makeSeen()
     sun.castShadow = true
     sun.shadow.mapSize.set(2048, 2048)
     Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 140 })
@@ -128,6 +139,12 @@ export function openStage(
     controls.maxDistance = 1400
     controls.maxPolarAngle = 1.45
 
+    const view = views[sport],
+        bike = sport === 'ride' ? bikeShape() : undefined,
+        wake =
+            sport === 'swim'
+                ? { shape: new PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2).rotateY(Math.PI), paint: wakePaint(seen) }
+                : undefined
     let disposed = false,
         terrain: Terrain | undefined,
         scenery: Scenery | undefined,
@@ -143,12 +160,12 @@ export function openStage(
 
     /** Loaded once and used by every course. */
     let shapes: Promise<Shapes> | undefined
-    /** Each runner's files once, however many run with them. */
+    /** Each athlete's files once, however many are drawn as them. */
     const models = new Map<number, Promise<Model>>()
     function modelOf(number: number) {
         let model = models.get(number)
         if (!model) {
-            model = loadRunner(number)
+            model = loadAthlete(sport, number)
             models.set(number, model)
             model.catch(() => models.delete(number))
         }
@@ -235,10 +252,10 @@ export function openStage(
                 offset.set(-far * 0.02, far * 0.62, far * 0.8 * front)
             }
         } else {
-            terrain.at(place(), target).y += 1
+            terrain.at(place(), target).y += view.look
             const angle = terrain.bearing(place()),
-                reach = tall ? 17 : 18.4
-            offset.set(Math.sin(angle) * reach, tall ? 9 : 7.4, Math.cos(angle) * reach)
+                reach = (tall ? 17 : 18.4) * view.near
+            offset.set(Math.sin(angle) * reach, (tall ? 9 : 7.4) * view.near, Math.cos(angle) * reach)
         }
         return { target, offset }
     }
@@ -284,13 +301,19 @@ export function openStage(
         runner.person?.dispose()
     }
     async function dress(runner: Runner) {
-        const { runner: number, id } = runner.figure
+        const { athlete: number, id } = runner.figure
         const model = await modelOf(number).catch(() => undefined)
         // They may have left or changed while the files were on their way. Without files there is still their name.
-        if (!model || disposed || runners.get(id) !== runner || runner.figure.runner !== number) return
+        if (!model || disposed || runners.get(id) !== runner || runner.figure.athlete !== number) return
         if (runner.person) scene.remove(runner.person.group)
         runner.person?.dispose()
-        runner.person = personOf(model, id === me() ? undefined : runner.color)
+        runner.person = personOf(model, bike, id === me() ? undefined : runner.color)
+        if (wake) {
+            const waves = new Mesh(wake.shape, wake.paint)
+            waves.position.y = 0.012
+            waves.renderOrder = 3
+            runner.person.group.add(waves)
+        }
         scene.add(runner.person.group)
     }
     function show(next: Showing) {
@@ -304,7 +327,7 @@ export function openStage(
         for (const figure of next.figures) {
             const known = runners.get(figure.id)
             if (known && known.figure.name === figure.name && known.figure.color === figure.color) {
-                const changed = known.figure.runner !== figure.runner
+                const changed = known.figure.athlete !== figure.athlete
                 known.figure = figure
                 if (changed) void dress(known)
                 continue
@@ -400,8 +423,9 @@ export function openStage(
             runner.before = now
             at(now, spot)
             side(now, right)
-            const out = lane * Math.min(grow, 1.2)
-            move.set(spot.x + right.x * out, spot.y + 0.1, spot.z + right.z * out)
+            const out = lane * view.apart * Math.min(grow, 1.2)
+            // A swimmer lies in the lane, which is drawn just above the water.
+            move.set(spot.x + right.x * out, spot.y + (sport === 'swim' ? 0.045 : 0.1), spot.z + right.z * out)
             if (runner.person) {
                 const { group } = runner.person
                 group.position.copy(move)
@@ -411,7 +435,7 @@ export function openStage(
             }
             if (id === me()) seen.front.value = now * pieces
             // Names that would cover each other move up, one above the next.
-            const point = onPage(move, 2.05 * scale)
+            const point = onPage(move, view.head * scale)
             runner.wide ||= runner.tag.offsetWidth
             let lift = 0
             if (point) {
@@ -479,7 +503,7 @@ export function openStage(
         } else {
             camera.position.y -= raised
             if (!showing.wide) {
-                at(place(), focus).y += 1
+                at(place(), focus).y += view.look
                 move.copy(focus).sub(controls.target)
                 controls.target.add(move)
                 camera.position.add(move)
@@ -541,6 +565,7 @@ export function openStage(
         places = now
         if (!terrain || !scenery) return
         spin += seconds
+        if (!still()) seen.time.value = spin
         const far = camera.position.distanceTo(controls.target),
             grow = clamp(far / 30, 1, 9)
         fog.near = far * 1.35
@@ -621,6 +646,9 @@ export function openStage(
                 )
             scenery?.dispose()
             void shapes?.then(all => all.forEach(({ geometry }) => geometry.dispose()))
+            for (const shape of Object.values(bike ?? {})) shape.dispose()
+            wake?.shape.dispose()
+            wake?.paint.dispose()
             room.dispose()
             sun.dispose()
             renderer.dispose()

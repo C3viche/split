@@ -17,7 +17,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { Kit, Landmark } from './catalog'
 import { depthOnly, landPaint, Paints, roadPaint, toned, type Seen } from './paint'
-import { gates, ground, palettes, road as roadColors, tones, type Pair } from './palette'
+import { gates, ground, palettes, lane, road as roadColors, tones, type Pair } from './palette'
 import type { Shaped, Shapes } from './shapes'
 import type { Terrain } from './terrain'
 import { thingsOf } from './things'
@@ -44,7 +44,7 @@ export interface Built {
 }
 
 export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Shapes, done: Color, seen: Seen): Scenery {
-    const { course, road, pieces, grid, over, spans, at, side, groundAt, edge } = terrain
+    const { course, afloat, road, pieces, grid, over, spans, at, side, groundAt, edge } = terrain
     const paints = new Paints(seen),
         palette = palettes[course.look],
         group = new Group(),
@@ -79,7 +79,7 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
                 position.push(grid.x(i), land[n]!, grid.z(j))
                 color.set(pair[0]).toArray(day, day.length)
                 color.set(pair[1]).toArray(night, night.length)
-                kinds.push(kind === 2 && (gap[n]! > 0.8 || bare[n]) ? 1 : 0, gap[n]!, kind === 6 || kind === 5 ? 1 : 0)
+                kinds.push(kind === 2 && (afloat || gap[n]! > 0.8 || bare[n]) ? 1 : 0, gap[n]!, kind === 6 || kind === 5 ? 1 : 0)
                 if (grid.whole(i, j)) faces.push(n, n + 1, n + w + 1, n, n + w + 1, n + w)
             }
         const paint = landPaint(paints, paints.color(palette.water), paints.color(palette.line), edge)
@@ -106,6 +106,29 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
             if (i < steps) faces.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2)
         }
         put(mesh({ position: [position, 3], along: [along, 1] }, faces), material).receiveShadow = true
+    }
+
+    /** Banks under both edges of the road, for where the land beside it is lower. */
+    function buildBanks() {
+        const steps = pieces * 3,
+            position: number[] = [],
+            faces: number[] = [],
+            right = new Vector3(),
+            point = new Vector3()
+        for (let i = 0; i <= steps; i++) {
+            const place = i / steps,
+                deep = over[Math.round(place * pieces)] ? 0 : 1.6
+            side(place, right)
+            at(place, point)
+            for (const way of [-0.6, 0.6]) {
+                const x = point.x + right.x * way,
+                    z = point.z + right.z * way
+                position.push(x, point.y + 0.04, z, x + right.x * way * deep * 0.75, point.y + 0.04 - deep, z + right.z * way * deep * 0.75)
+            }
+            const n = i * 4
+            if (i < steps) for (const a of [n, n + 2]) faces.push(a, a + 1, a + 4, a + 1, a + 5, a + 4)
+        }
+        put(mesh({ position: [position, 3] }, faces), paints.matte(palette.wood, { side: DoubleSide })).receiveShadow = true
     }
 
     /** A slab under every other bridge, and piers down to the water. */
@@ -172,7 +195,18 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
             )
             const model = new Mesh(geometry, paint)
             model.castShadow = model.receiveShadow = true
-            if (mark.kind === 'bridge') {
+            const turn = ((90 - mark.bearing) * Math.PI) / 180 + Math.atan2(course.frame.sin, course.frame.cos)
+            if (mark.kind === 'bridge' && afloat) {
+                // Swum under, at its own size. Its cables would hardly show at their true width.
+                const { x, z } = terrain.onMap(mark),
+                    long = mark.real / course.unit
+                if (terrain.nearest(x, z).far > edge) continue
+                model.scale.set(long, long, long * 1.6)
+                model.position.set(x, 0, z)
+                model.rotation.y = turn
+                group.add(model)
+                continue
+            } else if (mark.kind === 'bridge') {
                 const span = spans.find(span => span.mark === mark)
                 if (!span) continue
                 const a = road[span.from]!,
@@ -194,7 +228,6 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
                     most = Math.max(wide, 1, deep),
                     real = (mark.real * most) / course.unit,
                     size = (real + (2.5 + real * 1.2) * Math.min(1, course.unit / 150)) / most,
-                    turn = ((90 - mark.bearing) * Math.PI) / 180 + Math.atan2(course.frame.sin, course.frame.cos),
                     along = { x: Math.cos(turn), z: -Math.sin(turn) }
                 // It keeps clear of the road, by how far it reaches in that direction.
                 const point = road[beside]!,
@@ -258,11 +291,16 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
     }
 
     const land = buildLand()
-    ribbon(0.62, 0.05, paints.matte(roadColors.edge, { side: DoubleSide }))
-    buildBridges()
-    ribbon(0.5, 0.07, roadPaint(paints, roadColors.surface, done))
+    if (afloat) ribbon(0.3, 0.04, roadPaint(paints, lane, done))
+    else {
+        ribbon(0.62, 0.05, paints.matte(roadColors.edge, { side: DoubleSide }))
+        buildBridges()
+        if (course.look === 'mountain') buildBanks()
+        ribbon(0.5, 0.07, roadPaint(paints, roadColors.surface, done))
+    }
     thingsOf(terrain, kit, shapes, paints, palette, group, buildLandmarks())
-    gate(0.0015, gates.start)
+    // Nobody can put an arch where a swim starts. Two buoys mark it.
+    if (!afloat) gate(0.0015, gates.start)
     gate(0.9985, gates.finish)
     return { group, land, famous, theme: dark => paints.theme(dark), dispose: () => paints.dispose() }
 }

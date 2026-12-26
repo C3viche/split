@@ -35,6 +35,17 @@ it('says which part of a longer course a shorter race is run on', () => {
         'On the last 6.2 miles of the London Marathon',
     )
 })
+it('shows a ride and a swim on courses of their own', () => {
+    const ride = render({ athleteId: 'mia', event: 'Alpe d’Huez', sport: 'ride', date: '2027-03-01', course: 'london' })
+    // The course was picked while the race was still a run.
+    expect(ride).not.toContain('London')
+    expect(ride).toContain('Your cyclist')
+    const swim = render({ athleteId: 'mia', event: 'Lake swim', sport: 'swim', raceDistanceM: 1000, date: '2027-03-01' })
+    expect(swim).toContain('On the last 0.6 miles of the Escape from Alcatraz swim')
+    expect(swim).toContain('Your swimmer')
+    // Nobody eats on a swim this short.
+    expect(swim).not.toContain('carbs')
+})
 it('asks for a race when there is none, and waits for the account of a member', () => {
     const html = render({ athleteId: 'mia' })
     expect(html).toContain('No race yet')

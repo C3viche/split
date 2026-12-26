@@ -8,8 +8,8 @@ import {
     lt1,
     thresholdReserve,
     maxHr,
-    parseTarget,
     predictSeconds,
+    targetSeconds,
     trimp,
     trimpWeights,
     vo2maxEstimate,
@@ -315,9 +315,6 @@ export function buildProgress(input: ProgressInput): Progress {
     const { health, today, earliest, max, resting, heart, loads } = basis(input)
     const sport = goal?.sport ?? 'run'
     const raceDistanceM = goal?.raceDistanceM ?? (goal?.event ? raceDistance(goal.event, sport) : undefined) ?? null
-    const target = goal?.target ? parseTarget(goal.target, raceDistanceM ?? undefined) : undefined
-    // "1:05" for a swim or a climb is an hour and five minutes when nobody could do it in 65 seconds.
-    const inHours = target && raceDistanceM && raceDistanceM / target > profiles[sport].maxSpeedMps
     const context: Context = {
         rows,
         health: [...health.values()],
@@ -356,7 +353,7 @@ export function buildProgress(input: ProgressInput): Progress {
         goal: goal && {
             ...goal,
             raceDistanceM,
-            targetSec: (inHours ? target * 60 : target) ?? null,
+            targetSec: targetSeconds(goal.target, raceDistanceM, profiles[sport]),
         },
     }
 }

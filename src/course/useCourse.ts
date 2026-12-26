@@ -3,20 +3,22 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadAccount } from '../account'
 import { update } from '../client'
 import type { CourseId, Goal } from '../data'
-import { mainRace, type Race } from '../races'
+import { ahead, mainRace, type Race } from '../races'
 import { fileOf } from './catalog'
 import type { CourseFile } from './model'
 
 export interface Mine {
-    race?: Race
+    /** The main one first, then the others still to come. */
+    races: Race[]
     runner?: number
+    figure?: number
 }
-/** The member's race, with what only they may see of it. The demo has no account, so it gives its own. */
+/** The member's races, with what only they may see of it. The demo has no account, so it gives its own. */
 export function useMine(viewer: string, today: string, sample?: Goal) {
     const [mine, setMine] = useState<Mine | 'failed' | undefined>(() => {
         if (!sample) return undefined
-        const { event, date, target, raceDistanceM, course, runner } = sample
-        return { runner, race: event ? { id: 'sample', event, date, target, raceDistanceM, course } : undefined }
+        const { event, date, target, raceDistanceM, sport, course, runner, figure } = sample
+        return { runner, figure, races: event ? [{ id: 'sample', event, date, target, raceDistanceM, sport, course }] : [] }
     })
     const demo = !!sample
     const [attempt, setAttempt] = useState(0)
@@ -24,8 +26,9 @@ export function useMine(viewer: string, today: string, sample?: Goal) {
         if (demo) return
         let active = true
         loadAccount(viewer).then(
-            ({ goal: { races, runner } }) => {
-                if (active) setMine({ race: mainRace(races, today), runner })
+            ({ goal: { races, runner, figure } }) => {
+                const main = mainRace(races, today)
+                if (active) setMine({ races: main ? [main, ...ahead(races, today).filter(race => race !== main)] : [], runner, figure })
             },
             () => {
                 if (active) setMine('failed')

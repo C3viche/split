@@ -57,6 +57,9 @@ export function thresholdSpeed(vo2max: number): number {
     return (-cost.b + Math.sqrt(cost.b * cost.b - 4 * cost.c * c)) / (2 * cost.c) / 60
 }
 
+/** People enter the swim and the ride of a triathlon by its name. */
+const halfIronman = /\b(half[\s-]*ironman|70\.3)\b/i
+
 export const profiles: Record<Discipline, SportProfile> = {
     run: {
         label: 'Running',
@@ -78,7 +81,17 @@ export const profiles: Record<Discipline, SportProfile> = {
             [/(?<!([02-9]|\d\d|half|quarter)[\s-]*)\bmile\b/i, 1609.344],
         ],
     },
-    ride: { label: 'Cycling', paceUnit: 'speed', effortSports: ['cycling'], maxSpeedMps: 30, raceDistances: [] },
+    ride: {
+        label: 'Cycling',
+        paceUnit: 'speed',
+        effortSports: ['cycling'],
+        maxSpeedMps: 30,
+        raceDistances: [
+            [/\balpe\s+d['’]?\s?huez\b/i, 13800],
+            [halfIronman, 90100],
+            [/\b(ironman|kona)\b/i, 180200],
+        ],
+    },
     swim: {
         label: 'Swimming',
         paceUnit: 'per_100m',
@@ -89,9 +102,10 @@ export const profiles: Record<Discipline, SportProfile> = {
             [/(?<![\d.,])10\s?(k|km|,?000\s?m)\b/i, 10000],
             [/(?<![\d.,])5\s?(k|km|,?000\s?m)\b/i, 5000],
             [/(?<![\d.,])1,?500\s?m(et(er|re)s?)?\b/i, 1500],
-            // Such as "Ironman Lanzarote" and "Half Ironman", which people say of the swim too.
-            [/(?<!(half|70\.3)[\s-]*)\bironman\b(?!\s*70\.3)/i, 3800],
-            [/\b(half[\s-]*ironman|ironman\s*70\.3|70\.3)\b/i, 1900],
+            [halfIronman, 1900],
+            [/\b(ironman|kona)\b/i, 3800],
+            [/\balcatraz\b/i, 2414],
+            [/\b(bosphorus|bosporus|boğaziçi)\b/i, 6500],
         ],
     },
     other: { label: 'Other', paceUnit: 'speed', effortSports: ['hiking'], maxSpeedMps: 30, raceDistances: [] },

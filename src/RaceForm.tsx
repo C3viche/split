@@ -41,7 +41,7 @@ export function remeasured(race: RaceFields, unit: LengthUnit, stored?: number):
     return { ...race, unit, length: meters ? shownLength(meters, unit) : race.length }
 }
 
-const sportNames: Record<RaceSport, string> = { run: 'Run', ride: 'Bike ride', swim: 'Swim' }
+export const sportNames: Record<RaceSport, string> = { run: 'Run', ride: 'Bike ride', swim: 'Swim' }
 const lengthUnits = { mi: 'miles', km: 'kilometres', m: 'metres' } as const
 
 /** The race as the server takes it. Saving replaces the whole race, so every part is sent. */

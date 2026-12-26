@@ -174,6 +174,9 @@ describe('weekly estimates', () => {
         // Nobody swims 3 km in 65 seconds.
         expect(swim.goal).toMatchObject({ sport: 'swim', targetSec: 3900 })
         expect(build({ rows: efforts, goal: { ...goal, target: '58:30' } }).goal).toMatchObject({ targetSec: 3510 })
+        // Hours are already hours in a long one.
+        const ride = { event: 'Ironman Nice', sport: 'ride' as const, target: '5:30' }
+        expect(build({ rows: efforts, goal: ride }).goal).toMatchObject({ raceDistanceM: 180200, targetSec: 19800 })
         // A runner who enters a swim gets no swim time from running, and no running time for the swim.
         expect(week(build({ rows: efforts, goal })).predictionSec).toBeNull()
         expect(week(build({ rows: efforts, discipline: 'swim', goal })).predictionSec).toBeNull()

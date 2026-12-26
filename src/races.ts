@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { FigureSchema, FuelSchema, RaceSchema, RunnerSchema, type Goal } from './data'
+import { FigureSchema, FuelSchema, RaceSchema, raceSports, RunnerSchema, type Goal, type RaceSport } from './data'
 
 /** A race as its owner has it. In a list of races the first is the one marked as main. */
 export const OwnRaceSchema = RaceSchema.extend({
@@ -55,6 +55,13 @@ export function mainRace(races: Race[], today: string): Race | undefined {
     return !marked || isAhead(marked, today) ? marked : (ahead(races, today)[0] ?? marked)
 }
 
+/** The race that training for a sport is for: the main one if it is of that sport, or else the next one that is. */
+export function raceOf(races: Race[], today: string, sport: RaceSport): Race | undefined {
+    const main = mainRace(races, today),
+        fits = (race?: Race) => (race?.sport ?? 'run') === sport
+    return fits(main) ? main : (ahead(races, today).find(fits) ?? main)
+}
+
 export const withMain = (races: Race[], id: string) => [...races.filter(race => race.id === id), ...races.filter(race => race.id !== id)]
 
 /** Without one race. The next on the calendar takes over from a main race. */
@@ -67,9 +74,14 @@ export function withoutRace(races: Race[], id: string, today: string): Race[] {
 /** Ids and fuel stay with the owner. */
 const shown = (race: Race) => RaceSchema.parse(race)
 
-/** What a page shows of someone's goal on a day: the main race and the others still to come. */
-export function goalOn({ weeklyDistanceM, runner, figure, races }: Plan, today: string): Omit<Goal, 'athleteId'> | null {
-    const main = mainRace(races, today)
+/** What a page shows of someone's goal on a day: the main race, or the one for a sport, and the others still to come. */
+export function goalOn(
+    { weeklyDistanceM, runner, figure, races }: Plan,
+    today: string,
+    discipline?: string,
+): Omit<Goal, 'athleteId'> | null {
+    const sport = raceSports.find(sport => sport === discipline),
+        main = sport ? raceOf(races, today, sport) : mainRace(races, today)
     if (!weeklyDistanceM && !main) return null
     const others = ahead(
         races.filter(race => race.id !== main?.id),

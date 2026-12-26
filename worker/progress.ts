@@ -61,9 +61,9 @@ async function dailyHealth(db: D1Database, owner: string, from: string, to: stri
     })
 }
 
-/** Trends follow the main race alone. */
-function mainGoal(stored: string | null, today: string) {
-    const goal = goalOn(readPlan(stored), today)
+/** Trends follow one race: the main one, or with a sport the one that training for it is for. */
+function goalFor(stored: string | null, today: string, discipline?: string) {
+    const goal = goalOn(readPlan(stored), today, discipline)
     return goal && GoalSchema.omit({ athleteId: true, others: true }).parse(goal)
 }
 
@@ -74,6 +74,7 @@ async function recorded(
     today: string,
     goal: string | null,
     seen: (day: string, rows: Row[], readings: Awaited<ReturnType<typeof dailyHealth>>) => boolean,
+    discipline?: string,
 ) {
     // An athlete's local day can be a day ahead.
     const from = shift(today, -rowDays),
@@ -87,7 +88,7 @@ async function recorded(
         today,
         rows: until(rows),
         health: until(readings),
-        goal: mainGoal(goal, today),
+        goal: goalFor(goal, today, discipline),
         blocks: await blocksOf(db, athlete),
         maxHr: (await setMaxHr(db, athlete)) ?? undefined,
         formulas: (await formulasOf(db, athlete)) ?? undefined,
@@ -123,7 +124,14 @@ progressReads.get('/progress', async c => {
 
     const today = todayIn(c.req.header('X-Split-Zone'))
     // Estimates use all of the athlete's real data. What the viewer may not see is blanked afterwards.
-    const input = await recorded(db, athlete, today, member.goal, (day, rows, readings) => seesDay(member.access, day, rows, readings))
+    const input = await recorded(
+        db,
+        athlete,
+        today,
+        member.goal,
+        (day, rows, readings) => seesDay(member.access, day, rows, readings),
+        discipline,
+    )
     const progress = buildProgress({ ...input, discipline: discipline as Discipline })
     return c.json(ProgressSchema.parse(shareProgress(progress, member.access)))
 })

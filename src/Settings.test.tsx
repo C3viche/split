@@ -374,7 +374,8 @@ it('fills in the distance a sport gives a name, and keeps one that was typed', (
     expect(run.length).toBe('')
     expect(renamed(run, { sport: 'swim' }, 'km')).toMatchObject({ sport: 'swim', length: '3.8', unit: 'km' })
     expect(renamed({ ...run, length: '3.9' }, { sport: 'swim' }, 'km')).toMatchObject({ length: '3.9' })
-    expect(renamed(renamed(run, { sport: 'swim' }, 'km'), { sport: 'ride' }, 'km').length).toBe('')
+    expect(renamed(renamed(run, { sport: 'swim' }, 'km'), { sport: 'ride' }, 'km').length).toBe('180.2')
+    expect(renamed(renamed({ ...run, event: 'Lake 5K' }, { sport: 'swim' }, 'km'), { sport: 'ride' }, 'km').length).toBe('')
 })
 
 it('keeps the exact weekly distance unless it was edited', () => {
