@@ -26,6 +26,12 @@ A page called **Course**, opened from the menu, from their race on the overview 
 - **Sharing does not change.** The course and the runner go with the race, which has its own category. The fuel plan is never sent to anyone else.
 - What is real: the road, the heights, water and woods. What is not: single houses and trees, and hills are drawn taller. The page says so.
 
+- **A race shorter than the course is run on its last stretch,** so a 10K ends at the same finish (my call). The page says which part it is. A longer race keeps the whole course.
+
+## What stands beside the road
+
+One file of small shapes serves every course. A course names its own kinds of houses, towers and trees (`kits` in `catalog.ts`). Houses stand in rows with their fronts to the road where the map has a town. Further away simple blocks stand in, which nobody can tell from there. Crowds stand at the start, the finish and the named places, and a table with drinks every 5 km, which is not where the real ones are.
+
 ## How it is stored
 
 In `users.goal`, beside the race. **No migration.** A race gains `course` and `fuel`, and the member gains `runner`. The Worker deployed before this ignores them, so it can be rolled back to. If someone changes a race while it is rolled back, these choices are lost and nothing else.

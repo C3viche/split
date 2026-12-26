@@ -3,8 +3,6 @@ import { Box3, Vector3 } from 'three'
 import type { Landmark } from './catalog'
 import type { CourseFile } from './model'
 
-/** Metres in one unit of the model. A runner is a little over one unit tall. */
-export const unit = 150
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 const ease = (t: number) => t * t * (3 - 2 * t)
@@ -91,7 +89,8 @@ function separate(road: Vector3[]) {
 }
 
 export function terrainOf(course: CourseFile, marks: Landmark[]) {
-    const pieces = course.ele.length - 1
+    const pieces = course.ele.length - 1,
+        { unit } = course
     const height = (meters: number) => (Math.max(0, meters - course.base) / unit) * course.tall
     const road = course.ele.map((ele, i) => new Vector3(course.road[2 * i]! / unit, height(ele), -course.road[2 * i + 1]! / unit))
     const middle = new Box3().setFromPoints(road).getCenter(new Vector3()).setY(0)

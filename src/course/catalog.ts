@@ -1,6 +1,7 @@
 /** The courses, runners and landmarks there are, and where their files are. */
 import type { CourseId } from '../data'
 import outlines from './outlines.json'
+import { walls, type Pair } from './palette'
 
 /** Built with a hash in the name, so a browser keeps them. */
 const files = import.meta.glob<string>('./files/**/*.{glb,jpg,json,png}', { eager: true, query: '?url', import: 'default' })
@@ -15,6 +16,7 @@ export interface Outline {
     id: CourseId
     name: string
     kind: string
+    lengthM: number
     climbM: number
     /** Heights along the course, for a small line. */
     shape: number[]
@@ -105,5 +107,20 @@ export const landmarks: Landmark[] = [
         size: [0.7166, 1, 1.0906],
     },
 ]
-/** The houses of a place, where it has its own. */
-export const houses: Partial<Record<CourseId, string>> = { jungfrau: 'chalet', rennsteig: 'timber-house' }
+/** What is built and grows along a course, from the objects in `objects.glb`. */
+export interface Kit {
+    homes: string[]
+    /** For the tall parts of a city. */
+    towers: string[]
+    trees: string[]
+    wall?: Pair
+    roof?: Pair
+}
+export const kits: Record<CourseId, Kit> = {
+    boston: { homes: ['house-clapboard'], towers: ['tower-glass'], trees: ['tree-street', 'tree-street', 'tree-plane'], roof: walls.slate },
+    newyork: { homes: ['house-brownstone'], towers: ['tower-chicago', 'tower-glass'], trees: ['tree-street'], wall: walls.brick },
+    london: { homes: ['house-london-terrace'], towers: ['tower-glass'], trees: ['tree-plane'], roof: walls.slate },
+    bigsur: { homes: ['house-clapboard'], towers: [], trees: ['tree-umbrella-pine', 'tree-eucalyptus'] },
+    jungfrau: { homes: ['chalet'], towers: [], trees: ['tree-spruce'] },
+    rennsteig: { homes: ['timber-house'], towers: [], trees: ['tree-spruce', 'tree-spruce', 'tree-street'], roof: walls.slate },
+}

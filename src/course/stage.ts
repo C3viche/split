@@ -19,12 +19,13 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { CourseId, Fuel } from '../data'
-import { houses, landmarks } from './catalog'
+import { kits, landmarks } from './catalog'
 import { itemOf, loadRunner, loadShape, personOf, type Model, type Person } from './figures'
 import type { CourseFile } from './model'
 import { seen as view, setPage } from './paint'
 import { lights } from './palette'
 import { sceneryOf, type Scenery } from './scenery'
+import { loadShapes, type Shapes } from './shapes'
 import { terrainOf, type Terrain } from './terrain'
 
 export interface Figure {
@@ -140,6 +141,8 @@ export function openStage(
     const me = () => showing.figures[0]?.id
     const place = () => places.get(me() ?? '') ?? 0
 
+    /** Loaded once and used by every course. */
+    let shapes: Promise<Shapes> | undefined
     /** Each runner's files once, however many run with them. */
     const models = new Map<number, Promise<Model>>()
     function modelOf(number: number) {
@@ -336,14 +339,14 @@ export function openStage(
     async function course(id: CourseId, file: CourseFile) {
         const ticket = ++asked,
             marks = landmarks.filter(mark => mark.course === id),
-            house = houses[id]
+            kit = kits[id]
         // A course without its landmarks is still the course.
         const shape = (name: string) => loadShape(name).catch(() => undefined)
-        const [shapes, home] = await Promise.all([Promise.all(marks.map(mark => shape(mark.file))), house ? shape(house) : undefined])
+        const [objects, ...found] = await Promise.all([(shapes ??= loadShapes()), ...marks.map(mark => shape(mark.file))])
         if (disposed || ticket !== asked) return
         const next = terrainOf(file, marks)
-        const built = marks.flatMap((mark, i) => (shapes[i] ? [{ mark, geometry: shapes[i] }] : []))
-        const made = sceneryOf(next, built, home, done, seen)
+        const built = marks.flatMap((mark, i) => (found[i] ? [{ mark, geometry: found[i] }] : []))
+        const made = sceneryOf(next, built, kit, objects, done, seen)
         const old = scenery
         if (old) scene.remove(old.group)
         for (const { tag } of names) tag.remove()
@@ -353,7 +356,6 @@ export function openStage(
             dispose() {
                 made.dispose()
                 for (const { geometry } of built) geometry.dispose()
-                home?.dispose()
             },
         }
         scene.add(made.group)
@@ -617,6 +619,7 @@ export function openStage(
                     () => {},
                 )
             scenery?.dispose()
+            void shapes?.then(all => all.forEach(({ geometry }) => geometry.dispose()))
             room.dispose()
             sun.dispose()
             renderer.dispose()

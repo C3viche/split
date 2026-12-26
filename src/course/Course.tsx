@@ -15,18 +15,20 @@ import {
     courseNamed,
     friendOn,
     fuelSums,
+    isStretch,
     marathonM,
     pacing,
     placeOf,
     predictionAtStart,
     predictionBy,
+    stretchOf,
     weekNumber,
     weeksIn,
     weekStart,
 } from './model'
 import type { Figure, Showing, Stage } from './stage'
 import { useCourseFile, useFrames, useMine, useSaver, type Mine } from './useCourse'
-import { blockWords, clockText, isShort, raceWords, spotText } from './words'
+import { blockWords, clockText, isShort, raceWords, spotText, stretchText } from './words'
 import './course.css'
 
 const goalsLink = '#settings/goals'
@@ -140,7 +142,7 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
     const [runner, setRunner] = useState(mine.runner)
     const own = race && courseNamed(race),
         courseId = picked ?? own ?? 'boston'
-    const { file, failed, retry } = useCourseFile(courseId)
+    const { file: whole, failed, retry } = useCourseFile(courseId)
 
     // ---- What is known about everyone
     const friends = useMemo(() => athletes.slice(1), [athletes])
@@ -153,6 +155,7 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
         friends.map(friend => friend.id),
     )
     const raceM = race ? (race.raceDistanceM ?? raceDistance(race.event) ?? marathonM) : marathonM
+    const file = useMemo(() => whole && stretchOf(whole, raceM), [whole, raceM])
     const raceDay = race?.date
     const weeksDone = raceDay ? weeksIn(raceDay, today) : 0
     const predicted = progress && race ? predictionBy(progress.weeks, today) : null
@@ -353,7 +356,7 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
               finishSec: then,
               startSec,
               target: target && then !== null,
-              climbM: outlineOf(courseId).climbM,
+              climbM: file?.id === courseId ? file.climbM : outlineOf(courseId).climbM,
           })
     const canPlay = racing || weeksDone > 0
     const rows = shown
@@ -400,7 +403,12 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
                     <CoursePicker id={ids.courses} unit={unit} current={courseId} pick={pickCourse} />
                 ) : (
                     <>
-                        {standing && <p className="course-on">On the course of the {outlineOf(courseId).name}</p>}
+                        {standing && (
+                            <p className="course-on">
+                                On {isStretch(outlineOf(courseId).lengthM, raceM) ? stretchText(raceM, unit) : 'the course'} of the{' '}
+                                {outlineOf(courseId).name}
+                            </p>
+                        )}
                         <p className="course-big">{race ? words.big : 'No race yet'}</p>
                         <p className="course-line">
                             {!race ? (

@@ -82,6 +82,26 @@ export function sinking<T extends Material>(material: T, { eye, goal, clear }: S
 }
 export const sinkingShadow = (seen: Seen) => sinking(new MeshDepthMaterial({ depthPacking: RGBADepthPacking }), seen)
 
+/** One paint for a thing with parts of different colors. Each corner has the number of its part in `tone`. */
+export function toned(paints: Paints, pairs: Pair[]) {
+    const material = paints.keep(new MeshStandardMaterial({ roughness: 0.85, flatShading: true, side: DoubleSide })),
+        tones = pairs.map(pair => paints.color(pair))
+    sinking(material, paints.seen)
+    const sink = material.onBeforeCompile.bind(material)
+    material.onBeforeCompile = (shader, renderer) => {
+        sink(shader, renderer)
+        shader.uniforms.uTones = { value: tones }
+        shader.vertexShader =
+            `uniform vec3 uTones[${tones.length}];attribute float tone;varying vec3 vTone;\n` +
+            shader.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\nvTone=uTones[int(tone+.5)];')
+        shader.fragmentShader =
+            'varying vec3 vTone;\n' +
+            shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb*=vTone;')
+    }
+    material.customProgramCacheKey = () => 'toned' + tones.length
+    return material
+}
+
 /** The land: contour lines, shores that stay sharp up close, and a fade into the page at its edge. */
 export function landPaint(paints: Paints, water: Color, line: Color, edge: number) {
     const material = paints.keep(new MeshStandardMaterial({ roughness: 0.95, envMapIntensity: 0.6 }))

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { courses, runners } from '../data'
 import { must } from '../testing'
-import { courseList, fileOf, houses, landmarks, runnerNames } from './catalog'
+import { courseList, fileOf, kits, landmarks, runnerNames } from './catalog'
 import {
     blockWeeks,
     courseNamed,
@@ -15,6 +15,7 @@ import {
     placeOf,
     predictionAtStart,
     predictionBy,
+    stretchOf,
     weekNumber,
     weeksIn,
     weekStart,
@@ -51,8 +52,37 @@ describe('the course of a race', () => {
     it('is not guessed for another race in the same city', () => {
         expect(courseNamed({ event: 'Boston Half Marathon' })).toBeUndefined()
         expect(courseNamed({ event: 'Boston 5K', raceDistanceM: 5000 })).toBeUndefined()
-        expect(courseNamed({ event: 'Berlin Marathon' })).toBeUndefined()
+        expect(courseNamed({ event: 'Paris Marathon' })).toBeUndefined()
         expect(courseNamed({})).toBeUndefined()
+    })
+})
+
+describe('a race shorter than the course', () => {
+    const boston = read('boston')
+    const length = ({ road }: CourseFile) =>
+        Array.from({ length: road.length / 2 - 1 }, (_, i) =>
+            Math.hypot(road[2 * i + 2]! - road[2 * i]!, road[2 * i + 3]! - road[2 * i + 1]!),
+        ).reduce((a, b) => a + b)
+    it('is run on the last stretch, so that it ends at the same finish', () => {
+        const ten = stretchOf(boston, 10000)
+        expect(ten.lengthM).toBe(10000)
+        expect(ten.road.slice(-2)).toEqual(boston.road.slice(-2))
+        expect(ten.ele.at(-1)).toBe(boston.ele.at(-1))
+        expect(ten.road).toHaveLength(ten.ele.length * 2)
+        expect(Math.abs(length(ten) / 10000 - 1)).toBeLessThan(0.03)
+        // The hills and places along it are those of the stretch.
+        expect(ten.climbM).toBeLessThan(boston.climbM / 2)
+        expect(ten.places.map(([name]) => name)).toContain('Boston')
+        expect(ten.places.map(([name]) => name)).not.toContain('Hopkinton')
+        for (const [, at] of ten.places) expect(at >= 0 && at <= 1).toBe(true)
+        // The land by the part that is left out is gone.
+        const cells = (land: number[]) => land.filter(height => height >= 0).length
+        expect(cells(ten.land)).toBeLessThan(cells(boston.land) / 2)
+    })
+    it('is the whole course for a race as long, or longer', () => {
+        expect(stretchOf(boston, marathonM)).toBe(boston)
+        expect(stretchOf(boston, 42000)).toBe(boston)
+        expect(stretchOf(boston, 100000)).toBe(boston)
     })
 })
 
@@ -119,10 +149,14 @@ describe('the files', () => {
         expect(Math.abs(steps.reduce((a, b) => a + b) / marathonM - 1)).toBeLessThan(0.05)
         expect(courseList.find(outline => outline.id === id)?.name).toBe(course.name)
     })
-    it('have every runner, landmark and house', () => {
+    it('have every runner and landmark, and all that stands beside a road', () => {
         expect(runnerNames).toHaveLength(runners)
         for (let i = 1; i <= runners; i++) for (const end of ['glb', 'jpg']) expect(fileOf(`runners/${i}.${end}`)).toBeTruthy()
-        for (const file of [...landmarks.map(mark => mark.file), ...Object.values(houses)])
-            expect(fileOf(`landmarks/${file}.glb`)).toBeTruthy()
+        for (const { file } of landmarks) expect(fileOf(`landmarks/${file}.glb`)).toBeTruthy()
+        const file = readFileSync('src/course/files/objects.glb'),
+            { nodes } = JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12)).toString()) as { nodes: { name: string }[] }
+        const names = nodes.map(node => node.name)
+        for (const { homes, towers, trees } of Object.values(kits))
+            expect(names).toEqual(expect.arrayContaining([...homes, ...towers, ...trees]))
     })
 })
