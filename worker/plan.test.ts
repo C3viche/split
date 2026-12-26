@@ -110,6 +110,49 @@ describe('a plan of one’s own', () => {
     })
 })
 
+describe('removing a plan', () => {
+    const add = async (name: string, start: string, end: string) =>
+        (await (await post('plan/blocks', { athlete: 'mia', block: { name, start, end } })).json<{ id: string }>()).id
+    const left = async () => {
+        const { blocks, days, weeks, logs } = await plan()
+        return [blocks.map(b => b.name), days.map(d => d.day), weeks.map(w => w.week), logs?.length]
+    }
+    let first = ''
+    beforeEach(async () => {
+        first = await add('First', '2030-01-07', '2030-01-16')
+        await add('Second', '2030-01-17', '2030-02-10')
+        const days = ['2030-01-08', '2030-01-16', '2030-01-17'].map(date => day(date, run(5)))
+        await post('plan/days', { athlete: 'mia', days })
+        const weeks = ['2030-01-07', '2030-01-14'].map(week => ({ week, plan: { goals: {}, phase: 'Base' }, revision: null }))
+        await post('plan/weeks', { athlete: 'mia', weeks })
+        await post('plan/log', { day: '2030-01-08', log: { note: 'Kept' } })
+    })
+
+    it('takes its days and weeks along when asked, but none of the plan beside it, and never a note', async () => {
+        expect((await post(`plan/blocks/${first}/delete`, { athlete: 'mia', days: true })).status).toBe(200)
+        // The week of January 14 belongs to both.
+        expect(await left()).toEqual([['Second'], ['2030-01-17'], ['2030-01-14'], 1])
+        expect((await post(`plan/blocks/${first}/delete`, { athlete: 'mia', days: true })).status).toBe(404)
+    })
+
+    it('can leave what was planned', async () => {
+        expect((await post(`plan/blocks/${first}/delete`, { athlete: 'mia', days: false })).status).toBe(200)
+        expect(await left()).toEqual([['Second'], ['2030-01-08', '2030-01-16', '2030-01-17'], ['2030-01-07', '2030-01-14'], 1])
+    })
+
+    it('is for the athlete and their helpers', async () => {
+        await share(null)
+        const remove = (who: string, athlete = 'mia') => post(`plan/blocks/${first}/delete`, { athlete, days: true }, who)
+        expect((await remove('eli')).status).toBe(404)
+        // A plan is not found under someone else's name either.
+        expect((await remove('eli', 'eli')).status).toBe(404)
+        expect((await post(`plan/blocks/${first}/delete`, { athlete: 'mia' })).status).toBe(400)
+        expect((await left())[0]).toEqual(['First', 'Second'])
+        await sql("INSERT INTO plan_helpers VALUES('mia','eli')")
+        expect((await remove('eli')).status).toBe(200)
+    })
+})
+
 describe('someone else’s plan', () => {
     beforeEach(async () => {
         await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', run(9))] })
