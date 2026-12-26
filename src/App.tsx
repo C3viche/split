@@ -41,6 +41,7 @@ import { CardGrid } from './CardGrid'
 import { TrainingLab } from './Lab'
 import { cardNames, overviewBoards, progressBoard, type CardId, type Layout } from './layout'
 import { TrendCard, Trends } from './OverviewTrends'
+import { NavMenu } from './NavMenu'
 import { Progress } from './Progress'
 import { SharingPrompt } from './Sharing'
 import './overview.css'
@@ -512,6 +513,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
     const logged = detailed.filter(person => !hides(person, 'workouts'))
     // Drop open details and chart filters when a peer withdraws access.
     const scope = JSON.stringify([personal, group?.id, detailed.map(person => [person.id, person.hidden])])
+    const place = (name: NonNullable<typeof page>) => ({ open: page === name, go: () => open(page === name ? null : name) })
     const back = (
         <>
             <button type="button" className="progress-back" onClick={() => open(null)}>
@@ -542,50 +544,32 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                             }}
                         />
                     </div>
-                    <div className="flex items-center gap-3 preferences">
-                        <button
-                            className="personal"
-                            aria-label="Schedule"
-                            aria-pressed={page === 'schedule'}
-                            onClick={() => open(page === 'schedule' ? null : 'schedule')}
-                        >
-                            <CalendarDays size={18} aria-hidden="true" />
-                            <span>Schedule</span>
-                        </button>
-                        <button
-                            className="personal"
-                            aria-label="Progress"
-                            aria-pressed={page === 'progress'}
-                            onClick={() => open(page === 'progress' ? null : 'progress')}
-                        >
-                            <TrendingUp size={18} aria-hidden="true" />
-                            <span>Progress</span>
-                        </button>
-                        <button
-                            className="personal"
-                            aria-label="Training lab"
-                            aria-pressed={page === 'lab'}
-                            onClick={() => open(page === 'lab' ? null : 'lab')}
-                        >
-                            <FlaskConical size={18} aria-hidden="true" />
-                            <span>Lab</span>
-                        </button>
-                        <button className="icon" aria-label="Settings" aria-pressed={!!tab} onClick={() => open(tab ? null : 'profile')}>
-                            <Gear size={19} />
-                        </button>
-                        <button
-                            className="personal"
-                            aria-label="My training"
-                            aria-pressed={personal && !tab && !page}
-                            onClick={() => {
-                                setPersonal(!!tab || !!page || !personal || !group)
-                                if (tab || page) open(null)
-                            }}
-                        >
-                            <Avatar person={viewer} />
-                            <span>My training</span>
-                        </button>
-                    </div>
+                    <NavMenu
+                        items={[
+                            {
+                                ...{ name: 'Overview', icon: <LayoutDashboard size={18} />, wide: 'none' },
+                                open: !personal && !tab && !page,
+                                go: () => {
+                                    setPersonal(!group)
+                                    if (tab || page) open(null)
+                                },
+                            },
+                            { name: 'Schedule', icon: <CalendarDays size={18} aria-hidden="true" />, ...place('schedule') },
+                            { name: 'Progress', icon: <TrendingUp size={18} aria-hidden="true" />, ...place('progress') },
+                            { name: 'Lab', icon: <FlaskConical size={18} aria-hidden="true" />, ...place('lab') },
+                            {
+                                ...{ name: 'Settings', icon: <Gear size={19} aria-hidden="true" />, wide: 'icon', open: !!tab },
+                                go: () => open(tab ? null : 'profile'),
+                            },
+                            {
+                                ...{ name: 'My training', icon: <Avatar person={viewer} />, open: personal && !tab && !page },
+                                go: () => {
+                                    setPersonal(!!tab || !!page || !personal || !group)
+                                    if (tab || page) open(null)
+                                },
+                            },
+                        ]}
+                    />
                 </nav>
             </header>
             {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)} />}
