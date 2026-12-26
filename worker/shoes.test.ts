@@ -5,6 +5,7 @@ import { must } from '../src/testing'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
 import { rackOf } from './shoes'
+import { resolveMatch } from './store'
 
 const origin = 'https://example.org'
 const DB = await database(),
@@ -324,4 +325,23 @@ it('counts thousands of runs at once', () => {
     const { shoes: counted, worn } = rackOf({ shoes, usual, runs, typed: [] }, '2026-12-25')
     expect(worn).toHaveLength(6000)
     expect(counted.slice(0, 39).every(shoe => shoe.runs === 150)).toBe(true)
+})
+
+it('keeps the pair chosen for a run when a better recording of it takes its place', async () => {
+    const usual = await add('Usual'),
+        other = await add('Other')
+    await post(`shoes/${usual}/usual`, { from: ago(30) })
+    const recording = (id: string, source: string, quality: number, pending: number) => {
+        const start = Date.parse(ago(2) + 'T08:00:00Z')
+        const summary = { source, sport: 'road_run', startTimeUtc: ago(2) + 'T08:00:00Z', durationSec: 1800, distanceM: 5000 }
+        return sql(
+            "INSERT INTO activities(id,owner,day,start,sport,duration,summary,quality,pending) VALUES(?,'mia',?,?,'road_run',1800,?,?,?)",
+            ...[id, ago(2), start, JSON.stringify(summary), quality, pending],
+        )
+    }
+    await recording('kept', 'garmin', 1, 0)
+    await recording('better', 'coros', 9, 1)
+    expect(await status('shoes/wear', { activity: 'kept', shoe: other })).toBe(200)
+    expect(await resolveMatch(DB, 'mia', 'better', 'kept')).toBe(true)
+    expect(await wornBy()).toEqual({ better: other })
 })
