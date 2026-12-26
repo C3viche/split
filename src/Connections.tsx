@@ -3,6 +3,7 @@ import { FileUp, Watch } from 'lucide-react'
 import { z } from 'zod'
 import { loadConnections, update, upload, workout, type Accounts, type Connection } from './client'
 import { AppleSection } from './AppleConnection'
+import { Disclosure, ProviderSetup } from './Disclosure'
 import { GarminSection } from './GarminConnection'
 import { importAll, recordings, summarize, type Outcome } from './importFiles'
 import { formatDay, Modal, sportInfo } from './ui'
@@ -89,11 +90,13 @@ export function ProviderSections({
             <>
                 {status(link)}
                 {link.history && !link.history.done && (
-                    <p>
-                        COROS allows 50 recordings a day. To add the rest at once, open COROS Training Hub on a computer, choose Activity
-                        List, then Export Data, and pick FIT. Upload the files COROS emails you below. Workouts already in Split are not
-                        added twice.
-                    </p>
+                    <Disclosure summary="Add older history faster">
+                        <p>
+                            COROS allows 50 recordings a day. To add the rest at once, open COROS Training Hub on a computer, choose
+                            Activity List, then Export Data, and pick FIT. Upload the files COROS emails you below. Workouts already in
+                            Split are not added twice.
+                        </p>
+                    </Disclosure>
                 )}
                 {link.state === 'confirm' && <p>Confirm that you signed in to your own COROS account to start importing.</p>}
                 {link.state !== 'reconnect' && (
@@ -123,11 +126,13 @@ export function ProviderSections({
     return (
         <>
             <section>
-                <h3>COROS</h3>
                 {coros ? (
-                    corosControls(coros)
-                ) : (
                     <>
+                        <h3>COROS</h3>
+                        {corosControls(coros)}
+                    </>
+                ) : (
+                    <ProviderSetup name="COROS" on={accounts.coros}>
                         {accounts.coros ? (
                             <p>
                                 Sign in with COROS to import workouts and FIT files. COROS may also grant write access. Split only reads
@@ -147,11 +152,10 @@ export function ProviderSections({
                         >
                             Connect COROS
                         </button>
-                    </>
+                    </ProviderSetup>
                 )}
             </section>
             <section>
-                <h3>Garmin</h3>
                 <GarminSection accounts={accounts} link={garmin} status={garmin && status(garmin)} action={action} connect={connect} />
             </section>
         </>

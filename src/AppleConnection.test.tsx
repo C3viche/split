@@ -24,6 +24,7 @@ it('shows when workouts last came, and can still disconnect while it is off', ()
     const html = section({ on: false, link: { used: 1 } })
     for (const text of ['Last received', 'turned off for this Split', 'Disconnect']) expect(html).toContain(text)
     expect(html).not.toContain('Make a new authorization')
+    expect(section({ on: true, link: { used: 1 } })).toContain('Make a new authorization')
 })
 
 it('gives every setting the import depends on', () => {

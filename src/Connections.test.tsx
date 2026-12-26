@@ -81,3 +81,24 @@ it('offers the faster way in while COROS history is still coming', () => {
     expect(shown('coros', true)).not.toContain('Export Data')
     expect(shown('garmin', false)).not.toContain('Export Data')
 })
+
+it('keeps how to connect an account closed until it is opened, and says where each one stands', () => {
+    const shown = (on: boolean) =>
+        renderToStaticMarkup(
+            <ProviderSections
+                accounts={{ garmin: on, coros: on, apple: { on, link: null }, review: [], connections: [] }}
+                action={() => {}}
+                connect={async () => {}}
+            />,
+        )
+    for (const [on, state] of [
+        [true, 'Not connected'],
+        [false, 'Not turned on'],
+    ] as const) {
+        const html = shown(on)
+        for (const name of ['COROS', 'Garmin']) expect(html).toContain(`<summary><h3>${name}</h3><span>${state}</span>`)
+        expect(html).not.toMatch(/<details[^>]* open/)
+        // Nothing but the row itself is outside a drop-down.
+        expect(html.replace(/<details[\s\S]*?<\/details>/g, '')).toBe('<section></section><section></section>')
+    }
+})

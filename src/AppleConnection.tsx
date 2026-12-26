@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import type { Accounts } from './client'
+import { Disclosure, ProviderSetup } from './Disclosure'
 
 const appPage = 'https://apps.apple.com/app/id1115567069'
 
@@ -91,54 +92,57 @@ export function AppleSection({
             setProblem('Could not set up Apple Watch. Try again in a minute.')
         }
     }
-    const setUp = (label: string) => (
-        <button className={link ? undefined : 'primary'} onClick={() => void start()}>
-            {label}
-        </button>
+    const failed = problem && (
+        <p className="field-error" role="alert">
+            {problem}
+        </p>
     )
+    if (!link)
+        return (
+            <section>
+                <ProviderSetup name="Apple Watch" on={on}>
+                    {on ? (
+                        <>
+                            <p>
+                                Apple keeps workouts on your iPhone, so an app there has to send them. Split uses Health Auto Export, which
+                                is made by another company. Split receives workouts, routes and heart rate, but no daily health.
+                            </p>
+                            {failed}
+                            <button className="primary" onClick={() => void start()}>
+                                Set up Apple Watch
+                            </button>
+                        </>
+                    ) : (
+                        <p>Apple Watch sync is not turned on for this Split. You can upload FIT or GPX files from an export app below.</p>
+                    )}
+                </ProviderSetup>
+            </section>
+        )
     return (
         <section>
             <h3>Apple Watch</h3>
-            {!link && !on && (
-                <p>Apple Watch sync is not turned on for this Split. You can upload FIT or GPX files from an export app below.</p>
+            <p>{link.used === null ? 'Waiting for the first workouts' : 'Last received ' + new Date(link.used).toLocaleString()}</p>
+            {!on && <p>Apple Watch sync is turned off for this Split, so new workouts are not accepted.</p>}
+            <button
+                onClick={() => {
+                    if (!confirm('Stop imports? Existing workouts and sharing will stay in Split.')) return
+                    setToken('')
+                    disconnect()
+                }}
+            >
+                Disconnect
+            </button>
+            {token && (
+                <Disclosure key="steps" summary="Setup steps" open>
+                    <AppleSetup url={location.origin + '/api/ingest/apple'} token={token} />
+                </Disclosure>
             )}
-            {!link && on && (
-                <>
-                    <p>
-                        Apple keeps workouts on your iPhone, so an app there has to send them. Split uses Health Auto Export, which is made
-                        by another company. Split receives workouts, routes and heart rate, but no daily health.
-                    </p>
-                    {setUp('Set up Apple Watch')}
-                </>
-            )}
-            {link && (
-                <>
-                    <p>{link.used === null ? 'Waiting for the first workouts' : 'Last received ' + new Date(link.used).toLocaleString()}</p>
-                    {!on && <p>Apple Watch sync is turned off for this Split, so new workouts are not accepted.</p>}
-                </>
-            )}
-            {problem && (
-                <p className="field-error" role="alert">
-                    {problem}
-                </p>
-            )}
-            {link && token && <AppleSetup url={location.origin + '/api/ingest/apple'} token={token} />}
-            {link && on && !token && (
-                <>
-                    <p>Changed phones, or lost the authorization? A new one replaces it, and the old one stops working.</p>
-                    {setUp('Make a new authorization')}
-                </>
-            )}
-            {link && (
-                <button
-                    onClick={() => {
-                        if (!confirm('Stop imports? Existing workouts and sharing will stay in Split.')) return
-                        setToken('')
-                        disconnect()
-                    }}
-                >
-                    Disconnect
-                </button>
+            {on && !token && (
+                <Disclosure key="again" summary="Make a new authorization">
+                    <p>Use this if you changed phones or lost the authorization. The old one stops working.</p>
+                    {failed}
+                    <button onClick={() => void start()}>Replace authorization</button>
+                </Disclosure>
             )}
         </section>
     )

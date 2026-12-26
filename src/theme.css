@@ -463,9 +463,25 @@ body:has(dialog[open]) { overflow: hidden }
 .connections .key-form button { min-height:44px }
 .connections .field-error { color:var(--danger); font-weight:600; margin:-4px 0 10px }
 .connections section > button { margin-bottom:8px }
-.connections .key-disclosure { margin:0 0 8px }
-.connections .key-disclosure > summary { width:fit-content; padding:11px 10px; margin-left:-10px; border-radius:8px; color:var(--accent); font-weight:600; cursor:pointer }
+.connections .key-disclosure { margin:0 0 8px; interpolate-size:allow-keywords }
+.connections .key-disclosure > summary { display:flex; align-items:center; gap:6px; width:fit-content; min-height:44px; padding:8px 10px; margin-left:-10px; border-radius:8px; color:var(--accent); font-weight:600; list-style:none; cursor:pointer }
+.connections .key-disclosure > summary::-webkit-details-marker { display:none }
 .connections .key-disclosure > summary:hover { background:var(--soft) }
+.connections .key-disclosure > summary:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+.connections .key-disclosure > summary > svg { flex:none; transition:rotate .22s cubic-bezier(.2,0,0,1) }
+.connections .key-disclosure[open] > summary > svg { rotate:180deg }
+/* The whole row opens it. The section's own space is part of the row, so nothing moves on hover. */
+.connections .provider-setup { margin:-8px 0 -10px }
+.connections .provider-setup > summary { width:auto; margin-right:-10px; color:var(--ink) }
+.connections .provider-setup > summary > span { margin-left:auto; color:var(--muted); font-size:.89rem; font-weight:400 }
+.connections .provider-setup > summary > svg { color:var(--muted) }
+.connections .disclosed { padding:4px 0 8px }
+/* It slides where a browser can work out the height, and fades in the others. */
+.connections .key-disclosure::details-content { height:0; opacity:0; overflow-y:clip; transition:height .22s cubic-bezier(.2,0,0,1), opacity .22s, content-visibility .22s allow-discrete }
+.connections .key-disclosure[open]::details-content { height:auto; opacity:1 }
+@media (prefers-reduced-motion: reduce) {
+    .connections .key-disclosure::details-content, .connections .key-disclosure > summary > svg { transition:none }
+}
 .connections .drop { padding:16px; background:var(--soft); border:1px dashed var(--muted); border-radius:10px }
 .drop input::file-selector-button { cursor:pointer; color:var(--accent); font-weight:600; margin-right:8px }
 .connections .token button { margin-left:8px }

@@ -95,7 +95,8 @@ it('disconnects each kind of connection by its own path', () => {
         const tree = ProviderSections({ accounts, action: (path, body) => calls.push([path, body]), connect: async () => {} })
         const found: { onClick?: () => void }[] = []
         const walk = (node: unknown): void => {
-            if (!node || typeof node !== 'object') return
+            // The key form after it has state of its own, and cannot be called outside a page.
+            if (found.length || !node || typeof node !== 'object') return
             const element = node as { type?: unknown; props?: { children?: unknown; onClick?: () => void } }
             if (typeof element.type === 'function') {
                 walk((element.type as (props: unknown) => unknown)(element.props))
