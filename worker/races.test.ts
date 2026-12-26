@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { shift, todayIn } from '../src/metrics'
-import { raceLimit } from '../src/data'
+import { fuelLimit, raceLimit } from '../src/data'
 import type { Race } from '../src/races'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
@@ -117,6 +117,55 @@ describe('races', () => {
         })
         expect((await post('races', { race: { event: 'One more' }, main: true })).status).toBe(409)
         expect((await mine()).races).toHaveLength(raceLimit)
+    })
+    it('keep a course and a runner that friends see, and a fuel plan that only their owner does', async () => {
+        await DB.prepare("UPDATE athlete_settings SET visibility='group' WHERE athlete_id='mia'").run()
+        await add('Town 10K', ahead(20))
+        const id = await add('City marathon', ahead(50), true)
+        const fuel = [
+            { kind: 'drink', at: 0.6 },
+            { kind: 'gel', at: 0.2 },
+        ]
+        expect((await post(`races/${id}/course`, { course: 'london' })).status).toBe(200)
+        expect((await post(`races/${id}/fuel`, { fuel })).status).toBe(200)
+        expect((await post('runner', { runner: 3 })).status).toBe(200)
+        const race = { event: 'City marathon', date: ahead(50), course: 'london' }
+        expect((await mine()).races[0]).toEqual({ ...race, id, fuel: fuel.toReversed() })
+        expect(await mine()).toMatchObject({ runner: 3 })
+        for (const who of ['mia', 'eli'])
+            expect(await shown(who)).toEqual({ athleteId: 'mia', ...race, runner: 3, others: [{ event: 'Town 10K', date: ahead(20) }] })
+        const theirs = JSON.stringify([await get('dashboard?group=club', 'eli'), await get('progress?athlete=mia&group=club', 'eli')])
+        expect(theirs).toContain('london')
+        expect(theirs).not.toContain('fuel')
+
+        // Changing the race or the weekly distance leaves them alone, and so does removing every race for the runner.
+        await post(`races/${id}`, { race: { event: 'City marathon', date: ahead(51) } })
+        await post('goal', { weeklyDistanceM: 5000 })
+        expect((await mine()).races[0]).toMatchObject({ course: 'london', fuel: fuel.toReversed() })
+        expect(await mine()).toMatchObject({ runner: 3, weeklyDistanceM: 5000 })
+        expect((await post(`races/${id}/course`, { course: null })).status).toBe(200)
+        expect((await post(`races/${id}/fuel`, { fuel: [] })).status).toBe(200)
+        expect((await mine()).races[0]).toEqual({ id, event: 'City marathon', date: ahead(51) })
+        await store({ runner: 4 })
+        expect(await mine()).toEqual({ runner: 4, races: [] })
+    })
+    it('refuse a course, a runner or a fuel plan that is not one', async () => {
+        const id = await add('City marathon', ahead(50))
+        for (const [path, body] of [
+            [`races/${id}/course`, { course: 'atlantis' }],
+            [`races/${id}/course`, {}],
+            [`races/${id}/fuel`, { fuel: [{ kind: 'gel', at: 1.1 }] }],
+            [`races/${id}/fuel`, { fuel: [{ kind: 'cake', at: 0.5 }] }],
+            [`races/${id}/fuel`, { fuel: Array.from({ length: fuelLimit + 1 }, () => ({ kind: 'gel', at: 0.5 })) }],
+            ['runner', { runner: 0 }],
+            ['runner', { runner: 9 }],
+        ] as const)
+            expect((await post(path, body)).status).toBe(400)
+        expect((await post(`races/${id}/course`, { course: 'london' }, 'eli')).status).toBe(404)
+        expect((await post(`races/${id}/fuel`, { fuel: [] }, 'eli')).status).toBe(404)
+        // A course that is no longer offered counts as none.
+        await store({ event: 'City marathon', date: ahead(50), course: 'atlantis', runner: 2 })
+        expect(await shown()).toEqual({ athleteId: 'mia', event: 'City marathon', date: ahead(50), runner: 2 })
     })
     it('belong to their owner, and refuse what is not a race', async () => {
         const id = await add('City marathon', ahead(100))

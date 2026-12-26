@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { FormulaSetSchema } from './analysis/formulas'
 import { BlockSchema } from './analysis/progress'
-import { PreferencesSchema, SettingsSchema } from './data'
+import { PreferencesSchema, RunnerSchema, SettingsSchema } from './data'
 import { OwnRaceSchema } from './races'
 
 const photo = z.string().startsWith('/api/photos/').nullable()
@@ -10,7 +10,7 @@ const account = z.object({
     profile: z.object({ displayName: z.string(), fullName: z.string().nullable(), photo }),
     preferences: PreferencesSchema,
     /** The race marked as main comes first. */
-    goal: z.object({ weeklyDistanceM: z.number().optional(), races: z.array(OwnRaceSchema) }),
+    goal: z.object({ weeklyDistanceM: z.number().optional(), runner: RunnerSchema.optional(), races: z.array(OwnRaceSchema) }),
     blocks: z.array(BlockSchema),
     maxHr: z.object({ set: z.number().nullable(), estimate: z.number().nullable() }),
     formulas: FormulaSetSchema.nullable(),
