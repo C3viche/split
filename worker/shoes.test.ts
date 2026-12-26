@@ -1,0 +1,327 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { Shoe, ShoeRack } from '../src/shoeData'
+import { shift } from '../src/metrics'
+import { must } from '../src/testing'
+import { createApp } from './app'
+import { allow, bucket, database, metadata } from './fixture'
+import { rackOf } from './shoes'
+
+const origin = 'https://example.org'
+const DB = await database(),
+    STREAMS = await bucket()
+const env = { ...metadata, DB, STREAMS, AUTH_LIMIT: allow, INGEST_LIMIT: allow, GARMIN_ENABLED: '1' }
+const as = (who: string) => createApp(metadata, async () => who + '@example.org')
+const get = (path: string, who = 'mia') =>
+    Promise.resolve(as(who).request(origin + '/api/' + path, { headers: { 'x-split-viewer': who } }, env))
+const post = async (path: string, body: unknown, who = 'mia') =>
+    as(who).request(
+        origin + '/api/' + path,
+        { method: 'POST', headers: { origin, 'x-split-viewer': who, 'content-type': 'application/json' }, body: JSON.stringify(body) },
+        env,
+    )
+const status = async (path: string, body: unknown, who = 'mia') => (await post(path, body, who)).status
+
+const today = new Date().toISOString().slice(0, 10)
+const ago = (days: number) => shift(today, -days)
+const pair = (name: string, extra: object = {}) => ({ name, startM: 0, limitM: 600_000, ...extra })
+async function add(name: string, extra: object = {}, who = 'mia') {
+    const res = await post('shoes', pair(name, extra), who)
+    expect(res.status).toBe(201)
+    return (await res.json<{ id: string }>()).id
+}
+const rack = async (from = ago(100), to = today, who = 'mia') => {
+    const res = await get(`shoes?from=${from}&to=${to}`, who)
+    expect(res.status).toBe(200)
+    return res.json<ShoeRack>()
+}
+const one = async (id: string, who = 'mia'): Promise<Shoe> => must((await rack(ago(1), today, who)).shoes.find(shoe => shoe.id === id))
+const sql = (text: string, ...values: unknown[]) =>
+    DB.prepare(text)
+        .bind(...values)
+        .run()
+const workout = (id: string, day: string, distanceM?: number, { sport = 'road_run', owner = 'mia', pending = 0 } = {}) =>
+    sql(
+        'INSERT INTO activities(id,owner,day,start,sport,duration,summary,quality,pending) VALUES(?,?,?,0,?,1800,?,1,?)',
+        ...[id, owner, day, sport, JSON.stringify({ distanceM, durationSec: 1800 }), pending],
+    )
+const typed = (day: string, ...logged: object[]) => post('plan/log', { day, log: { logged } })
+/** Which pair each run was worn on, by run. */
+const wornBy = async () => Object.fromEntries((await rack()).worn.map(({ activity, day, shoe }) => [activity ?? day, shoe]))
+
+beforeEach(async () => {
+    for (const table of ['run_shoes', 'shoe_defaults', 'shoes', 'day_logs', 'activities']) await sql('DELETE FROM ' + table)
+})
+
+describe('a rack', () => {
+    it('is empty at first, and wants two days in order', async () => {
+        await workout('a', ago(2), 5000)
+        expect(await rack()).toEqual({ shoes: [], worn: [] })
+        for (const query of ['', '?from=' + today, `?from=${today}&to=${ago(1)}`, '?from=yesterday&to=' + today])
+            expect((await get('shoes' + query)).status, query).toBe(400)
+    })
+
+    it('keeps names as they were typed, emoji and all, and the same name twice', async () => {
+        const first = await add('  Peg 41 “Lucky” 👟🏃🏽‍♀️ '),
+            second = await add('Peg 41 “Lucky” 👟🏃🏽‍♀️', { limitM: null, startM: 12_345.6 })
+        expect((await rack()).shoes).toEqual([
+            {
+                ...pair('Peg 41 “Lucky” 👟🏃🏽‍♀️'),
+                ...{ id: first, retired: null, usual: false, distanceM: 0, runs: 0 },
+            },
+            {
+                ...pair('Peg 41 “Lucky” 👟🏃🏽‍♀️', { limitM: null, startM: 12_345.6 }),
+                ...{ id: second, retired: null, usual: false, distanceM: 12_345.6, runs: 0 },
+            },
+        ])
+        expect(await status('shoes/' + first, pair('🥕', { startM: 100 }))).toBe(200)
+        expect(await one(first)).toMatchObject({ name: '🥕', distanceM: 100 })
+    })
+
+    it('refuses what is not a pair', async () => {
+        const id = await add('One')
+        for (const body of [
+            pair(' '),
+            pair('x'.repeat(61)),
+            pair('a\u202eb'),
+            pair('One', { startM: -1 }),
+            pair('One', { limitM: 0 }),
+            {},
+        ]) {
+            expect(await status('shoes', body)).toBe(400)
+            expect(await status('shoes/' + id, body)).toBe(400)
+        }
+    })
+})
+
+describe('the usual pair', () => {
+    it('is worn on every run from its day on, and on nothing but runs', async () => {
+        const id = await add('One', { startM: 1000 })
+        await workout('early', ago(11), 3000)
+        await workout('road', ago(10), 5000)
+        await workout('track', ago(5), 6000, { sport: 'track_run' })
+        await workout('trail', ago(5), 7000, { sport: 'trail_run' })
+        await workout('ride', ago(4), 40_000, { sport: 'cycling' })
+        await workout('waiting', ago(3), 9000, { pending: 1 })
+        await workout('no distance', ago(2))
+        expect(await status(`shoes/${id}/usual`, { from: ago(10) })).toBe(200)
+        expect(await one(id)).toMatchObject({ usual: true, distanceM: 19_000, runs: 4 })
+        expect((await rack()).worn).toEqual([
+            { day: ago(10), activity: 'road', shoe: id, distanceM: 5000 },
+            { day: ago(5), activity: 'track', shoe: id, distanceM: 6000 },
+            { day: ago(5), activity: 'trail', shoe: id, distanceM: 7000 },
+            { day: ago(2), activity: 'no distance', shoe: id, distanceM: 0 },
+        ])
+        // Only the two days asked for, and still everything in the totals.
+        const part = await rack(ago(5), ago(5))
+        expect(part.worn.map(x => x.activity)).toEqual(['track', 'trail'])
+        expect(part.shoes[0]).toMatchObject({ distanceM: 19_000, runs: 4 })
+    })
+
+    it('leaves earlier runs with the pair that was usual then', async () => {
+        const [old, fresh] = [await add('Old'), await add('Fresh')]
+        await workout('a', ago(10), 5000)
+        await workout('b', ago(1), 5000)
+        await workout('c', today, 5000)
+        await post(`shoes/${old}/usual`, { from: ago(30) })
+        await post(`shoes/${fresh}/usual`, { from: today })
+        expect(await wornBy()).toEqual({ a: old, b: old, c: fresh })
+        expect((await rack()).shoes.map(shoe => shoe.usual)).toEqual([false, true])
+    })
+
+    it('can be dated back, and replaces what was chosen since', async () => {
+        const [first, second, third] = [await add('1'), await add('2'), await add('3')]
+        await workout('a', ago(25), 5000)
+        await workout('b', ago(15), 5000)
+        await workout('c', ago(5), 5000)
+        await post(`shoes/${first}/usual`, { from: ago(30) })
+        await post(`shoes/${second}/usual`, { from: ago(10) })
+        await post(`shoes/${third}/usual`, { from: ago(20) })
+        expect(await wornBy()).toEqual({ a: first, b: third, c: third })
+        expect((await rack()).shoes.map(shoe => shoe.usual)).toEqual([false, false, true])
+    })
+
+    it('cannot start on a day to come', async () => {
+        const id = await add('One')
+        // The zone furthest ahead can be a day on already.
+        expect(await status(`shoes/${id}/usual`, { from: shift(today, 2) })).toBe(400)
+        expect(await status(`shoes/${id}/usual`, {})).toBe(400)
+    })
+})
+
+describe('one run', () => {
+    it('takes another pair, no pair, or the usual one again', async () => {
+        const [usual, other] = [await add('Usual'), await add('Other')]
+        await workout('a', ago(3), 5000)
+        await post(`shoes/${usual}/usual`, { from: ago(9) })
+        expect(await status('shoes/wear', { activity: 'a', shoe: other })).toBe(200)
+        expect(await wornBy()).toEqual({ a: other })
+        expect(await status('shoes/wear', { activity: 'a', shoe: null })).toBe(200)
+        expect(await wornBy()).toEqual({})
+        // Its own choice stands when the usual pair changes.
+        await post(`shoes/${other}/usual`, { from: ago(9) })
+        expect(await wornBy()).toEqual({})
+        expect(await status('shoes/wear', { activity: 'a', shoe: 'usual' })).toBe(200)
+        expect(await wornBy()).toEqual({ a: other })
+    })
+
+    it('has to be a run that counts', async () => {
+        const id = await add('One')
+        await workout('ride', ago(3), 5000, { sport: 'cycling' })
+        await workout('waiting', ago(3), 5000, { pending: 1 })
+        for (const activity of ['ride', 'waiting', 'nothing'])
+            for (const shoe of [id, null, 'usual']) expect(await status('shoes/wear', { activity, shoe }), activity).toBe(404)
+        expect(await status('shoes/wear', { activity: 'ride' })).toBe(400)
+    })
+})
+
+describe('typed training', () => {
+    it('counts on a day without a recorded run, with its own pair or the usual one', async () => {
+        const [usual, other] = [await add('Usual'), await add('Other')]
+        await post(`shoes/${usual}/usual`, { from: ago(20) })
+        await typed(
+            ago(9),
+            { sport: 'run', distanceM: 4000 },
+            { sport: 'run', distanceM: 3000, shoe: other },
+            { sport: 'ride', distanceM: 9000 },
+        )
+        // A recorded run takes its place. A ride, or a run still waiting for review, does not.
+        await typed(ago(8), { sport: 'run', distanceM: 5000, shoe: other })
+        await workout('a', ago(8), 5100)
+        await typed(ago(7), { sport: 'run', distanceM: 6000, shoe: other })
+        await workout('b', ago(7), 20_000, { sport: 'cycling' })
+        await workout('c', ago(7), 6100, { pending: 1 })
+        await post('plan/log', { day: ago(6), log: { note: 'Rest' } })
+        expect((await rack()).worn).toEqual([
+            { day: ago(9), activity: null, shoe: usual, distanceM: 4000 },
+            { day: ago(9), activity: null, shoe: other, distanceM: 3000 },
+            { day: ago(8), activity: 'a', shoe: usual, distanceM: 5100 },
+            { day: ago(7), activity: null, shoe: other, distanceM: 6000 },
+        ])
+        expect(await one(other)).toMatchObject({ distanceM: 9000, runs: 2 })
+    })
+
+    it('with a pair that is not one of theirs counts for none', async () => {
+        const usual = await add('Usual'),
+            theirs = await add('Theirs', {}, 'eli')
+        await post(`shoes/${usual}/usual`, { from: ago(20) })
+        await typed(ago(9), { sport: 'run', distanceM: 4000, shoe: theirs })
+        expect((await rack()).worn).toEqual([])
+        expect(await one(theirs, 'eli')).toMatchObject({ distanceM: 0, runs: 0 })
+    })
+})
+
+describe('retiring', () => {
+    it('leaves no usual pair after that day, whatever was usual before', async () => {
+        const [older, id] = [await add('Older'), await add('One')]
+        await post(`shoes/${older}/usual`, { from: ago(50) })
+        await post(`shoes/${id}/usual`, { from: ago(30) })
+        await workout('a', ago(6), 5000)
+        await workout('b', ago(5), 5000)
+        await workout('c', ago(4), 5000)
+        expect(await status(`shoes/${id}/retire`, { day: ago(5) })).toBe(200)
+        expect(await one(id)).toMatchObject({ retired: ago(5), usual: false, distanceM: 10_000, runs: 2 })
+        expect((await one(older)).usual).toBe(false)
+        expect(await wornBy()).toEqual({ a: id, b: id })
+        // A run after that can still be given to it by name.
+        await post('shoes/wear', { activity: 'c', shoe: id })
+        expect(await wornBy()).toEqual({ a: id, b: id, c: id })
+        expect(await status(`shoes/${id}/usual`, { from: today })).toBe(400)
+    })
+
+    it('can be undone, as if it had never been', async () => {
+        const id = await add('One')
+        await post(`shoes/${id}/usual`, { from: ago(30) })
+        await workout('a', ago(4), 5000)
+        await post(`shoes/${id}/retire`, { day: ago(5) })
+        expect(await wornBy()).toEqual({})
+        expect(await status(`shoes/${id}/retire`, { day: null })).toBe(200)
+        expect(await one(id)).toMatchObject({ retired: null, usual: true })
+        expect(await wornBy()).toEqual({ a: id })
+    })
+
+    it('leaves the pair chosen since as the usual one when it is undone', async () => {
+        const [id, next] = [await add('One'), await add('Next')]
+        await post(`shoes/${id}/usual`, { from: ago(30) })
+        await post(`shoes/${id}/retire`, { day: ago(5) })
+        await post(`shoes/${next}/usual`, { from: ago(3) })
+        await post(`shoes/${id}/retire`, { day: null })
+        expect(await one(id)).toMatchObject({ retired: null, usual: false })
+        expect((await one(next)).usual).toBe(true)
+    })
+
+    it('is not for a day to come', async () => {
+        expect(await status(`shoes/${await add('One')}/retire`, { day: shift(today, 2) })).toBe(400)
+    })
+})
+
+describe('deleting', () => {
+    it('is only for a pair that was never worn', async () => {
+        const [id, other] = [await add('One', { startM: 5000 }), await add('Other')]
+        await post(`shoes/${id}/usual`, { from: ago(5) })
+        await post(`shoes/${other}/usual`, { from: today })
+        await workout('a', ago(2), 5000)
+        expect(await status(`shoes/${id}/delete`, {})).toBe(409)
+        await post('shoes/wear', { activity: 'a', shoe: other })
+        expect(await status(`shoes/${other}/delete`, {})).toBe(409)
+        await post('shoes/wear', { activity: 'a', shoe: null })
+        // The pair that was usual before it is usual again.
+        expect(await status(`shoes/${other}/delete`, {})).toBe(200)
+        expect((await rack()).shoes).toMatchObject([{ id, usual: true }])
+        expect(await status(`shoes/${other}/delete`, {})).toBe(404)
+    })
+
+    it('counts typed runs as worn', async () => {
+        const id = await add('One')
+        await typed(ago(9), { sport: 'run', distanceM: 4000, shoe: id })
+        expect(await status(`shoes/${id}/delete`, {})).toBe(409)
+    })
+})
+
+describe('someone else’s shoes', () => {
+    it('are not there, and cannot be touched', async () => {
+        const theirs = await add('Eli’s', {}, 'eli'),
+            mine = await add('Mine')
+        await post(`shoes/${theirs}/usual`, { from: ago(9) }, 'eli')
+        await workout('mine', ago(2), 5000)
+        await workout('theirs', ago(2), 8000, { owner: 'eli' })
+        const before = await rack(ago(100), today, 'eli')
+        expect(before.worn).toEqual([{ day: ago(2), activity: 'theirs', shoe: theirs, distanceM: 8000 }])
+        for (const [path, body] of [
+            ['', pair('Stolen')],
+            ['/usual', { from: today }],
+            ['/retire', { day: today }],
+            ['/retire', { day: null }],
+            ['/delete', {}],
+        ] as const)
+            expect(await status('shoes/' + theirs + path, body), path).toBe(404)
+        for (const body of [
+            { activity: 'mine', shoe: theirs },
+            { activity: 'theirs', shoe: mine },
+            { activity: 'theirs', shoe: null },
+            { activity: 'theirs', shoe: 'usual' },
+        ])
+            expect(await status('shoes/wear', body), JSON.stringify(body)).toBe(404)
+        expect(await rack(ago(100), today, 'eli')).toEqual(before)
+        const own = await rack()
+        expect(own.shoes.map(shoe => shoe.id)).toEqual([mine])
+        expect(own.worn).toEqual([])
+        // There is no way to ask for another athlete.
+        expect(await (await get(`shoes?from=${ago(9)}&to=${today}&athlete=eli`)).json()).toEqual(await rack(ago(9)))
+        expect((await get(`shoes?from=${ago(9)}&to=${today}`, 'nobody')).status).toBeGreaterThanOrEqual(400)
+    })
+})
+
+it('counts thousands of runs at once', () => {
+    const runs = Array.from({ length: 6000 }, (_, i) => ({
+        id: 'r' + i,
+        day: shift('2010-01-01', i),
+        distanceM: 1000,
+        chosen: 0,
+        shoe: null,
+    }))
+    const usual = Array.from({ length: 40 }, (_, i) => ({ day: shift('2010-01-01', i * 150), shoe: 's' + i }))
+    const shoes = usual.map(({ shoe }) => ({ ...pair(shoe), id: shoe, retired: null }))
+    const { shoes: counted, worn } = rackOf({ shoes, usual, runs, typed: [] }, '2026-12-25')
+    expect(worn).toHaveLength(6000)
+    expect(counted.slice(0, 39).every(shoe => shoe.runs === 150)).toBe(true)
+})
