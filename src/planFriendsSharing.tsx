@@ -5,26 +5,30 @@ import type { PlanSharing } from './friendPlans'
 import { Modal } from './ui'
 
 const listed = new Intl.ListFormat('en-US')
-const reached = ({ groups }: PlanSharing) => groups.filter(({ shared }) => shared).map(({ name }) => name)
+const namesOf = (groups: PlanSharing['groups']) => listed.format(groups.map(({ name }) => name))
 
 /** Who sees the viewer's plans, on one line. */
-export function sharedWith(sharing: PlanSharing) {
-    if (!sharing.shared)
-        return sharing.helpers.some(({ together }) => together)
-            ? 'Only you and your helpers can see your plans.'
-            : 'Only you can see your plans.'
-    return sharing.open
-        ? `Your plans are shared with ${listed.format(reached(sharing))}.`
-        : 'Sharing plans is on, but your profile is closed to your groups, so they see nothing yet.'
+export function sharedWith({ groups, helpers, visibility }: PlanSharing) {
+    const chosen = groups.filter(({ plans }) => plans)
+    if (!chosen.length)
+        return helpers.some(({ together }) => together) ? 'Only you and your helpers can see your plans.' : 'Only you can see your plans.'
+    const open = visibility === 'group' ? chosen.filter(({ shared }) => shared) : []
+    return open.length
+        ? `Your plans are shared with ${namesOf(open)}.`
+        : `You share your plans with ${namesOf(chosen)}, but your profile is closed to them, so they see nothing yet.`
 }
 
-/** What has to change before a shared plan can be seen, or null when nothing does. */
-export function whatIsMissing({ open, visibility, groups }: PlanSharing) {
-    if (open || !groups.length) return null
-    const level = 'set “Who can see my training?” to “My groups · full workouts”'
-    const group = `turn on sharing with ${groups.length > 1 ? 'a group' : groups[0]?.name}`
-    const steps = [visibility === 'group' ? null : level, groups.some(({ shared }) => shared) ? null : group].filter(step => step !== null)
-    return `Your groups cannot see your plans until your profile is open to them. In Settings, ${steps.join(', and ')}.`
+/** What has to change before the chosen groups can see the plans, or null when nothing does. */
+export function whatIsMissing({ visibility, groups }: PlanSharing) {
+    const chosen = groups.filter(({ plans }) => plans),
+        closed = chosen.filter(({ shared }) => !shared),
+        hidden = visibility !== 'group'
+    if (!chosen.length || !(hidden || closed.length)) return null
+    const steps = [
+        ...(hidden ? ['set “Who can see my training?” to “My groups · full workouts”'] : []),
+        ...(closed.length ? [`turn on sharing with ${namesOf(closed)}`] : []),
+    ]
+    return `${namesOf(hidden ? chosen : closed)} cannot see your plans until your profile is open to them. In Settings, ${steps.join(', and ')}.`
 }
 
 export function SharingForm({
@@ -36,35 +40,40 @@ export function SharingForm({
     busy: boolean
     act: (path: string, body: object, done: string) => void
 }) {
-    const { shared, groups, helpers, candidates } = sharing
+    const { groups, helpers, candidates } = sharing
     const [picked, setPicked] = useState('')
     const heading = useId(),
         choose = useId()
     const helper = candidates.find(({ id }) => id === picked) ?? candidates[0]
     const missing = whatIsMissing(sharing)
-    const names = listed.format(groups.map(({ name }) => name))
     return (
         <>
             {groups.length > 0 && (
                 <div className="choices">
-                    <label className="choice">
-                        <input
-                            type="checkbox"
-                            checked={shared}
-                            aria-disabled={busy || undefined}
-                            onChange={() =>
-                                act('plan/sharing', { shared: !shared }, shared ? 'Your plans are no longer shared.' : 'Sharing is on.')
-                            }
-                        />
-                        <span>
-                            <b>Share my plans with my groups</b>
-                            <small>
-                                Members of {sharing.open ? listed.format(reached(sharing)) : names} can look at all your plans, and never
-                                change them. What you did shows beside a plan only if you share Mileage. Notes and training you type in stay
-                                with you.
-                            </small>
-                        </span>
-                    </label>
+                    <fieldset>
+                        <legend>Share my plans with</legend>
+                        {groups.map(({ id, name, plans }) => (
+                            <label key={id} className="choice">
+                                <input
+                                    type="checkbox"
+                                    checked={plans}
+                                    aria-disabled={busy || undefined}
+                                    onChange={() =>
+                                        act(
+                                            'plan/sharing',
+                                            { group: id, on: !plans },
+                                            plans ? `No longer shared with ${name}.` : `Sharing with ${name} is on.`,
+                                        )
+                                    }
+                                />
+                                <b>{name}</b>
+                            </label>
+                        ))}
+                    </fieldset>
+                    <small>
+                        Members can look at all your plans, and never change them. What you did shows beside a plan only if you share
+                        Mileage. Notes and training you type in stay with you.
+                    </small>
                 </div>
             )}
             {missing && (

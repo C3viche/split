@@ -99,7 +99,9 @@ export function PlanFriends({ viewer, unit, plan, planners, open, changed }: Pla
             <section className="plan-friends" aria-label="Sharing plans">
                 <p className="pf-line">
                     <span>{sharedWith(sharing)}</span>
-                    {manage(sharing.shared || sharing.helpers.length ? 'Sharing and helpers' : 'Share your plans')}
+                    {manage(
+                        sharing.groups.some(({ plans }) => plans) || sharing.helpers.length ? 'Sharing and helpers' : 'Share your plans',
+                    )}
                 </p>
                 {dialog}
             </section>

@@ -42,16 +42,18 @@ const workout = (id: string, date: string, sport: string, distanceM: number, dur
         "INSERT INTO activities(id,owner,day,start,sport,duration,summary,quality) VALUES(?,'mia',?,0,?,?,?,1)",
         ...[id, date, sport, durationSec, JSON.stringify({ distanceM, durationSec, avgHr })],
     )
-const share = (categories: string[] | null) =>
-    sql(
-        "UPDATE athlete_settings SET visibility='group',share_plan=1,categories=? WHERE athlete_id='mia'",
+const share = async (categories: string[] | null) => {
+    await sql(
+        "UPDATE athlete_settings SET visibility='group',categories=? WHERE athlete_id='mia'",
         categories && JSON.stringify(categories),
     )
+    await sql("UPDATE members SET share_plan=1 WHERE owner='mia'")
+}
 
 beforeEach(async () => {
     for (const table of ['plan_days', 'plan_weeks', 'day_logs', 'plan_helpers', 'blocks', 'activities']) await sql('DELETE FROM ' + table)
-    await sql("UPDATE athlete_settings SET visibility='private',share_plan=0,categories=NULL")
-    await sql("UPDATE members SET shared=1 WHERE owner IN ('mia','eli')")
+    await sql("UPDATE athlete_settings SET visibility='private',categories=NULL")
+    await sql("UPDATE members SET shared=1,share_plan=0 WHERE owner IN ('mia','eli')")
 })
 
 describe('a plan of one’s own', () => {
@@ -222,7 +224,7 @@ describe('someone else’s plan', () => {
         expect(runs(await plan('eli'))).toEqual([['2030-01-08', 8000]])
         expect(JSON.stringify(await plan('eli'))).not.toMatch(/7777|flat/)
         // A helper with whom nothing is shared.
-        await sql("UPDATE athlete_settings SET visibility='private',share_plan=0")
+        await sql("UPDATE athlete_settings SET visibility='private'")
         expect((await plan('eli')).actual).toBeNull()
     })
 
