@@ -37,14 +37,14 @@ export function PlanFiles(props: PlanFilesProps) {
     return (
         <>
             <div className="sheet-actions">
-                <button type="button" className="text-btn" disabled={busy} onClick={() => show(forms.export)}>
-                    <FileDown size={16} aria-hidden="true" />
-                    Export to Excel
+                <button type="button" className="soft-button" disabled={busy} onClick={() => show(forms.export)}>
+                    <FileDown size={15} aria-hidden="true" />
+                    Export<span className="sr-only"> to Excel</span>
                 </button>
                 {props.plan.canEdit && (
-                    <button type="button" className="text-btn" disabled={busy} onClick={() => show(forms.import)}>
-                        <FileUp size={16} aria-hidden="true" />
-                        Bring in a spreadsheet
+                    <button type="button" className="soft-button" disabled={busy} onClick={() => show(forms.import)}>
+                        <FileUp size={15} aria-hidden="true" />
+                        Import<span className="sr-only"> a spreadsheet</span>
                     </button>
                 )}
             </div>
