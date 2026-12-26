@@ -93,15 +93,16 @@ planReads.get('/plan', async c => {
     const allowed = (await planAccess(db, viewer, [athlete])).get(athlete)
     if (!allowed) return c.json(missing, 404)
     const within = 'owner=? AND day BETWEEN ? AND ? ORDER BY day'
-    const [person, days, weeks, logs, workouts] = await db.batch<Record<string, never>>([
+    const [person, days, weeks, workouts, logs] = await db.batch<Record<string, never>>([
         db.prepare('SELECT display_name name FROM users WHERE athlete_id=?').bind(athlete),
         db.prepare('SELECT day,data,revision,editor FROM plan_days WHERE ' + within).bind(athlete, from, to),
         // From the Monday of the first day, so that a week begun before it is there.
         db
             .prepare('SELECT week,data,revision,editor FROM plan_weeks WHERE owner=? AND week BETWEEN ? AND ? ORDER BY week')
             .bind(athlete, shift(from, -6), to),
-        db.prepare('SELECT day,data FROM day_logs WHERE ' + within).bind(athlete, from, to),
         db.prepare('SELECT day,sport,summary FROM activities WHERE pending=0 AND ' + within + ',start').bind(athlete, from, to),
+        // What someone wrote about their days is theirs alone, and so is training they typed in, also as a total.
+        ...(allowed.own ? [db.prepare('SELECT day,data FROM day_logs WHERE ' + within).bind(athlete, from, to)] : []),
     ])
     const rows = <T>(answer: D1Result | undefined) => (answer?.results ?? []) as T[]
     const written = rows<{ day: string; data: string }>(logs).map(({ day, data }) => ({ ...(JSON.parse(data) as DayLog), day }))

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { categories } from '../src/data'
 import type { Plan, Planners } from '../src/plan'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
@@ -188,6 +189,24 @@ describe('someone else’s plan', () => {
         await share(['workouts'])
         expect((await plan('eli')).actual).toBeNull()
         expect(JSON.stringify([full, await plan('eli')])).not.toContain('Private thought')
+    })
+
+    it('never carries training that was typed in, not even in a total', async () => {
+        const typed = [{ sport: 'run', distanceM: 7777 }]
+        await post('plan/log', { day: '2030-01-10', log: { note: 'Watch was flat', logged: typed } })
+        const runs = (item: Plan) => item.actual?.filter(({ sport }) => sport === 'run').map(({ day, distanceM }) => [day, distanceM])
+        expect(runs(await plan())).toEqual([
+            ['2030-01-08', 8000],
+            ['2030-01-10', 7777],
+        ])
+        await share([...categories])
+        expect(runs(await plan('eli'))).toEqual([['2030-01-08', 8000]])
+        await sql("INSERT INTO plan_helpers VALUES('mia','eli')")
+        expect(runs(await plan('eli'))).toEqual([['2030-01-08', 8000]])
+        expect(JSON.stringify(await plan('eli'))).not.toMatch(/7777|flat/)
+        // A helper with whom nothing is shared.
+        await sql("UPDATE athlete_settings SET visibility='private',share_plan=0")
+        expect((await plan('eli')).actual).toBeNull()
     })
 
     it('can be read but not written by the group', async () => {
