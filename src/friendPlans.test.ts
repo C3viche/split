@@ -132,10 +132,13 @@ describe('a build', () => {
 })
 
 it('writes amounts in the viewer’s unit, and swims in yards or metres', () => {
-    expect(pairText(8.1 * mile, miles(8), 'run', 'mi')).toBe('8.1 / 8.0 mi')
-    expect(pairText(null, miles(9, 13), 'run', 'mi')).toBe('9–13 mi')
-    expect(pairText(10000, null, 'ride', 'km')).toBe('10.0 km')
-    expect(pairText(1500, { min: 2000, max: 2000 }, 'swim', 'km')).toBe('1,500 / 2,000 m')
-    expect(rangeText({ min: 914.4, max: 1828.8 }, 'swim', 'mi')).toBe('1,000–2,000')
-    expect([initials('Mia Chen'), initials('Eli'), initials('Ana de la Cruz')]).toEqual(['MC', 'E', 'AC'])
+    expect(pairText(8.1 * mile, miles(8), 'run', 'mi')).toBe('8.1 / 8.0\u00a0mi')
+    expect(pairText(null, miles(9, 13), 'run', 'mi')).toBe('9\u2060–\u206013\u00a0mi')
+    expect(pairText(10000, null, 'ride', 'km')).toBe('10.0\u00a0km')
+    expect(pairText(1500, { min: 2000, max: 2000 }, 'swim', 'km')).toBe('1,500 / 2,000\u00a0m')
+    expect(rangeText({ min: 914.4, max: 1828.8 }, 'swim', 'mi')).toBe('1,000\u2060–\u20602,000')
+})
+
+it('tells people apart by their initials', () => {
+    expect(initials(['Mia Chen', 'Eli', 'Ana de la Cruz', 'Max Cole'])).toEqual(['MC1', 'E', 'AC', 'MC2'])
 })

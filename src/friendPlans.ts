@@ -204,7 +204,8 @@ export function rangeText({ min, max }: Range, sport: PlanSport, unit: Unit) {
     const { of, digits } = measure(sport, unit)
     // Within a range a whole number stays one, so that it fits a small cell.
     const short = (value: number) => written(value, digits).replace(/\.0$/, '')
-    return min === max ? written(of(min), digits) : `${short(of(min))}–${short(of(max))}`
+    // Word joiners, because a line may otherwise break after the dash.
+    return min === max ? written(of(min), digits) : `${short(of(min))}\u2060–\u2060${short(of(max))}`
 }
 export function amountText(metres: number, sport: PlanSport, unit: Unit) {
     const { of, digits } = measure(sport, unit)
@@ -213,14 +214,21 @@ export function amountText(metres: number, sport: PlanSport, unit: Unit) {
 /** "8.1 / 8.0 mi": done, then planned. Either may be left out. */
 export function pairText(doneM: number | null, goal: Range | null, sport: PlanSport, unit: Unit) {
     const parts = [doneM === null ? null : amountText(doneM, sport, unit), goal && rangeText(goal, sport, unit)]
-    return parts.filter(part => part !== null).join(' / ') + ' ' + measure(sport, unit).name
+    // The unit never stands alone on a line.
+    return parts.filter(part => part !== null).join(' / ') + '\u00a0' + measure(sport, unit).name
 }
 
-/** "MC", or the first letter of a single name. */
-export function initials(name: string) {
+const letters = (name: string) => {
     const words = name.trim().split(/\s+/)
     return [words[0], words.length > 1 ? words.at(-1) : undefined]
         .map(word => (word ? [...word][0] : ''))
         .join('')
         .toUpperCase()
+}
+/** "MC" for each person, and "MC1" and "MC2" for two who would be the same. */
+export function initials(names: string[]) {
+    const plain = names.map(letters)
+    return plain.map((mark, i) =>
+        plain.filter(other => other === mark).length > 1 ? mark + (plain.slice(0, i).filter(other => other === mark).length + 1) : mark,
+    )
 }

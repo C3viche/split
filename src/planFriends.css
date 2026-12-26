@@ -1,0 +1,587 @@
+/* Plans of friends on the Schedule page. It sits straight on the page, without a box, and follows its own width. */
+.plan-friends {
+    container: friends / inline-size;
+    margin-block: 16px 24px;
+}
+.plan-friends .text-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 10px;
+    white-space: nowrap;
+}
+.plan-friends .text-btn[aria-expanded='true'] {
+    background: var(--tint);
+}
+.pf-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 12px;
+    min-height: 36px;
+    font-size: 0.875rem;
+    color: var(--muted);
+}
+.pf-line > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.pf-line .text-btn {
+    margin-inline: -10px;
+}
+.pf-message:not(:empty) {
+    margin-top: 4px;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+/* Whose plan, and what to do about sharing, on one row. */
+.pf-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+.pf-who {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+.pf-who button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    min-height: 38px;
+    padding: 4px 13px 4px 5px;
+    border: 1px solid transparent;
+    border-radius: 20px;
+    font-size: 0.875rem;
+    font-weight: 570;
+    color: var(--muted);
+}
+.pf-who button:hover {
+    background: var(--soft);
+    color: var(--ink);
+}
+.pf-who button[aria-pressed='true'] {
+    border-color: var(--line-hover);
+    background: var(--raised);
+    color: var(--ink);
+    font-weight: 650;
+}
+.pf-who button > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+.pf-who .avatar {
+    width: 28px;
+    color: var(--ink);
+}
+.pf-who svg {
+    flex: none;
+    color: var(--muted);
+}
+.pf-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-right: -10px;
+}
+
+/* The group. */
+.pf-group {
+    margin-top: 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+}
+.pf-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 16px;
+    min-height: 38px;
+}
+.pf-head :is(h2, h3) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.pf-head select {
+    max-width: 100%;
+}
+.pf-lead {
+    font-size: 0.875rem;
+    color: var(--muted);
+    max-width: 70ch;
+    text-wrap: pretty;
+}
+.pf-week {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 4px;
+    margin: 2px 0 6px -10px;
+    font-size: 0.9rem;
+}
+.pf-week b {
+    font-weight: 650;
+}
+.pf-week .icon[aria-disabled='true'] {
+    color: var(--line-hover);
+    cursor: default;
+    background: none;
+}
+
+.pf-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 0.8125rem;
+    text-align: left;
+}
+.pf-table :is(th, td) {
+    padding: 10px 6px;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line);
+}
+.pf-table thead th {
+    padding-block: 6px;
+    font-weight: 500;
+    color: var(--muted);
+}
+.pf-table thead th[aria-current] {
+    color: var(--ink);
+    font-weight: 650;
+}
+.pf-table :is(th, td):first-child {
+    width: 15.5%;
+    padding-left: 0;
+}
+.pf-table :is(th, td):nth-child(2) {
+    width: 17%;
+}
+.pf-table :is(td[data-today], th[aria-current]) {
+    background: var(--soft);
+}
+.pf-table th[aria-current] {
+    border-radius: 8px 8px 0 0;
+}
+.pf-table tbody tr:last-child td[data-today] {
+    border-radius: 0 0 8px 8px;
+}
+.pf-stack {
+    display: none;
+}
+
+.pf-name {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    max-width: 100%;
+    margin: -5px;
+    padding: 5px 8px 5px 5px;
+    border-radius: 18px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-align: left;
+}
+.pf-name:hover {
+    background: var(--soft);
+}
+.pf-name > span:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.pf-name .you {
+    margin-left: 6px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--muted);
+}
+.pf-initials {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    min-width: 28px;
+    height: 28px;
+    padding-inline: 4px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--tone) 18%, var(--surface));
+    color: var(--ink);
+    font-size: 0.6875rem;
+    font-weight: 650;
+    letter-spacing: 0;
+}
+
+.pf-total {
+    display: grid;
+    gap: 6px;
+}
+.pf-total > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 8px;
+}
+.pf-total b {
+    font-size: 1.125rem;
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+}
+.pf-total small {
+    font-size: 0.75rem;
+}
+.pf-unshared {
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 570;
+}
+.pf-meter {
+    flex: 0 0 100%;
+    height: 4px;
+    margin: 3px 0 2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--mark) 20%, var(--canvas));
+    overflow: hidden;
+}
+.pf-meter i {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--mark);
+}
+.pf-sport {
+    display: inline;
+    margin-right: 4px;
+    vertical-align: -2px;
+}
+
+.pf-day {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 5px;
+    line-height: 1.35;
+}
+.pf-day > svg {
+    flex: none;
+    margin-top: 1px;
+}
+.pf-day[data-planned='true'] {
+    color: var(--muted);
+}
+.pf-amount {
+    display: block;
+}
+.pf-none {
+    color: var(--muted);
+}
+.plan-friends svg[data-state='done'] {
+    color: var(--mark);
+}
+.plan-friends svg[data-state='short'] {
+    color: var(--z4);
+}
+.plan-friends svg[data-state='missed'] {
+    color: var(--danger);
+}
+.plan-friends svg[data-state='extra'] {
+    color: var(--focus);
+}
+.plan-friends svg:is([data-state='rest'], [data-state='ahead']) {
+    color: var(--muted);
+}
+.pf-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin-top: 10px;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+.pf-key li {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+/* Builds from their first day. */
+.pf-builds {
+    margin-top: 28px;
+}
+.pf-build-list {
+    margin-top: 10px;
+    font-size: 0.875rem;
+}
+.pf-build-list li {
+    display: grid;
+    grid-template-columns: 170px 170px 170px minmax(0, 1fr);
+    align-items: center;
+    gap: 0 16px;
+    min-height: 48px;
+    border-top: 1px solid var(--line);
+}
+.pf-build-list li:first-child {
+    border-top: 0;
+}
+.pf-build-list .compare-chip {
+    justify-self: start;
+    max-width: 100%;
+    padding: 4px 13px 4px 11px;
+}
+.pf-build-list .compare-chip > span:not(.sr-only) {
+    text-align: left;
+}
+.pf-off {
+    flex: none;
+    width: 22px;
+    height: 12px;
+    border-radius: 6px;
+    border: 1px solid var(--line-hover);
+}
+.pf-you {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-left: 12px;
+    font-weight: 600;
+}
+.pf-you i {
+    width: 22px;
+    height: 3px;
+    border-radius: 2px;
+}
+.pf-share {
+    color: var(--muted);
+}
+.pf-share b {
+    font-size: 1.125rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+}
+.pf-build-list small {
+    overflow-wrap: anywhere;
+}
+.pf-chart {
+    display: flex;
+    min-height: 330px;
+    margin-top: 14px;
+}
+
+/* In the shape of what is on its way. */
+.pf-ghost i {
+    display: block;
+    height: 48px;
+    margin-top: 8px;
+    border-radius: 8px;
+    background: var(--soft);
+    animation: pf-wait 1.4s ease-in-out infinite;
+}
+@keyframes pf-wait {
+    50% {
+        opacity: 0.5;
+    }
+}
+
+/* The dialog. */
+.pf-missing {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--tint);
+}
+.pf-missing a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    white-space: nowrap;
+}
+.pf-sharing [role='status']:not(:empty) {
+    margin: 8px 0 0;
+    font-weight: 600;
+    color: var(--accent);
+}
+.pf-sharing [role='status']:focus {
+    outline: none;
+}
+.pf-sharing [aria-disabled='true'] {
+    opacity: 0.6;
+    cursor: default;
+}
+.pf-sharing section > p:not(:empty) {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+.pf-helpers li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+}
+.pf-helpers b {
+    font-weight: 600;
+}
+.pf-helpers small {
+    display: block;
+}
+.pf-ask {
+    margin-top: 14px;
+}
+.pf-ask > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+}
+.privacy .pf-ask label {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+.privacy .pf-ask select {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+}
+.privacy .pf-ask button {
+    margin: 0;
+}
+
+/* Where seven columns are too narrow, the week is turned: a day to a row, and in it everyone by their initials. */
+@container friends (max-width: 1060px) {
+    .pf-table {
+        display: none;
+    }
+    .pf-stack {
+        display: block;
+    }
+    .pf-people {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+        column-gap: 32px;
+    }
+    .pf-people li {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 150px;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 0;
+        border-bottom: 1px solid var(--line);
+    }
+    .pf-people .pf-name {
+        justify-self: start;
+    }
+    .pf-days {
+        margin-top: 10px;
+    }
+    .pf-days > div {
+        display: grid;
+        grid-template-columns: 58px minmax(0, 1fr);
+        gap: 8px;
+        padding: 9px 8px;
+        border-radius: 8px;
+        font-size: 0.8125rem;
+    }
+    .pf-days > div + div:not([data-today]) {
+        border-top: 1px solid var(--line);
+        border-radius: 0;
+    }
+    .pf-days > div[data-today] {
+        background: var(--soft);
+        border-radius: 8px;
+    }
+    .pf-days > div[data-today] + div {
+        border-color: transparent;
+    }
+    .pf-days dt {
+        padding-top: 4px;
+        color: var(--muted);
+    }
+    .pf-days dt span {
+        color: var(--ink);
+        font-weight: 600;
+    }
+    .pf-days ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 185px), 1fr));
+        gap: 6px 12px;
+    }
+    .pf-days li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+    }
+    .pf-days .pf-initials {
+        min-width: 26px;
+        height: 26px;
+    }
+}
+@container friends (max-width: 480px) {
+    /* Two people side by side need the width of the day's name too. */
+    .pf-days > div {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 5px;
+    }
+    .pf-days dt {
+        padding-top: 0;
+    }
+    .pf-days ul {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 8px;
+    }
+}
+@container friends (max-width: 760px) {
+    .pf-build-list li {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 2px 12px;
+        padding: 8px 0;
+    }
+    .pf-share {
+        justify-self: end;
+    }
+    .pf-build-list small {
+        grid-row: 2;
+        grid-column: 1;
+        padding-left: 12px;
+    }
+    .pf-sum {
+        grid-row: 2;
+        grid-column: 2;
+        justify-self: end;
+        font-size: 0.8125rem;
+    }
+}
+@media (pointer: coarse) {
+    .plan-friends .text-btn,
+    .pf-who button,
+    .pf-name,
+    .pf-head select,
+    .plan-friends .compare-chip,
+    .pf-sharing button,
+    .pf-sharing select {
+        min-height: 44px;
+    }
+    .pf-week .icon {
+        width: 44px;
+        height: 44px;
+    }
+    .plan-friends .segments button {
+        min-height: 38px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .pf-ghost i {
+        animation: none;
+    }
+}
