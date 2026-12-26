@@ -14,6 +14,7 @@ import { formulaWrites } from './formulas'
 import { layoutWrites } from './layout'
 import { mapReads } from './map'
 import { planReads, planWrites } from './plan'
+import { planImport } from './plan-import'
 import { maxHrWrites } from './maxHr'
 import { shoeReads, shoeWrites } from './shoes'
 import { targetReads, targetWrites } from './targets'
@@ -154,6 +155,7 @@ api.route('/', targetWrites)
 api.route('/', groupTargetWrites)
 api.route('/', planWrites)
 api.route('/', shoeWrites)
+api.route('/', planImport)
 api.route('/garmin', garmin)
 api.route('/apple', apple)
 

@@ -2,6 +2,9 @@ import { expect, test } from 'vitest'
 import { buildProgress, type Progress } from '../src/analysis/progress'
 import { analyzeWorkout } from '../src/analysis/workout'
 import { shift } from '../src/metrics'
+import type { Plan, Planners } from '../src/plan'
+import { currentBlock, planWeeks } from '../src/scheduleWeeks'
+import { firsts } from '../src/testing'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
 import { fillPractice, people, practiceDay, practiceMorning } from './practice'
@@ -75,4 +78,45 @@ test('filling twice stores every workout once, and leaves the owner’s own chan
         goal: '{"weeklyDistanceM":1000}',
         display_name: 'M',
     })
+})
+
+test('there is a current plan, a finished one, and friends who share theirs', async () => {
+    const env = { DB: await database(), STREAMS: await bucket() }
+    const now = new Date('2026-12-24T20:00:00Z')
+    await fillPractice(env, now, 2)
+    const app = createApp(metadata, async () => 'mia@example.org')
+    const get = async <T>(path: string) => {
+        const bindings = {
+            ...env,
+            ...metadata,
+            AUTH_LIMIT: allow,
+            INGEST_LIMIT: allow,
+            ACCESS_AUD: 'test',
+            ACCESS_ISSUER: 'https://example.org',
+        }
+        const ask = app.request('https://example.org/api/' + path, {}, { ...bindings, ASSETS: { fetch: async () => new Response() } })
+        return (await ask).json<T>()
+    }
+    expect((await get<Planners>('planners')).map(p => [p.id, p.canEdit])).toEqual([
+        ['mia', true],
+        ['dev', true],
+        ['eli', false],
+    ])
+    const plan = { ...(await get<Plan>('plan?from=2026-01-01&to=2027-12-01')), today: '2026-12-24' }
+    const block = currentBlock(plan.blocks, plan.today)!
+    expect(plan.blocks.map(b => [b.name, b.end >= plan.today])).toContainEqual(['Base', false])
+    expect(block.name).toBe('Race build')
+    const ahead = planWeeks(plan, block).filter(week => week.when === 'ahead')
+    const [next, later] = firsts(ahead, 2)
+    const sessions = next.days.map(day => day.plan!.sessions)
+    expect(sessions.map(day => day.length)).toContain(0)
+    expect(sessions.map(day => day.filter(s => s.sport === 'run').length)).toContain(2)
+    expect(sessions.flat().some(({ distanceM }) => distanceM && distanceM.min < distanceM.max)).toBe(true)
+    expect(next.plan?.was?.run?.min).toBeGreaterThan(next.plan!.goals.run!.min)
+    // Later weeks have a goal and no days yet.
+    expect([later.detailed, !!later.plan?.goals.run]).toEqual([false, true])
+    // A plan that was changed by hand stays as it is.
+    await env.DB.prepare("UPDATE plan_days SET data='{\"sessions\":[]}' WHERE owner='mia'").run()
+    await fillPractice(env, now, 2)
+    expect(await env.DB.prepare("SELECT count(DISTINCT data) n FROM plan_days WHERE owner='mia'").first('n')).toBe(1)
 })

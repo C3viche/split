@@ -93,15 +93,16 @@ planReads.get('/plan', async c => {
     const allowed = (await planAccess(db, viewer, [athlete])).get(athlete)
     if (!allowed) return c.json(missing, 404)
     const within = 'owner=? AND day BETWEEN ? AND ? ORDER BY day'
-    const [person, days, weeks, logs, workouts] = await db.batch<Record<string, never>>([
+    const [person, days, weeks, workouts, logs] = await db.batch<Record<string, never>>([
         db.prepare('SELECT display_name name FROM users WHERE athlete_id=?').bind(athlete),
         db.prepare('SELECT day,data,revision,editor FROM plan_days WHERE ' + within).bind(athlete, from, to),
         // From the Monday of the first day, so that a week begun before it is there.
         db
             .prepare('SELECT week,data,revision,editor FROM plan_weeks WHERE owner=? AND week BETWEEN ? AND ? ORDER BY week')
             .bind(athlete, shift(from, -6), to),
-        db.prepare('SELECT day,data FROM day_logs WHERE ' + within).bind(athlete, from, to),
         db.prepare('SELECT day,sport,summary FROM activities WHERE pending=0 AND ' + within + ',start').bind(athlete, from, to),
+        // What someone wrote about their days is theirs alone, and so is training they typed in, also as a total.
+        ...(allowed.own ? [db.prepare('SELECT day,data FROM day_logs WHERE ' + within).bind(athlete, from, to)] : []),
     ])
     const rows = <T>(answer: D1Result | undefined) => (answer?.results ?? []) as T[]
     const written = rows<{ day: string; data: string }>(logs).map(({ day, data }) => ({ ...(JSON.parse(data) as DayLog), day }))
@@ -197,6 +198,30 @@ planWrites.post('/plan/blocks/:id', async c => {
     if (!body.success) return c.json(invalid, 400)
     const { athlete, block } = body.data
     return (await mayEdit(c.env.DB, c.var.athleteId, athlete)) ? changeBlock(c, athlete, c.req.param('id'), block) : c.json(missing, 404)
+})
+
+const RemovalSchema = z.strictObject({ athlete: z.string().min(1), days: z.boolean() })
+
+/** Takes a plan away, and with `days` everything planned in it. What the athlete wrote about their days stays. */
+planWrites.post('/plan/blocks/:id/delete', async c => {
+    const body = RemovalSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    const { athlete, days } = body.data,
+        db = c.env.DB,
+        id = c.req.param('id')
+    if (!(await mayEdit(db, c.var.athleteId, athlete))) return c.json(missing, 404)
+    const run = (sql: string) => db.prepare(sql).bind(athlete, id)
+    const planned = [
+        run(
+            'DELETE FROM plan_days WHERE owner=?1 AND EXISTS(SELECT 1 FROM blocks b WHERE b.owner=?1 AND b.id=?2 AND day BETWEEN b.start_day AND b.end_day)',
+        ),
+        // One plan may end in the week another begins. That week stays, because its goal is the other plan's too.
+        run(`DELETE FROM plan_weeks WHERE owner=?1
+            AND EXISTS(SELECT 1 FROM blocks b WHERE b.owner=?1 AND b.id=?2 AND b.start_day<=date(week,'+6 days') AND b.end_day>=week)
+            AND NOT EXISTS(SELECT 1 FROM blocks b WHERE b.owner=?1 AND b.id<>?2 AND b.start_day<=date(week,'+6 days') AND b.end_day>=week)`),
+    ]
+    const results = await db.batch([...(days ? planned : []), run('DELETE FROM blocks WHERE owner=?1 AND id=?2')])
+    return results.at(-1)?.meta.changes ? c.json({ ok: true }) : c.json(missing, 404)
 })
 
 /** Only ever the viewer's own day. */
