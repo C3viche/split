@@ -88,9 +88,9 @@ export function PlanFriends({ viewer, unit, plan, planners, open, changed }: Pla
         )
     }
     const manage = (label: string) => (
-        <button ref={asker} type="button" className="text-btn" aria-haspopup="dialog" onClick={() => setAsking(true)}>
+        <button ref={asker} type="button" className="soft-button" aria-haspopup="dialog" onClick={() => setAsking(true)}>
             <UserRoundCog size={16} aria-hidden="true" />
-            {label}
+            <span>{label}</span>
         </button>
     )
     const dialog = asking && sharing && <SharingDialog viewer={viewer} sharing={sharing} saved={after} close={close} />
@@ -110,9 +110,11 @@ export function PlanFriends({ viewer, unit, plan, planners, open, changed }: Pla
                 <WhosePlan planners={planners} viewer={viewer} current={plan.athlete.id} open={open} />
                 <div className="pf-tools">
                     {!!sharing?.groups.length && (
-                        <button type="button" className="text-btn" aria-expanded={!closed} onClick={toggleGroup}>
+                        <button type="button" className="soft-button" aria-expanded={!closed} onClick={toggleGroup}>
                             <UsersRound size={16} aria-hidden="true" />
-                            Compare group
+                            <span>
+                                Compare<span className="sr-only"> the group</span>
+                            </span>
                         </button>
                     )}
                     {sharing && manage('Sharing')}

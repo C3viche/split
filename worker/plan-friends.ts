@@ -36,7 +36,10 @@ function outline({ athlete, own, canEdit, blocks, days, weeks, actual, logs }: P
         ...(actual ?? []).filter(({ strength }) => strength).map(({ day }) => day),
         ...(logs ?? []).filter(log => log.gym).map(({ day }) => day),
     ])
-    const known = new Set([...plans.keys(), ...gym, ...(actual ?? []).filter(({ sport }) => sport !== 'other').map(({ day }) => day)])
+    const done = new Map<string, FriendPlan['days'][number]['done']>()
+    for (const { day, sport, distanceM, durationSec } of actual ?? [])
+        if (sport !== 'other') done.set(day, [...(done.get(day) ?? []), { sport, distanceM, durationSec }])
+    const known = new Set([...plans.keys(), ...gym, ...done.keys()])
     return {
         ...athlete,
         photo,
@@ -49,9 +52,7 @@ function outline({ athlete, own, canEdit, blocks, days, weeks, actual, logs }: P
             return {
                 day,
                 planned: sessions ? daySums(sessions) : null,
-                done: (actual ?? []).flatMap(({ sport, distanceM, durationSec, ...item }) =>
-                    item.day === day && sport !== 'other' ? [{ sport, distanceM, durationSec }] : [],
-                ),
+                done: done.get(day) ?? [],
                 gym: gym.has(day),
             }
         }),

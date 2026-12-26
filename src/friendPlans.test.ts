@@ -110,12 +110,23 @@ describe('a build', () => {
             length: 14,
             dayNumber: 9,
             done: [0, 4000, 4000, 4000, 4000, 10000, 10000, 10000, 10000],
-            percent: 67,
+            percent: 63,
         })
         expect(build?.planned.map(Math.round)).toEqual([
             ...[1000, 2000, 3000, 4000, 5000],
-            ...[15000, 15000, 15000, 15000, 15000, 35000, 35000, 37000, 37000],
+            // 5 and 10 km are written. The other five days share the 15 that are left of 30.
+            ...[10000, 13000, 16000, 19000, 22000, 32000, 35000, 37000, 37000],
         ])
+    })
+    it('is on plan when all of the days written so far were run', () => {
+        const goals = [{ week: '2030-03-11', goals: { run: miles(45) }, down: false }]
+        const days = [entry('2030-03-11', plan(['run', miles(5)]), ['run', 5]), entry('2030-03-12', plan(['run', miles(8)]), ['run', 8])]
+        const from = { ...block, start: '2030-03-11' }
+        expect(buildOf(person(days, { block: from, weeks: goals }), 'run', '2030-03-13')?.percent).toBe(100)
+        // With every day written, the week's goal still decides.
+        const all = Array.from({ length: 7 }, (_, i) => entry(`2030-03-${11 + i}`, plan(['run', miles(5)])))
+        const build = buildOf(person(all, { block: from, weeks: [{ ...goals[0]!, goals: { run: miles(70) } }] }), 'run', '2030-03-13')
+        expect(build?.planned.slice(0, 7).map(metres => Math.round(metres / mile))).toEqual([10, 20, 30, 40, 50, 60, 70])
     })
     it('counts today only once something is done', () => {
         const days = [entry('2030-03-13', plan(['run', miles(5)]), ['run', 5]), entry(today, plan(['run', miles(5)]))]

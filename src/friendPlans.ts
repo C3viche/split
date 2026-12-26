@@ -81,7 +81,8 @@ export const daySums = (sessions: Session[]): NonNullable<FriendDay['planned']> 
 export const dayStates = {
     done: 'Done',
     short: 'Short of plan',
-    missed: 'Missed',
+    // Not "missed": training that somebody typed in stays with them.
+    missed: 'Nothing recorded',
     extra: 'Not in the plan',
     rest: 'Rest day',
     ahead: 'To do',
@@ -171,16 +172,20 @@ export function buildOf(person: FriendPlan, sport: PlanSport, today: string): Bu
     const { block, days, weeks, trained } = person
     if (!block) return null
     const byDay = new Map(days.map(entry => [entry.day, entry]))
-    /** What is planned for a day, by the lower end. A week's own goal is spread as its days are, or evenly without any. */
+    /**
+     * What is planned for a day, by the lower end. Of a week's own goal, the days that are written keep what they say and
+     * the others share the rest. Once all seven are written, the goal is spread as they are.
+     */
     const target = (day: string) => {
         const week = monday(day),
-            those = inWeek(days, week)
+            written = inWeek(days, week).filter(({ planned }) => planned)
         const own = byDay.get(day)
         const distance = (own && daysPlanned([own], sport)?.min) ?? 0
         const goal = weeks.find(item => item.week === week)?.goals[sport]?.min
         if (goal === undefined) return distance
-        const all = daysPlanned(those, sport)?.min
-        return all ? (goal * distance) / all : goal / 7
+        const all = daysPlanned(written, sport)?.min ?? 0
+        if (written.length === 7) return all ? (goal * distance) / all : goal / 7
+        return own?.planned ? distance : Math.max(0, goal - all) / (7 - written.length)
     }
     const planned: number[] = [],
         done: number[] = []

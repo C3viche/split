@@ -90,7 +90,7 @@ describe('a group’s plans', () => {
         const text = view([mia, person('eli', 'Eli Brooks')])
         expect(text).toContain('32% 9.5 / 30.0 km')
         expect(text).toContain('Done: 9.5 / 10.0 km')
-        expect(text).toContain('Missed: Planned 10.0 km')
+        expect(text).toContain('Nothing recorded: Planned 10.0 km')
         expect(text).toContain('To do: Planned 10.0 km')
         // The week and the build are two things: only until now for the second.
         expect(text).toContain('48% of plan so far')

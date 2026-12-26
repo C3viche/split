@@ -11,8 +11,8 @@
     padding: 6px 10px;
     white-space: nowrap;
 }
-.plan-friends .text-btn[aria-expanded='true'] {
-    background: var(--tint);
+.plan-friends :is(.text-btn, .soft-button)[aria-expanded='true'] {
+    background: var(--soft);
 }
 .pf-line {
     display: flex;
@@ -23,6 +23,9 @@
     min-height: 36px;
     font-size: 0.875rem;
     color: var(--muted);
+}
+.pf-bar + .pf-line {
+    margin-top: 10px;
 }
 .pf-line > span {
     min-width: 0;
@@ -37,50 +40,49 @@
     font-weight: 600;
 }
 
-/* Whose plan, and what to do about sharing, on one row. */
+/* Whose plan, as tabs on one line, and what to do about sharing at its end. */
 .pf-bar {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    align-items: stretch;
     justify-content: space-between;
-    gap: 8px 16px;
+    gap: 0 16px;
+    border-bottom: 1px solid var(--line);
 }
 .pf-who {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    gap: 22px;
     min-width: 0;
+    margin-bottom: -1px;
+    overflow-x: auto;
+    scrollbar-width: none;
 }
 .pf-who button {
     display: inline-flex;
+    flex: none;
     align-items: center;
-    gap: 7px;
-    min-width: 0;
-    min-height: 38px;
-    padding: 4px 13px 4px 5px;
-    border: 1px solid transparent;
-    border-radius: 20px;
+    gap: 8px;
+    min-height: 46px;
+    padding: 0 1px;
+    border-bottom: 2px solid transparent;
     font-size: 0.875rem;
     font-weight: 570;
+    white-space: nowrap;
     color: var(--muted);
 }
 .pf-who button:hover {
-    background: var(--soft);
     color: var(--ink);
+}
+.pf-who button:focus-visible {
+    outline-offset: -2px;
+    border-radius: 6px;
 }
 .pf-who button[aria-pressed='true'] {
-    border-color: var(--line-hover);
-    background: var(--raised);
+    border-color: var(--ink);
     color: var(--ink);
-    font-weight: 650;
-}
-.pf-who button > span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    text-align: left;
 }
 .pf-who .avatar {
-    width: 28px;
+    width: 24px;
+    font-size: 0.75rem;
     color: var(--ink);
 }
 .pf-who svg {
@@ -88,10 +90,34 @@
     color: var(--muted);
 }
 .pf-tools {
+    position: relative;
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
+    flex: none;
+    align-items: center;
+    gap: 2px;
     margin-right: -10px;
+}
+
+/* Next to the names on a phone only the icons fit. The words stay for a screen reader. */
+@container friends (max-width: 560px) {
+    .pf-who {
+        gap: 18px;
+    }
+    .pf-tools .soft-button > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    .pf-tools .soft-button {
+        width: 40px;
+        padding: 0;
+    }
+    .pf-tools .soft-button svg {
+        width: 19px;
+        height: 19px;
+    }
 }
 
 /* The group. */
@@ -563,7 +589,7 @@
     }
 }
 @media (pointer: coarse) {
-    .plan-friends .text-btn,
+    .plan-friends :is(.text-btn, .soft-button),
     .pf-who button,
     .pf-name,
     .pf-head select,
