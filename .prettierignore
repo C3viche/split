@@ -10,3 +10,5 @@ docs/
 public/
 package-lock.json
 worker/*.fixture.ts
+src/course/outlines.json
+src/course/files

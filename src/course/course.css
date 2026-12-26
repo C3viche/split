@@ -1,0 +1,177 @@
+/* The page is one screen: the picture fills it, and the words lie on it where the land fades into the page. */
+.dashboard:has(.course) { display: flex; flex-direction: column; height: 100dvh; min-height: 580px }
+.dashboard:has(.course) > main { flex: 1; min-height: 0; display: flex }
+.course { position: relative; flex: 1; min-width: 0; overflow: hidden; isolation: isolate; font-size: .9375rem; line-height: 1.4 }
+.course button { font-weight: 600; min-height: 44px; color: var(--muted); white-space: nowrap }
+.course button:hover, .course button[aria-pressed=true], .course button[aria-expanded=true] { color: var(--ink) }
+.course button:disabled { opacity: .45 }
+.course p { margin: 0 }
+.course a { color: var(--accent); font-weight: 600 }
+
+.course-scene, .course-tags { position: absolute; inset: 0; overflow: hidden }
+.course-scene { isolation: isolate; transition: opacity .25s }
+.course-scene[data-away] { opacity: 0 }
+.course-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab }
+.course-canvas:active { cursor: grabbing }
+.course-tags { pointer-events: none }
+.course-tag {
+    position: absolute;
+    left: 0;
+    top: 0;
+    padding: 3px 6px;
+    white-space: nowrap;
+    font-size: .875rem;
+    font-weight: 650;
+    text-shadow: 0 0 3px var(--canvas), 0 0 3px var(--canvas), 0 0 3px var(--canvas), 0 0 6px var(--canvas), 0 0 10px var(--canvas);
+    will-change: transform;
+}
+.course-tag i, .course-rows i { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 9px }
+.course-tag i { margin-right: 6px }
+.course-place { color: var(--muted); font-size: .8125rem; font-weight: 500 }
+
+/* The land fades into the page where words sit, so nothing needs a box. */
+.course-fade {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(620px 500px at 0 0, var(--canvas) 52%, transparent),
+        linear-gradient(var(--canvas) 20px, transparent 110px);
+}
+.course[data-wide] .course-fade { background: radial-gradient(540px 370px at 0 0, var(--canvas) 60%, transparent) }
+.course[data-open=courses] .course-fade { background: radial-gradient(660px 780px at 0 0, var(--canvas) 60%, transparent) }
+.course[data-open=runners] .course-fade { background: radial-gradient(580px 680px at 0 0, var(--canvas) 60%, transparent) }
+
+.course-info { position: absolute; left: 24px; top: 12px; width: 300px }
+.course-back { display: flex; align-items: center; gap: 12px; min-height: 30px }
+.course > .course-back { position: absolute; left: 24px; top: 12px }
+.course h1 { font-size: inherit; letter-spacing: 0; text-wrap: wrap }
+.course .course-menu { display: flex; align-items: center; gap: 6px; text-align: left; color: var(--muted) }
+.course h1 .course-menu { white-space: normal; margin-bottom: -4px }
+.course-menu svg { flex: none; transition: rotate .2s cubic-bezier(.2,.8,.2,1) }
+.course-menu[aria-expanded=true] svg { rotate: 180deg }
+.course-on { color: var(--muted); font-size: .8125rem }
+.course .course-big { margin: 2px 0 8px; font-size: 3.25rem; line-height: 1; font-weight: 700; letter-spacing: -.035em }
+.course-line { color: var(--muted) }
+.course-rows { display: grid; gap: 5px; width: 230px; margin-top: 16px }
+.course-rows li { display: flex; align-items: center; gap: 8px }
+.course-rows span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.course-rows b { margin-left: auto; font-weight: 600; white-space: nowrap }
+.course-rows li[data-you] { font-weight: 700 }
+.course-team { margin-top: 4px }
+
+.course-list button { display: grid; grid-template-columns: 1fr 74px; gap: 0 16px; align-items: center; width: 100%; min-height: 54px; text-align: left; color: var(--ink); line-height: 1.3 }
+.course-list small { display: block; font-weight: 500 }
+.course-list svg { width: 74px; height: 26px; overflow: visible; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; transition: stroke .15s }
+.course-list button:hover svg { stroke: var(--ink) }
+.course-list button[aria-pressed=true] { font-weight: 700 }
+.course-list button[aria-pressed=true] svg { stroke: var(--accent); stroke-width: 2.2 }
+.course-faces { display: grid; grid-template-columns: repeat(4, 52px); gap: 8px; padding: 4px }
+.course .course-faces button { width: 52px; height: 52px; border-radius: 50%; background-size: 800% 100%; transition: scale .2s cubic-bezier(.2,.8,.2,1), box-shadow .15s }
+.course-faces button:hover { scale: 1.07 }
+.course-faces button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--you) }
+
+.course-top { position: absolute; right: 24px; top: 6px; display: flex; gap: 22px }
+.course-top > div { display: flex; gap: 22px }
+.course-pick { position: relative }
+.course-pick::after { content: ''; position: absolute; left: 0; right: 0; bottom: 7px; height: 2px; background: var(--accent); transform: scaleX(0); transition: transform .2s cubic-bezier(.2,.8,.2,1) }
+.course-pick[aria-pressed=true]::after { transform: none }
+
+.course-dock { position: absolute; inset: auto 0 0; padding: 56px 24px 0; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--canvas) 94%, transparent) 56px, var(--canvas) 90px) }
+.course-dock > * { pointer-events: auto }
+.course-controls { display: flex; align-items: center; gap: 8px 34px }
+.course-play { display: flex; align-items: center; gap: 6px; min-width: 176px; min-height: 44px }
+.course-play b { font-size: 1.25rem; font-weight: 650; letter-spacing: -.015em; white-space: nowrap }
+.course .course-play button { display: grid; place-items: center; width: 44px; margin-left: -12px; color: var(--ink) }
+.course-play svg { width: 24px; height: 24px; fill: currentColor }
+.course-fuel { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px 34px }
+.course-shelf, .course-presets { display: flex; gap: 20px }
+.course .course-shelf button { display: flex; align-items: center; gap: 4px; color: var(--ink) }
+.course-shelf span { font-weight: 500; color: var(--muted) }
+.course-shelf img { width: 36px; height: 36px; transition: translate .2s cubic-bezier(.2,.8,.2,1), scale .2s cubic-bezier(.2,.8,.2,1) }
+.course-shelf button:not(:disabled):hover img, .course-shelf button[aria-pressed=true] img { translate: 0 -3px; scale: 1.08 }
+.course-sums { margin-left: auto; text-align: right; white-space: nowrap }
+.course-sums b { font-size: 1.25rem; font-weight: 650; letter-spacing: -.015em }
+.course-sums p { font-size: .8125rem; color: var(--muted) }
+.course-sums[data-many] b { color: var(--athlete-2) }
+.course .course-plan { display: none; margin-left: auto; color: var(--ink) }
+
+.course-strip { --hill: color-mix(in srgb, var(--accent) 26%, var(--canvas)); padding-top: 34px; touch-action: pan-y }
+.course-hills { position: relative; height: 64px }
+.course-hills svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; pointer-events: none }
+.course-hills path { vector-effect: non-scaling-stroke; stroke-linejoin: round }
+.course-ridge { stroke: color-mix(in srgb, var(--accent) 48%, var(--canvas)); stroke-width: 2 }
+/* What is done, up to the member's dot, which moves many times a second. */
+.course-hills .course-done { stroke: var(--you); stroke-width: 3; clip-path: inset(-12px calc(100% - var(--done, 0%)) -12px -60px) }
+/* The hills are the slider: the real one lies over them, unseen. */
+.course-hills input { position: absolute; left: -14px; top: 0; width: calc(100% + 28px); height: 100%; margin: 0; opacity: 0; cursor: ew-resize; appearance: none }
+.course-hills input::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 64px }
+.course-hills input::-moz-range-thumb { width: 28px; height: 64px; border: 0 }
+.course-strip[data-armed] .course-hills { cursor: copy }
+.course-strip[data-armed] input { pointer-events: none }
+.course-dot { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--canvas); pointer-events: none }
+.course-dot[data-you] { width: 16px; height: 16px; margin: -8px; box-shadow: 0 0 0 3px var(--canvas); z-index: 1 }
+.course-hills input:focus-visible ~ .course-dot[data-you] { outline: 3px solid var(--focus); outline-offset: 3px }
+.course .course-gel { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; margin: -46px 0 0 -22px; cursor: grab; touch-action: none; transition: none }
+.course-gel:active { cursor: grabbing }
+.course-gel img { width: 32px; height: 32px; pointer-events: none; transition: translate .2s cubic-bezier(.2,.8,.2,1), scale .2s cubic-bezier(.2,.8,.2,1) }
+.course-gel:hover img, .course-gel[aria-pressed=true] img { translate: 0 -3px; scale: 1.18 }
+
+.course-foot { display: flex; justify-content: space-between; align-items: center; gap: 4px 24px; min-height: 44px; font-size: .8125rem; color: var(--muted) }
+.course-foot > :last-child { text-align: right }
+.course-foot a { color: inherit; font-weight: inherit; text-decoration: underline; text-underline-offset: 2px }
+.course-foot button { margin-left: 12px; color: var(--ink) }
+.course-hint { flex: none; white-space: nowrap }
+.course-wait { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; font-size: 1.0625rem; font-weight: 600; pointer-events: none }
+.course-wait button { pointer-events: auto; color: var(--accent) }
+
+@media (max-width: 1290px) and (min-width: 761px) {
+    .course-controls:has(.course-fuel) { display: grid; grid-template-columns: 1fr auto }
+    .course-fuel { display: contents }
+    .course-shelf, .course-presets { grid-row: 1 }
+    .course-play, .course-sums { grid-row: 2 }
+    .course-presets { justify-self: end }
+}
+@media (max-width: 760px) {
+    .course-fade, .course[data-wide] .course-fade { background: linear-gradient(var(--canvas) 210px, transparent 290px) }
+    .course[data-open=runners] .course-fade { background: linear-gradient(var(--canvas) 265px, transparent 345px) }
+    .course[data-open=courses] .course-fade { background: var(--canvas) }
+    .course-top { left: 16px; right: 16px; top: 36px; justify-content: space-between }
+    .course-top > div { gap: 16px }
+    .course-info { left: 16px; right: 16px; top: 4px; width: auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 18px }
+    .course > .course-back { left: 16px; top: 4px }
+    .course-info > .course-back { grid-column: 1 / -1; margin-bottom: 44px }
+    .course h1 { grid-column: 1 / -1 }
+    .course h1 .course-menu { margin-block: -6px }
+    .course-big, .course-line, .course-on { grid-column: 1 }
+    .course .course-big { font-size: 2.375rem; margin: 0 0 4px }
+    .course-line { font-size: .8125rem }
+    .course-rows { grid-area: 3 / 2 / span 3; width: auto; max-width: 42vw; margin: 0; align-content: start; gap: 3px; font-size: .8125rem }
+    .course-list, .course-team { grid-column: 1 / -1 }
+    .course-team { display: flex; align-items: center; gap: 0 14px; min-width: 0; margin: 0 }
+    .course-team .course-menu { flex: none }
+    .course-faces { display: flex; overflow-x: auto; padding: 5px }
+    .course .course-faces button { flex: none; width: 44px; height: 44px }
+    .course[data-open=courses] :is(.course-top, .course-dock) { visibility: hidden }
+    .course-dock { padding: 48px 16px max(4px, env(safe-area-inset-bottom)) }
+    .course-controls { flex-wrap: wrap }
+    .course .course-plan { display: block }
+    .course:not([data-open=fuel]) .course-fuel { display: none }
+    .course-fuel { order: -1; flex-basis: 100%; flex-wrap: wrap }
+    .course-shelf { width: 100%; justify-content: space-between; gap: 8px }
+    .course-presets { gap: 18px }
+    .course-sums { width: 100%; margin: 0; text-align: left }
+    .course-hills { height: 48px }
+    .course-foot { flex-direction: column; align-items: flex-start; padding: 6px 0; min-height: 0 }
+    .course-foot > :last-child { text-align: left }
+    .course-foot > :empty { display: none }
+    .course-hint { min-height: 22px }
+    .course-hint button { margin-block: -12px }
+}
+@media (max-width: 360px) {
+    .course-top, .course-top > div { gap: 10px }
+    .course-top button { font-size: .875rem }
+}
+@media (prefers-reduced-motion: reduce) {
+    .course *, .course ::after { transition: none !important }
+}

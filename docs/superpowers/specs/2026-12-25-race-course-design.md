@@ -42,7 +42,7 @@ In `users.goal`, beside the race. **No migration.** A race gains `course` and `f
 | | Trade-off |
 |---|---|
 | A map of the course with a dot | Cheap, and every app has it |
-| **A model drawn in the browser (chosen)** | About a megabyte for the first visit, and smooth on phones |
+| **A model drawn in the browser (chosen)** | Under a megabyte for the first visit and half a megabyte more for each friend's runner, all kept by the browser. 60 frames a second on a laptop, not yet tried on a real phone |
 | Rendered videos of courses | Looks better still, but a friend cannot be placed on it and each course costs a render |
 
 ## Later

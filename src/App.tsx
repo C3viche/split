@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ArrowLeft, Check, ChevronDown, FlaskConical, LayoutDashboard, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import {
+    ArrowLeft,
+    Check,
+    ChevronDown,
+    FlaskConical,
+    LayoutDashboard,
+    Mountain,
+    Search,
+    Settings as Gear,
+    TrendingUp,
+    Users,
+} from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { parseTab, Settings, type Tab } from './Settings'
 import {
@@ -32,6 +43,8 @@ import { TrendCard, Trends } from './OverviewTrends'
 import { Progress } from './Progress'
 import { SharingPrompt } from './Sharing'
 import './overview.css'
+
+const Course = lazy(() => import('./course/Course').then(({ Course }) => ({ default: Course })))
 
 function GroupPicker({ groups, current, choose }: { groups: Group[]; current?: Group; choose: (id: string) => void }) {
     const [open, setOpen] = useState(false)
@@ -161,7 +174,7 @@ function OtherRaces({ goal, today }: { goal?: Goal; today: string }) {
     )
 }
 
-function Race({ row, today, unit }: { row: Week; today: string; unit: Unit }) {
+function Race({ row, today, unit, own }: { row: Week; today: string; unit: Unit; own: boolean }) {
     const { person, goal, now } = row
     const progress = goal?.weeklyDistanceM && now.distanceM != null ? Math.round((100 * now.distanceM) / goal.weeklyDistanceM) : null
     const days = goal?.date ? (Date.parse(goal.date) - Date.parse(today)) / 86400000 : null
@@ -190,6 +203,11 @@ function Race({ row, today, unit }: { row: Week; today: string; unit: Unit }) {
                         )}
                     </small>
                     <OtherRaces goal={goal} today={today} />
+                    {own && goal?.event && (
+                        <a className="race-course" href="#course">
+                            See the course
+                        </a>
+                    )}
                 </div>
             </div>
             {goal && (goal.weeklyDistanceM || goal.target) && (
@@ -322,7 +340,8 @@ function watchScheme(changed: () => void) {
     return () => media.removeEventListener('change', changed)
 }
 
-type Place = 'progress' | 'lab'
+const places = ['progress', 'lab', 'course'] as const
+type Place = (typeof places)[number]
 
 /** The open page lives in the address, so reload and Back keep their meaning. */
 function useRoute() {
@@ -338,12 +357,12 @@ function useRoute() {
         }
     }, [])
     function open(next: Tab | Place | null) {
-        const target = !next ? '' : next === 'progress' || next === 'lab' ? '#' + next : '#settings/' + next
+        const target = !next ? '' : places.some(place => place === next) ? '#' + next : '#settings/' + next
         history.pushState(null, '', target || location.pathname)
         setHash(target)
         window.scrollTo(0, 0)
     }
-    return [parseTab(hash), hash === '#progress' ? 'progress' : hash === '#lab' ? 'lab' : null, open] as const
+    return [parseTab(hash), places.find(place => hash === '#' + place) ?? null, open] as const
 }
 
 /** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
@@ -541,6 +560,15 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                         </button>
                         <button
                             className="personal"
+                            aria-label="Race course"
+                            aria-pressed={page === 'course'}
+                            onClick={() => open(page === 'course' ? null : 'course')}
+                        >
+                            <Mountain size={18} aria-hidden="true" />
+                            <span>Course</span>
+                        </button>
+                        <button
+                            className="personal"
                             aria-label="Training lab"
                             aria-pressed={page === 'lab'}
                             onClick={() => open(page === 'lab' ? null : 'lab')}
@@ -572,6 +600,21 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
             ) : page === 'lab' ? (
                 <main>
                     <TrainingLab viewer={viewer.id} unit={unit} demo={demo} loader={loaders?.lab} back={back} />
+                </main>
+            ) : page === 'course' ? (
+                <main>
+                    <Suspense>
+                        <Course
+                            viewer={viewer.id}
+                            group={group?.id}
+                            today={today}
+                            athletes={trendAthletes}
+                            unit={unit}
+                            loader={loaders?.progress ?? loadProgress}
+                            sample={demo ? (data.goals.find(goal => goal.athleteId === viewer.id) ?? { athleteId: viewer.id }) : undefined}
+                            back={back}
+                        />
+                    </Suspense>
                 </main>
             ) : page === 'progress' ? (
                 <main>
@@ -621,7 +664,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                         <>
                             <section aria-label="Race and weekly goals" className="races">
                                 {weeks.map(row => (
-                                    <Race key={row.person.id} row={row} today={today} unit={unit} />
+                                    <Race key={row.person.id} row={row} today={today} unit={unit} own={row.person.id === viewer.id} />
                                 ))}
                             </section>
                             {!personal && !!group?.quiet && (

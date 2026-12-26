@@ -55,6 +55,7 @@
 .field-lead a:hover { text-decoration-color: currentColor }
 .lead-under a { display: inline-block; white-space: nowrap }
 .lead-under span + a { margin-left: 10px }
+.lead-under a + a { margin-left: 14px }
 .facts { display: flex; gap: 36px }
 .facts dt { font-size: .875rem; color: var(--muted) }
 .facts dd { font-size: 1.625rem; font-weight: 650; line-height: 1.3; letter-spacing: -.025em }

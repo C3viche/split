@@ -1,0 +1,59 @@
+import { expect, it } from 'vitest'
+import { blockWords, clockText, fuelWords, raceWords, type BlockFacts } from './words'
+
+const facts: BlockFacts = {
+    raceDay: '2027-04-19',
+    today: 9.2,
+    shown: 9.2,
+    place: 9.2 / 16,
+    raceM: 42195,
+    unit: 'mi',
+    finishSec: 3 * 3600 + 42 * 60,
+    startSec: 3 * 3600 + 54 * 60,
+    target: false,
+    climbM: 157,
+}
+
+it('says where the block stands and what it has done', () => {
+    expect(blockWords(facts)).toEqual({
+        big: '3:42',
+        when: 'Week 10 of 16',
+        line: 'Predicted finish, 12 min faster than when the block began. You are at mile 15.1.',
+    })
+    expect(blockWords({ ...facts, unit: 'km', startSec: 3 * 3600 + 40 * 60 }).line).toBe(
+        'Predicted finish, 2 min slower than when the block began. You are at km 24.3.',
+    )
+})
+it('waits at the start before the block, and stays at the finish after the race', () => {
+    const early = blockWords({ ...facts, today: -3, shown: 0, place: 0, startSec: null })
+    expect(early.when).toBe('Starts Dec 28')
+    expect(early.line).toContain('you wait at the start until then')
+    const after = blockWords({ ...facts, today: 16, shown: 16, place: 1 })
+    expect(after.when).toBe('Race day')
+    expect(after.line).toContain('You made it to the finish.')
+})
+it('promises nothing about weeks still to come', () => {
+    expect(blockWords({ ...facts, shown: 12, place: 0.75 }).line).toBe('Your predicted finish so far. Week 13 starts Mar 22.')
+})
+it('does without a prediction or a date, and is open about targets and climbing', () => {
+    expect(blockWords({ ...facts, finishSec: null, startSec: null }).big).toBe('48 days')
+    expect(blockWords({ ...facts, raceDay: undefined, today: 0, shown: 0, place: 0, finishSec: null })).toMatchObject({
+        big: 'No date yet',
+        when: 'At the start',
+    })
+    expect(blockWords({ ...facts, target: true }).line).toContain('Your target.')
+    expect(blockWords({ ...facts, climbM: 2005 }).line).toContain('It does not count the climbing.')
+})
+it('tells a short race to the second', () => {
+    expect(clockText(1172, true)).toBe('19:32')
+    expect(clockText(5400 + 9, true)).toBe('1:30:09')
+    expect(clockText(3 * 3600 + 59.6 * 60)).toBe('4:00')
+    const race = { clock: 600, place: 0.5, raceM: 5000, unit: 'km', finishSec: 1200, target: false } as const
+    expect(raceWords(race)).toMatchObject({ big: 'Km 2.5', when: '10:00' })
+    expect(raceWords({ ...race, clock: 1200 }).big).toBe('20:00')
+})
+it('warns above what a gut takes without practice', () => {
+    expect(fuelWords({ grams: 240, perHour: 65, gapMin: 40 })).toMatchObject({ many: true, rate: '65 g carbs an hour' })
+    expect(fuelWords({ grams: 200, perHour: 50, gapMin: 40 })).toMatchObject({ many: false, advice: 'Longest gap: 40 min.' })
+    expect(fuelWords({ grams: 40, perHour: null, gapMin: null }).rate).toBe('40 g carbs')
+})
