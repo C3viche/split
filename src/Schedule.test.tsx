@@ -62,7 +62,7 @@ function page(plan: Plan, open = ['2030-01-07', '2030-01-14', '2030-01-21']) {
 describe('the weeks of a plan', () => {
     it('tells every state in words', () => {
         const { text } = page(mine)
-        expect(text).toMatch(/8 mi Recovery Nothing recorded/)
+        expect(text).toMatch(/8 mi Recovery Missed/)
         expect(text).toMatch(/Push Missed/)
         expect(text).toContain('Rest day')
         expect(text).toMatch(/9–13 mi Long run To do/)
