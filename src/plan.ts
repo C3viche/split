@@ -124,6 +124,7 @@ export const PlanSchema = z.object({
     today: day,
     from: day,
     to: day,
+    /** All of the athlete's plans, also those outside `from` and `to`. */
     blocks: z.array(z.object({ id: z.string(), name: z.string(), start: day, end: day })),
     days: z.array(PlannedDaySchema.extend({ day, revision: z.int(), editor: z.string().nullable() })),
     weeks: z.array(PlannedWeekSchema.extend({ week: day, revision: z.int(), editor: z.string().nullable() })),
