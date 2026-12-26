@@ -158,6 +158,15 @@ export function phasesOf(weeks: Week[]): Phase[] {
     return phases.map(phase => ({ ...phase, at: (phase.weeks[0]!.number + phase.weeks.at(-1)!.number - 2) / 2 / last }))
 }
 
+/** A month as "2026-12", so many months on. */
+export function monthBy(month: string, by: number): string {
+    const [year, number] = month.split('-').map(Number) as [number, number]
+    return new Date(Date.UTC(year, number - 1 + by)).toISOString().slice(0, 7)
+}
+/** The weeks with a day in that month. */
+export const weeksOfMonth = (weeks: Week[], month: string) =>
+    weeks.filter(({ week, end }) => week.slice(0, 7) <= month && end.slice(0, 7) >= month)
+
 /** The plan of today, else the next one, else the last. */
 export function currentBlock(blocks: Block[], today: string): Block | undefined {
     const sorted = [...blocks].sort((a, b) => a.start.localeCompare(b.start))
