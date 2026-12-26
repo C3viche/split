@@ -40,12 +40,18 @@ describe('a day', () => {
         expect(state([run(10)], ran(9))).toBe('done')
         expect(state([run(10)], ran(8.9))).toBe('short')
         expect(state([run(9, 13)], ran(8.2))).toBe('done')
-        expect(state([run(0, 5)], ran(1))).toBe('short')
+        // Nothing at all is enough for "0 to 5", and any run for one without a distance.
+        expect([state([run(0, 5)], []), state([run(0, 5)], [], '2030-01-17'), state([{ sport: 'run' }], ran(1))]).toEqual([
+            'done',
+            'ahead',
+            'done',
+        ])
     })
     it('is missed once it is over, and today never is', () => {
         expect(state([run(10)], [])).toBe('missed')
         expect(state([run(10)], [], '2030-01-16')).toBe('ahead')
-        expect(state([run(10)], ran(4), '2030-01-16')).toBe('short')
+        expect(state([run(10)], ran(4), '2030-01-16')).toBe('ahead')
+        expect(state([run(10)], ran(10), '2030-01-16')).toBe('done')
         expect(state([run(10)], [], '2030-01-17')).toBe('ahead')
     })
     it('adds up two runs, and wants each sport', () => {
@@ -53,6 +59,8 @@ describe('a day', () => {
         expect(state([run(6), run(4)], ran(6))).toBe('short')
         expect(state([run(6), { sport: 'swim' }], ran(6))).toBe('short')
         expect(state([run(6), { sport: 'swim' }], [...ran(6), did('', 'swim', 1)])).toBe('done')
+        // A ride in place of the run.
+        expect(state([run(6)], [did('', 'ride', 20)])).toBe('short')
     })
     it('goes by time when there is no distance', () => {
         expect(state([{ sport: 'ride', durationSec: 3300 }], [did('', 'ride', 20)])).toBe('done')
@@ -63,20 +71,22 @@ describe('a day', () => {
         expect(state([], ran(3))).toBe('extra')
         expect(state(undefined, ran(3))).toBe('extra')
         expect(state(undefined, [])).toBeUndefined()
+        // A walk does not end a rest day.
+        expect(state([], [did('', 'other', 2)])).toBe('rest')
     })
     it('takes a recorded strength workout or a gym note for the gym', () => {
         const gym: Session[] = [{ sport: 'gym', type: 'Push' }]
         expect(state(gym, [did('', 'other', 0, { strength: true })])).toBe('done')
         expect(state(gym, [], undefined, true, 'Push')).toBe('done')
         expect(state(gym, [])).toBe('missed')
-        // A hike is no gym session, and a gym session is no hike.
         expect(state(gym, [did('', 'other', 3)])).toBe('missed')
-        expect(state([{ sport: 'other' }], [did('', 'other', 0, { strength: true })])).toBe('missed')
+        // Beside a run, the run decides.
+        expect(state([run(5), ...gym], ran(5))).toBe('done')
+        expect(state([run(5), ...gym], [])).toBe('missed')
     })
-    it('does not call someone else’s gym missed, because they may not share it', () => {
+    it('does not call someone else’s gym missed, because only they can read their notes', () => {
         expect(state([{ sport: 'gym' }], [], undefined, false)).toBeUndefined()
-        expect(state([run(5), { sport: 'gym' }], ran(5), undefined, false)).toBe('done')
-        expect(state([run(5), { sport: 'gym' }], [], undefined, false)).toBe('missed')
+        expect(state([{ sport: 'gym' }], [did('', 'other', 0, { strength: true })], undefined, false)).toBe('done')
     })
 })
 
@@ -107,12 +117,9 @@ describe('a week', () => {
         // The plan ends on the Saturday.
         expect(third.days.map(day => day.outside)).toEqual([false, false, false, false, false, false, true])
     })
-    it('never says all of it for nearly all of it', () => {
-        expect([
-            percentOf(99.7, { min: 100, max: 100 }),
-            percentOf(100, { min: 100, max: 120 }),
-            percentOf(112, { min: 100, max: 100 }),
-        ]).toEqual([99, 100, 112])
+    it('takes percent from the lower end', () => {
+        const goal = (min: number, max: number) => percentOf(45, { min, max })
+        expect([goal(90, 120), goal(40, 40), goal(0, 5)]).toEqual([50, 113, null])
     })
     it('judges nothing when the athlete does not share their mileage', () => {
         const [, week] = firsts(
@@ -122,7 +129,7 @@ describe('a week', () => {
             ),
             2,
         )
-        expect(week.days.map(day => day.state)).toEqual([undefined, 'rest', undefined, undefined, undefined, undefined, undefined])
+        expect(week.days.map(day => day.state)).toEqual(Array(7).fill(undefined))
         expect(week.sports).toMatchObject([{ goal: miles(5), doneM: null, percent: null }])
         expect(week.gym.done).toBeNull()
     })

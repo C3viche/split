@@ -365,6 +365,9 @@ export function practiceMorning(owner: string, day: string, today: string) {
 const mile = 1609.344
 const miles = (min: number, max = min) => ({ min: min * mile, max: max * mile })
 
+/** 2,000 yards. */
+const practiceSwim = { min: 1828.8, max: 1828.8 }
+
 /** What the plan says for a kind of training, near what practiceDay() then does. */
 function intended(kind: Kind, week: number): Planned {
     switch (kind) {
@@ -384,7 +387,7 @@ function intended(kind: Kind, week: number): Planned {
             return { sport: 'ride', distanceM: miles(20), type: 'Sweet spot', detail: '3 × 10 min hard, 4 min easy.' }
         case 'swim':
         case 'hardSwim':
-            return { sport: 'swim', distanceM: { min: 1800, max: 1800 }, type: 'Drills and steady' }
+            return { sport: 'swim', distanceM: practiceSwim, type: 'Drills and steady' }
         case 'strength':
             return { sport: 'gym', durationSec: 2700, type: 'Upper body' }
         case 'hike':
@@ -424,7 +427,7 @@ export function practicePlan(owner: string, { start, end, build }: { start: stri
                 goals: {
                     run: miles(run),
                     ...(build && all.includes('hardRide') && { ride: miles(20, 25) }),
-                    ...(build && all.includes('swim') && { swim: { min: 1800, max: 1800 } }),
+                    ...(build && all.includes('swim') && { swim: practiceSwim }),
                 },
                 ...(week === next && { was: { run: miles(run + 6) } }),
                 phase,

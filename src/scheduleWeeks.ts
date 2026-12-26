@@ -11,8 +11,9 @@ export type Log = DayLog & { day: string }
 const enough = 0.9
 
 /**
- * How a day went. `short` is some of it, `extra` is training where none was planned, `ahead` is still to come, today
- * included. Undefined is a day with nothing planned and nothing done, or one that cannot be judged from what is shared.
+ * How a day went, with the same meaning as in the group's view. `short` is less than planned once the day is over, `extra`
+ * is training where none was planned, and `ahead` is still to come, which today is until it is done. Undefined is a day
+ * with nothing to say about it: neither plan nor training, or one that only its athlete could know about.
  */
 export type DayState = 'done' | 'short' | 'missed' | 'rest' | 'extra' | 'ahead' | undefined
 
@@ -52,13 +53,8 @@ export interface Week {
     when: 'past' | 'now' | 'ahead'
 }
 
-/** What a share of a goal must reach. A goal of "0 to 5" is met by its top. */
-const least = ({ min, max }: Range) => min || max
-export function percentOf(doneM: number, goal: Range): number {
-    const share = (100 * doneM) / least(goal)
-    // 99.7% is not all of it.
-    return share < 100 ? Math.min(99, Math.round(share)) : Math.round(share)
-}
+/** Of the lower end of a goal. "0 to 5" has none to measure against. */
+export const percentOf = (doneM: number, { min }: Range) => (min ? Math.round((100 * doneM) / min) : null)
 
 /** Distances of one sport added up, or undefined when none of the sessions has one. */
 export function planned(sessions: PlannedDay['sessions'], sport: PlanSport): Range | undefined {
@@ -67,34 +63,31 @@ export function planned(sessions: PlannedDay['sessions'], sport: PlanSport): Ran
     return ranges.reduce((sum, { min, max }) => ({ min: sum.min + min, max: sum.max + max }))
 }
 
-/** `own` is whether everything was sent. Someone else may hold their gym back, and that is not a missed session. */
+/** A gym session counts by itself only on a day without a run, ride or swim. `own` is whether the notes were sent too. */
 export function dayState(
     plan: PlannedDay | undefined,
     done: Actual[],
     log: DayLog | undefined,
     on: { day: string; today: string; own: boolean },
 ): DayState {
-    if (!plan) return done.length ? 'extra' : undefined
-    if (!plan.sessions.length) return done.length ? 'extra' : 'rest'
-    const other = done.find(({ sport }) => sport === 'other')
-    // Each part of the day is 0, 1 or something between.
-    const parts: (number | undefined)[] = planSports
-        .filter(sport => plan.sessions.some(session => session.sport === sport))
-        .map(sport => {
-            const sum = done.find(item => item.sport === sport),
-                range = planned(plan.sessions, sport),
-                seconds = plan.sessions.reduce((total, s) => total + (s.sport === sport ? (s.durationSec ?? 0) : 0), 0)
-            if (!sum) return 0
-            return range ? sum.distanceM / least(range) : seconds && sum.durationSec ? sum.durationSec / seconds : 1
-        })
-    if (plan.sessions.some(({ sport }) => sport === 'gym')) parts.push(other?.strength || log?.gym ? 1 : on.own ? 0 : undefined)
-    if (plan.sessions.some(({ sport }) => sport === 'other'))
-        parts.push(other && (!other.strength || other.count > 1) ? 1 : on.own ? 0 : undefined)
-    const known = parts.filter(part => part !== undefined)
-    if (known.length && known.every(part => part >= enough)) return 'done'
-    if (on.day >= on.today) return known.some(part => part > 0) ? 'short' : 'ahead'
-    if (!known.length) return undefined
-    return known.some(part => part > 0) ? 'short' : 'missed'
+    const sports = done.filter(({ sport }) => sport !== 'other'),
+        gym = !!log?.gym || done.some(({ strength }) => strength)
+    if (!plan?.sessions.length) return sports.length || gym ? 'extra' : plan && 'rest'
+    const over = on.day < on.today
+    const wanted = planSports.filter(sport => plan.sessions.some(session => session.sport === sport))
+    const met = wanted.filter(sport => {
+        const sum = sports.find(item => item.sport === sport),
+            range = planned(plan.sessions, sport)
+        if (!sum) return range?.min === 0 && over
+        const seconds = plan.sessions.reduce((total, s) => total + (s.sport === sport ? (s.durationSec ?? 0) : 0), 0)
+        return range ? sum.distanceM >= enough * range.min : sum.durationSec >= enough * seconds
+    })
+    const lifting = plan.sessions.some(({ sport }) => sport === 'gym')
+    if (wanted.length ? met.length === wanted.length : lifting && gym) return 'done'
+    if (!over) return 'ahead'
+    if (wanted.length) return sports.length ? 'short' : 'missed'
+    // Someone else may have written their gym in their notes, which nobody but them is told.
+    return lifting && on.own ? 'missed' : undefined
 }
 
 export const weekOf = (block: Block, today: string) =>
@@ -115,11 +108,7 @@ export function planWeeks(plan: Plan, block: Block): Week[] {
                 found = days.get(day),
                 done = actual.get(day) ?? [],
                 log = logs.get(day)
-            const state = plan.actual
-                ? dayState(found, done, log, { day, today, own })
-                : found && !found.sessions.length
-                  ? 'rest'
-                  : undefined
+            const state = plan.actual ? dayState(found, done, log, { day, today, own }) : undefined
             return { day, plan: found, done, log, state, outside: day < block.start || day > block.end }
         })
         const goals = weeks.get(week)
