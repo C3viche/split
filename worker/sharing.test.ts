@@ -600,6 +600,7 @@ describe('sharing categories', () => {
                 '/activities/:id/similar',
                 // The viewer's own. It takes no athlete, so there is nobody else to ask for.
                 '/lab',
+                '/shoes',
                 // The viewer's own, and nothing of another member beyond their name and picture.
                 '/account',
                 '/coros/callback',

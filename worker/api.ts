@@ -16,6 +16,7 @@ import { mapReads } from './map'
 import { planReads, planWrites } from './plan'
 import { planImport } from './plan-import'
 import { maxHrWrites } from './maxHr'
+import { shoeReads, shoeWrites } from './shoes'
 import { targetReads, targetWrites } from './targets'
 import { groupTargetReads, groupTargetWrites, leaveTargets } from './group-targets'
 import { SettingsSchema } from '../src/data'
@@ -56,6 +57,7 @@ api.route('/', mapReads)
 api.route('/', targetReads)
 api.route('/', groupTargetReads)
 api.route('/', planReads)
+api.route('/', shoeReads)
 
 api.get('/coros/callback', callback)
 api.get('/connections', async c => {
@@ -152,6 +154,7 @@ api.route('/', layoutWrites)
 api.route('/', targetWrites)
 api.route('/', groupTargetWrites)
 api.route('/', planWrites)
+api.route('/', shoeWrites)
 api.route('/', planImport)
 api.route('/garmin', garmin)
 api.route('/apple', apple)
