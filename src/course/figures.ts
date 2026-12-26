@@ -20,9 +20,10 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { Fuel } from '../data'
-import { fileOf } from './catalog'
+import { fileOf, type Landmark } from './catalog'
 import { depthOnly, washed } from './paint'
 import { fuelColors } from './palette'
+import { shaped, type Shaped } from './shapes'
 
 export interface Model {
     scene: Group
@@ -40,14 +41,14 @@ export async function loadRunner(number: number): Promise<Model> {
     skin.anisotropy = 8
     return { scene: model.scene, clips: model.animations, skin }
 }
-export async function loadShape(file: string): Promise<BufferGeometry> {
+export async function loadLandmark({ file, size, zones }: Landmark): Promise<Shaped> {
     const { scene } = await new GLTFLoader().loadAsync(fileOf(`landmarks/${file}.glb`))
     let found: BufferGeometry | undefined
     scene.traverse(part => {
         if (part instanceof Mesh) found = part.geometry as BufferGeometry
     })
     if (!found) throw new Error('Nothing in ' + file)
-    return found
+    return shaped(found, size, zones ?? [['main', 0, Infinity]])
 }
 
 export interface Person {

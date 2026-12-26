@@ -46,6 +46,17 @@ export const tones: Partial<Record<string, Pair>> & { roof: Pair } = {
     paddle: ['#8f98a2', '#6d757e'],
     body: ['#f2a65e', '#b8712f'],
     band: ['#ffffff', '#d9dde2'],
+    stone: ['#f1ebe0', '#4c4841'],
+    bronze: ['#a5bfb2', '#56756a'],
+    steel: ['#cdd5dc', '#5f676f'],
+    red: ['#e39a86', '#a35f4e'],
+    white: ['#ffffff', '#8b929a'],
+    shell: ['#ffffff', '#7b828a'],
+    podium: ['#e9d8c5', '#51483d'],
+    frame: ['#f3f5f7', '#6d757e'],
+    skin: ['#eef1f4', '#4d535a'],
+    seats: ['#d3dae1', '#3a4047'],
+    field: ['#bfd9ab', '#35502f'],
 }
 /** Walls and roofs of places that are known for theirs. */
 export const walls = {

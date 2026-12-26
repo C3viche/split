@@ -25,7 +25,7 @@ const heights: Record<string, number> = {
     'timber-house': 0.72,
 }
 /** From here on, away from the road, simple shapes are enough. */
-const simplyFrom = 4.6
+const simplyFrom = 7.4
 /** The side of a square of land whose things are drawn, or left out, together. */
 const square = 56
 
@@ -235,7 +235,7 @@ export function thingsOf(terrain: Terrain, kit: Kit, shapes: Shapes, paints: Pai
                             add('tower' + Math.floor(random() * 3), { x, y: y - 0.05, z, tall, wide, turn: turnTo(x, z) })
                         }
                     } else if (kind === '3') {
-                        if (city ? random() < 0.62 : random() < (near ? 0.3 : 0.1)) {
+                        if (city ? random() < 0.62 : random() < (gap < 4.6 ? 0.3 : 0.1)) {
                             if (!isFree(x, z, 0.42)) continue
                             if (near) build(pick(homes), x, z, y - 0.05, turnTo(x, z), 0.42)
                             else {

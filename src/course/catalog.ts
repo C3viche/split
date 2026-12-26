@@ -1,5 +1,6 @@
 /** The courses, runners and landmarks there are, and where their files are. */
 import type { CourseId } from '../data'
+import marks from './landmarks.json'
 import outlines from './outlines.json'
 import { walls, type Pair } from './palette'
 
@@ -36,7 +37,7 @@ export const runnerNames = [
     'Short blond hair',
 ] as const
 
-/** Real buildings, where they stand. `size` is how large the model is along x, y and z, and `deck` how high its road runs. */
+/** Real buildings, where they stand. `size` is how large the model is along x, y and z. */
 export interface Landmark {
     file: string
     course: CourseId
@@ -48,65 +49,15 @@ export interface Landmark {
     /** Which way the model's x axis points, in degrees from north. */
     bearing: number
     size: [number, number, number]
+    /** Parts with a color of their own, by their triangles. Left out, all of it has one. */
+    zones?: [name: string, from: number, to: number][]
+    /** Of a bridge: how high its road runs, how many units long it is drawn, and how much taller and wider than true. */
     deck?: number
-    /** The first triangle of its fine detail, which is drawn darker. */
-    detail?: number
+    span?: number
+    tall?: number
+    wide?: number
 }
-export const landmarks: Landmark[] = [
-    {
-        file: 'tower-bridge',
-        course: 'london',
-        kind: 'bridge',
-        lon: -0.075376,
-        lat: 51.505499,
-        real: 251,
-        bearing: 23,
-        size: [1, 0.3669, 0.2125],
-        deck: 0.0599,
-    },
-    {
-        file: 'elizabeth-tower',
-        course: 'london',
-        kind: 'tower',
-        lon: -0.124573,
-        lat: 51.500701,
-        real: 96,
-        bearing: 96,
-        size: [0.2164, 1, 0.2164],
-        detail: 2072,
-    },
-    {
-        file: 'london-eye',
-        course: 'london',
-        kind: 'tower',
-        lon: -0.119677,
-        lat: 51.503342,
-        real: 135,
-        bearing: 7,
-        size: [0.9805, 1, 0.2897],
-    },
-    {
-        file: 'bixby-bridge',
-        course: 'bigsur',
-        kind: 'bridge',
-        lon: -121.901923,
-        lat: 36.371561,
-        real: 218,
-        bearing: 344,
-        size: [1, 0.2858, 0.147],
-        deck: 0.2731,
-    },
-    {
-        file: 'trinity-church',
-        course: 'boston',
-        kind: 'tower',
-        lon: -71.075507,
-        lat: 42.350076,
-        real: 64,
-        bearing: 158,
-        size: [0.7166, 1, 1.0906],
-    },
-]
+export const landmarks = marks as Landmark[]
 /** What is built and grows along a course, from the objects in `objects.glb`. */
 export interface Kit {
     homes: string[]

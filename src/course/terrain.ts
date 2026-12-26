@@ -135,7 +135,7 @@ export function terrainOf(course: CourseFile, marks: Landmark[]) {
         const { x, z } = onMap(mark),
             { at } = nearest(x, z),
             middle = road[at]!.clone(),
-            long = mark.file === 'tower-bridge' ? 8 : 7
+            long = mark.span ?? 7
         let from = at,
             to = at
         while (from > 1 && road[from]!.distanceTo(middle) < long / 2) from--

@@ -16,9 +16,9 @@ import {
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { Kit, Landmark } from './catalog'
-import { depthOnly, landPaint, Paints, roadPaint, type Seen } from './paint'
-import { gates, ground, palettes, road as roadColors, type Pair } from './palette'
-import type { Shapes } from './shapes'
+import { depthOnly, landPaint, Paints, roadPaint, toned, type Seen } from './paint'
+import { gates, ground, palettes, road as roadColors, tones, type Pair } from './palette'
+import type { Shaped, Shapes } from './shapes'
 import type { Terrain } from './terrain'
 import { thingsOf } from './things'
 
@@ -26,7 +26,7 @@ import { thingsOf } from './things'
 interface Famous {
     mesh: Mesh
     veil: Mesh
-    mats: MeshStandardMaterial[]
+    paint: MeshStandardMaterial
     clear: number
     reach: number
     top: number
@@ -40,7 +40,7 @@ export interface Scenery {
 }
 export interface Built {
     mark: Landmark
-    geometry: BufferGeometry
+    shape: Shaped
 }
 
 export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Shapes, done: Color, seen: Seen): Scenery {
@@ -164,16 +164,13 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
     /** Real buildings where they stand, stretched like the hills or they would be specks. Answers the room they take. */
     function buildLandmarks() {
         const taken: { x: number; z: number; room: number }[] = []
-        for (const { mark, geometry } of built) {
-            const look = { side: DoubleSide, flatShading: true }
-            const mats = [paints.matte(palette.tower, look), paints.matte(palette.mark, look)]
-            geometry.clearGroups()
-            const corners = geometry.index?.count ?? 0
-            if (mark.detail) {
-                geometry.addGroup(0, mark.detail * 3, 0)
-                geometry.addGroup(mark.detail * 3, corners - mark.detail * 3, 1)
-            }
-            const model = new Mesh(geometry, mark.detail ? mats : mats[0])
+        for (const { mark, shape } of built) {
+            const { geometry, zones } = shape
+            const paint = toned(
+                paints,
+                zones.map(zone => tones[zone] ?? palette.tower),
+            )
+            const model = new Mesh(geometry, paint)
             model.castShadow = model.receiveShadow = true
             if (mark.kind === 'bridge') {
                 const span = spans.find(span => span.mark === mark)
@@ -181,28 +178,45 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
                 const a = road[span.from]!,
                     b = road[span.to]!,
                     long = a.distanceTo(b) * 1.02,
-                    tall = mark.file === 'tower-bridge' ? 0.8 : 1
+                    tall = mark.tall ?? 1
                 model.position.addVectors(a, b).multiplyScalar(0.5)
                 model.position.y += 0.03 - (mark.deck ?? 0) * long * tall
                 // Wide enough for the road, which is drawn many times wider than it is.
-                model.scale.set(long, long * tall, long * (mark.file === 'tower-bridge' ? 2.7 : 1.35))
+                model.scale.set(long, long * tall, long * (mark.wide ?? 1.35))
                 model.rotation.y = Math.atan2(a.z - b.z, b.x - a.x)
                 taken.push({ x: model.position.x, z: model.position.z, room: 2.4 })
             } else {
                 let { x, z } = terrain.onMap(mark)
                 const { at: beside, far } = terrain.nearest(x, z)
                 if (far > edge * 0.7) continue
-                const size = 2.5 + (mark.real / course.unit) * 2.2,
-                    room = 0.9 + size * Math.max(mark.size[0], mark.size[2]) * 0.55,
-                    point = road[beside]!
+                // The longest side counts, or a stadium would be as wide as a town.
+                const [wide, , deep] = mark.size,
+                    most = Math.max(wide, 1, deep),
+                    real = (mark.real * most) / course.unit,
+                    size = (real + (2.5 + real * 1.2) * Math.min(1, course.unit / 150)) / most,
+                    turn = ((90 - mark.bearing) * Math.PI) / 180 + Math.atan2(course.frame.sin, course.frame.cos),
+                    along = { x: Math.cos(turn), z: -Math.sin(turn) }
+                // It keeps clear of the road, by how far it reaches in that direction.
+                const point = road[beside]!,
+                    out = { x: (x - point.x) / (far || 0.01), z: (z - point.z) / (far || 0.01) },
+                    lies = Math.abs(out.x * along.x + out.z * along.z),
+                    room = 0.9 + (size * (wide * lies + deep * Math.sqrt(1 - Math.min(1, lies ** 2)))) / 2
                 if (far < room) {
-                    x = point.x + ((x - point.x) / (far || 0.01)) * room
-                    z = point.z + ((z - point.z) / (far || 0.01)) * room
+                    x = point.x + out.x * room
+                    z = point.z + out.z * room
                 }
                 model.scale.setScalar(size)
                 model.position.set(x, (groundAt(x, z)?.y ?? 0) - 0.05, z)
-                model.rotation.y = ((90 - mark.bearing) * Math.PI) / 180 + Math.atan2(course.frame.sin, course.frame.cos)
-                taken.push({ x, z, room })
+                model.rotation.y = turn
+                // A long building takes a row of circles, not one that would clear the streets around it.
+                const short = (Math.min(wide, deep) * size) / 2,
+                    reach = (Math.max(wide, deep) * size) / 2 - short,
+                    line = wide > deep ? along : { x: -along.z, z: along.x },
+                    circles = Math.ceil(reach / short)
+                for (let k = -circles; k <= circles; k++) {
+                    const far = circles ? (k / circles) * reach : 0
+                    taken.push({ x: x + line.x * far, z: z + line.z * far, room: short + 0.35 })
+                }
             }
             const veil = new Mesh(geometry, paints.keep(depthOnly()))
             veil.visible = false
@@ -213,7 +227,7 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
             famous.push({
                 mesh: model,
                 veil,
-                mats,
+                paint,
                 clear: 1,
                 reach:
                     Math.max(model.scale.x * mark.size[0] * (mark.kind === 'bridge' ? 0.36 : 0.5), (model.scale.z * mark.size[2]) / 2) +

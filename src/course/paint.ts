@@ -68,7 +68,7 @@ const sinks = `#include <begin_vertex>
 #ifdef USE_INSTANCING
 {vec3 o=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;float top=o.y+length(instanceMatrix[1].xyz)*1.3;
 vec2 way=uGoal.xz-uEye.xz;float t=clamp(dot(o.xz-uEye.xz,way)/max(dot(way,way),.01),0.,1.03),off=distance(o.xz,uEye.xz+way*t),ray=mix(uEye.y,uGoal.y,min(t,1.));
-float r=mix(2.6,1.5,min(t,1.)),hide=uClear*(1.-smoothstep(r,r+1.1,off))*smoothstep(ray-1.6,ray-.4,top);transformed*=1.-hide;}
+float r=mix(2.6,1.5,min(t,1.)),hide=uClear*(1.-smoothstep(r+.4,r+.75,off))*smoothstep(ray-1.1,ray-.75,top);transformed*=1.-hide;}
 #endif`
 /** Trees and houses between the camera and the runner sink away while they are there. */
 export function sinking<T extends Material>(material: T, { eye, goal, clear }: Seen): T {

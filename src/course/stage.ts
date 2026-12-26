@@ -20,7 +20,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { CourseId, Fuel } from '../data'
 import { kits, landmarks } from './catalog'
-import { itemOf, loadRunner, loadShape, personOf, type Model, type Person } from './figures'
+import { itemOf, loadRunner, loadLandmark, personOf, type Model, type Person } from './figures'
 import type { CourseFile } from './model'
 import { seen as view, setPage } from './paint'
 import { lights } from './palette'
@@ -341,11 +341,13 @@ export function openStage(
             marks = landmarks.filter(mark => mark.course === id),
             kit = kits[id]
         // A course without its landmarks is still the course.
-        const shape = (name: string) => loadShape(name).catch(() => undefined)
-        const [objects, ...found] = await Promise.all([(shapes ??= loadShapes()), ...marks.map(mark => shape(mark.file))])
+        const [objects, ...found] = await Promise.all([
+            (shapes ??= loadShapes()),
+            ...marks.map(mark => loadLandmark(mark).catch(() => undefined)),
+        ])
         if (disposed || ticket !== asked) return
         const next = terrainOf(file, marks)
-        const built = marks.flatMap((mark, i) => (found[i] ? [{ mark, geometry: found[i] }] : []))
+        const built = marks.flatMap((mark, i) => (found[i] ? [{ mark, shape: found[i] }] : []))
         const made = sceneryOf(next, built, kit, objects, done, seen)
         const old = scenery
         if (old) scene.remove(old.group)
@@ -355,7 +357,7 @@ export function openStage(
             ...made,
             dispose() {
                 made.dispose()
-                for (const { geometry } of built) geometry.dispose()
+                for (const { shape } of built) shape.geometry.dispose()
             },
         }
         scene.add(made.group)
@@ -526,13 +528,12 @@ export function openStage(
             mark.clear += (wanted - mark.clear) * soon(7, seconds)
             if (Math.abs(mark.clear - wanted) < 0.004) mark.clear = wanted
             mark.veil.visible = mark.clear < 1
-            for (const paint of mark.mats) {
-                if (paint.transparent !== mark.clear < 1) {
-                    paint.transparent = mark.clear < 1
-                    paint.needsUpdate = true
-                }
-                paint.opacity = mark.clear
+            const { paint } = mark
+            if (paint.transparent !== mark.clear < 1) {
+                paint.transparent = mark.clear < 1
+                paint.needsUpdate = true
             }
+            paint.opacity = mark.clear
         }
     }
 
