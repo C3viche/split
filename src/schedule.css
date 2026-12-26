@@ -1461,6 +1461,9 @@
 }
 /* Under each other rather than side by side, what was done gets a ground of its own. */
 @media (max-width: 899px) {
+    .week-actions {
+        margin-inline: -10px;
+    }
     .day-done:not(:empty) {
         margin: 2px 0 2px -10px;
         padding: 7px 10px;
