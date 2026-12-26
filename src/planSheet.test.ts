@@ -133,7 +133,7 @@ describe('a log kept by hand', () => {
             '2030-03-05',
             false,
         ])
-        expect(plan.days).toHaveLength(9)
+        expect(plan.days).toHaveLength(10)
     })
 
     it('has what was planned, done and written on a day', () => {
@@ -173,8 +173,11 @@ describe('a log kept by hand', () => {
     it('has its weeks, with the phase until the next one', () => {
         expect(weekOf(plan, '2030-01-07')).toEqual({ goals: { run: mi(30, 34) }, phase: 'Base + endurance' })
         expect(weekOf(plan, '2030-01-14')).toEqual({
-            ...{ goals: { run: mi(40) }, was: { run: mi(60) }, down: true, note: 'Trip', phase: 'Base + endurance' },
+            ...{ goals: { run: mi(40) }, was: { run: mi(60) }, down: true, phase: 'Base + endurance' },
         })
+        // Beside training, a remark is nobody else's business.
+        expect(plan.days.filter(({ log }) => log.note?.includes('Trip'))).toHaveLength(1)
+        expect(plan.worded).toBe(2)
         expect(weekOf(plan, '2030-01-21')).toEqual({ goals: {}, phase: 'Base + endurance', note: 'Rest week' })
         expect(weekOf(plan, '2030-03-04')).toEqual({ goals: {}, phase: 'Base + endurance' })
     })
@@ -224,6 +227,12 @@ describe('other sheets', () => {
         )
         expect(dayOf(plan, '2030-01-07').plan?.sessions[0]?.distanceM).toEqual(mi(8, 11))
         expect(plan.unsure).toHaveLength(1)
+    })
+
+    it('is quick with a cell that is mostly spaces', () => {
+        const started = performance.now()
+        read(byHand(set => set('2030-01-07', 'GOAL', '9' + ' '.repeat(9000) + 'x\ny')))
+        expect(performance.now() - started).toBeLessThan(1000)
     })
 
     it('says why nothing was found', () => {

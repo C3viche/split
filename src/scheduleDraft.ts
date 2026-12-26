@@ -9,7 +9,6 @@ import {
     type PlannedDay,
     type PlannedWeek,
     type PlanSport,
-    type Range,
     type Session,
 } from './plan'
 import { rangeAmount, readRange, readTime, timeText } from './scheduleUnits'
@@ -51,8 +50,9 @@ export const dayDraft =
 const badDistance = 'Enter a distance such as 9, or 9–13 for a range.',
     badTime = 'Enter a time such as 45 or 1:30:00.'
 
-function readSession(draft: SessionDraft, unit: Unit, stored: Range[]): Read<Session> {
+function readSession(draft: SessionDraft, unit: Unit, before: Session[]): Read<Session> {
     const { sport } = draft
+    const stored = before.flatMap(({ distanceM }) => distanceM ?? [])
     // The stored metres count while the field still says the same, also after a session above it was removed.
     const range = isPlanSport(sport)
         ? readRange(
@@ -63,7 +63,7 @@ function readSession(draft: SessionDraft, unit: Unit, stored: Range[]): Read<Ses
           )
         : undefined
     if (range === null) return { problem: badDistance }
-    const durationSec = readTime(draft.time)
+    const durationSec = readTime(draft.time, { stored: before.flatMap(({ durationSec }) => durationSec ?? []) })
     if (durationSec === null) return { problem: badTime }
     const type = draft.type.trim(),
         detail = draft.detail.trim()
@@ -83,8 +83,8 @@ export function readSessions(draft: DayDraft, unit: Unit, base: StoredDay | unde
     if (draft.rest) return { value: [] }
     const sessions: Session[] = []
     for (const item of draft.sessions) {
-        const stored = (base?.sessions ?? []).flatMap(s => (s.sport === item.sport && s.distanceM ? [s.distanceM] : []))
-        const read = readSession(item, unit, stored)
+        const before = (base?.sessions ?? []).filter(({ sport }) => sport === item.sport)
+        const read = readSession(item, unit, before)
         if ('problem' in read) return read
         sessions.push(read.value)
     }
@@ -197,7 +197,7 @@ export function readLog(draft: LogDraft, unit: Unit): Read<DayLog | null> {
     for (const { sport, distance, distanceM, time, avgHr, shoe } of draft.logged) {
         const range = readRange(distance, sport, unit, distanceM === undefined ? undefined : { min: distanceM, max: distanceM })
         if (!range || range.min !== range.max) return { problem: 'Enter how far it was, such as 9.2.' }
-        const durationSec = readTime(time)
+        const durationSec = readTime(time, { done: true })
         if (durationSec === null) return { problem: 'Enter a time such as 48:30 or 1:12:05.' }
         logged.push({
             sport,

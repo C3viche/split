@@ -1,7 +1,7 @@
 /** Making a plan, and changing its name and dates. */
 import { useState } from 'react'
 import { z } from 'zod'
-import { loadPlan, SettingsConflict, update } from './client'
+import { loadPlan, RequestFailed, SettingsConflict, update } from './client'
 import type { Goal } from './data'
 import type { Plan, Planners } from './plan'
 import { ahead } from './races'
@@ -9,11 +9,52 @@ import { FormModal, refusal } from './scheduleForms'
 import { dated } from './scheduleParts'
 import { copied, startFor, weekCount, type Block } from './scheduleWeeks'
 import { shift } from './metrics'
-import { formatDay } from './ui'
+import { formatDay, Segments } from './ui'
 
 const taken = 'Another plan covers some of these days. Choose other dates, or change that plan first.'
 const firstOf = (name: string) => name.split(' ')[0] ?? name
 const isDay = (text: string) => z.iso.date().safeParse(text).success
+
+/** How long a training block usually is. Any other number of weeks can be typed. */
+const lengths = [12, 16, 18]
+const longest = 104
+
+function Length({ weeks, set }: { weeks: string; set: (weeks: string) => void }) {
+    const usual = lengths.includes(Number(weeks))
+    const [other, setOther] = useState(!usual)
+    const typing = other || !usual
+    return (
+        <div className="plan-length">
+            <p aria-hidden="true">Weeks</p>
+            <div>
+                <Segments
+                    label="Weeks"
+                    options={[...lengths.map(count => [String(count), String(count)] as const), ['other', 'Other'] as const]}
+                    selected={typing ? 'other' : weeks}
+                    select={value => {
+                        setOther(value === 'other')
+                        if (value !== 'other') set(value)
+                    }}
+                />
+                {typing && (
+                    <input
+                        aria-label="Number of weeks"
+                        value={weeks}
+                        onChange={event => set(event.target.value)}
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={3}
+                    />
+                )}
+            </div>
+        </div>
+    )
+}
+/** The first day of a plan of that many weeks, or undefined when there is no such plan. */
+function startOf(end: string, weeks: string) {
+    const count = Number(weeks)
+    return isDay(end) && Number.isInteger(count) && count >= 1 && count <= longest ? startFor(end, count) : undefined
+}
 
 /** The races of an athlete that are still to come, as far as the page knows them. */
 function racesOf(goals: Goal[], athlete: string, today: string) {
@@ -59,9 +100,7 @@ export function NewPlan({
     const [added, setAdded] = useState<Block>()
     const sources: Source[] = [...plan.blocks].reverse().map(block => ({ owner: plan.athlete.id, name: plan.athlete.name, block }))
     const source = sources.find(({ block }) => block.id === fields.from)
-    const weeks = Number(fields.weeks),
-        counted = Number.isInteger(weeks) && weeks >= 1 && weeks <= 104 && isDay(fields.end)
-    const start = counted ? startFor(fields.end, weeks) : undefined
+    const start = startOf(fields.end, fields.weeks)
     const set = (part: Partial<typeof fields>) => setFields({ ...fields, ...part })
     const who = planners.find(person => person.id === athlete)
 
@@ -78,7 +117,7 @@ export function NewPlan({
         const name = fields.name.trim()
         if (!name) return setProblem('Give the plan a name, such as the race it leads to.')
         if (!isDay(fields.end)) return setProblem('Choose the last day of the plan.')
-        if (!start) return setProblem('A plan can be 1 to 104 weeks long.')
+        if (!start) return setProblem(`A plan can be 1 to ${longest} weeks long.`)
         setBusy(true)
         setProblem('')
         let block = added
@@ -184,22 +223,11 @@ export function NewPlan({
                         </select>
                     </label>
                 )}
-                <div className="form-pair">
-                    <label>
-                        Last day
-                        <input type="date" value={fields.end} onChange={event => set({ end: event.target.value })} />
-                    </label>
-                    <label>
-                        Weeks
-                        <input
-                            value={fields.weeks}
-                            onChange={event => set({ weeks: event.target.value })}
-                            inputMode="numeric"
-                            autoComplete="off"
-                            maxLength={3}
-                        />
-                    </label>
-                </div>
+                <label>
+                    Last day
+                    <input type="date" value={fields.end} onChange={event => set({ end: event.target.value })} />
+                </label>
+                <Length weeks={fields.weeks} set={weeks => set({ weeks })} />
             </fieldset>
             <p className="quiet" aria-live="polite">
                 {start ? `Starts on Monday, ${dated(start)}. ` : ''}
@@ -226,11 +254,23 @@ export function EditPlan({
     close: () => void
 }) {
     const [fields, setFields] = useState({ name: block.name, start: block.start, end: block.end })
+    const [weeks, setWeeks] = useState(String(weekCount(block)))
     const [removing, setRemoving] = useState(false)
     const [days, setDays] = useState(true)
     const [problem, setProblem] = useState('')
     const [busy, setBusy] = useState(false)
     const set = (part: Partial<typeof fields>) => setFields({ ...fields, ...part })
+    /** The dates and the number of weeks follow each other. */
+    function setDates(part: Partial<typeof fields>) {
+        const next = { ...fields, ...part }
+        setFields(next)
+        if (isDay(next.start) && isDay(next.end) && next.end >= next.start) setWeeks(String(weekCount(next)))
+    }
+    function setLength(count: string) {
+        setWeeks(count)
+        const start = startOf(fields.end, count)
+        if (start) set({ start })
+    }
     const athlete = plan.athlete.id,
         path = 'plan/blocks/' + encodeURIComponent(block.id)
     async function send(work: () => Promise<unknown>, result?: Block) {
@@ -240,16 +280,27 @@ export function EditPlan({
             await work()
             return saved(result)
         } catch (error) {
-            setProblem(error instanceof SettingsConflict ? taken : refusal(error))
+            const changed = error instanceof RequestFailed && error.status === 412
+            setProblem(
+                changed
+                    ? 'Somebody else changed this plan meanwhile. Close this and open it again.'
+                    : error instanceof SettingsConflict
+                      ? taken
+                      : refusal(error),
+            )
         }
         setBusy(false)
     }
     function submit() {
         const next = { ...fields, name: fields.name.trim() }
         if (!next.name) return setProblem('Give the plan a name.')
+        if (!startOf(next.end, weeks)) return setProblem(`A plan can be 1 to ${longest} weeks long.`)
         if (!isDay(next.start) || !isDay(next.end) || next.end < next.start || next.end > shift(next.start, 729))
             return setProblem('The last day comes after the first, and a plan can last up to two years.')
-        void send(() => update(viewer, path, { athlete, block: next }), { ...next, id: block.id })
+        void send(() => update(viewer, path, { athlete, block: next, was: { name: block.name, start: block.start, end: block.end } }), {
+            ...next,
+            id: block.id,
+        })
     }
     return (
         <FormModal
@@ -265,13 +316,14 @@ export function EditPlan({
             <div className="form-pair">
                 <label>
                     First day
-                    <input type="date" value={fields.start} onChange={event => set({ start: event.target.value })} />
+                    <input type="date" value={fields.start} onChange={event => setDates({ start: event.target.value })} />
                 </label>
                 <label>
                     Last day
-                    <input type="date" value={fields.end} onChange={event => set({ end: event.target.value })} />
+                    <input type="date" value={fields.end} onChange={event => setDates({ end: event.target.value })} />
                 </label>
             </div>
+            <Length weeks={weeks} set={setLength} />
             <small>What is planned stays on its dates. The plan is also a training block on the Progress page.</small>
             {removing ? (
                 <div className="removing">

@@ -80,16 +80,30 @@ function gather() {
     }
 }
 
-function readStrings(bytes: Uint8Array | undefined): Parts[] {
-    const strings: Parts[] = [],
+/** Excel's own limit for a cell. */
+const longest = 32_767
+/** Every cell with the same text shares it, so a small file cannot ask for a copy a thousand times over. */
+interface Shared {
+    text: string
+    parts: Parts
+}
+function readStrings(bytes: Uint8Array | undefined): Shared[] {
+    const strings: Shared[] = [],
         parts = gather()
     if (bytes)
         walk(bytes, {
             open: (name, attributes) => (name === 'si' ? parts.start() : parts.open(name, attributes)),
             text: text => parts.text(text),
             close(name) {
-                if (name === 'si') strings.push(parts.get())
-                else parts.close(name)
+                if (name === 'si') {
+                    const found = parts.get(),
+                        text = found.map(part => part.text).join('')
+                    strings.push(
+                        text.length > longest
+                            ? { text: text.slice(0, longest), parts: [{ text: text.slice(0, longest), struck: null }] }
+                            : { text, parts: found },
+                    )
+                } else parts.close(name)
             },
         })
     return strings
@@ -133,7 +147,7 @@ function placeOf(reference: string | undefined) {
     return { row: Number(digits), column }
 }
 
-function readCells(bytes: Uint8Array, strings: Parts[], looks: ReturnType<typeof readLooks>, room: { cells: number }) {
+function readCells(bytes: Uint8Array, strings: Shared[], looks: ReturnType<typeof readLooks>, room: { cells: number }) {
     const cells: ReadSheet['cells'] = new Map(),
         inline = gather()
     let at: ReturnType<typeof placeOf> = null,
@@ -147,9 +161,11 @@ function readCells(bytes: Uint8Array, strings: Parts[], looks: ReturnType<typeof
         column = 0
     const finish = () => {
         const look = looks[style] ?? { struck: false, date: false }
-        const parts = type === 's' ? strings[Number(raw)] : type === 'inlineStr' ? inline.get() : undefined
+        const shared = type === 's' ? strings[Number(raw)] : undefined,
+            parts = type === 'inlineStr' ? inline.get() : shared?.parts
         let value: ReadCell['value'] | undefined
-        if (type === 's' || type === 'inlineStr') value = parts?.map(({ text }) => text).join('')
+        if (type === 's') value = shared?.text
+        else if (type === 'inlineStr') value = parts?.map(({ text }) => text).join('')
         else if (type === 'str' || type === 'd') value = decode(raw)
         else if (type === 'b') value = raw === '1'
         // The result of a formula that failed is no result.

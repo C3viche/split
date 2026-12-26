@@ -41,6 +41,8 @@ it('shows swims in metres or yards', () => {
 it('reads times', () => {
     expect([readTime('45'), readTime('48:30'), readTime('1:12:05'), readTime('1:30')]).toEqual([2700, 2910, 4325, 5400])
     expect(readTime(' ')).toBeUndefined()
+    // A stored time that was not touched, and one that was run, are as short as they say.
+    expect([readTime('4:00', { stored: [240] }), readTime('4:30', { done: true })]).toEqual([240, 270])
     for (const typed of ['0', 'x', '1:99', '1:2:3:4', '45:']) expect(readTime(typed), typed).toBeNull()
     expect([minutesText(2700), minutesText(5400), minutesText(7200)]).toEqual(['45 min', '1 h 30 min', '2 h'])
 })

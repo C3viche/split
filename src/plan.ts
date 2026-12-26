@@ -97,6 +97,8 @@ export const PlanWeeksInputSchema = z.strictObject({
         .max(110),
 })
 export const PlanBlockInputSchema = z.strictObject({ athlete: z.string().min(1), block: BlockInputSchema })
+/** `was` is the name and the dates the change was made from. */
+export const PlanBlockChangeSchema = PlanBlockInputSchema.extend({ was: BlockInputSchema })
 export const DayLogInputSchema = z.strictObject({ day, log: DayLogSchema.nullable() })
 
 const measured = z.number().nonnegative()

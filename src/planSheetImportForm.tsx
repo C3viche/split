@@ -149,6 +149,12 @@ export function PlanRow({
                             This tab has a plan and no training, so its descriptions are part of it. Whoever sees the plan sees them.
                         </p>
                     )}
+                    {plan.worded > 0 && (
+                        <p className="quiet">
+                            {count(plan.worded, 'goal')} {plan.worded === 1 ? 'has' : 'have'} words in the cell. They stay with the plan, so
+                            whoever sees the plan sees them.
+                        </p>
+                    )}
                     {problem && (checked || problem.field === 'dates') && (
                         <p id={why} role="alert">
                             {problem.text}
@@ -458,6 +464,12 @@ function Preview({
 }
 
 export function ImportForm({ close, ...props }: PlanFilesProps & { close: () => void }) {
+    // The page reads again once this closes. A first plan changes the page so much that it would take this along.
+    const stored = useRef(false)
+    const leave = () => {
+        close()
+        if (stored.current) props.changed()
+    }
     const [read, setRead] = useState<{ book: Book; file: string }>()
     const [saved, setSaved] = useState<Saved>()
     const [busy, setBusy] = useState(false)
@@ -475,20 +487,27 @@ export function ImportForm({ close, ...props }: PlanFilesProps & { close: () => 
         }
     }
     return (
-        <Modal title={saved ? 'Your log is in Split' : 'Bring in a spreadsheet'} close={close}>
+        <Modal title={saved ? 'Your log is in Split' : 'Bring in a spreadsheet'} close={leave}>
             <div className="sheet sheet-in">
                 {saved ? (
                     <>
                         <p role="status">{savedText(saved)}</p>
                         <div className="sheet-foot">
                             <p />
-                            <button type="button" className="primary" autoFocus onClick={close}>
+                            <button type="button" className="primary" autoFocus onClick={leave}>
                                 Done
                             </button>
                         </div>
                     </>
                 ) : read ? (
-                    <Preview key={read.file} {...props} {...read} other={() => setRead(undefined)} done={setSaved} />
+                    <Preview
+                        key={read.file}
+                        {...props}
+                        {...read}
+                        changed={() => void (stored.current = true)}
+                        other={() => setRead(undefined)}
+                        done={setSaved}
+                    />
                 ) : (
                     <Drop choose={file => void choose(file)} busy={busy} problem={problem} />
                 )}

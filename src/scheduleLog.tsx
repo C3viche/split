@@ -23,7 +23,7 @@ export interface Edits {
 }
 
 /** The most telling thing about a day in as few characters as a phone has room for. */
-function brief({ plan, done, state }: Day, main: PlanSport, unit: Unit): { text?: string; sport?: Session['sport'] } {
+export function brief({ plan, done, state }: Day, main: PlanSport, unit: Unit): { text?: string; sport?: Session['sport'] } {
     const sports = plan?.sessions.map(session => session.sport) ?? []
     const first = [main, ...sports, ...done.map(item => item.sport)].find(
         sport => sports.includes(sport) || (state === 'extra' && done.some(item => item.sport === sport)),
@@ -37,15 +37,24 @@ function brief({ plan, done, state }: Day, main: PlanSport, unit: Unit): { text?
     return { sport: first, text: range && rangeAmount(range, first, unit) }
 }
 
+/** What a day holds, for a screen reader. */
+export const daySaid = (day: Day, unit: Unit, today: string, { shared }: Rights) =>
+    [
+        day.plan && (day.plan.sessions.length ? 'planned ' + day.plan.sessions.map(item => sessionWords(item, unit)).join(' and ') : ''),
+        day.done.length > 0 && day.done.map(item => doneWords(item, unit)[0]).join(' and ') + ' done',
+        shared && stateWords(day, unit, today),
+    ]
+        .filter(Boolean)
+        .join(', ') || 'nothing planned'
+
+/** Training outside the plan only means something in a week whose days were planned. */
+export const stateShown = (day: Day, week: Week, { shared }: Rights) =>
+    shared && (day.state !== 'extra' || week.detailed) ? day.state : undefined
+
 function Cell({ day, main, unit, today, rights }: { day: Day; main: PlanSport; unit: Unit; today: string; rights: Rights }) {
     const { text, sport } = brief(day, main, unit)
     const Mark = day.state && states[day.state][1],
         Icon = sport && sport !== main ? sportNames[sport][1] : undefined
-    const said = [
-        day.plan && (day.plan.sessions.length ? 'planned ' + day.plan.sessions.map(item => sessionWords(item, unit)).join(' and ') : ''),
-        day.done.length > 0 && day.done.map(item => doneWords(item, unit)[0]).join(' and ') + ' done',
-        rights.shared && stateWords(day, unit, today),
-    ].filter(Boolean)
     return (
         <li
             className="cell-day"
@@ -54,7 +63,7 @@ function Cell({ day, main, unit, today, rights }: { day: Day; main: PlanSport; u
             data-today={day.day === today || undefined}
         >
             <span className="sr-only">
-                {spoken(day.day)}: {said.join(', ') || 'nothing planned'}
+                {spoken(day.day)}: {daySaid(day, unit, today, rights)}
             </span>
             <span className="cell-letter" aria-hidden="true">
                 {formatDay(day.day, { weekday: 'narrow' })}
@@ -71,7 +80,7 @@ function Cell({ day, main, unit, today, rights }: { day: Day; main: PlanSport; u
     )
 }
 /** "32.4 of 45 mi". Before the week begins only the goal is there. */
-function Total({ item, week, unit }: { item: Sport; week: Week; unit: Unit }) {
+export function Total({ item, week, unit }: { item: Sport; week: Week; unit: Unit }) {
     const { sport, goal, doneM } = item,
         before = week.plan?.was?.[sport],
         was = before && !(goal && same(before, goal)) ? before : undefined,
@@ -90,7 +99,7 @@ function Total({ item, week, unit }: { item: Sport; week: Week; unit: Unit }) {
     )
 }
 
-function Bar({ item, top }: { item: Sport; top: number }) {
+export function Bar({ item, top }: { item: Pick<Sport, 'sport' | 'goal' | 'doneM'>; top: number }) {
     const wide = (meters: number) => Math.min(100, (100 * meters) / top) + '%'
     return (
         <span
@@ -175,7 +184,7 @@ function Done({ day, unit }: { day: Day; unit: Unit }) {
     )
 }
 
-function DayRow({
+export function DayRow({
     day,
     week,
     unit,
@@ -190,7 +199,7 @@ function DayRow({
     rights: Rights
     edit?: (day: string) => void
 }) {
-    const shown = rights.shared && (day.state !== 'extra' || week.detailed) ? day.state : undefined
+    const shown = stateShown(day, week, rights)
     const Mark = shown && shown !== 'rest' && states[shown][1]
     const { log } = day
     const name = (
