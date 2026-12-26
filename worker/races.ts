@@ -1,7 +1,7 @@
 /** The races and weekly distance a member is after, kept together in users.goal. */
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { RaceInputSchema, raceLimit, WeeklyInputSchema } from '../src/data'
+import { CourseInputSchema, FuelInputSchema, RaceInputSchema, raceLimit, RunnerInputSchema, WeeklyInputSchema } from '../src/data'
 import { todayIn } from '../src/metrics'
 import { isAhead, readPlan, withMain, withoutRace, writePlan, type Plan } from '../src/races'
 import type { ContextEnv } from './app'
@@ -33,7 +33,13 @@ const today = (c: Context<ContextEnv>) => todayIn(c.req.header('X-Split-Zone'))
 raceWrites.post('/goal', async c => {
     const body = WeeklyInputSchema.safeParse(c.var.input)
     if (!body.success) return c.json(invalid, 400)
-    return (await change(c, ({ races }) => ({ races, weeklyDistanceM: body.data.weeklyDistanceM ?? undefined }))) ?? c.json({ ok: true })
+    return (await change(c, plan => ({ ...plan, weeklyDistanceM: body.data.weeklyDistanceM ?? undefined }))) ?? c.json({ ok: true })
+})
+
+raceWrites.post('/runner', async c => {
+    const body = RunnerInputSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    return (await change(c, plan => ({ ...plan, runner: body.data.runner }))) ?? c.json({ ok: true })
 })
 
 raceWrites.post('/races', async c => {
@@ -64,7 +70,28 @@ const changeRace = async (c: Context<ContextEnv>, edit: (races: Plan['races'], i
 raceWrites.post('/races/:id', async c => {
     const body = z.strictObject({ race: RaceInputSchema }).safeParse(c.var.input)
     if (!body.success) return c.json(invalid, 400)
-    return changeRace(c, (races, id) => races.map(race => (race.id === id ? { ...body.data.race, id } : race)))
+    // The form replaces the race itself. What was chosen on its course stays.
+    return changeRace(c, (races, id) =>
+        races.map(({ course, fuel, ...race }) => ({
+            ...(race.id === id ? { ...body.data.race, id } : race),
+            ...(course ? { course } : {}),
+            ...(fuel ? { fuel } : {}),
+        })),
+    )
+})
+
+raceWrites.post('/races/:id/course', async c => {
+    const body = CourseInputSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    const course = body.data.course ?? undefined
+    return changeRace(c, (races, id) => races.map(race => (race.id === id ? { ...race, course } : race)))
+})
+
+raceWrites.post('/races/:id/fuel', async c => {
+    const body = FuelInputSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    const fuel = body.data.fuel.toSorted((a, b) => a.at - b.at)
+    return changeRace(c, (races, id) => races.map(race => (race.id === id ? { ...race, fuel: fuel.length ? fuel : undefined } : race)))
 })
 
 raceWrites.post('/races/:id/main', async c => (empty.safeParse(c.var.input).success ? changeRace(c, withMain) : c.json(invalid, 400)))

@@ -80,17 +80,34 @@ export const GroupSchema = z.object({
 })
 export type Group = z.infer<typeof GroupSchema>
 
+/** The courses there is a model of. Each has a file in src/course/courses. */
+export const courses = ['boston', 'newyork', 'london', 'bigsur', 'jungfrau', 'rennsteig'] as const
+export const CourseSchema = z.enum(courses)
+export type CourseId = z.infer<typeof CourseSchema>
+/** The figures a member can be on a course. */
+export const runners = 8
+export const RunnerSchema = z.int().min(1).max(runners)
+/** Something to eat or drink, and where on the course: 0 is the start and 1 the finish. */
+export const FuelSchema = z.object({ kind: z.enum(['gel', 'chews', 'drink']), at: z.number().min(0).max(1) })
+export type Fuel = z.infer<typeof FuelSchema>
+/** A gel every ten minutes of a seven hour marathon. */
+export const fuelLimit = 40
+
 /** Of a race only the name is certain. */
 export const RaceSchema = z.object({
     event: z.string().min(1),
     date: z.iso.date().optional(),
     target: z.string().min(1).optional(),
     raceDistanceM: positive.max(500_000).optional(),
+    /** The course the member picked for it. Left out, the name decides. One that is no longer offered counts as none. */
+    course: CourseSchema.optional().catch(undefined),
 })
 /** What an athlete is after. The main race and a weekly distance can each stand alone. */
 export const GoalSchema = RaceSchema.partial().extend({
     athleteId: id,
     weeklyDistanceM: positive.optional(),
+    /** Who the athlete is on a course. */
+    runner: RunnerSchema.optional().catch(undefined),
     /** The other races still to come, soonest first. */
     others: z.array(RaceSchema).optional(),
 })
@@ -245,6 +262,10 @@ export const RaceInputSchema = z.strictObject({
     target: text(30).min(1).optional(),
     raceDistanceM: positive.max(500_000).optional(),
 })
+/** Null goes back to what the race's name says. */
+export const CourseInputSchema = z.strictObject({ course: CourseSchema.nullable() })
+export const FuelInputSchema = z.strictObject({ fuel: z.array(z.strictObject(FuelSchema.shape)).max(fuelLimit) })
+export const RunnerInputSchema = z.strictObject({ runner: RunnerSchema })
 /** Races one member can keep, past ones included. */
 export const raceLimit = 20
 /** Together, what members run adds up. For everyone, each of them does it. */
