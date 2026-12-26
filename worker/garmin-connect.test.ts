@@ -571,7 +571,7 @@ it("moves a private Worker's connection to a stored key without losing its worko
 it('refuses an importer token for a connection with a stored key, even one that was not revoked', async () => {
     const made = await connectAndSettle('both')
     const token = 'split_' + 'a'.repeat(64)
-    const { digest } = await import('./api')
+    const { digest } = await import('./token')
     await DB.prepare('INSERT INTO ingest_tokens(id,athlete_id,hash,label,created_at) VALUES(?,?,?,?,?)')
         .bind(made.id, 'zoe', await digest(token), 'Old', 1)
         .run()

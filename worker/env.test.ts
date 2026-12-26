@@ -51,7 +51,7 @@ it('refuses to start without what it cannot run without, naming it and nothing i
 
 it('leaves COROS and Garmin off when nothing is set, and says nothing', () => {
     for (const env of [preview, production, { ...production, GARMIN_ENABLED: undefined }]) {
-        expect(settingsFor({ ...env })).toEqual({ garmin: false, coros: undefined, keys: false })
+        expect(settingsFor({ ...env })).toEqual({ garmin: false, apple: false, coros: undefined, keys: false })
         expect(enabled({ ...env })).toBe(false)
     }
     expect(said()).toBe('')
@@ -59,7 +59,7 @@ it('leaves COROS and Garmin off when nothing is set, and says nothing', () => {
 
 it('reads blank variables as unset, as an empty GitHub variable arrives', () => {
     const blank = { ...production, GARMIN_ENABLED: '', COROS_CLIENT_ID: '', SPLIT_ORIGIN: ' ', COROS_KEYS: '' }
-    expect(settingsFor(blank)).toEqual({ garmin: false, coros: undefined, keys: false })
+    expect(settingsFor(blank)).toEqual({ garmin: false, apple: false, coros: undefined, keys: false })
     expect(said()).toBe('')
 })
 
@@ -67,6 +67,12 @@ it('turns Garmin on only for "1"', () => {
     const garmin = (GARMIN_ENABLED: string) => settingsFor({ ...production, GARMIN_ENABLED }).garmin
     expect([garmin('1'), garmin('0'), garmin('true'), garmin(' 1 ')]).toEqual([true, false, false, false])
     expect(settingsFor(local).garmin).toBe(true)
+})
+
+it('turns Apple Watch sync on only for "1"', () => {
+    const apple = (APPLE_ENABLED?: string) => settingsFor({ ...production, APPLE_ENABLED }).apple
+    expect([apple('1'), apple('0'), apple('true'), apple('')]).toEqual([true, false, false, false])
+    expect(apple()).toBe(false)
 })
 
 it('turns COROS on only with a client id, a secure origin and a sound current key', () => {

@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode, type RefObject, type SubmitEvent } from 'react'
 import { RequestFailed, type Accounts, type Connection } from './client'
+import { Disclosure, ProviderSetup } from './Disclosure'
 
 const keyPage = 'https://connect.garmin.com/app/settings/personalApiToken'
 
@@ -113,15 +114,6 @@ function NextKey() {
     )
 }
 
-function Disclosure({ summary, open, children }: { summary: string; open?: boolean; children: ReactNode }) {
-    return (
-        <details className="key-disclosure" open={open}>
-            <summary>{summary}</summary>
-            {children}
-        </details>
-    )
-}
-
 export function GarminSection({
     accounts,
     link,
@@ -137,9 +129,14 @@ export function GarminSection({
     connect: (key: string) => Promise<void>
 }) {
     if (!link) {
-        if (!accounts.garmin) return <p>Garmin is not turned on for this Split. You can upload files below.</p>
+        if (!accounts.garmin)
+            return (
+                <ProviderSetup name="Garmin" on={false}>
+                    <p>Garmin is not turned on for this Split. You can upload files below.</p>
+                </ProviderSetup>
+            )
         return (
-            <>
+            <ProviderSetup name="Garmin" on>
                 <ol className="garmin-steps">
                     <li>
                         <a href={keyPage} target="_blank" rel="noreferrer">
@@ -156,7 +153,7 @@ export function GarminSection({
                 <p>Split imports your workouts and daily health.</p>
                 <KeyNotice />
                 <KeyForm label="Connect Garmin" connect={connect} />
-            </>
+            </ProviderSetup>
         )
     }
     const reconnect = link.state === 'reconnect'
@@ -173,6 +170,7 @@ export function GarminSection({
     if (!link.managed) {
         return (
             <>
+                <h3>Garmin</h3>
                 {status}
                 {reconnect && <p>Replace your personal Worker key at Garmin, then queue a check.</p>}
                 <button disabled={link.state === 'checking'} onClick={() => action('connections/recheck', { id: link.id })}>
@@ -194,6 +192,7 @@ export function GarminSection({
     }
     return (
         <>
+            <h3>Garmin</h3>
             {status}
             {reconnect && (
                 <p>

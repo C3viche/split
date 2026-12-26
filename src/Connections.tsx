@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { FileUp, Watch } from 'lucide-react'
 import { z } from 'zod'
 import { loadConnections, update, upload, workout, type Accounts, type Connection } from './client'
+import { AppleSection } from './AppleConnection'
+import { Disclosure, ProviderSetup } from './Disclosure'
 import { GarminSection } from './GarminConnection'
 import { importAll, recordings, summarize, type Outcome } from './importFiles'
 import { formatDay, Modal, sportInfo } from './ui'
@@ -88,11 +90,13 @@ export function ProviderSections({
             <>
                 {status(link)}
                 {link.history && !link.history.done && (
-                    <p>
-                        COROS allows 50 recordings a day. To add the rest at once, open COROS Training Hub on a computer, choose Activity
-                        List, then Export Data, and pick FIT. Upload the files COROS emails you below. Workouts already in Split are not
-                        added twice.
-                    </p>
+                    <Disclosure summary="Add older history faster">
+                        <p>
+                            COROS allows 50 recordings a day. To add the rest at once, open COROS Training Hub on a computer, choose
+                            Activity List, then Export Data, and pick FIT. Upload the files COROS emails you below. Workouts already in
+                            Split are not added twice.
+                        </p>
+                    </Disclosure>
                 )}
                 {link.state === 'confirm' && <p>Confirm that you signed in to your own COROS account to start importing.</p>}
                 {link.state !== 'reconnect' && (
@@ -122,11 +126,13 @@ export function ProviderSections({
     return (
         <>
             <section>
-                <h3>COROS</h3>
                 {coros ? (
-                    corosControls(coros)
-                ) : (
                     <>
+                        <h3>COROS</h3>
+                        {corosControls(coros)}
+                    </>
+                ) : (
+                    <ProviderSetup name="COROS" on={accounts.coros}>
                         {accounts.coros ? (
                             <p>
                                 Sign in with COROS to import workouts and FIT files. COROS may also grant write access. Split only reads
@@ -146,11 +152,10 @@ export function ProviderSections({
                         >
                             Connect COROS
                         </button>
-                    </>
+                    </ProviderSetup>
                 )}
             </section>
             <section>
-                <h3>Garmin</h3>
                 <GarminSection accounts={accounts} link={garmin} status={garmin && status(garmin)} action={action} connect={connect} />
             </section>
         </>
@@ -222,6 +227,8 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
             if (path === 'garmin/sync') setMessage('Check requested. Please allow a minute between checks.')
             if (path === 'garmin/disconnect')
                 setMessage('Garmin disconnected. Split deleted the stored key and kept your workouts. Delete the key at Garmin too.')
+            if (path === 'apple/disconnect')
+                setMessage('Apple Watch disconnected. Delete the automation in Health Auto Export too. Your workouts stay.')
             if (path.includes('/revoke')) setMessage('Disable the personal Worker and revoke your key at Garmin.')
             changed()
         } catch {
@@ -234,6 +241,11 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
         await update(viewer.id, 'garmin/connect', { key })
         setMessage('Garmin connected. Recent workouts appear first. Recordings, health and older history follow on the schedule.')
         changed()
+    }
+    async function connectApple() {
+        const { token } = z.object({ token: z.string() }).parse(await update(viewer.id, 'apple/connect', {}))
+        changed()
+        return token
     }
     async function submit(input: FileList) {
         const chosen = Array.from(input)
@@ -316,6 +328,13 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
                                             void action(path, body)
                                         }}
                                         connect={connect}
+                                    />
+                                )}
+                                {accounts && (
+                                    <AppleSection
+                                        apple={accounts.apple}
+                                        connect={connectApple}
+                                        disconnect={() => void action('apple/disconnect', {})}
                                     />
                                 )}
                                 <section

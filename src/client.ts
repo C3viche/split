@@ -97,6 +97,8 @@ export async function upload(viewer: string, file: File, zone: string) {
 const accounts = z.object({
     garmin: z.boolean(),
     coros: z.boolean(),
+    /** `link` is there once the member has a token for their iPhone. `used` is when it last sent something. */
+    apple: z.object({ on: z.boolean(), link: z.object({ used: z.number().nullable() }).nullable() }),
     connections: z.array(
         z.object({
             source: z.enum(['garmin', 'coros']),

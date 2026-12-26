@@ -12,7 +12,14 @@ import { WorkoutTraces, type Candidate, type SameRouteLoader, type StreamLoader 
 
 const pageSize = 10
 const sameRouteMost = 12
-const sources = { garmin: 'Garmin', coros: 'COROS', gpx_upload: 'GPX upload', fit_upload: 'FIT upload', mock: 'Sample data' }
+const sources = {
+    garmin: 'Garmin',
+    coros: 'COROS',
+    apple_health: 'Apple Health',
+    gpx_upload: 'GPX upload',
+    fit_upload: 'FIT upload',
+    mock: 'Sample data',
+}
 
 const scaleFor = (sport: Sport, unit: Unit) => paceScale(profiles[disciplineOf[sport]].paceUnit, unit)
 
