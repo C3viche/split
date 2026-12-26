@@ -106,11 +106,11 @@ async function plansOf(db: D1Database, viewer: string, open: Map<string, PlanAcc
     const [days, weeks, logs, workouts] = await db.batch<Record<string, never>>([
         db.prepare(`SELECT owner,day,data FROM ${within('plan_days')} ORDER BY day`).bind(spans),
         db.prepare(`SELECT owner,week,data FROM ${within('plan_weeks', 'week')} ORDER BY week`).bind(spans),
-        // Nobody's notes are read, and of the gym only the viewer's own.
+        // Only the viewer's own day logs. What someone else wrote or typed in is never read.
         db
             .prepare(
-                `SELECT owner,day,data->'$.logged' logged,CASE WHEN owner=?2 THEN data->>'$.gym' END gym FROM ${within('day_logs')}
-            WHERE data->'$.logged' IS NOT NULL OR (owner=?2 AND data->>'$.gym' IS NOT NULL)`,
+                `SELECT owner,day,data->'$.logged' logged,data->>'$.gym' gym FROM ${within('day_logs')}
+            WHERE owner=?2 AND (data->'$.logged' IS NOT NULL OR data->>'$.gym' IS NOT NULL)`,
             )
             .bind(spans, viewer),
         db

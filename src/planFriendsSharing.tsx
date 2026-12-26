@@ -60,8 +60,8 @@ export function SharingForm({
                             <b>Share my plans with my groups</b>
                             <small>
                                 Members of {sharing.open ? listed.format(reached(sharing)) : names} can look at all your plans, and never
-                                change them. What you did shows beside a plan only if you share Mileage. Notes about your days stay with
-                                you.
+                                change them. What you did shows beside a plan only if you share Mileage. Notes and training you type in stay
+                                with you.
                             </small>
                         </span>
                     </label>

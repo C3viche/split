@@ -170,7 +170,6 @@ describe('what is shown of someone else', () => {
                     done: [{ sport: 'run', distanceM: 5100, durationSec: 2400 }],
                     gym: false,
                 },
-                { day: ago(2), planned: null, done: [{ sport: 'ride', distanceM: 20000, durationSec: 3333 }], gym: false },
                 {
                     day: ago(1),
                     planned: { sports: [{ sport: 'run', distanceM: range(9000), durationSec: null }], gym: false, other: false },
@@ -203,6 +202,15 @@ describe('what is shown of someone else', () => {
         await planned('mia', ago(3), 4000, 'zoe')
         await sql("INSERT INTO plan_helpers VALUES('mia','eli')")
         expect(await read()).not.toMatch(/Private|Push|41\.5|127|143|shoe|note|chest|logged|avgHr|editor|zoe|Hills/)
+    })
+
+    it('leaves out training that was typed in, which only its owner sees', async () => {
+        await share()
+        await sql("INSERT INTO plan_helpers VALUES('mia','eli')")
+        const rides = (person: { days: { done: { sport: string }[] }[] }) =>
+            person.days.flatMap(({ done }) => done.filter(({ sport }) => sport === 'ride'))
+        expect(rides(await seen())).toEqual([])
+        expect(rides(must((await plans('mia')).people[0]))).toHaveLength(1)
     })
 
     it('is as much for the viewer, whose own gym notes count', async () => {
