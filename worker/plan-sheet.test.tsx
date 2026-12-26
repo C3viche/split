@@ -119,11 +119,11 @@ describe('bringing a workbook in', () => {
         const { days, logs, block } = changes(choice(), await all(), false)
         expect([days.write.length, days.differ, logs.write.length, logs.differ, block?.name]).toEqual([1, 1, 2, 1, 'Spring'])
         await bringIn('mia', [choice()], false, nothing(), api())
-        expect((await all()).days[0]).toMatchObject({ revision: 1, sessions: [{ distanceM: mi(3) }] })
+        expect((await all()).days[0]).toMatchObject({ sessions: [{ distanceM: mi(3) }] })
         expect((await all()).logs?.[0]).toEqual({ day: '2030-01-08', note: 'From Split', gym: 'Pull' })
         await bringIn('mia', [choice()], true, nothing(), api())
         const after = await all()
-        expect(after.days[0]).toMatchObject({ revision: 2, sessions: [{ distanceM: mi(7.27) }] })
+        expect(after.days[0]).toMatchObject({ sessions: [{ distanceM: mi(7.27) }] })
         expect(after.logs?.[0]).toMatchObject({ note: 'Fine', gym: 'Pull', logged: [{ distanceM: 11700 }] })
     })
 

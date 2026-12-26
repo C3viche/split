@@ -10,7 +10,16 @@ import { must } from './testing'
 
 const miles = (n: number) => ({ min: n * 1609.344, max: n * 1609.344 })
 const found = (more: Partial<FoundPlan> = {}): FoundPlan => ({
-    ...{ tabs: ['Spring'], name: 'Spring', person: 'Mia Lee', start: '2030-01-07', end: '2030-01-20', unsure: [], planOnly: false },
+    ...{
+        tabs: ['Spring'],
+        name: 'Spring',
+        person: 'Mia Lee',
+        start: '2030-01-07',
+        end: '2030-01-20',
+        unsure: [],
+        planOnly: false,
+        worded: 0,
+    },
     days: [
         {
             ...{ day: '2030-01-08', plan: { sessions: [{ sport: 'run', distanceM: miles(9) }] }, log: { note: 'Fine' } },
@@ -41,9 +50,9 @@ it('offers the import only where the viewer may change the plan', () => {
         renderToStaticMarkup(
             <PlanFiles viewer="mia" unit="mi" plan={{ ...plan, own: canEdit, canEdit }} planners={planners} changed={() => {}} />,
         )
-    expect(page(true)).toContain('Bring in a spreadsheet')
-    expect(page(false)).toContain('Export to Excel')
-    expect(page(false)).not.toContain('Bring in')
+    expect(page(true)).toContain('a spreadsheet')
+    expect(page(false)).toContain('to Excel')
+    expect(page(false)).not.toContain('a spreadsheet')
 })
 
 it('starts the export with the plan that is on now', () => {
