@@ -14,6 +14,9 @@ import {
     StreamSampleSchema,
 } from './data'
 import { LayoutSchema } from './layout'
+import { ShoeRackSchema, type ShoeRack } from './shoeData'
+import { PlannersSchema, PlanSchema, type Plan, type Planners } from './plan'
+import { GroupPlansSchema, PlanSharingSchema, type GroupPlans, type PlanSharing } from './friendPlans'
 
 export class SettingsConflict extends Error {}
 export class RequestFailed extends Error {
@@ -141,6 +144,25 @@ export async function loadProgress(viewer: string, athlete?: string, group?: str
     const query = new URLSearchParams(Object.entries({ athlete, group, discipline }).flatMap(([k, v]) => (v ? [[k, v]] : []))).toString()
     return ProgressSchema.parse(await request('progress' + (query ? '?' + query : ''), { headers: { 'X-Split-Viewer': viewer } }))
 }
+/** The plan of `athlete` from one day through another, with what was done. Changes go through `update` to the `plan/` paths. */
+export async function loadPlan(viewer: string, athlete: string, from: string, to: string): Promise<Plan> {
+    const query = new URLSearchParams({ athlete, from, to }).toString()
+    return PlanSchema.parse(await request('plan?' + query, { headers: { 'X-Split-Viewer': viewer } }))
+}
+/** Everyone whose plans the viewer can open, the viewer first. */
+export const loadPlanners = async (viewer: string): Promise<Planners> =>
+    PlannersSchema.parse(await request('planners', { headers: { 'X-Split-Viewer': viewer } }))
+/** Everyone in a group whose plan the viewer may open, the viewer first. Only days and weeks, without details or notes. */
+export async function loadGroupPlans(viewer: string, group: string, from: string, to: string): Promise<GroupPlans> {
+    const query = new URLSearchParams({ group, from, to }).toString()
+    return GroupPlansSchema.parse(await request('plans?' + query, { headers: { 'X-Split-Viewer': viewer } }))
+}
+/** Who may see the viewer's plans and who helps with them. Changes go through `update` to the `plan/` paths. */
+export const loadPlanSharing = async (viewer: string): Promise<PlanSharing> =>
+    PlanSharingSchema.parse(await request('plan/sharing', { headers: { 'X-Split-Viewer': viewer } }))
+/** The viewer's shoes, and which were worn on which day. */
+export const loadShoes = async (viewer: string, from: string, to: string): Promise<ShoeRack> =>
+    ShoeRackSchema.parse(await request('shoes?' + new URLSearchParams({ from, to }).toString(), { headers: { 'X-Split-Viewer': viewer } }))
 /** Every sport of the viewer. */
 export const loadLab = async (viewer: string): Promise<Lab> =>
     LabSchema.parse(await request('lab', { headers: { 'X-Split-Viewer': viewer } }))

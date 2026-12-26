@@ -71,13 +71,30 @@ export interface ChartProps<T> {
     list?: boolean
     /** A supporting card's chart: fewer ticks. */
     small?: boolean
+    /** For rows that are not dates, such as the days of a plan: what they are, their ticks, and the row shown when none is picked. */
+    across?: { name: string; ticks: string[]; format: (row: string) => string; at: number }
 }
 
 const xHeight = 28
 const edge = { top: 8, right: 10, bottom: 0, left: 0 }
 
 /** All of a chart that stays the same while a week is picked. */
-function prepare<T>({ label, rows, day, marks, tick, zero, time, span, reversed, reference, spans = [], small }: ChartProps<T>) {
+function prepare<T>({
+    label,
+    rows,
+    day,
+    marks,
+    tick,
+    zero,
+    time,
+    span,
+    reversed,
+    reference,
+    spans = [],
+    small,
+    across,
+    when,
+}: ChartProps<T>) {
     const values = marks.map(mark => rows.map(mark.value))
     const has = (i: number) => values.some(column => column[i] != null)
     const count = rows.length
@@ -99,7 +116,7 @@ function prepare<T>({ label, rows, day, marks, tick, zero, time, span, reversed,
     // Wide enough for its longest label: a finish time needs more room than a heart rate.
     const yWidth = Math.max(36, Math.max(...scale.ticks.map(value => tick(value).length)) * 7 + 18)
     const days = rows.map(day)
-    const dates = dateTicks(days, 6)
+    const dates = across ?? dateTicks(days, 6)
     const data = days.map((date, i) => {
         const point: Record<string, string | Value | null | undefined> = { day: date }
         values.forEach((column, m) => {
@@ -216,7 +233,7 @@ function prepare<T>({ label, rows, day, marks, tick, zero, time, span, reversed,
                                 stroke={mark.color}
                                 strokeWidth={mark.faint ? 1.25 : peer !== undefined ? 1.5 : compared ? 2.75 : 2}
                                 strokeOpacity={mark.faint ? 0.65 : 1}
-                                strokeDasharray={peer !== undefined ? peerDashes[peer] : mark.dashed ? '5 4' : undefined}
+                                strokeDasharray={peer !== undefined && !mark.faint ? peerDashes[peer] : mark.dashed ? '5 4' : undefined}
                                 strokeLinejoin="round"
                                 strokeLinecap="round"
                                 isAnimationActive={false}
@@ -254,7 +271,7 @@ function prepare<T>({ label, rows, day, marks, tick, zero, time, span, reversed,
             <table>
                 <thead>
                     <tr>
-                        <th scope="col">Date</th>
+                        <th scope="col">{across?.name ?? 'Date'}</th>
                         {marks.map((mark, m) => (
                             <th scope="col" key={m}>
                                 {mark.name}
@@ -268,7 +285,11 @@ function prepare<T>({ label, rows, day, marks, tick, zero, time, span, reversed,
                             (date, i) =>
                                 has(i) && (
                                     <tr key={date}>
-                                        <th scope="row">{formatDay(date, { month: 'short', day: 'numeric', year: 'numeric' })}</th>
+                                        <th scope="row">
+                                            {across && rows[i] !== undefined
+                                                ? when(rows[i])
+                                                : formatDay(date, { month: 'short', day: 'numeric', year: 'numeric' })}
+                                        </th>
                                         {marks.map((_, m) => (
                                             <td key={m}>{text(m, i) ?? '—'}</td>
                                         ))}
@@ -290,7 +311,7 @@ function prepare<T>({ label, rows, day, marks, tick, zero, time, span, reversed,
         place,
         plot,
         table,
-        latest: together >= 0 ? together : rows.findLastIndex((_, i) => has(i)),
+        latest: across ? across.at : together >= 0 ? together : rows.findLastIndex((_, i) => has(i)),
         inset: `${edge.top}px ${edge.right}px ${xHeight}px ${yWidth}px`,
     }
 }
@@ -342,7 +363,7 @@ function DrawnChart<T>(props: ChartProps<T>) {
                                             {mark.peer === undefined ? (
                                                 <i className={mark.kind + (mark.dashed ? ' dashed' : '')} />
                                             ) : (
-                                                <Swatch slot={mark.peer} stroke={mark.color} />
+                                                <Swatch slot={mark.peer} stroke={mark.color} faint={mark.faint} />
                                             )}
                                             <span className="readout-name">{mark.name}</span>
                                         </>
