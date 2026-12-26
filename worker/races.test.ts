@@ -129,11 +129,18 @@ describe('races', () => {
         expect((await post(`races/${id}/course`, { course: 'london' })).status).toBe(200)
         expect((await post(`races/${id}/fuel`, { fuel })).status).toBe(200)
         expect((await post('runner', { runner: 3 })).status).toBe(200)
+        expect((await post('figure', { figure: 2 })).status).toBe(200)
         const race = { event: 'City marathon', date: ahead(50), course: 'london' }
         expect((await mine()).races[0]).toEqual({ ...race, id, fuel: fuel.toReversed() })
-        expect(await mine()).toMatchObject({ runner: 3 })
+        expect(await mine()).toMatchObject({ runner: 3, figure: 2 })
         for (const who of ['mia', 'eli'])
-            expect(await shown(who)).toEqual({ athleteId: 'mia', ...race, runner: 3, others: [{ event: 'Town 10K', date: ahead(20) }] })
+            expect(await shown(who)).toEqual({
+                athleteId: 'mia',
+                ...race,
+                runner: 3,
+                figure: 2,
+                others: [{ event: 'Town 10K', date: ahead(20) }],
+            })
         const theirs = JSON.stringify([await get('dashboard?group=club', 'eli'), await get('progress?athlete=mia&group=club', 'eli')])
         expect(theirs).toContain('london')
         expect(theirs).not.toContain('fuel')
@@ -149,6 +156,13 @@ describe('races', () => {
         await store({ runner: 4 })
         expect(await mine()).toEqual({ runner: 4, races: [] })
     })
+    it('keep the sport of a race, and show it to friends', async () => {
+        await DB.prepare("UPDATE athlete_settings SET visibility='group' WHERE athlete_id='mia'").run()
+        const race = { event: 'Harbor swim', date: ahead(40), sport: 'swim', raceDistanceM: 3000 }
+        const { id } = await (await post('races', { race, main: true })).json<{ id: string }>()
+        expect((await mine()).races[0]).toEqual({ ...race, id })
+        expect(await shown('eli')).toMatchObject(race)
+    })
     it('refuse a course, a runner or a fuel plan that is not one', async () => {
         const id = await add('City marathon', ahead(50))
         for (const [path, body] of [
@@ -159,6 +173,8 @@ describe('races', () => {
             [`races/${id}/fuel`, { fuel: Array.from({ length: fuelLimit + 1 }, () => ({ kind: 'gel', at: 0.5 })) }],
             ['runner', { runner: 0 }],
             ['runner', { runner: 9 }],
+            ['figure', { figure: 3 }],
+            ['races', { race: { event: 'Chess', sport: 'chess' }, main: false }],
         ] as const)
             expect((await post(path, body)).status).toBe(400)
         expect((await post(`races/${id}/course`, { course: 'london' }, 'eli')).status).toBe(404)

@@ -37,6 +37,8 @@ export const sustained = { base: 0.8, slow: { scale: 0.1894393, rate: 0.012778 }
 export const thresholdShare = 0.88
 /** Riegel's exponent. */
 export const enduranceExponent = 1.06
+/** From how the speed of swimming records falls with time, to the power 0.043 for men and 0.030 for women: 1 / (1 − 0.0365). */
+export const swimExponent = 1.04
 export const formMinSec = 2700
 
 /** VO2max implied by an all-out effort. */
@@ -77,7 +79,21 @@ export const profiles: Record<Discipline, SportProfile> = {
         ],
     },
     ride: { label: 'Cycling', paceUnit: 'speed', effortSports: ['cycling'], maxSpeedMps: 30, raceDistances: [] },
-    swim: { label: 'Swimming', paceUnit: 'per_100m', effortSports: ['swimming'], maxSpeedMps: 3, raceDistances: [] },
+    swim: {
+        label: 'Swimming',
+        paceUnit: 'per_100m',
+        effortSports: ['swimming'],
+        maxSpeedMps: 3,
+        predictExponent: swimExponent,
+        raceDistances: [
+            [/(?<![\d.,])10\s?(k|km|,?000\s?m)\b/i, 10000],
+            [/(?<![\d.,])5\s?(k|km|,?000\s?m)\b/i, 5000],
+            [/(?<![\d.,])1,?500\s?m(et(er|re)s?)?\b/i, 1500],
+            // Such as "Ironman Lanzarote" and "Half Ironman", which people say of the swim too.
+            [/(?<!(half|70\.3)[\s-]*)\bironman\b(?!\s*70\.3)/i, 3800],
+            [/\b(half[\s-]*ironman|ironman\s*70\.3|70\.3)\b/i, 1900],
+        ],
+    },
     other: { label: 'Other', paceUnit: 'speed', effortSports: ['hiking'], maxSpeedMps: 30, raceDistances: [] },
 }
 

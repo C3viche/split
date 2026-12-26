@@ -166,6 +166,19 @@ describe('weekly estimates', () => {
         expect(week(own).predictionSec).toBeLessThan(week(progress).predictionSec!)
     })
 
+    test('a race is predicted by the training for its own sport', () => {
+        const swims = efforts.map(effort => ({ ...effort, sport: 'swimming' as const })),
+            goal = { event: 'Lake swim', sport: 'swim' as const, raceDistanceM: 3000, target: '1:05' }
+        const swim = build({ rows: swims, discipline: 'swim', goal })
+        expect(week(swim).predictionSec).toBeGreaterThan(0)
+        // Nobody swims 3 km in 65 seconds.
+        expect(swim.goal).toMatchObject({ sport: 'swim', targetSec: 3900 })
+        expect(build({ rows: efforts, goal: { ...goal, target: '58:30' } }).goal).toMatchObject({ targetSec: 3510 })
+        // A runner who enters a swim gets no swim time from running, and no running time for the swim.
+        expect(week(build({ rows: efforts, goal })).predictionSec).toBeNull()
+        expect(week(build({ rows: efforts, discipline: 'swim', goal })).predictionSec).toBeNull()
+    })
+
     test('a goal without a known distance has no prediction', () => {
         const progress = build({ rows: efforts, goal: { event: 'Spartan', target: 'top ten', weeklyDistanceM: 1 } })
         expect(progress.goal).toMatchObject({ targetSec: null, raceDistanceM: null })

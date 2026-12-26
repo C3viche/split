@@ -266,7 +266,8 @@ const unexplained = 'No estimate in the last 90 days'
 export const lacksMax = ({ maxHr, hidden }: Progress) => maxHr === null && !hidden.includes('heartRate')
 
 /** Why the latest week has no estimate from hard running, as far as the viewer may know. */
-export const noEstimate = ({ hidden }: Progress) => (hidden.includes('heartRate') ? unexplained : noHardRun)
+export const noEstimate = ({ hidden, discipline }: Progress) =>
+    hidden.includes('heartRate') ? unexplained : discipline === 'swim' ? noHardRun.replace('run', 'swim') : noHardRun
 
 /** As above for the threshold. A VO2max estimate shows that there was some hard running. */
 export const noThreshold = (progress: Progress) =>
@@ -319,9 +320,11 @@ export function groupChanges(progress: Progress, unit: Unit) {
                 ? blankEstimate(progress, !!profile.predictExponent, last?.value, unexplained)
                 : !progress.goal?.event
                   ? 'No race goal'
-                  : progress.goal.raceDistanceM === null
-                    ? 'No race distance'
-                    : blankEstimate(progress, !!profile.predictExponent, last?.value),
+                  : (progress.goal.sport ?? 'run') !== progress.discipline
+                    ? 'The race is another sport'
+                    : progress.goal.raceDistanceM === null
+                      ? 'No race distance'
+                      : blankEstimate(progress, !!profile.predictExponent, last?.value),
         ),
         // More distance is not by itself better.
         volume: moved(volume.points, volume.o, 'Not enough weeks with distance', false),

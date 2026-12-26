@@ -332,19 +332,21 @@ it('prefills the distance of a recognised race and leaves obstacle races blank',
     expect(shown(race)).toContain(`value="${shownLength(42195, unit)}"`)
     expect(shown({ ...race, event: 'Spartan Beast' })).toContain('value=""')
     expect(shown({ ...race, raceDistanceM: 42000 })).toContain(`value="${shownLength(42000, unit)}"`)
-    const none = { event: '', length: '', unit: 'mi' as const }
-    const named = renamed(none, 'Marathon', 'mi')
-    expect(named).toEqual({ event: 'Marathon', length: '26.22', unit: 'mi' })
-    expect(renamed(named, '1500 m', 'mi')).toEqual({ event: '1500 m', length: '1500', unit: 'm' })
-    expect(renamed(renamed(named, '1500 m', 'mi'), 'Marathon', 'mi')).toEqual(named)
-    expect(renamed(named, 'Spartan', 'mi')).toMatchObject({ length: '' })
-    expect(renamed({ event: 'City run', length: '18', unit: 'mi' }, 'Marathon', 'mi')).toMatchObject({ length: '18' })
+    const none = { event: '', sport: 'run' as const, length: '', unit: 'mi' as const }
+    const named = renamed(none, { event: 'Marathon' }, 'mi')
+    expect(named).toEqual({ event: 'Marathon', sport: 'run', length: '26.22', unit: 'mi' })
+    expect(renamed(named, { event: '1500 m' }, 'mi')).toEqual({ event: '1500 m', sport: 'run', length: '1500', unit: 'm' })
+    expect(renamed(renamed(named, { event: '1500 m' }, 'mi'), { event: 'Marathon' }, 'mi')).toEqual(named)
+    expect(renamed(named, { event: 'Spartan' }, 'mi')).toMatchObject({ length: '' })
+    expect(renamed({ event: 'City run', sport: 'run', length: '18', unit: 'mi' }, { event: 'Marathon' }, 'mi')).toMatchObject({
+        length: '18',
+    })
 })
 
 it('takes the race distance in miles, kilometres or metres', () => {
     expect([lengthUnit(1500, 'mi'), lengthUnit(42195, 'mi'), lengthUnit(undefined, 'km')]).toEqual(['m', 'mi', 'km'])
     const meters = (length: string, unit: 'mi' | 'km' | 'm', event = 'City run', stored?: number) =>
-        raceBody({ date: '', target: '', event, length, unit }, stored).raceDistanceM
+        raceBody({ date: '', target: '', event, sport: 'run', length, unit }, stored).raceDistanceM
     expect(meters('10', 'mi')).toBeCloseTo(16093.44, 2)
     expect(meters('12.5', 'km')).toBeCloseTo(12500, 6)
     expect(meters('1500', 'm')).toBe(1500)
@@ -352,15 +354,27 @@ it('takes the race distance in miles, kilometres or metres', () => {
     expect(meters('26.22', 'mi', 'Marathon')).toBe(42195)
     expect(meters('9.94', 'mi', 'City run', 16000)).toBe(16000)
     // A known distance is converted. One typed by hand may have been meant in the new unit.
-    expect(remeasured({ event: 'Marathon', length: '26.22', unit: 'mi' }, 'km')).toMatchObject({ length: '42.195', unit: 'km' })
-    expect(remeasured({ event: 'City run', length: '10', unit: 'mi' }, 'km')).toMatchObject({ length: '10', unit: 'km' })
+    expect(remeasured({ event: 'Marathon', sport: 'run', length: '26.22', unit: 'mi' }, 'km')).toMatchObject({
+        length: '42.195',
+        unit: 'km',
+    })
+    expect(remeasured({ event: 'City run', sport: 'run', length: '10', unit: 'mi' }, 'km')).toMatchObject({ length: '10', unit: 'km' })
 })
 
 it('saves every part of a race, and leaves out what is blank', () => {
-    const fields = { event: ' Marathon ', date: '2027-04-11', target: ' 3:10 ', length: '42', unit: 'km' as const }
+    const fields = { event: ' Marathon ', sport: 'run' as const, date: '2027-04-11', target: ' 3:10 ', length: '42', unit: 'km' as const }
     expect(raceBody(fields, 42000)).toEqual({ event: 'Marathon', date: '2027-04-11', target: '3:10', raceDistanceM: 42000 })
     expect(raceBody({ ...fields, length: '' }, 42000)).not.toHaveProperty('raceDistanceM')
-    expect(raceBody({ event: 'Spartan', date: '', target: ' ', length: '', unit: 'km' })).toEqual({ event: 'Spartan' })
+    expect(raceBody({ event: 'Spartan', sport: 'run', date: '', target: ' ', length: '', unit: 'km' })).toEqual({ event: 'Spartan' })
+    expect(raceBody({ ...fields, sport: 'swim' })).toMatchObject({ sport: 'swim' })
+})
+
+it('fills in the distance a sport gives a name, and keeps one that was typed', () => {
+    const run = renamed({ event: '', sport: 'run', length: '', unit: 'km' }, { event: 'Ironman Nice' }, 'km')
+    expect(run.length).toBe('')
+    expect(renamed(run, { sport: 'swim' }, 'km')).toMatchObject({ sport: 'swim', length: '3.8', unit: 'km' })
+    expect(renamed({ ...run, length: '3.9' }, { sport: 'swim' }, 'km')).toMatchObject({ length: '3.9' })
+    expect(renamed(renamed(run, { sport: 'swim' }, 'km'), { sport: 'ride' }, 'km').length).toBe('')
 })
 
 it('keeps the exact weekly distance unless it was edited', () => {
