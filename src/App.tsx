@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ArrowLeft, Check, ChevronDown, FlaskConical, LayoutDashboard, Search, Settings as Gear, TrendingUp, Users } from 'lucide-react'
+import {
+    ArrowLeft,
+    CalendarDays,
+    Check,
+    ChevronDown,
+    FlaskConical,
+    LayoutDashboard,
+    Search,
+    Settings as Gear,
+    TrendingUp,
+    Users,
+} from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
+import { Schedule } from './Schedule'
 import { parseTab, Settings, type Tab } from './Settings'
 import {
     deviceZone,
@@ -322,7 +334,8 @@ function watchScheme(changed: () => void) {
     return () => media.removeEventListener('change', changed)
 }
 
-type Place = 'progress' | 'lab'
+const places = ['progress', 'lab', 'schedule'] as const
+type Place = (typeof places)[number]
 
 /** The open page lives in the address, so reload and Back keep their meaning. */
 function useRoute() {
@@ -338,12 +351,12 @@ function useRoute() {
         }
     }, [])
     function open(next: Tab | Place | null) {
-        const target = !next ? '' : next === 'progress' || next === 'lab' ? '#' + next : '#settings/' + next
+        const target = !next ? '' : places.some(place => place === next) ? '#' + next : '#settings/' + next
         history.pushState(null, '', target || location.pathname)
         setHash(target)
         window.scrollTo(0, 0)
     }
-    return [parseTab(hash), hash === '#progress' ? 'progress' : hash === '#lab' ? 'lab' : null, open] as const
+    return [parseTab(hash), places.find(place => hash === '#' + place) ?? null, open] as const
 }
 
 /** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
@@ -532,6 +545,15 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                     <div className="flex items-center gap-3 preferences">
                         <button
                             className="personal"
+                            aria-label="Schedule"
+                            aria-pressed={page === 'schedule'}
+                            onClick={() => open(page === 'schedule' ? null : 'schedule')}
+                        >
+                            <CalendarDays size={18} aria-hidden="true" />
+                            <span>Schedule</span>
+                        </button>
+                        <button
+                            className="personal"
                             aria-label="Progress"
                             aria-pressed={page === 'progress'}
                             onClick={() => open(page === 'progress' ? null : 'progress')}
@@ -569,6 +591,10 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
             {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)} />}
             {tab ? (
                 <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)} unit={unit} saved={setChosen} />
+            ) : page === 'schedule' ? (
+                <main>
+                    <Schedule viewer={viewer.id} unit={unit} today={today} demo={demo} back={back} />
+                </main>
             ) : page === 'lab' ? (
                 <main>
                     <TrainingLab viewer={viewer.id} unit={unit} demo={demo} loader={loaders?.lab} back={back} />

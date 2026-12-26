@@ -153,6 +153,8 @@ To roll back, do not roll the dashboard back to stop imports. The older dashboar
 
 `migrations/0015_apple.sql` adds a `source` column to `ingest_tokens`. Apply it **before** merging. It is additive, so the running version keeps working with it. The new version reads the column on every import and in Settings, and fails without it.
 
+`migrations/0016_plans.sql` adds training plans: the tables `plan_days`, `plan_weeks`, `day_logs`, `plan_helpers`, `shoes`, `shoe_defaults` and `run_shoes`, and a `share_plan` column on `athlete_settings` that starts off. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it only the Schedule page fails.
+
 The feature is off until it is turned on, so it can be merged first. To turn it on:
 
 1. Let phones through Cloudflare Access, as [Access setup](ACCESS_SETUP.md) describes under **Apple Watch**.

@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import type { Row } from '../src/analysis/estimates'
 import { buildLab, LabSchema } from '../src/analysis/lab'
@@ -135,13 +135,11 @@ export const blockWrites = new Hono<ContextEnv>()
 const overlap = 'EXISTS(SELECT 1 FROM blocks WHERE owner=?2 AND id!=?1 AND start_day<=?5 AND end_day>=?4)'
 const overlapping = { error: 'Blocks cannot overlap' }
 
-blockWrites.post('/blocks', async c => {
-    const body = BlockInputSchema.safeParse(c.var.input)
-    if (!body.success) return c.json(invalid, 400)
-    const { name, start, end } = body.data,
-        db = c.env.DB,
+/** Adds a block to `owner`. Whether the caller may is decided before this. */
+export async function addBlock(c: Context<ContextEnv>, owner: string, { name, start, end }: z.infer<typeof BlockInputSchema>) {
+    const db = c.env.DB,
         id = crypto.randomUUID()
-    const values = [id, c.var.athleteId, name, start, end]
+    const values = [id, owner, name, start, end]
     // Checked and written in one statement, so two requests cannot both pass.
     const added = await db
         .prepare(
@@ -157,15 +155,16 @@ blockWrites.post('/blocks', async c => {
         .first('clash'))
         ? c.json(overlapping, 409)
         : c.json({ error: 'Too many blocks' }, 400)
-})
+}
 
-blockWrites.post('/blocks/:id', async c => {
-    const body = BlockInputSchema.safeParse(c.var.input)
-    if (!body.success) return c.json(invalid, 400)
-    const { name, start, end } = body.data,
-        db = c.env.DB,
-        id = c.req.param('id'),
-        owner = c.var.athleteId
+/** Changes one block of `owner`. */
+export async function changeBlock(
+    c: Context<ContextEnv>,
+    owner: string,
+    id: string,
+    { name, start, end }: z.infer<typeof BlockInputSchema>,
+) {
+    const db = c.env.DB
     const changed = await db
         .prepare(
             `UPDATE blocks SET name=?3,start_day=?4,end_day=?5
@@ -177,6 +176,16 @@ blockWrites.post('/blocks/:id', async c => {
     return (await db.prepare('SELECT 1 FROM blocks WHERE id=? AND owner=?').bind(id, owner).first())
         ? c.json(overlapping, 409)
         : c.json(missing, 404)
+}
+
+blockWrites.post('/blocks', async c => {
+    const body = BlockInputSchema.safeParse(c.var.input)
+    return body.success ? addBlock(c, c.var.athleteId, body.data) : c.json(invalid, 400)
+})
+
+blockWrites.post('/blocks/:id', async c => {
+    const body = BlockInputSchema.safeParse(c.var.input)
+    return body.success ? changeBlock(c, c.var.athleteId, c.req.param('id'), body.data) : c.json(invalid, 400)
 })
 
 blockWrites.post('/blocks/:id/delete', async c => {

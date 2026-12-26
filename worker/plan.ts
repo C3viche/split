@@ -1,0 +1,216 @@
+/** Training plans of the viewer, of those who share theirs and of those who asked the viewer to help. */
+import { Hono, type Context } from 'hono'
+import { z } from 'zod'
+import { disciplineOf } from '../src/analysis/sports'
+import type { NormalizedActivity, Sport } from '../src/data'
+import { shift, todayIn } from '../src/metrics'
+import {
+    DayLogInputSchema,
+    PlanBlockInputSchema,
+    PlanDaysInputSchema,
+    PlannersSchema,
+    PlanSchema,
+    planSpan,
+    PlanWeeksInputSchema,
+    type Actual,
+    type DayLog,
+    type PlannedDay,
+    type PlannedWeek,
+} from '../src/plan'
+import { blocksOf, photoUrl } from './account'
+import type { ContextEnv } from './app'
+import { planAccess } from './plan-access'
+import { sharePlan } from './privacy'
+import { addBlock, changeBlock } from './progress'
+import { guard } from './store'
+
+const missing = { error: 'Not found' },
+    invalid = { error: 'Invalid request' }
+
+type Workout = { day: string; sport: Sport; summary: string }
+
+/** Workouts added up by day and sport, and what was typed in for a sport nothing was recorded of that day. */
+export function actuals(workouts: Workout[], logs: (DayLog & { day: string })[]): Actual[] {
+    const sums = new Map<string, Actual & { beats: number; beatSec: number }>()
+    const add = (
+        day: string,
+        sport: Actual['sport'],
+        logged: boolean,
+        strength: boolean,
+        { distanceM = 0, durationSec = 0, avgHr }: { distanceM?: number; durationSec?: number; avgHr?: number },
+    ) => {
+        const key = day + ' ' + sport
+        const sum = sums.get(key) ?? {
+            ...{ day, sport, strength: false, count: 0, distanceM: 0, durationSec: 0, avgHr: null, logged },
+            ...{ beats: 0, beatSec: 0 },
+        }
+        if (sum.logged !== logged) return
+        // Heart rate over the day is weighted by time. One without a time counts as a second.
+        const weight = avgHr ? durationSec || 1 : 0
+        sums.set(key, {
+            ...sum,
+            strength: sum.strength || strength,
+            count: sum.count + 1,
+            distanceM: sum.distanceM + distanceM,
+            durationSec: sum.durationSec + durationSec,
+            beats: sum.beats + (avgHr ?? 0) * weight,
+            beatSec: sum.beatSec + weight,
+        })
+    }
+    for (const { day, sport, summary } of workouts)
+        add(day, disciplineOf[sport], false, sport === 'strength', JSON.parse(summary) as NormalizedActivity)
+    for (const { day, logged } of logs) for (const item of logged ?? []) add(day, item.sport, true, false, item)
+    return [...sums.values()]
+        .map(({ beats, beatSec, ...sum }) => ({ ...sum, avgHr: beatSec ? Math.round(beats / beatSec) : null }))
+        .sort((a, b) => a.day.localeCompare(b.day))
+}
+
+export const planReads = new Hono<ContextEnv>()
+
+planReads.get('/planners', async c => {
+    const viewer = c.var.athleteId,
+        open = await planAccess(c.env.DB, viewer)
+    const { results } = await c.env.DB.prepare(
+        `SELECT athlete_id id,display_name name,photo_key photo FROM users
+        WHERE athlete_id IN (SELECT value FROM json_each(?1)) ORDER BY athlete_id!=?2,display_name,athlete_id`,
+    )
+        .bind(JSON.stringify([...open.keys()]), viewer)
+        .all<{ id: string; name: string; photo: string | null }>()
+    return c.json(PlannersSchema.parse(results.map(p => ({ ...p, photo: photoUrl(p.photo), canEdit: open.get(p.id)?.canEdit ?? false }))))
+})
+
+const window = z
+    .object({ athlete: z.string().min(1).optional(), from: z.iso.date(), to: z.iso.date() })
+    .refine(({ from, to }) => from <= to && to < shift(from, planSpan))
+
+/** One athlete's plan from `from` through `to`, with what was done. The viewer's own when nobody is named. */
+planReads.get('/plan', async c => {
+    const query = window.safeParse(c.req.query())
+    if (!query.success) return c.json(invalid, 400)
+    const viewer = c.var.athleteId,
+        db = c.env.DB,
+        { from, to, athlete = viewer } = query.data
+    const allowed = (await planAccess(db, viewer, [athlete])).get(athlete)
+    if (!allowed) return c.json(missing, 404)
+    const within = 'owner=? AND day BETWEEN ? AND ? ORDER BY day'
+    const [person, days, weeks, logs, workouts] = await db.batch<Record<string, never>>([
+        db.prepare('SELECT display_name name FROM users WHERE athlete_id=?').bind(athlete),
+        db.prepare('SELECT day,data,revision,editor FROM plan_days WHERE ' + within).bind(athlete, from, to),
+        // From the Monday of the first day, so that a week begun before it is there.
+        db
+            .prepare('SELECT week,data,revision,editor FROM plan_weeks WHERE owner=? AND week BETWEEN ? AND ? ORDER BY week')
+            .bind(athlete, shift(from, -6), to),
+        db.prepare('SELECT day,data FROM day_logs WHERE ' + within).bind(athlete, from, to),
+        db.prepare('SELECT day,sport,summary FROM activities WHERE pending=0 AND ' + within + ',start').bind(athlete, from, to),
+    ])
+    const rows = <T>(answer: D1Result | undefined) => (answer?.results ?? []) as T[]
+    const written = rows<{ day: string; data: string }>(logs).map(({ day, data }) => ({ ...(JSON.parse(data) as DayLog), day }))
+    type Stored = { data: string; revision: number; editor: string | null }
+    const plan = PlanSchema.parse({
+        athlete: { id: athlete, name: rows<{ name: string }>(person)[0]?.name },
+        own: allowed.own,
+        canEdit: allowed.canEdit,
+        today: todayIn(c.req.header('X-Split-Zone')),
+        from,
+        to,
+        blocks: (await blocksOf(db, athlete)).filter(({ start, end }) => start <= to && end >= from),
+        days: rows<Stored & { day: string }>(days).map(({ data, ...row }) => ({ ...(JSON.parse(data) as PlannedDay), ...row })),
+        weeks: rows<Stored & { week: string }>(weeks).map(({ data, ...row }) => ({ ...(JSON.parse(data) as PlannedWeek), ...row })),
+        actual: actuals(rows<Workout>(workouts), written),
+        logs: written,
+    })
+    return c.json(sharePlan(plan, allowed.access, viewer))
+})
+
+/** JSON changes, mounted behind the same Origin, viewer and content type checks as account changes. */
+export const planWrites = new Hono<ContextEnv>()
+
+const mayEdit = async (db: D1Database, viewer: string, owner: string) =>
+    (await planAccess(db, viewer, [owner])).get(owner)?.canEdit ?? false
+
+/** Writes all of the rows or, when any of them has changed since it was read, none. */
+async function write(
+    db: D1Database,
+    { table, key }: { table: 'plan_days'; key: 'day' } | { table: 'plan_weeks'; key: 'week' },
+    owner: string,
+    editor: string,
+    rows: { key: string; data: object | null; revision: number | null }[],
+) {
+    if (new Set(rows.map(row => row.key)).size < rows.length) return 'invalid'
+    const input = JSON.stringify(rows.map(({ data, ...row }) => ({ ...row, data: data && JSON.stringify(data) })))
+    const given = `json_each(?2) i LEFT JOIN ${table} t ON t.owner=?1 AND t.${key}=i.value->>'key'`
+    try {
+        await db.batch([
+            guard(db, `NOT EXISTS(SELECT 1 FROM ${given} WHERE t.revision IS NOT i.value->>'revision')`, owner, input),
+            db
+                .prepare(
+                    `DELETE FROM ${table} WHERE owner=?1 AND ${key} IN (SELECT value->>'key' FROM json_each(?2) WHERE value->>'data' IS NULL)`,
+                )
+                .bind(owner, input),
+            db
+                .prepare(
+                    `INSERT INTO ${table}(owner,${key},data,editor) SELECT ?1,value->>'key',value->>'data',?3 FROM json_each(?2)
+                WHERE value->>'data' IS NOT NULL
+                ON CONFLICT(owner,${key}) DO UPDATE SET data=excluded.data,editor=excluded.editor,revision=revision+1`,
+                )
+                .bind(owner, input, editor),
+            db.prepare('DELETE FROM guards'),
+        ])
+        return 'ok'
+    } catch (error) {
+        if (error instanceof Error && /CHECK constraint failed/.test(error.message)) return 'changed'
+        throw error
+    }
+}
+const answer = (c: Context<ContextEnv>, result: Awaited<ReturnType<typeof write>>) =>
+    result === 'ok' ? c.json({ ok: true }) : result === 'changed' ? c.json({ error: 'Plan changed' }, 409) : c.json(invalid, 400)
+
+planWrites.post('/plan/days', async c => {
+    const body = PlanDaysInputSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    const { athlete, days } = body.data,
+        db = c.env.DB
+    if (!(await mayEdit(db, c.var.athleteId, athlete))) return c.json(missing, 404)
+    const rows = days.map(({ day, plan, revision }) => ({ key: day, data: plan, revision }))
+    return answer(c, await write(db, { table: 'plan_days', key: 'day' }, athlete, c.var.athleteId, rows))
+})
+
+planWrites.post('/plan/weeks', async c => {
+    const body = PlanWeeksInputSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    const { athlete, weeks } = body.data,
+        db = c.env.DB
+    if (!(await mayEdit(db, c.var.athleteId, athlete))) return c.json(missing, 404)
+    const rows = weeks.map(({ week, plan, revision }) => ({ key: week, data: plan, revision }))
+    return answer(c, await write(db, { table: 'plan_weeks', key: 'week' }, athlete, c.var.athleteId, rows))
+})
+
+planWrites.post('/plan/blocks', async c => {
+    const body = PlanBlockInputSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    const { athlete, block } = body.data
+    return (await mayEdit(c.env.DB, c.var.athleteId, athlete)) ? addBlock(c, athlete, block) : c.json(missing, 404)
+})
+
+planWrites.post('/plan/blocks/:id', async c => {
+    const body = PlanBlockInputSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    const { athlete, block } = body.data
+    return (await mayEdit(c.env.DB, c.var.athleteId, athlete)) ? changeBlock(c, athlete, c.req.param('id'), block) : c.json(missing, 404)
+})
+
+/** Only ever the viewer's own day. */
+planWrites.post('/plan/log', async c => {
+    const body = DayLogInputSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    const { day, log } = body.data,
+        db = c.env.DB,
+        owner = c.var.athleteId
+    if (log && Object.keys(log).length)
+        await db
+            .prepare('INSERT INTO day_logs VALUES(?,?,?) ON CONFLICT(owner,day) DO UPDATE SET data=excluded.data')
+            .bind(owner, day, JSON.stringify(log))
+            .run()
+    else await db.prepare('DELETE FROM day_logs WHERE owner=? AND day=?').bind(owner, day).run()
+    return c.json({ ok: true })
+})
