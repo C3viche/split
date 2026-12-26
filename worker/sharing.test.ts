@@ -593,6 +593,9 @@ describe('sharing categories', () => {
                 '/group-targets',
                 '/progress',
                 '/targets',
+                // Another member's plan. What it shows and to whom is in plan.test.ts.
+                '/plan',
+                '/planners',
                 // The viewer's own, refusing anyone else.
                 '/activities/:id/similar',
                 // The viewer's own. It takes no athlete, so there is nobody else to ask for.

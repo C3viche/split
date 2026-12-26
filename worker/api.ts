@@ -1,6 +1,7 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { except } from 'hono/combine'
 import { z } from 'zod'
 import { authorize, callback, enabled, revoke } from './oauth'
 import { syncCoros } from './coros'
@@ -12,6 +13,8 @@ import { blockWrites, progressReads } from './progress'
 import { formulaWrites } from './formulas'
 import { layoutWrites } from './layout'
 import { mapReads } from './map'
+import { planReads, planWrites } from './plan'
+import { planImport } from './plan-import'
 import { maxHrWrites } from './maxHr'
 import { targetReads, targetWrites } from './targets'
 import { groupTargetReads, groupTargetWrites, leaveTargets } from './group-targets'
@@ -52,6 +55,7 @@ api.route('/', progressReads)
 api.route('/', mapReads)
 api.route('/', targetReads)
 api.route('/', groupTargetReads)
+api.route('/', planReads)
 
 api.get('/coros/callback', callback)
 api.get('/connections', async c => {
@@ -122,7 +126,10 @@ api.post('/activities/upload', async c => {
 })
 
 // JSON changes are small. The upload route above is registered first, so it keeps its own larger limit.
-api.use('*', bodyLimit({ maxSize: 4096, onError: c => c.json({ error: 'Request too large' }, 413) }))
+// A whole plan is written at once when it is copied or brought from a spreadsheet, so plans get more room.
+const upTo = (maxSize: number) => bodyLimit({ maxSize, onError: c => c.json({ error: 'Request too large' }, 413) })
+api.use('*', except('/api/plan/*', upTo(4096)))
+api.use('/plan/*', upTo(512 * 1024))
 api.use('*', async (c, next) => {
     if (c.req.method !== 'POST') return c.json({ error: 'Not found' }, 404)
     if (
@@ -144,6 +151,8 @@ api.route('/', formulaWrites)
 api.route('/', layoutWrites)
 api.route('/', targetWrites)
 api.route('/', groupTargetWrites)
+api.route('/', planWrites)
+api.route('/', planImport)
 api.route('/garmin', garmin)
 api.route('/apple', apple)
 

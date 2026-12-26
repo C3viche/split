@@ -162,7 +162,7 @@ export function Segments<T extends string | number>({
     return (
         <div role="group" aria-label={label} className="segments">
             {options.map(([value, text]) => (
-                <button key={value} aria-pressed={value === selected} onClick={() => select(value)}>
+                <button key={value} type="button" aria-pressed={value === selected} onClick={() => select(value)}>
                     {text}
                 </button>
             ))}
