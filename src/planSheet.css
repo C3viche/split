@@ -338,6 +338,7 @@ dialog:has(.sheet-foot) {
     }
 }
 @media (max-width: 640px) {
+    .sheet-actions svg { display: none }
     .sheet-foot {
         margin: 16px -16px -16px;
         padding: 12px 16px;
