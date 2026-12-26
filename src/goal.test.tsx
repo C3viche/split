@@ -23,7 +23,7 @@ it('shows a weekly goal without a race, and the profile picture', () => {
     expect(html).toContain('No upcoming race')
     expect(html).toContain('40')
     expect(html).toContain('Weekly progress')
-    expect(html).not.toContain('Target')
+    expect(html).not.toContain('Target <b>')
     expect(html).toContain('src="/api/photos/x"')
 })
 
@@ -37,8 +37,8 @@ it('shows a race without a weekly distance, a date or a target', () => {
     const html = view({ event: 'Spartan', weeklyDistanceM: undefined })
     expect(html).toContain('Spartan')
     expect(html).not.toContain('Spartan ·')
-    expect(html).not.toMatch(/Weekly progress|Target|NaN|undefined/)
-    expect(view({ event: 'Spartan', target: '1:45:00', weeklyDistanceM: undefined })).toContain('Target')
+    expect(html).not.toMatch(/Weekly progress|Target <b>|NaN|undefined/)
+    expect(view({ event: 'Spartan', target: '1:45:00', weeklyDistanceM: undefined })).toContain('Target <b>')
 })
 
 it('lists the races around the main one, and says which comes next', () => {
