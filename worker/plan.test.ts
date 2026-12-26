@@ -35,6 +35,8 @@ const sql = (text: string, ...values: unknown[]) =>
     DB.prepare(text)
         .bind(...values)
         .run()
+/** Rows start at the time they were made. */
+const made = expect.any(Number) as number
 const workout = (id: string, date: string, sport: string, distanceM: number, durationSec: number, avgHr?: number) =>
     sql(
         "INSERT INTO activities(id,owner,day,start,sport,duration,summary,quality) VALUES(?,'mia',?,0,?,?,?,1)",
@@ -66,10 +68,10 @@ describe('a plan of one’s own', () => {
         const mine = await plan()
         expect(mine).toMatchObject({ own: true, canEdit: true })
         expect(mine.days).toEqual([
-            { ...run(9), day: '2030-01-08', revision: 1, editor: 'mia' },
-            { sessions: [], day: '2030-01-09', revision: 1, editor: 'mia' },
+            { ...run(9), day: '2030-01-08', revision: made, editor: 'mia' },
+            { sessions: [], day: '2030-01-09', revision: made, editor: 'mia' },
         ])
-        expect(mine.weeks).toEqual([{ ...week, week: '2030-01-07', revision: 1, editor: 'mia' }])
+        expect(mine.weeks).toEqual([{ ...week, week: '2030-01-07', revision: made, editor: 'mia' }])
         expect(mine.logs).toEqual([{ day: '2030-01-08', note: 'Felt good.\nLegs fine.' }])
         expect(mine.actual).toEqual([
             { day: '2030-01-08', sport: 'run', strength: false, count: 2, distanceM: 14000, durationSec: 3600, avgHr: 150, logged: false },
@@ -82,12 +84,17 @@ describe('a plan of one’s own', () => {
         const stale = [day('2030-01-10', run(5)), day('2030-01-08', run(4), null)]
         expect((await post('plan/days', { athlete: 'mia', days: stale })).status).toBe(409)
         expect((await plan()).days.map(d => d.day)).toEqual(['2030-01-08'])
-        expect((await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', run(4), 1)] })).status).toBe(200)
-        expect((await plan()).days[0]).toMatchObject({ revision: 2, ...run(4) })
-        // A day that is gone cannot be changed either.
-        expect((await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', null, 2)] })).status).toBe(200)
-        expect((await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', run(4), 2)] })).status).toBe(409)
+        const first = (await plan()).days[0]!.revision
+        expect((await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', run(4), first)] })).status).toBe(200)
+        expect((await plan()).days[0]).toMatchObject({ revision: first + 1, ...run(4) })
+        // A day that is gone cannot be changed either, nor one that was made again.
+        expect((await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', null, first + 1)] })).status).toBe(200)
+        expect((await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', run(4), first + 1)] })).status).toBe(409)
         expect((await plan()).days).toEqual([])
+        expect((await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', run(7))] })).status).toBe(200)
+        for (const old of [first, first + 1])
+            expect((await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', run(4), old)] })).status).toBe(409)
+        expect((await plan()).days[0]).toMatchObject(run(7))
         expect(await DB.prepare('SELECT count(*) n FROM guards').first('n')).toBe(0)
     })
 
@@ -134,6 +141,16 @@ describe('removing a plan', () => {
         // The week of January 14 belongs to both.
         expect(await left()).toEqual([['Second'], ['2030-01-17'], ['2030-01-14'], 1])
         expect((await post(`plan/blocks/${first}/delete`, { athlete: 'mia', days: true })).status).toBe(404)
+    })
+
+    it('changes its name and dates only when nobody else has meanwhile', async () => {
+        const was = (await plan()).blocks.find(({ id }) => id === first)!
+        const before = { name: was.name, start: was.start, end: was.end }
+        const change = (block: object, from: object = before) => post(`plan/blocks/${first}`, { athlete: 'mia', block, was: from })
+        expect((await change({ ...before, name: 'Renamed' })).status).toBe(200)
+        expect((await change({ ...before, start: '2030-01-08' })).status).toBe(412)
+        expect((await plan()).blocks.find(({ id }) => id === first)).toEqual({ ...was, name: 'Renamed' })
+        expect((await post(`plan/blocks/${first}`, { athlete: 'mia', block: before })).status).toBe(400)
     })
 
     it('can leave what was planned', async () => {

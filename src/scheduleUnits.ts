@@ -46,11 +46,14 @@ export function readRange(text: string, sport: PlanSport, unit: Unit, stored?: R
 
 /**
  * A time as typed: "45" is minutes, "48:30" minutes and seconds, "1:12:05" with hours. "1:30" is an hour and a half,
- * because nobody plans a workout of 90 seconds.
+ * because nobody plans a workout of 90 seconds. What was `done` can be that short, and is read as it says.
+ * Text that still says one of the times in `stored` is that time.
  */
-export function readTime(text: string): number | undefined | null {
+export function readTime(text: string, { done = false, stored = [] as number[] } = {}): number | undefined | null {
     const typed = text.trim()
     if (!typed) return undefined
+    const same = stored.find(seconds => timeText(seconds) === typed)
+    if (same) return same
     const parts = typed.split(':')
     if (parts.length === 1) {
         const minutes = number(typed)
@@ -58,7 +61,7 @@ export function readTime(text: string): number | undefined | null {
     }
     if (parts.length > 3 || parts.some((part, i) => !(i ? /^[0-5]\d$/ : /^\d{1,3}$/).test(part))) return null
     const seconds = parts.reduce((sum, part) => sum * 60 + Number(part), 0)
-    const meant = parts.length === 2 && seconds < 300 ? seconds * 60 : seconds
+    const meant = parts.length === 2 && seconds < 300 && !done ? seconds * 60 : seconds
     return meant > 0 && meant <= 604_800 ? meant : null
 }
 export const timeText = (seconds: number | undefined) => (seconds ? duration(seconds) : '')

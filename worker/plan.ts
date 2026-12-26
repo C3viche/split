@@ -6,6 +6,7 @@ import type { NormalizedActivity, Sport } from '../src/data'
 import { shift, todayIn } from '../src/metrics'
 import {
     DayLogInputSchema,
+    PlanBlockChangeSchema,
     PlanBlockInputSchema,
     PlanDaysInputSchema,
     PlannersSchema,
@@ -129,7 +130,10 @@ export const planWrites = new Hono<ContextEnv>()
 const mayEdit = async (db: D1Database, viewer: string, owner: string) =>
     (await planAccess(db, viewer, [owner])).get(owner)?.canEdit ?? false
 
-/** Writes all of the rows or, when any of them has changed since it was read, none. */
+/**
+ * Writes all of the rows or, when any of them has changed since it was read, none. A new row starts at the time in
+ * milliseconds, so that one taken away and made again never has a revision that somebody still holds.
+ */
 async function write(
     db: D1Database,
     { table, key }: { table: 'plan_days'; key: 'day' } | { table: 'plan_weeks'; key: 'week' },
@@ -150,7 +154,8 @@ async function write(
                 .bind(owner, input),
             db
                 .prepare(
-                    `INSERT INTO ${table}(owner,${key},data,editor) SELECT ?1,value->>'key',value->>'data',?3 FROM json_each(?2)
+                    `INSERT INTO ${table}(owner,${key},data,editor,revision)
+                SELECT ?1,value->>'key',value->>'data',?3,CAST(unixepoch('subsec')*1000 AS INTEGER) FROM json_each(?2)
                 WHERE value->>'data' IS NOT NULL
                 ON CONFLICT(owner,${key}) DO UPDATE SET data=excluded.data,editor=excluded.editor,revision=revision+1`,
                 )
@@ -194,10 +199,12 @@ planWrites.post('/plan/blocks', async c => {
 })
 
 planWrites.post('/plan/blocks/:id', async c => {
-    const body = PlanBlockInputSchema.safeParse(c.var.input)
+    const body = PlanBlockChangeSchema.safeParse(c.var.input)
     if (!body.success) return c.json(invalid, 400)
-    const { athlete, block } = body.data
-    return (await mayEdit(c.env.DB, c.var.athleteId, athlete)) ? changeBlock(c, athlete, c.req.param('id'), block) : c.json(missing, 404)
+    const { athlete, block, was } = body.data
+    return (await mayEdit(c.env.DB, c.var.athleteId, athlete))
+        ? changeBlock(c, athlete, c.req.param('id'), block, was)
+        : c.json(missing, 404)
 })
 
 const RemovalSchema = z.strictObject({ athlete: z.string().min(1), days: z.boolean() })
