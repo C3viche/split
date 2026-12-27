@@ -198,6 +198,18 @@ export function friendOn(progress: Pick<Progress, 'goal' | 'weeks' | 'today'>, c
     }
 }
 
+/** How everything goes by while it plays. */
+export const playback = {
+    /** To choose from, as a share of the usual speed. */
+    speeds: [0.5, 1, 3],
+    /** Weeks of the block in one second, at the usual speed. */
+    weeks: 1.1,
+    /** Seconds of the race in one second, at the usual speed. A swim of half an hour would be over before anyone has looked around. */
+    raceRate: (lastSec: number) => Math.min(300, lastSec / 20),
+    /** How much faster legs move. Legs that kept up with the speed would only be a blur. */
+    tempo: (speed: number) => speed ** 0.13,
+}
+
 /** Grams of carbohydrate in one of each, about what the common ones have. */
 export const fuelKinds = {
     gel: { name: 'Gel', carbs: 40 },

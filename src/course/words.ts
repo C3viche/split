@@ -16,6 +16,11 @@ export function clockText(seconds: number, short = false): string {
     const minutes = Math.round(seconds / 60)
     return `${Math.floor(minutes / 60)}:${two(minutes % 60)}`
 }
+/** A short time in words, such as "38 seconds" and "2 minutes". */
+export function lengthText(seconds: number): string {
+    const [value, word] = seconds < 90 ? [Math.max(1, Math.round(seconds)), 'second'] : [Math.round(seconds / 60), 'minute']
+    return `${value} ${word}${value === 1 ? '' : 's'}`
+}
 /** Below this a finish is told to the second. */
 export const isShort = (finishSec: number) => finishSec < 2 * 3600
 

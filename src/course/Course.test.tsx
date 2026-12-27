@@ -53,3 +53,13 @@ it('asks for a race when there is none, and waits for the account of a member', 
     expect(html).not.toContain('week 1')
     expect(render()).toContain('Building your course')
 })
+
+it('offers three speeds beside Play, and none when there is nothing to play', () => {
+    const html = render({ athleteId: 'mia', event: 'London Marathon', date: '2027-03-01' })
+    const speeds = html.match(/<div class="course-speeds".*?<\/div>/)?.[0]
+    expect(speeds).toContain('aria-label="Playback speed"')
+    expect(speeds?.match(/aria-pressed="true"[^>]*>[^<]*/g)).toEqual([expect.stringMatching(/>1×$/)])
+    expect(speeds?.match(/[\d.]+×/g)).toEqual(['0.5×', '1×', '3×'])
+    // The block has not begun.
+    expect(render({ athleteId: 'mia', event: 'London Marathon', date: '2027-10-01' })).not.toContain('Playback speed')
+})

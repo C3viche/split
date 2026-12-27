@@ -60,8 +60,8 @@ export interface Stage {
     /** Shows another course. Rejects when its files cannot be loaded, and then the one before stays. */
     course: (id: CourseId, file: CourseFile) => Promise<void>
     show: (next: Showing) => void
-    /** Draws one frame, with everyone where they are at this moment, from 0 to 1. */
-    draw: (places: ReadonlyMap<string, number>, seconds: number) => void
+    /** Draws one frame, with everyone where they are at this moment, from 0 to 1. `tempo` is how fast their legs move, 1 as usual. */
+    draw: (places: ReadonlyMap<string, number>, seconds: number, tempo: number) => void
     dispose: () => void
 }
 
@@ -412,7 +412,7 @@ export function openStage(
         if (visible) tag.style.transform = `translate(${at.x.toFixed(1)}px,${at.y.toFixed(1)}px) translate(-50%,-100%)`
     }
 
-    function drawPeople({ at, side, pieces }: Terrain, seconds: number, grow: number) {
+    function drawPeople({ at, side, pieces }: Terrain, seconds: number, tempo: number, grow: number) {
         const scale = grow * (showing.wide ? 0.72 : 0.6),
             labels: { x: number; y: number; wide: number }[] = []
         for (const { id, lane } of showing.figures) {
@@ -431,7 +431,8 @@ export function openStage(
                 group.position.copy(move)
                 group.rotation.y = Math.atan2(right.z, -right.x) + (step < -1e-5 ? Math.PI : 0)
                 group.scale.setScalar(scale)
-                runner.person.step(still() ? 0 : seconds, Math.abs(step) > 1e-6 || (showing.playing && now < 1))
+                const moving = Math.abs(step) > 1e-6 || (showing.playing && now < 1)
+                runner.person.step(still() ? 0 : seconds * (moving ? tempo : 1), moving)
             }
             if (id === me()) seen.front.value = now * pieces
             // Names that would cover each other move up, one above the next.
@@ -507,13 +508,12 @@ export function openStage(
                 move.copy(focus).sub(controls.target)
                 controls.target.add(move)
                 camera.position.add(move)
-                const angle = bearing(place())
-                if (angle !== faced) {
-                    move.copy(camera.position)
-                        .sub(controls.target)
-                        .applyAxisAngle(up, angle - faced)
+                // It swings after them, or a sharp bend at a high speed would whip the picture round.
+                const turn = (bearing(place()) - faced) * (still() ? 1 : soon(4, seconds))
+                if (turn) {
+                    move.copy(camera.position).sub(controls.target).applyAxisAngle(up, turn)
                     camera.position.copy(controls.target).add(move)
-                    faced = angle
+                    faced += turn
                 }
             }
         }
@@ -561,7 +561,7 @@ export function openStage(
         }
     }
 
-    function draw(now: ReadonlyMap<string, number>, seconds: number) {
+    function draw(now: ReadonlyMap<string, number>, seconds: number, tempo: number) {
         places = now
         if (!terrain || !scenery) return
         spin += seconds
@@ -576,7 +576,7 @@ export function openStage(
             aim()
         }
         moveCamera(terrain, seconds)
-        drawPeople(terrain, seconds, grow)
+        drawPeople(terrain, seconds, tempo, grow)
         drawFuel(terrain, grow)
         seen.eye.value.copy(camera.position)
         terrain.at(place(), seen.goal.value).y += 0.7

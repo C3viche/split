@@ -23,6 +23,7 @@ import {
     overDistance,
     pacing,
     placeOf,
+    playback,
     predictionAtStart,
     predictionBy,
     stretchOf,
@@ -32,12 +33,10 @@ import {
 } from './model'
 import type { Figure, Showing, Stage } from './stage'
 import { useCourseFile, useFrames, useMine, useSaver, type Mine } from './useCourse'
-import { blockWords, clockText, isShort, raceWords, spotText, sportWords, stretchText } from './words'
+import { blockWords, clockText, isShort, lengthText, raceWords, spotText, sportWords, stretchText } from './words'
 import './course.css'
 
 const goalsLink = '#settings/goals'
-/** How fast the race and the block go by: races in one second, and weeks. A marathon takes about three quarters of a minute. */
-const speed = { race: 300, block: 1.1, shortest: 20 }
 const firstCourse = { run: 'boston', ride: 'alpedhuez', swim: 'alcatraz' } as const satisfies Record<RaceSport, CourseId>
 const stillQuery = '(prefers-reduced-motion: reduce)'
 const isStill = () => matchMedia(stillQuery).matches
@@ -63,6 +62,31 @@ function OutlineLine({ shape }: { shape: Outline['shape'] }) {
             <path d={'M' + path} />
         </svg>
     )
+}
+
+/** Lets the ends of a list fade only where there is more of it, and starts it with the chosen one in sight. */
+function watchList(list: HTMLDivElement | null) {
+    if (!list) return
+    const measure = () => {
+        const above = list.scrollTop
+        list.toggleAttribute('data-above', above > 1)
+        list.toggleAttribute('data-below', list.scrollHeight - list.clientHeight - above > 1)
+    }
+    const chosen = list.querySelector('.course-choices [aria-pressed=true]')
+    if (chosen) {
+        const below = chosen.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom
+        // Only as far as it takes, and clear of the fade. scrollIntoView would move the page too.
+        if (below > 0) list.scrollTop = below + parseFloat(getComputedStyle(list).scrollPaddingBottom)
+    }
+    const sizes = new ResizeObserver(measure)
+    sizes.observe(list)
+    for (const part of list.children) sizes.observe(part)
+    list.addEventListener('scroll', measure, { passive: true })
+    measure()
+    return () => {
+        sizes.disconnect()
+        list.removeEventListener('scroll', measure)
+    }
 }
 
 function CoursePicker({
@@ -91,7 +115,7 @@ function CoursePicker({
         return [kind, ...(sport === 'run' ? [climb] : sport === 'ride' ? [long, climb] : [long])].join(', ')
     }
     return (
-        <div id={id} className="course-list">
+        <div ref={watchList} id={id} className="course-list">
             {races.length > 1 && (
                 <div role="group" aria-label="Your races">
                     <h2>Your races</h2>
@@ -108,7 +132,7 @@ function CoursePicker({
                     ))}
                 </div>
             )}
-            <div role="group" aria-label="Pick a course">
+            <div className="course-choices" role="group" aria-label="Pick a course">
                 {races.length > 1 && <h2>Course</h2>}
                 {coursesFor(sport).map(course => (
                     <button key={course.id} type="button" aria-pressed={course.id === current} onClick={() => pick(course.id)}>
@@ -167,6 +191,8 @@ interface Props {
 export function Course(props: Props) {
     const { mine, retry } = useMine(props.viewer, props.today, props.sample)
     const [shown, setShown] = useState<string>()
+    // It stays the same when another race is opened.
+    const [speed, setSpeed] = useState(1)
     if (!mine || mine === 'failed')
         return (
             <div className="course">
@@ -186,7 +212,17 @@ export function Course(props: Props) {
             </div>
         )
     const race = mine.races.find(race => race.id === shown) ?? mine.races[0]
-    return <Track key={race?.id ?? 'none'} {...props} mine={mine} race={race} open={race => setShown(race.id)} />
+    return (
+        <Track
+            key={race?.id ?? 'none'}
+            {...props}
+            mine={mine}
+            race={race}
+            open={race => setShown(race.id)}
+            speed={speed}
+            setSpeed={setSpeed}
+        />
+    )
 }
 
 function Track({
@@ -201,7 +237,16 @@ function Track({
     mine,
     race,
     open: openRace,
-}: Props & { mine: Mine; race?: Race; open: (race: Race) => void }) {
+    speed,
+    setSpeed,
+}: Props & {
+    mine: Mine
+    race?: Race
+    open: (race: Race) => void
+    /** How fast it plays, as a share of the usual speed. */
+    speed: number
+    setSpeed: (speed: number) => void
+}) {
     const me = athletes[0]!,
         sport = race?.sport ?? 'run'
     const { save, failed: unsaved, again } = useSaver(viewer, !!sample)
@@ -365,17 +410,19 @@ function Track({
 
     // ---- Time goes by here, and everyone glides to where they should be.
     const hills = useRef<HTMLDivElement>(null)
-    const places = useRef(new Map<string, number>())
+    const places = useRef(new Map<string, number>()),
+        /** The speed right now, which eases into the chosen one. */
+        pull = useRef(speed)
     useFrames(seconds => {
+        pull.current = isStill() ? speed : pull.current + (speed - pull.current) * (1 - Math.exp(-7 * seconds))
         if (playing) {
             if (racing) {
-                // A swim of half an hour would be over before anyone has looked around.
-                const next = Math.min(lastSec, clock + seconds * Math.min(speed.race, lastSec / speed.shortest))
+                const next = Math.min(lastSec, clock + seconds * pull.current * playback.raceRate(lastSec))
                 setClock(next)
                 if (next >= lastSec) setPlaying(false)
             } else {
                 const end = Math.max(0, weeksDone),
-                    next = Math.min(end, weeks + seconds * speed.block)
+                    next = Math.min(end, weeks + seconds * pull.current * playback.weeks)
                 setWeeks(next)
                 if (next >= end) setPlaying(false)
             }
@@ -393,21 +440,27 @@ function Track({
             dot.style.top = heightAt(file, at).toFixed(2) + '%'
         }
         hills.current?.style.setProperty('--done', ((places.current.get(me.id) ?? 0) * 100).toFixed(3) + '%')
-        stage?.draw(places.current, seconds)
+        stage?.draw(places.current, seconds, playing ? playback.tempo(pull.current) : 1)
     })
 
     // ---- Controls
     const [open, setOpen] = useState<'courses' | 'runners' | 'fuel'>()
     const ids = { courses: useId(), runners: useId(), fuel: useId() }
     const toggle = (part: typeof open) => setOpen(open === part ? undefined : part)
+    const menu = useRef<HTMLButtonElement>(null)
+    /** Closes a list. The focus in the courses goes back to what opened them, or it would be lost with them. */
+    const shut = useCallback(() => {
+        if (document.activeElement?.closest('.course-list')) menu.current?.focus({ preventScroll: true })
+        setOpen(undefined)
+    }, [])
     useEffect(() => {
         if (open !== 'courses' && open !== 'runners') return
         const close = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setOpen(undefined)
+            if (event.key === 'Escape') shut()
         }
         window.addEventListener('keydown', close)
         return () => window.removeEventListener('keydown', close)
-    }, [open])
+    }, [open, shut])
     useEffect(() => {
         tapped.current = place => plan.place(place)
     })
@@ -430,7 +483,7 @@ function Track({
     }
     function pickCourse(id: CourseId) {
         setPicked(id)
-        setOpen(undefined)
+        shut()
         setClock(0)
         // The course the race's name leads to needs no choice of its own.
         if (race) save(`races/${race.id}/course`, { course: id === own ? null : id })
@@ -461,7 +514,9 @@ function Track({
               target: target && then !== null,
               climbM: file?.id === courseId ? file.climbM : outlineOf(courseId).climbM,
           })
-    const canPlay = racing || weeksDone > 0
+    const canPlay = racing || weeksDone > 0,
+        /** All of what plays, in seconds at the usual speed. */
+        playSec = racing ? lastSec / playback.raceRate(lastSec) : weeksDone / playback.weeks
     const rows = shown
         .map(entrant => {
             const at = goals.get(entrant.id) ?? 0
@@ -493,6 +548,7 @@ function Track({
                 <div className="course-back">{back}</div>
                 <h1>
                     <button
+                        ref={menu}
                         type="button"
                         className="course-menu"
                         aria-expanded={open === 'courses'}
@@ -512,7 +568,7 @@ function Track({
                         pick={pickCourse}
                         races={mine.races}
                         race={race}
-                        open={other => (other.id === race?.id ? setOpen(undefined) : openRace(other))}
+                        open={other => (other.id === race?.id ? shut() : openRace(other))}
                     />
                 ) : (
                     <>
@@ -616,6 +672,22 @@ function Track({
                                     />
                                 </svg>
                             </button>
+                        )}
+                        {canPlay && (
+                            <div className="course-speeds" role="group" aria-label="Playback speed">
+                                {playback.speeds.map(option => (
+                                    <button
+                                        key={option}
+                                        type="button"
+                                        className="course-pick"
+                                        aria-pressed={option === speed}
+                                        title={`${racing ? 'The race' : 'Your training so far'} in about ${lengthText(playSec / option)}`}
+                                        onClick={() => setSpeed(option)}
+                                    >
+                                        {option}×
+                                    </button>
+                                ))}
+                            </div>
                         )}
                         {race && <b>{words.when}</b>}
                     </div>
