@@ -28,7 +28,16 @@ interface Gaits {
     clips: AnimationClipJSON[]
 }
 /** Metres to lower the body so that the soles meet the ground, for each runner and movement. */
-const soles = [{ jog: 0.004, run: 0.018, walk: 0.021, idle: -0.028 }]
+const soles = [
+    { jog: 0.004, run: 0.018, walk: 0.021, idle: -0.028 },
+    { jog: 0.006, run: 0.014, walk: 0.018, idle: -0.033 },
+    { jog: 0.007, run: 0.018, walk: 0.022, idle: -0.028 },
+    { jog: -0.008, run: 0.01, walk: 0.021, idle: -0.032 },
+    { jog: 0.004, run: 0.019, walk: 0.024, idle: -0.032 },
+    { jog: -0.003, run: 0.024, walk: 0.021, idle: -0.028 },
+    { jog: 0.007, run: 0.017, walk: 0.021, idle: -0.03 },
+    { jog: 0.006, run: 0.026, walk: 0.021, idle: -0.025 },
+]
 
 /** The runners are built nearly alike. Heads and feet lie differently in their bones, and longer legs carry the hips higher. */
 function fitted(clip: AnimationClip, { rest, hips }: Gaits, mesh: SkinnedMesh, own: AnimationClip | undefined) {

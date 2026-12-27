@@ -95,8 +95,14 @@ export function plant(
     return mesh
 }
 export async function openTrees(scene: Scene, look: Look, gone: () => boolean): Promise<void> {
-    const shapes = await meshesOf('scenery.glb')
+    const all = await meshesOf('scenery.glb')
     if (gone()) return
+    // A shape without a size would leave a gap where its trees are, so the full shape stands in for it.
+    const shapes = all.filter(({ geometry, matrixWorld }) => {
+        geometry.computeBoundingBox()
+        const { min, max } = geometry.boundingBox!
+        return max.y - min.y > 0 && matrixWorld.elements.every(Number.isFinite)
+    })
     const trees = placeTrees()
     for (const kind of treeKinds)
         for (const near of [true, false]) {

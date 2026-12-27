@@ -12,7 +12,7 @@ export interface Tree {
     turn: number
     /** Metres. */
     tall: number
-    /** Close enough to the track to be drawn finely and to cast a shadow. */
+    /** Close enough to the track to be drawn finely. */
     near: boolean
 }
 const heights: Record<TreeKind, [number, number]> = { oak: [8, 11], birch: [10, 13], pine: [12, 16] }
