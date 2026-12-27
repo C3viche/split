@@ -14,6 +14,7 @@ import {
     StreamSampleSchema,
 } from './data'
 import { LayoutSchema } from './layout'
+import { OwnRaceSchema } from './races'
 import { ShoeRackSchema, type ShoeRack } from './shoeData'
 import { PlannersSchema, PlanSchema, type Plan, type Planners } from './plan'
 import { SavedWorkoutsSchema, type TrackWorkoutInput } from './track/saved'
@@ -54,6 +55,8 @@ export const snapshot = z.object({
     /** One this page cannot read counts as the standard layout. */
     layout: LayoutSchema.nullable().catch(null),
     progressLayout: LayoutSchema.nullable().catch(null),
+    /** The viewer's own. A Worker from before this page does not send them. */
+    races: z.array(OwnRaceSchema).catch([]),
 })
 export const loadDashboard = async (group?: string) =>
     snapshot.parse(await request('dashboard' + (group ? '?group=' + encodeURIComponent(group) : '')))

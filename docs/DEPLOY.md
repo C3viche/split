@@ -123,6 +123,8 @@ A goal can be saved with only a race, or only a weekly distance, from this relea
 
 A member can keep several races from this release on. It needs no migration: the main race stays where the only race was in `users.goal`, and the others sit beside it. An older Worker shows the main race and ignores the others, so it can be rolled back to, but a goal saved while it runs drops the other races.
 
+A workout can be marked as a race from this release on. It needs no migration: the race in `users.goal` keeps the id of its workout. An older Worker reads such races and ignores the link. A goal saved while it runs drops the links and keeps the races. A member whose only race was named from a workout sees it there as their main race, completed.
+
 ```sql
 SELECT count(*) FROM users WHERE goal IS NOT NULL AND json_extract(goal,'$.weeklyDistanceM') IS NULL;
 ```

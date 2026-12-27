@@ -26,7 +26,7 @@
 .tile-body > .card { flex: 1; display: flex; flex-direction: column; overflow-wrap: normal }
 .tile-head { min-height: 38px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px }
 .tile .card-head { min-height: 38px }
-.tile .micro { font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; text-transform: none; color: var(--ink) }
+:is(.tile, .settings > dialog) .micro { font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; text-transform: none; color: var(--ink) }
 .tile .card-value { margin-top: 4px }
 .tile .card-value ~ :not(.card-sentence) { margin-top: 12px }
 .tile-body > .card > .method-link { right: -10px; bottom: -8px }
