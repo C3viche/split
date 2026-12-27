@@ -1,9 +1,10 @@
 /** The track one looks at and drags on: the stage, the names and the two handles that lie on it, and time. */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { rememberedQuality } from '../course/quality'
 import { useFrames } from '../course/useCourse'
 import { follow, placeIn, trackLimits, wander, type Runner } from './model'
 import { around, inner, laneM, outer, wrap } from './oval'
-import { lapM, type Box, type Point, type Stage, type TrackPlan, type Workout } from './types'
+import { lapM, type Box, type Point, type Shot, type Stage, type TrackPlan, type Workout } from './types'
 
 export const rates = [1, 8, 30] as const
 export type Rate = (typeof rates)[number]
@@ -29,6 +30,8 @@ const soon = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds)
 const snap = (meters: number) => Math.round(meters / 100) * 100
 /** The runner is under way once the camera is most of the way down. */
 const down = 0.62
+/** Seconds after the last change until everything on the plan has come to rest. */
+const settling = 3
 
 export interface Board {
     /** Everything lies in it, and it is what sizes are measured in. */
@@ -82,6 +85,16 @@ export function useBoard(options: Options) {
     const seen = useRef({ start: 0, rep: 0, rest: 0, pitch: 3 * laneM, view: 0, fresh: true })
     const figure = useRef<Runner>({ at: 0, pull: 0 })
     const camera = useRef({ zoom: 1, yaw: 0, tip: 0 })
+    const drawn = useRef<Shot>(undefined),
+        lively = useRef(settling),
+        rested = useRef(false),
+        quality = useRef<ReturnType<typeof rememberedQuality>>(undefined),
+        waker = useRef<() => void>(undefined)
+    /** Something changed, so there is something to draw. */
+    const stir = useCallback(() => {
+        lively.current = settling
+        waker.current?.()
+    }, [])
     const labels = useRef(new Map<string, { text: string; wide: number }>())
 
     // three.js is large, so it comes after the page and only here.
@@ -90,6 +103,7 @@ export function useBoard(options: Options) {
         if (!host || runner === undefined) return
         let gone = false,
             opened: Stage | undefined
+        quality.current = rememberedQuality('track')
         const canvas = document.createElement('canvas')
         host.append(canvas)
         const close = () => {
@@ -105,7 +119,9 @@ export function useBoard(options: Options) {
                 setStage(next)
                 await next.ready
                 // The page may have been left meanwhile.
-                if (opened === next) setState('ready')
+                if (opened !== next) return
+                quality.current?.pause()
+                setState('ready')
             })
             // Without WebGL, or without a connection, the numbers and the strip still do everything.
             .catch(() => {
@@ -150,7 +166,10 @@ export function useBoard(options: Options) {
                   : { left: text.right - whole.left + 8, right: size.width, top: 34, bottom: bottom + 30 }
         room.current = { ...free, top: Math.min(free.top, free.bottom - 120) }
         stage.fit(size, room.current, narrow ? { x: 58, y: 40 } : { x: 72, y: 52 }, beside)
-    }, [board, stage])
+        // A new size empties the picture, and this may run after the last drawing before the screen shows it.
+        if (drawn.current) stage.draw(drawn.current, 0.001)
+        stir()
+    }, [board, stage, stir])
     useEffect(() => {
         const { page, words, dock } = board
         measure()
@@ -167,7 +186,11 @@ export function useBoard(options: Options) {
     useEffect(() => {
         if (!stage) return
         const scheme = matchMedia('(prefers-color-scheme: dark)'),
-            read = () => requestAnimationFrame(() => stage.theme())
+            read = () =>
+                requestAnimationFrame(() => {
+                    stage.theme()
+                    stir()
+                })
         scheme.addEventListener('change', read)
         const watch = new MutationObserver(read)
         const themed = board.page.current?.closest('[data-theme]')
@@ -176,7 +199,7 @@ export function useBoard(options: Options) {
             scheme.removeEventListener('change', read)
             watch.disconnect()
         }
-    }, [board, stage])
+    }, [board, stage, stir])
 
     // ---- Dragging. Everything snaps to 100 m, and to 15 s where the rest is by time.
     useEffect(() => {
@@ -232,6 +255,7 @@ export function useBoard(options: Options) {
                     current.tip = clamp(current.tip - (event.clientY - drag.y) * 0.005, -1, 0.3)
                     drag.x = event.clientX
                     drag.y = event.clientY
+                    stir()
                 } else if (drag.kind === 'mark') {
                     // A tap changes nothing.
                     if (!drag.going && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 7) return
@@ -252,6 +276,7 @@ export function useBoard(options: Options) {
                 if (now.current.view !== 'run') return
                 event.preventDefault()
                 camera.current.zoom = clamp(camera.current.zoom * Math.exp(event.deltaY * 0.0012), 0.4, 6)
+                stir()
             },
             { passive: false, signal },
         )
@@ -308,7 +333,7 @@ export function useBoard(options: Options) {
             listening.abort()
             held.current = undefined
         }
-    }, [board, stage, measure])
+    }, [board, stage, measure, stir])
 
     // ---- Every frame
     /** Puts a handle, its stem and its label beside the end of what it sets, outside the lanes or inside them. */
@@ -375,7 +400,13 @@ export function useBoard(options: Options) {
         })
     }
 
-    useFrames(seconds => {
+    function label({ start, rep, rest, pitch }: { start: number; rep: number; rest: number; pitch: number }, reps: number, width: number) {
+        const along = (meters: number) => [start + meters, inner + pitch * (turnsAt(meters) + 0.5)] as const
+        place('rep', ...along(rep), 1, width)
+        name(reps < 2 ? undefined : place('rest', ...along(rep + rest), -1, width))
+    }
+
+    const wake = useFrames((seconds, ms) => {
         const { workout, view, playing, rate, tick, end } = now.current,
             still = isStill(),
             { current: look } = seen
@@ -390,7 +421,7 @@ export function useBoard(options: Options) {
             time.current = workout.seconds
             tick(time.current)
         }
-        if (!stage || seconds <= 0) return
+        if (!stage || seconds <= 0) return going || !!stage
 
         const { part, index, into, farM } = placeIn(workout, time.current),
             base = part.rep * (workout.repM + workout.restM),
@@ -419,41 +450,55 @@ export function useBoard(options: Options) {
             box = board.page.current,
             width = box?.clientWidth ?? 1,
             tall = (box?.clientHeight ?? 1) > width
-        stage.draw(
-            {
-                ...{ view: look.view, startM: look.start, repM: look.rep, restM: look.rest, pitch: look.pitch },
-                at,
-                into: Math.max(0, at - workout.startM - base),
-                left: part.stand ? 0 : Math.max(0, workout.startM + part.fromM + part.lengthM - at),
-                stand: part.stand,
-                walk: part.stand && !still ? wander(into, part.seconds, rate) : { along: 0, out: 0, on: false },
-                pull,
-                speed: pull / rate,
-                push: (pull - was) / seconds / rate,
-                moving,
-                fast: part.fast,
-                nextM: workout.parts[index + 1]?.lengthM ?? 0,
-                far: eye.far * zoom * (tall ? 1.15 : 1) * (part.stand ? 0.8 : 1),
-                pol: clamp(eye.pol + tip, 0.15, 1.53),
-                yaw,
-                quick: eye.quick,
-                tall: (tall ? 52 : 72) + (34 - (tall ? 52 : 72)) * look.view,
-                aside: 1,
-            },
-            seconds,
-        )
+        const shot = {
+            ...{ view: look.view, startM: look.start, repM: look.rep, restM: look.rest, pitch: look.pitch },
+            at,
+            into: Math.max(0, at - workout.startM - base),
+            left: part.stand ? 0 : Math.max(0, workout.startM + part.fromM + part.lengthM - at),
+            stand: part.stand,
+            walk: part.stand && !still ? wander(into, part.seconds, rate) : { along: 0, out: 0, on: false },
+            pull,
+            speed: pull / rate,
+            push: (pull - was) / seconds / rate,
+            moving,
+            fast: part.fast,
+            nextM: workout.parts[index + 1]?.lengthM ?? 0,
+            far: eye.far * zoom * (tall ? 1.15 : 1) * (part.stand ? 0.8 : 1),
+            pol: clamp(eye.pol + tip, 0.15, 1.53),
+            yaw,
+            quick: eye.quick,
+            tall: (tall ? 52 : 72) + (34 - (tall ? 52 : 72)) * look.view,
+            aside: 1,
+        }
+        // Without anything that moves nothing is drawn, which spares the battery. People breathe, but on the plan that does not show.
+        lively.current = going || (!still && (view === 'run' || look.view > 0)) ? settling : lively.current - seconds
+        if (state !== 'ready') quality.current?.idle(ms)
+        else if (rested.current) quality.current?.pause()
+        else quality.current?.drew(ms)
+        rested.current = false
+        if (quality.current) stage.quality(quality.current.level)
+        drawn.current = shot
+        stage.draw(shot, seconds)
         // Hidden names have no width to go by.
-        if (view !== 'plan' || look.view > 0.5 || !board.over.current?.offsetWidth) return
-        place('rep', look.start + look.rep, inner + look.pitch * (turnsAt(look.rep) + 0.5), 1, width)
-        const far = look.rep + look.rest
-        name(workout.reps < 2 ? undefined : place('rest', look.start + far, inner + look.pitch * (turnsAt(far) + 0.5), -1, width))
+        if (view === 'plan' && look.view <= 0.5 && board.over.current?.offsetWidth) label(look, workout.reps, width)
+        rested.current = lively.current <= 0 && !going
+        return !rested.current
+    })
+    useEffect(() => {
+        waker.current = wake
+        // Every change on the page comes through here.
+        lively.current = settling
     })
 
     /** Goes to a moment at once. */
-    const seek = useCallback((seconds: number) => {
-        time.current = seconds
-        now.current.tick(seconds)
-    }, [])
+    const seek = useCallback(
+        (seconds: number) => {
+            time.current = seconds
+            now.current.tick(seconds)
+            stir()
+        },
+        [stir],
+    )
     const steady = useCallback(() => {
         camera.current.zoom = 1
     }, [])

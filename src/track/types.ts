@@ -136,6 +136,8 @@ export interface Stage {
     under: (x: number, y: number) => { at: number; out: number; scale: number } | undefined
     /** For tests: how far the runner leans to the side, in radians. */
     lean: () => number
+    /** How finely it is drawn: 0 is the best and 3 the plainest. It can change at any time, right before a frame is drawn. */
+    quality: (level: number) => void
     dispose: () => void
 }
 /** Throws when there is no WebGL. `still` is asked every frame whether motion is unwanted, and `runner` is one of the Course page's eight. */

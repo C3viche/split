@@ -19,15 +19,10 @@ const levels = [
     { pixels: 0.65, shadow: 1024, crowd: 1 },
     { pixels: 0.5, shadow: 1024, crowd: 0.45 },
 ] as const
-/** The stage with the quality of its picture in the hands of the page. */
-export interface SteppedStage extends Stage {
-    /** 0 is the best and 3 the plainest. It can be changed at any time. */
-    quality: (level: number) => void
-}
 /** Where the sun stands, seen from the ground. */
 const sunward = new Vector3(-0.42, 0.866, 0.28).normalize()
 
-export const openStage = ((canvas, still, number): SteppedStage => {
+export const openStage = ((canvas, still, number): Stage => {
     // Throws where there is no WebGL.
     const renderer = new WebGLRenderer({ canvas, antialias: true })
     renderer.shadowMap.enabled = true
@@ -92,7 +87,12 @@ export const openStage = ((canvas, still, number): SteppedStage => {
             const to = clamp(Math.round(next), 0, levels.length - 1)
             if (to === level) return
             level = to
-            sun.shadow.mapSize.set(levels[to]!.shadow, levels[to]!.shadow)
+            if (sun.shadow.mapSize.x !== levels[to]!.shadow) {
+                sun.shadow.mapSize.setScalar(levels[to]!.shadow)
+                // A map keeps the size it was made with.
+                sun.shadow.map?.dispose()
+                sun.shadow.map = null
+            }
             crowd?.size(levels[to]!.crowd)
             pixels()
         },
