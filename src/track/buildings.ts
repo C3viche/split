@@ -240,7 +240,7 @@ function pavilion({ big, small, ...kit }: Shop) {
     // A low step all around, two storeys of glass between closed ends, and the floor between them.
     kit.paint('concrete')
     big.box(wide + 1.2, 0.16, rear - balcony + 0.8, mid, 0, (balcony + rear) / 2, 0, 'd')
-    kit.paint('window')
+    kit.paint('pane')
     big.box(wide - 0.2, top - 0.2, deep - 0.2, mid, 0.16, middle, 0, 'ud')
     kit.paint('white')
     for (const x of [x0 + 0.12, x1 - 0.12]) big.box(0.24, top - 0.16, deep, x, 0.16, middle, 0, 'd')
@@ -251,9 +251,9 @@ function pavilion({ big, small, ...kit }: Shop) {
     big.box(wide + 0.3, 0.26, rear - balcony, mid, high - 0.26, (balcony + rear) / 2)
     // Frames of the panes, and a rail across them at the height of a door.
     kit.paint('white')
-    for (let i = 0; i <= bays * 3; i++) {
-        const x = x0 + 0.12 + (i * (wide - 0.24)) / (bays * 3),
-            strong = i % 3 ? 0.06 : 0.12
+    for (let i = 0; i <= bays * 2; i++) {
+        const x = x0 + 0.12 + (i * (wide - 0.24)) / (bays * 2),
+            strong = i % 2 ? 0.06 : 0.12
         for (const [y, h] of [
             [0.16, high - 0.42],
             [high, top - high],
@@ -264,6 +264,7 @@ function pavilion({ big, small, ...kit }: Shop) {
     // Slim columns carry the balcony and the roof.
     for (let i = 0; i <= bays; i++) big.box(0.16, top - 0.16, 0.16, x0 + 0.1 + i * (bay - 0.2 / bays), 0.16, balcony + 0.2, 0, 'ud')
     // The roof is thin, a little raised at its front edge, and larger than the house.
+    kit.paint('concrete')
     const over = 1,
         slope = (z: number) => top + 0.02 + (rear + 0.6 - z) * 0.022
     big.slab(

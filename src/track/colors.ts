@@ -30,6 +30,7 @@ const building = {
     plank: ['#dfe4e8', '#4f565d'],
     glass: ['#ffffff', '#8b9aa8'],
     window: ['#8fa0ae', '#1b2127'],
+    pane: ['#aec0cc', '#28333b'],
     net: ['#ffffff', '#c2cad1'],
     fence: ['#aab3bb', '#737b83'],
     lamp: ['#f7f8f8', '#d9dfe4'],

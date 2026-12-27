@@ -82,11 +82,11 @@ export function plant(
         color = new Color()
     places.forEach(({ x, z, turn, tall }, i) => {
         const wide = tall * (0.92 + chance() * 0.16)
-        matrix.compose(new Vector3(x, 0, z), turned.setFromAxisAngle(up, turn), new Vector3(wide, tall, wide))
+        matrix.compose(new Vector3(x, -0.1, z), turned.setFromAxisAngle(up, turn), new Vector3(wide, tall, wide))
         mesh.setMatrixAt(i, matrix.multiply(matrixWorld))
         // No two of them have quite the same green.
         const light = 0.9 + chance() * 0.17,
-            warm = (chance() - 0.5) * 0.14
+            warm = (chance() - 0.5) * 0.08
         mesh.setColorAt(i, color.setRGB(light * (1 + warm), light, light * (1 - warm)))
     })
     mesh.receiveShadow = true
@@ -95,15 +95,20 @@ export function plant(
     return mesh
 }
 export async function openTrees(scene: Scene, look: Look, gone: () => boolean): Promise<void> {
-    const shapes = await meshesOf('scenery.glb')
+    const all = await meshesOf('scenery.glb')
     if (gone()) return
+    // A shape without a size would leave a gap where its trees are, so the full shape stands in for it.
+    const shapes = all.filter(({ geometry, matrixWorld }) => {
+        geometry.computeBoundingBox()
+        const { min, max } = geometry.boundingBox!
+        return max.y - min.y > 0 && matrixWorld.elements.every(Number.isFinite)
+    })
     const trees = placeTrees()
     for (const kind of treeKinds)
         for (const near of [true, false]) {
             const shape = shapes.find(({ name }) => name === (near ? kind : kind + '-far')) ?? shapes.find(({ name }) => name === kind),
                 places = trees.filter(tree => tree.kind === kind && tree.near === near)
-            // The shadows of those further back would fall on the page.
-            if (shape && places.length) plant(scene, look, shape, places, kind).castShadow = near
+            if (shape && places.length) plant(scene, look, shape, places, kind).castShadow = true
         }
 }
 

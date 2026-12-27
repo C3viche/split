@@ -12,7 +12,7 @@ export interface Tree {
     turn: number
     /** Metres. */
     tall: number
-    /** Close enough to the track to be drawn finely and to cast a shadow. */
+    /** Close enough to the track to be drawn finely. */
     near: boolean
 }
 const heights: Record<TreeKind, [number, number]> = { oak: [8, 11], birch: [10, 13], pine: [12, 16] }
@@ -28,21 +28,23 @@ export function placeTrees(): Tree[] {
     const chance = dice(11),
         trees: Tree[] = []
     const plant = (kind: TreeKind, x: number, z: number, out: number) => {
+        // Close to the track a pine would only show its trunk.
+        if (kind === 'pine' && out < 36) kind = chance() < 0.6 ? 'oak' : 'birch'
         const apart = kind === 'oak' ? 7.5 : 4.6
         if (builtOver(x, z) || trees.some(tree => Math.hypot(tree.x - x, tree.z - z) < apart)) return
         const [low, high] = heights[kind]
-        trees.push({ kind, x, z, turn: chance() * 2 * Math.PI, tall: low + chance() * (high - low), near: out < 37 })
+        trees.push({ kind, x, z, turn: chance() * 2 * Math.PI, tall: low + chance() * (high - low), near: out < 42 })
     }
     for (let n = 0; n < 260 && trees.length < 128; n++) {
-        const at = chance() * lapM,
-            out = 21 + chance() ** 1.4 * 50,
+        const at = ((n * 0.618034) % 1) * lapM,
+            out = 26 + chance() ** 1.4 * 46,
             share = chance(),
             own: TreeKind = share < 0.4 ? 'oak' : share < 0.68 ? 'birch' : 'pine',
             size = 1 + Math.floor(chance() * 5)
         for (let i = 0; i < size; i++) {
             const far = i ? 3 + chance() * 10 : 0,
                 way = chance() * 2 * Math.PI,
-                wide = Math.max(20, out + Math.cos(way) * far),
+                wide = Math.max(25, out + Math.cos(way) * far),
                 { x, z } = spot(at + Math.sin(way) * far * 0.7, wide)
             plant(chance() < 0.8 ? own : treeKinds[Math.floor(chance() * 3)]!, x, z, wide)
         }
