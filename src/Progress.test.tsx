@@ -123,6 +123,10 @@ const titles = [
 ]
 
 describe('cards', () => {
+    it('shows a short past the same in All as in three years', () => {
+        expect(render(full(), { range: 'All' })).toBe(render(full(), { range: '3Y' }))
+    })
+
     it('names every card in one list, and draws none, when there is nothing yet', () => {
         const html = render(build())
         expect(html.match(/class="card-empty"/g)).toHaveLength(titles.length)
@@ -401,7 +405,7 @@ describe('page', () => {
     it('offers each athlete and a range while loading', () => {
         const html = page(false)
         expect(html).toContain('Eli')
-        expect(html).toContain('aria-label="Date range"')
+        expect(html).toMatch(/aria-label="Date range".*>1M<.*>6M<.*>1Y<.*>3Y<.*>All</)
         expect(html).toContain('Loading')
     })
 

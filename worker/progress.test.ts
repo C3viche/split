@@ -128,6 +128,32 @@ describe('progress', () => {
         expect(distance(own)).toBe(0)
     })
 
+    it('goes back to the first day with data when all years are asked for', async () => {
+        await add('ancient', ago(5000), { streams: recording(150) })
+        await add('old', ago(1450), { streams: recording(150) })
+        await add('new', ago(3), { streams: recording(150) })
+        const usual = await progress(),
+            all = await progress('?range=all')
+        expect(all.earliest).toBe(ago(5000))
+        expect(distance(all)).toBe(5400)
+        expect(all.days.slice(-usual.days.length)).toEqual(usual.days)
+        // From here on the week before counts nothing, and in all years it does.
+        expect(all.weeks.slice(-52)).toEqual(usual.weeks.slice(-52))
+        const lab = await (await get('lab?range=all')).json<Lab>()
+        expect(lab.progress).toEqual(all)
+        expect(lab.weeks).toHaveLength(all.weeks.length)
+    })
+
+    it('knows no other range, and nothing before 1970', async () => {
+        for (const range of ['ALL', '10Y', '']) {
+            expect((await get('progress?range=' + range)).status, range).toBe(400)
+            expect((await get('lab?range=' + range)).status, range).toBe(400)
+        }
+        // From a device whose clock was wrong.
+        await add('broken', '1924-05-01')
+        expect((await progress('?range=all')).earliest).toBeNull()
+    })
+
     it('combines the daily health each source reports for a day', async () => {
         await daily(ago(2), { restingHr: 48, sleepSec: 28000 })
         await daily(ago(2), { hrvMs: 77 }, 'coros')
@@ -190,6 +216,28 @@ describe('progress privacy', () => {
         await hidden('eli', '?athlete=mia&group=other')
         await hidden('eli', '?athlete=nobody')
         await hidden('eli', '?athlete=')
+    })
+
+    it('keeps the same rules for the older years', async () => {
+        await daily(ago(4000), { restingHr: 48 })
+        await add('ancient', ago(3000), { streams: recording(150) })
+        await add('one', ago(3))
+        await share('mia', 'private')
+        await hidden('eli', '?athlete=mia&range=all')
+        await share('mia', 'summary_only')
+        await hidden('eli', '?athlete=mia&range=all')
+        await share('mia', 'group')
+        await hidden('zoe', '?athlete=mia&range=all')
+        // The first day is that of what is shared, and says nothing of an older reading.
+        const seen = await progress('?athlete=mia&range=all', 'eli')
+        expect(seen.hidden).toContain('restingHr')
+        expect(must(seen.weeks[0]).week).toBe(monday(ago(3000)))
+        expect(seen.earliest! >= monday(ago(3000))).toBe(true)
+        expect(seen.days.every(day => day.restingHr === null && day.day >= monday(ago(3000)))).toBe(true)
+        // Nor does its length.
+        expect(JSON.stringify(seen)).not.toContain(ago(4000).slice(0, 7))
+        await share('mia', 'group', true)
+        expect((await progress('?athlete=mia&range=all', 'eli')).earliest).toBe(ago(4000))
     })
 
     it('gives a summary-only peer, a private peer and an unshared group nothing', async () => {

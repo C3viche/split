@@ -88,9 +88,12 @@
 .road-day { right: 0; transform: none; font-weight: 650; color: var(--on-field) }
 /* A training block spans its weeks, above the bars. */
 .road-block {
-    position: absolute; top: 0; padding: 0 6px 1px 0; border-bottom: 2px solid var(--on-field-fill); overflow: hidden; text-overflow: ellipsis;
-    white-space: nowrap; font-size: .75rem; font-weight: 600; line-height: 16px; box-shadow: inset -4px -2px var(--field);
+    position: absolute; top: 0; height: 19px; border-bottom: 2px solid var(--on-field-fill); container-type: inline-size;
+    font-size: .75rem; font-weight: 600; line-height: 16px; box-shadow: inset -4px -2px var(--field);
 }
+.road-block span { display: block; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+/* A letter and three dots name nothing. */
+@container (max-width: 32px) { .road-block span { display: none } }
 .road .probe { inset: 0; border-radius: 6px }
 
 /* Text still on its way: a line of its own height, with a bar for the words. */

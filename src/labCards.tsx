@@ -12,10 +12,10 @@ import { shift, type Unit } from './metrics'
 import { nobody } from './methods'
 import { ProgressCards, type More } from './progressCards'
 import { one, TimeChart, type Mark } from './progressChart'
-import { averagedWeeks, inRange, rollingAverage, since, type Range } from './trends'
+import { averagedWeeks, inRange, needsYear, rollingAverage, since, type Range } from './trends'
 import { formatDay } from './ui'
 
-export type LabLoader = (viewer: string) => Promise<Lab>
+export type LabLoader = (viewer: string, all?: boolean) => Promise<Lab>
 export const useLab = (viewer: string, load: LabLoader) => useFresh(useCallback(() => load(viewer), [load, viewer]))
 
 export const weekText = (row: LabRow, year: boolean) =>
@@ -68,7 +68,8 @@ export function AddedCard({ stat, rows, today, range }: { stat: Added; rows: Lab
                     rows={inRange(rows, row => row.week, today, range, 7)}
                     day={row => row.week}
                     through={row => shift(row.week, 6)}
-                    when={row => weekText(row, range === '1Y' || range === '3Y')}
+                    open={row => row.open}
+                    when={row => weekText(row, needsYear(range))}
                     marks={marks}
                     tick={stat.tick}
                     time={stat.time}
@@ -84,9 +85,13 @@ export function AddedCard({ stat, rows, today, range }: { stat: Added; rows: Lab
 }
 
 function WithLab({ viewer, load, ...props }: ComponentProps<typeof ProgressCards> & { viewer: string; load: LabLoader }) {
-    const { data } = useLab(viewer, load),
-        { cards, saved } = useArranged(),
+    const { cards, saved } = useArranged(),
         { unit, range } = props
+    const usual = useLab(viewer, load).data,
+        all = range === 'All'
+    // Older years replace the usual ones once they are in.
+    const past = useFresh(useCallback(async () => (all ? load(viewer, true) : undefined), [load, viewer, all])).data
+    const data = usual && (past ?? usual)
     const stats = useMemo(() => statsIn(unit).filter(isAdded), [unit])
     const rows = useMemo(() => data && labRows(data), [data])
     // A card taken off while editing can be brought back until that ends.

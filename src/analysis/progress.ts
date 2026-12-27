@@ -4,6 +4,7 @@ import { monday, shift } from '../metrics'
 import {
     atReserve,
     criticalSpeed,
+    effortDays,
     hardEfforts,
     lt1,
     thresholdReserve,
@@ -13,7 +14,6 @@ import {
     trimp,
     trimpWeights,
     vo2maxEstimate,
-    within,
     zoneSeconds,
     type Heart,
     type Row,
@@ -21,8 +21,10 @@ import {
 import { FormulaSetSchema, unsetFormulas, type FormulaSet } from './formulas'
 import { disciplineOf, profiles, raceDistance, type Discipline, type SportProfile } from './sports'
 
-/** How far back the series reaches. Older rows still warm up the estimates. */
+/** How far back the series reaches unless all years are asked for. */
 const historyDays = 1095
+/** The days read for it: one more year warms up the estimates. */
+export const recentDays = historyDays + 365
 /** Beats per minute, used while the athlete has no resting heart rate readings. */
 export const assumedRestingHr = 60
 /** Weekly efficiency, decoupling and cardiac cost are medians of the steady workouts this far back. */
@@ -140,25 +142,60 @@ function costs(rows: Row[], { cardiacCost }: SportProfile): number[] {
     )
 }
 
+/** Days counted from 1970, which is much faster than moving a date for each of many years of days. */
+const dayNumber = (day: string) => Date.parse(day) / 86_400_000
+
 /** Present values of the `count` days ending on `end`. */
-function readings(health: Map<string, Health>, key: Reading, end: string, count: number): number[] {
-    return Array.from({ length: count }, (_, i) => health.get(shift(end, -i))?.[key]).filter(v => v !== undefined)
+function readings(health: Map<number, Health>, key: Reading, end: number, count: number): number[] {
+    const found: number[] = []
+    for (let i = 0; i < count; i++) {
+        const value = health.get(end - i)?.[key]
+        if (value !== undefined) found.push(value)
+    }
+    return found
 }
 
+const byDay = (a: { day: string }, b: { day: string }) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)
+
+/** The first index of a list in order of days that is after `day`. */
+function after(items: { day: string }[], day: string): number {
+    let low = 0,
+        high = items.length
+    while (low < high) {
+        const middle = (low + high) >> 1
+        if (items[middle]!.day > day) high = middle
+        else low = middle + 1
+    }
+    return low
+}
+
+/** The `days` ending on `asOf`, of a list in order of days. As `within`, without a look at every item. */
+export const lately = <T extends { day: string }>(items: T[], asOf: string, days: number): T[] =>
+    items.slice(after(items, shift(asOf, -days)), after(items, asOf))
+
 interface Context {
+    /** In order of days, as are `own` and `health`. */
     rows: Row[]
     own: Row[]
     health: Health[]
     loads: Map<Row, number>
+    /** The first day with a load. */
+    loaded: string | undefined
     profile: SportProfile
     heart?: Heart
     raceDistanceM: number | null
 }
 
 function weekOf(context: Context, week: string, today: string): Week {
-    const { rows, own, health, loads, profile, heart, raceDistanceM } = context
+    const { loads, loaded, profile, heart, raceDistanceM } = context
     const last = shift(week, 6)
     const asOf = last < today ? last : today
+    // Nothing here looks back further than this.
+    const [rows, own, health] = [
+        lately(context.rows, asOf, effortDays),
+        lately(context.own, asOf, effortDays),
+        lately(context.health, asOf, effortDays),
+    ]
     const inWeek = (row: Row) => row.day >= week && row.day <= asOf
 
     const all = rows.filter(inWeek)
@@ -166,7 +203,7 @@ function weekOf(context: Context, week: string, today: string): Week {
     const distances = mine.flatMap(row => row.distanceM ?? [])
     const climbs = mine.flatMap(row => row.elevationGainM ?? [])
     // A week is a true zero only once the athlete has started recording what it counts.
-    const started = (list: Iterable<Row>) => [...list].some(row => row.day <= asOf)
+    const started = (first: string | undefined) => first !== undefined && first <= asOf
     const known = all.flatMap(row => loads.get(row) ?? [])
     const bins = all.flatMap(row => row.analysis?.hr ?? [])
 
@@ -180,20 +217,20 @@ function weekOf(context: Context, week: string, today: string): Week {
     const cross = speed === undefined || estimate === undefined ? speed : profile.thresholdSpeed?.(estimate)
     const first = heart && lt1(rows, asOf, heart, profile)
     const device = profile.vo2max
-        ? within(health, asOf, 90)
+        ? health
               .filter(h => h.vo2Max !== undefined)
               .reduce<Health | undefined>((latest, h) => (latest && latest.day > h.day ? latest : h), undefined)?.vo2Max
         : undefined
-    const steady = within(own, asOf, steadyDays)
+    const steady = lately(own, asOf, steadyDays)
     const zones = heart && bins.length ? zoneSeconds(bins, heart) : null
 
     return {
         week,
-        distanceM: distances.length ? sum(distances) : !mine.length && started(own) ? 0 : null,
+        distanceM: distances.length ? sum(distances) : !mine.length && started(context.own[0]?.day) ? 0 : null,
         // A rest week climbed nothing; a workout without elevation leaves it unknown.
-        elevationM: climbs.length ? sum(climbs) : !mine.length && started(own) ? 0 : null,
+        elevationM: climbs.length ? sum(climbs) : !mine.length && started(context.own[0]?.day) ? 0 : null,
         durationSec: sum(all.map(row => row.durationSec)),
-        load: known.length ? sum(known) : !all.length && started(loads.keys()) ? 0 : null,
+        load: known.length ? sum(known) : !all.length && started(loaded) ? 0 : null,
         unknownLoad: all.length - known.length,
         zones,
         split: zones && [0, 2, 4].map(i => (zones[i] ?? 0) + (zones[i + 1] ?? 0)),
@@ -213,11 +250,8 @@ function weekOf(context: Context, week: string, today: string): Week {
     }
 }
 
-/**
- * Fitness, fatigue and form for every day from the first known load. Fitness and fatigue are running averages of the daily load,
- * weighted toward recent days over 42 and 7 days. Form is fitness minus fatigue as the day began, and null on the first day.
- */
-export function training(loads: Map<Row, number>, today: string) {
+/** Running averages of the daily load from its first day through `today`. */
+function averages(loads: Iterable<[Row, number]>, today: string) {
     const daily = new Map<string, number>()
     for (const [row, load] of loads) daily.set(row.day, (daily.get(row.day) ?? 0) + load)
     const first = [...daily.keys()].sort()[0]
@@ -236,13 +270,36 @@ export function training(loads: Map<Row, number>, today: string) {
     return { first, days }
 }
 
+/** The days that read the same whether or not older years are read: those from `shown` on, for which nothing before `from` counts. */
+interface Recent {
+    from: string
+    shown: string
+}
+
+/**
+ * Fitness, fatigue and form for every day from the first known load. Fitness and fatigue are running averages of the daily load,
+ * weighted toward recent days over 42 and 7 days. Form is fitness minus fatigue as the day began, and null on the first day.
+ */
+export function training(loads: Map<Row, number>, today: string, recent?: Recent) {
+    const whole = averages(loads, today)
+    if (!recent || whole.first === undefined || whole.first >= recent.from) return whole
+    const { first, days } = averages(
+        [...loads].filter(([row]) => row.day >= recent.from),
+        today,
+    )
+    const older = [...whole.days].filter(([day]) => day < recent.shown),
+        newer = [...days].filter(([day]) => day >= recent.shown)
+    return { first, days: new Map([...older, ...newer]) }
+}
+
 /** The HRV band is one standard deviation either side of the mean of the 60 days before the averaged week. */
-function dayOf(health: Map<string, Health>, day: string): Omit<Day, 'fitness' | 'fatigue' | 'form'> {
+function dayOf(health: Map<number, Health>, day: string): Omit<Day, 'fitness' | 'fatigue' | 'form'> {
+    const number = dayNumber(day)
     const average = (key: Reading) => {
-        const values = readings(health, key, day, averaged.days)
+        const values = readings(health, key, number, averaged.days)
         return values.length >= averaged.least ? mean(values) : null
     }
-    const before = readings(health, 'hrvMs', shift(day, -averaged.days), baseline.days)
+    const before = readings(health, 'hrvMs', number - averaged.days, baseline.days)
     let hrvLow: number | null = null
     let hrvHigh: number | null = null
     if (before.length >= baseline.least) {
@@ -253,9 +310,9 @@ function dayOf(health: Map<string, Health>, day: string): Omit<Day, 'fitness' | 
     }
     return {
         day,
-        restingHr: health.get(day)?.restingHr ?? null,
+        restingHr: health.get(number)?.restingHr ?? null,
         restingHr7: average('restingHr'),
-        hrv: health.get(day)?.hrvMs ?? null,
+        hrv: health.get(number)?.hrvMs ?? null,
         hrv7: average('hrvMs'),
         hrvLow,
         hrvHigh,
@@ -274,11 +331,13 @@ export interface ProgressInput {
     maxHr?: number
     /** The athlete's own choice of constants, where a source gives one set for women and one for men. */
     formulas?: FormulaSet
+    /** Goes back to the first day with data. The last three years keep the numbers they have without it. */
+    all?: boolean
 }
 
 /** What every series starts from: the days there are, the heart rates, and the load of each workout. */
 export function basis(input: Omit<ProgressInput, 'discipline'>) {
-    const { rows } = input
+    const rows = [...input.rows].sort(byDay)
     // Two sources may each report part of a day.
     const health = new Map<string, Health>()
     for (const reading of input.health) health.set(reading.day, { ...health.get(reading.day), ...reading })
@@ -289,10 +348,12 @@ export function basis(input: Omit<ProgressInput, 'discipline'>) {
     const today = recorded.at(-1) === ahead ? ahead : input.today
     const horizon = shift(today, -historyDays)
     const oldest = recorded[0]
-    const earliest = oldest === undefined ? null : oldest > horizon ? oldest : horizon
+    const earliest = oldest === undefined ? null : input.all || oldest > horizon ? oldest : horizon
 
     const max = input.maxHr ?? maxHr(rows, today)
-    const resting = median([...health.values()].flatMap(h => h.restingHr ?? []))
+    // What was read in older years must not change the last three.
+    const from = shift(input.today, -recentDays)
+    const resting = median([...health.values()].flatMap(h => (h.day < from ? [] : (h.restingHr ?? []))))
     const rest = resting ?? assumedRestingHr
     const heart = max !== undefined && max > rest ? { max, rest } : undefined
     const weight = trimpWeights[input.formulas ?? unsetFormulas]
@@ -302,37 +363,43 @@ export function basis(input: Omit<ProgressInput, 'discipline'>) {
             const load = trimp(row, heart.max, rest, weight)
             if (load !== undefined) loads.set(row, load)
         }
-    return { health, today, earliest, max, resting, heart, loads }
+    const loaded = [...loads.keys()].map(row => row.day)
+    const since = loaded.find(day => day >= from)
+    const recent = since === undefined ? undefined : { from, shown: since > horizon ? since : horizon }
+    return { rows, health, today, earliest, max, resting, heart, loads, loaded: loaded[0], recent }
 }
+
 /**
- * One athlete's weekly and daily series for a discipline, from the first day with data and up to three years back. A number the data
- * cannot give is null. `hidden` is left empty here: the Worker fills it in for what a viewer may not see.
+ * One athlete's weekly and daily series for a discipline, from the first day with data, up to three years back unless `all` is set.
+ * A number the data cannot give is null. `hidden` is left empty here: the Worker fills it in for what a viewer may not see.
  */
 export function buildProgress(input: ProgressInput): Progress {
-    const { athleteId, discipline, rows, goal, blocks } = input
+    const { athleteId, discipline, goal, blocks } = input
     const profile = profiles[discipline]
 
-    const { health, today, earliest, max, resting, heart, loads } = basis(input)
+    const { rows, health, today, earliest, max, resting, heart, loads, loaded, recent } = basis(input)
     const sport = goal?.sport ?? 'run'
     const raceDistanceM = goal?.raceDistanceM ?? (goal?.event ? raceDistance(goal.event, sport) : undefined) ?? null
     const context: Context = {
         rows,
-        health: [...health.values()],
+        health: [...health.values()].sort(byDay),
         loads,
+        loaded,
         profile,
         heart,
         // The training for one sport says nothing about a race in another.
         raceDistanceM: sport === discipline ? raceDistanceM : null,
         own: rows.filter(row => disciplineOf[row.sport] === discipline),
     }
-    const { first, days: trained } = training(loads, today)
+    const { first, days: trained } = training(loads, today, recent)
+    const numbered = new Map([...health.values()].map(reading => [dayNumber(reading.day), reading]))
 
     const weeks: Week[] = []
     const days: Day[] = []
     if (earliest !== null) {
         for (let week = monday(earliest); week <= today; week = shift(week, 7)) weeks.push(weekOf(context, week, today))
         for (let day = earliest; day <= today; day = shift(day, 1)) {
-            days.push({ ...dayOf(health, day), ...(trained.get(day) ?? { fitness: null, fatigue: null, form: null }) })
+            days.push({ ...dayOf(numbered, day), ...(trained.get(day) ?? { fitness: null, fatigue: null, form: null }) })
         }
     }
 

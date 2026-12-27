@@ -6,7 +6,8 @@ import { formatDay } from './ui'
 import { usePointed } from './pickedDay'
 import { Probe } from './Probe'
 import { peerDashes, PeerShape, Swatch } from './Group'
-import { dateTicks, niceScale, type Span } from './trends'
+import { monday } from './metrics'
+import { bunches, dateTicks, niceScale, type Span } from './trends'
 
 export type Value = number | [number, number]
 
@@ -54,6 +55,8 @@ export interface ChartProps<T> {
     when: (row: T) => string
     /** The last day a row stands for, which is what pointing at it picks. */
     through: (row: T) => string
+    /** Whether a row is not over yet, so that a total for it is still low. */
+    open?: (row: T) => boolean
     marks: Mark<T>[]
     tick: (value: number) => string
     zero?: boolean
@@ -78,33 +81,68 @@ export interface ChartProps<T> {
 const xHeight = 28
 const edge = { top: 8, right: 10, bottom: 0, left: 0 }
 
+/** One place on the chart: a row, or the rows of one month or week when there are too many. Its words are made only for the one shown. */
+interface Place {
+    day: string
+    when: () => string
+    through: () => string
+    /** What it says when it has no value. */
+    missing: () => string
+}
+
+const withYear = { month: 'short', day: 'numeric', year: 'numeric' } as const
+
+/** The places of a chart, and the value of each mark at each of them. */
+function placesOf<T>({ rows, day, when, through, open, marks, missing = () => 'No data', across }: ChartProps<T>) {
+    const days = rows.map(day),
+        columns = marks.map(mark => rows.map(mark.value)),
+        bunched = across ? null : bunches(days)
+    const single = (row: T, i: number): Place => ({
+        day: days[i]!,
+        when: () => when(row),
+        through: () => through(row),
+        missing: () => missing(row),
+    })
+    if (!bunched) return { places: rows.map(single), columns, bunched: false }
+
+    const { unit, groups } = bunched
+    const averaged = marks.some(mark => mark.kind === 'bar')
+    const name = (start: string) =>
+        unit === 'week'
+            ? 'Week of ' + formatDay(monday(start), withYear)
+            : formatDay(start, { month: 'short', year: 'numeric' }) + (averaged ? ', average week' : '')
+    return {
+        bunched: true,
+        places: groups.map(([from, to]) => ({ ...single(rows[to - 1]!, to - 1), day: days[from]!, when: () => name(days[from]!) })),
+        columns: columns.map((column, m) =>
+            groups.map(([from, to]) => {
+                const kind = marks[m]?.kind,
+                    known = column.slice(from, to).flatMap((value, i) => (value === null ? [] : [{ value, row: rows[from + i]! }]))
+                // Single readings would be a cloud.
+                if (kind === 'dots' || !known.length) return null
+                // A line keeps where it stood at the end. A total stays one of a week, so that it can be held against the weekly goal.
+                if (kind !== 'bar') return known.at(-1)!.value
+                const over = known.filter(({ row }) => !open?.(row)),
+                    totals = (over.length ? over : known).map(({ value }) => value as number)
+                return totals.reduce((sum, value) => sum + value, 0) / totals.length
+            }),
+        ),
+    }
+}
+
 /** All of a chart that stays the same while a week is picked. */
-function prepare<T>({
-    label,
-    rows,
-    day,
-    marks,
-    tick,
-    zero,
-    time,
-    span,
-    reversed,
-    reference,
-    spans = [],
-    small,
-    across,
-    when,
-}: ChartProps<T>) {
-    const values = marks.map(mark => rows.map(mark.value))
+function prepare<T>(props: ChartProps<T>) {
+    const { label, marks, tick, zero, time, span, reversed, reference, spans = [], small, across } = props
+    const { places, columns: values, bunched } = placesOf(props)
     const has = (i: number) => values.some(column => column[i] != null)
-    const count = rows.length
+    const count = places.length
     // A comparison opens on the latest point the peers have too.
-    const together = rows.findLastIndex((_, i) => marks.some((mark, m) => mark.peer !== undefined && values[m]?.[i] != null))
+    const together = places.findLastIndex((_, i) => marks.some((mark, m) => mark.peer !== undefined && values[m]?.[i] != null))
     const compared = marks.some(mark => mark.peer !== undefined)
     const bars = marks.some(mark => mark.kind === 'bar')
     const stacked = marks.some(mark => mark.stack)
     const extent = stacked
-        ? rows.map((_, i) => values.reduce((sum, column) => sum + ((column[i] as number | null) ?? 0), 0))
+        ? places.map((_, i) => values.reduce((sum, column) => sum + ((column[i] as number | null) ?? 0), 0))
         : values.flatMap(column => column.flatMap(value => value ?? []))
     const known = reference ? [...extent, reference.at] : extent
     const middle = (Math.min(...known) + Math.max(...known)) / 2
@@ -115,7 +153,9 @@ function prepare<T>({
     })
     // Wide enough for its longest label: a finish time needs more room than a heart rate.
     const yWidth = Math.max(36, Math.max(...scale.ticks.map(value => tick(value).length)) * 7 + 18)
-    const days = rows.map(day)
+    const days = places.map(({ day }) => day)
+    /** The place that holds a day which some row starts on. */
+    const holding = (start: string) => days.findLast(day => day <= start) ?? days[0]
     const dates = across ?? dateTicks(days, 6)
     const data = days.map((date, i) => {
         const point: Record<string, string | Value | null | undefined> = { day: date }
@@ -150,8 +190,8 @@ function prepare<T>({
                     {spans.map((block, i) => (
                         <ReferenceArea
                             key={block.id}
-                            x1={block.from}
-                            x2={block.to}
+                            x1={holding(block.from)}
+                            x2={holding(block.to)}
                             ifOverflow="visible"
                             fill={cycle(tints, i)}
                             fillOpacity={0.13}
@@ -285,11 +325,7 @@ function prepare<T>({
                             (date, i) =>
                                 has(i) && (
                                     <tr key={date}>
-                                        <th scope="row">
-                                            {across && rows[i] !== undefined
-                                                ? when(rows[i])
-                                                : formatDay(date, { month: 'short', day: 'numeric', year: 'numeric' })}
-                                        </th>
+                                        <th scope="row">{across || bunched ? places[i]?.when() : formatDay(date, withYear)}</th>
                                         {marks.map((_, m) => (
                                             <td key={m}>{text(m, i) ?? '—'}</td>
                                         ))}
@@ -302,6 +338,8 @@ function prepare<T>({
         </div>
     )
     return {
+        places,
+        bunched,
         values,
         has,
         compared,
@@ -311,7 +349,7 @@ function prepare<T>({
         place,
         plot,
         table,
-        latest: across ? across.at : together >= 0 ? together : rows.findLastIndex((_, i) => has(i)),
+        latest: across ? across.at : together >= 0 ? together : places.findLastIndex((_, i) => has(i)),
         inset: `${edge.top}px ${edge.right}px ${xHeight}px ${yWidth}px`,
     }
 }
@@ -325,24 +363,24 @@ export function TimeChart<T>(props: ChartProps<T>) {
 }
 
 function DrawnChart<T>(props: ChartProps<T>) {
-    const { label, rows, when, through, marks, reference, spans = [], caption, missing = () => 'No data', list } = props
+    const { label, marks, reference, spans = [], caption, list } = props
     const [open, setOpen] = useState(false)
     // The plot is slow to draw and a picked week changes none of it, so what follows the pointer lies over it.
-    const { values, has, compared, bars, days, text, place, plot, table, latest, inset } = useMemo(() => prepare(props), [props])
+    const { places, bunched, values, has, compared, bars, days, text, place, plot, table, latest, inset } = useMemo(
+        () => prepare(props),
+        [props],
+    )
     const data = useMemo(() => open && table(), [open, table])
-    const { active, ...pointed } = usePointed(days, i => {
-        const item = rows[i]
-        return item === undefined ? undefined : through(item)
-    })
+    const { active, ...pointed } = usePointed(days, i => places[i]?.through())
     const shown = active ?? latest
-    const row = rows[shown]
-    if (row === undefined) return null
+    const at = places[shown]
+    if (at === undefined) return null
     const spoken =
-        when(row) +
+        at.when() +
         ': ' +
         (has(shown)
             ? marks.flatMap((mark, m) => (text(m, shown) === null ? [] : [mark.name + ' ' + text(m, shown)])).join(', ')
-            : missing(row))
+            : at.missing())
 
     return (
         <div className="trend-chart">
@@ -351,8 +389,8 @@ function DrawnChart<T>(props: ChartProps<T>) {
                 data-active={active !== null}
                 aria-hidden="true"
             >
-                <span className="readout-when">{when(row)}</span>
-                {!has(shown) && <span>{missing(row)}</span>}
+                <span className="readout-when">{at.when()}</span>
+                {!has(shown) && <span>{at.missing()}</span>}
                 {has(shown) &&
                     marks.map(
                         (mark, m) =>
@@ -401,11 +439,11 @@ function DrawnChart<T>(props: ChartProps<T>) {
                 <Probe
                     label={label}
                     text={spoken}
-                    count={rows.length}
+                    count={places.length}
                     shown={shown}
                     style={{ inset }}
                     {...pointed}
-                    rowAt={share => (bars ? Math.floor(share * rows.length) : Math.round(share * (rows.length - 1)))}
+                    rowAt={share => (bars ? Math.floor(share * places.length) : Math.round(share * (places.length - 1)))}
                 />
             </div>
             {(reference || spans.length > 0 || caption) && (
@@ -421,7 +459,7 @@ function DrawnChart<T>(props: ChartProps<T>) {
                             <i className="tint" aria-hidden="true" />
                             {block.name}
                             <span>
-                                {formatDay(block.start)} – {formatDay(block.end)}
+                                {formatDay(block.start)} – {formatDay(block.end, bunched ? withYear : undefined)}
                             </span>
                         </li>
                     ))}

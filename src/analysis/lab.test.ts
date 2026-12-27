@@ -38,6 +38,20 @@ describe('fitness by sport', () => {
         }
         expect(weeks.at(-1)!.fitness!.swim).toBeGreaterThan(0)
     })
+    it('adds up over all years, with the same last three', () => {
+        const sports: Sport[] = ['road_run', 'cycling', 'swimming']
+        // Nothing for a year and a half in the middle, in which each sport stops and starts on another day.
+        const rows = [2400, 2390, 2380, 1900, 1400, 1100, 1000, 700, 90, 5, 3, 2].map((ago, i) => row(ago, must(sports[i % 3])))
+        const input = { athleteId: 'mia', today, health: [], goal: null, blocks: [], maxHr: 190 }
+        const all = buildLab({ ...input, rows, all: true }),
+            usual = buildLab({ ...input, rows: rows.filter(({ day }) => day >= shift(today, -1460)) })
+        const end = new Map(all.progress.days.map(day => [day.day, day.fitness]))
+        for (const { week, fitness } of all.weeks) {
+            const last = shift(week, 6) < today ? shift(week, 6) : today
+            expect(fitness!.run + fitness!.ride + fitness!.swim).toBeCloseTo(end.get(last)!, 8)
+        }
+        expect(all.weeks.slice(-usual.weeks.length).map(week => week.fitness)).toEqual(usual.weeks.map(week => week.fitness))
+    })
     it('is blank without any heart rate', () => {
         expect(lab([row(3, 'cycling', { avgHr: undefined })]).weeks.at(-1)!.fitness).toBeNull()
     })

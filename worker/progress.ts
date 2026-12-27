@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import type { Row } from '../src/analysis/estimates'
 import { buildLab, LabSchema } from '../src/analysis/lab'
-import { buildProgress, ProgressSchema } from '../src/analysis/progress'
+import { buildProgress, ProgressSchema, recentDays } from '../src/analysis/progress'
 import { profiles, type Discipline } from '../src/analysis/sports'
 import { BlockInputSchema, GoalSchema, type DailyMetrics, type NormalizedActivity, type Sport } from '../src/data'
 import { goalOn, readPlan } from '../src/races'
@@ -14,8 +14,10 @@ import { setMaxHr } from './maxHr'
 import { seesDay, shareProgress } from './privacy'
 import { roster } from './reads'
 
-/** The three years shown, and one more to warm up the estimates. */
-const rowDays = 1095 + 365
+/** Where all years start at most. An older date is from a device whose clock was wrong. */
+const firstDay = '1970-01-01'
+/** `range=all` reads every year. Without it the last three are shown, and nothing older is read than they need. */
+const RangeSchema = z.literal('all').optional()
 const blockLimit = 50
 const missing = { error: 'Not found' }
 const invalid = { error: 'Invalid request' }
@@ -74,10 +76,10 @@ async function recorded(
     today: string,
     goal: string | null,
     seen: (day: string, rows: Row[], readings: Awaited<ReturnType<typeof dailyHealth>>) => boolean,
-    discipline?: string,
+    { all, discipline }: { all: boolean; discipline?: string },
 ) {
     // An athlete's local day can be a day ahead.
-    const from = shift(today, -rowDays),
+    const from = all ? firstDay : shift(today, -recentDays),
         to = shift(today, 1)
     const rows = await workouts(db, athlete, from, to),
         readings = await dailyHealth(db, athlete, from, to)
@@ -86,6 +88,7 @@ async function recorded(
     return {
         athleteId: athlete,
         today,
+        all,
         rows: until(rows),
         health: until(readings),
         goal: goalFor(goal, today, discipline),
@@ -99,12 +102,15 @@ export const progressReads = new Hono<ContextEnv>()
 
 /** Every sport of the viewer. It takes no athlete, so nobody else's lab can be asked for. */
 progressReads.get('/lab', async c => {
+    const range = RangeSchema.safeParse(c.req.query('range'))
+    if (!range.success) return c.json(invalid, 400)
     const viewer = c.var.athleteId,
         db = c.env.DB,
         scope = await roster(db, viewer, undefined)
     const own = scope?.members.find(m => m.id === viewer)
     if (!own) return c.json(missing, 404)
-    return c.json(LabSchema.parse(buildLab(await recorded(db, viewer, todayIn(c.req.header('X-Split-Zone')), own.goal, () => true))))
+    const today = todayIn(c.req.header('X-Split-Zone'))
+    return c.json(LabSchema.parse(buildLab(await recorded(db, viewer, today, own.goal, () => true, { all: !!range.data }))))
 })
 
 /**
@@ -116,6 +122,8 @@ progressReads.get('/progress', async c => {
         db = c.env.DB
     const discipline = c.req.query('discipline') ?? 'run'
     if (!Object.hasOwn(profiles, discipline)) return c.json({ error: 'Unknown discipline' }, 400)
+    const range = RangeSchema.safeParse(c.req.query('range'))
+    if (!range.success) return c.json(invalid, 400)
     const athlete = c.req.query('athlete') ?? viewer
     const scope = await roster(db, viewer, c.req.query('group'))
     const member = scope?.members.find(m => m.id === athlete)
@@ -124,14 +132,10 @@ progressReads.get('/progress', async c => {
 
     const today = todayIn(c.req.header('X-Split-Zone'))
     // Estimates use all of the athlete's real data. What the viewer may not see is blanked afterwards.
-    const input = await recorded(
-        db,
-        athlete,
-        today,
-        member.goal,
-        (day, rows, readings) => seesDay(member.access, day, rows, readings),
+    const input = await recorded(db, athlete, today, member.goal, (day, rows, readings) => seesDay(member.access, day, rows, readings), {
+        all: !!range.data,
         discipline,
-    )
+    })
     const progress = buildProgress({ ...input, discipline: discipline as Discipline })
     return c.json(ProgressSchema.parse(shareProgress(progress, member.access)))
 })

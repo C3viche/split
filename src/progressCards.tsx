@@ -24,6 +24,7 @@ import {
     hourTick,
     inRange,
     metersIn,
+    needsYear,
     lacksMax,
     noEstimate,
     noThreshold,
@@ -70,9 +71,8 @@ function peerMarks(context: Context, series: (progress: Progress) => TrendPoint[
     })
 }
 
-const long = (range: Range) => range === '1Y' || range === '3Y'
 const dayName = (context: Context, day: string) =>
-    formatDay(day, { month: 'short', day: 'numeric', ...(long(context.range) ? { year: 'numeric' as const } : {}) })
+    formatDay(day, { month: 'short', day: 'numeric', ...(needsYear(context.range) ? { year: 'numeric' as const } : {}) })
 const weekName = (context: Context, week: string) =>
     shift(week, 6) >= context.progress.today ? 'This week so far' : 'Week of ' + dayName(context, week)
 
@@ -122,6 +122,7 @@ function weekChart(context: Context) {
         rows: context.shownWeeks,
         day: (week: Week) => week.week,
         through: (week: Week) => shift(week.week, 6),
+        open: (week: Week) => shift(week.week, 6) > context.progress.today,
         when: (week: Week) => weekName(context, week.week),
     }
 }

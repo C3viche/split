@@ -93,10 +93,11 @@ export function usePeers(
     group: string | undefined,
     sport: Discipline,
     ids: string[],
+    all?: boolean,
 ) {
     const store = useMemo(
-        () => peerStore(id => (load ? load(viewer, id, group, sport) : Promise.reject(Error('No source')))),
-        [load, viewer, group, sport],
+        () => peerStore(id => (load ? load(viewer, id, group, sport, all) : Promise.reject(Error('No source')))),
+        [load, viewer, group, sport, all],
     )
     const wanted = JSON.stringify(ids)
     useEffect(() => {

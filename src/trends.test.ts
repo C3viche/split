@@ -4,6 +4,7 @@ import { profiles } from './analysis/sports'
 import { shift } from './metrics'
 import {
     blockSpans,
+    bunches,
     change,
     changeSentence,
     dateTicks,
@@ -138,6 +139,7 @@ describe('series', () => {
         expect(inRange(days, d => d.day, '2026-12-23', '1M', 7).map(d => d.day)).toEqual(['2026-11-23', '2026-12-21'])
         expect(inRange(days, d => d.day, '2026-12-23', '1M', 1).map(d => d.day)).toEqual(['2026-12-21'])
         expect(inRange(days, d => d.day, '2026-12-23', '6M', 7)).toHaveLength(4)
+        expect(inRange([{ day: '1999-01-04' }, ...days], d => d.day, '2026-12-23', 'All', 7)).toHaveLength(5)
     })
 })
 
@@ -193,6 +195,54 @@ describe('axes', () => {
 
         const long = dateTicks(['2024-01-01', '2024-07-01', '2025-01-06', '2025-07-07', '2026-01-05', '2026-12-21'], 6)
         expect(long.format('2025-01-06')).toBe('Jan 2025')
+    })
+
+    it('labels single years in a range of many, evenly and never more than there is room for', () => {
+        for (const years of [5, 8, 11, 20, 27, 57]) {
+            const months = Array.from({ length: years * 12 }, (_, i) => new Date(Date.UTC(2027 - years, i, 3)).toISOString().slice(0, 10))
+            for (const most of [3, 6, 8]) {
+                const { ticks, format } = dateTicks(months, most),
+                    labels = ticks.map(format)
+                expect(labels.length, `${years} years, ${most}`).toBeLessThanOrEqual(most)
+                expect(labels.length, `${years} years, ${most}`).toBeGreaterThan(1)
+                expect(labels.every(label => /^\d{4}$/.test(label))).toBe(true)
+                expect(new Set(labels.slice(1).map((label, i) => Number(label) - Number(labels[i]))).size).toBeLessThanOrEqual(1)
+            }
+        }
+    })
+})
+
+describe('bunches', () => {
+    const every = (step: number, count: number, first = '2015-12-28') => Array.from({ length: count }, (_, i) => shift(first, i * step))
+
+    it('leaves four years as they are', () => {
+        expect(bunches(every(7, 208))).toBeNull()
+        expect(bunches(every(1, 1460))).toBeNull()
+        expect(bunches([])).toBeNull()
+    })
+
+    it('puts weeks into the month of their Monday', () => {
+        const weeks = every(7, 260),
+            found = bunches(weeks)!
+        expect(found.unit).toBe('month')
+        // December has its last Monday only, and January 2016 has four.
+        expect(found.groups.slice(0, 3)).toEqual([
+            [0, 1],
+            [1, 5],
+            [5, 10],
+        ])
+        expect(found.groups.at(-1)![1]).toBe(260)
+        expect(found.groups.length).toBeLessThan(62)
+    })
+
+    it('puts days into weeks', () => {
+        // A Thursday.
+        const found = bunches(every(1, 2000, '2015-12-31'))!
+        expect(found.unit).toBe('week')
+        expect(found.groups.slice(0, 2)).toEqual([
+            [0, 4],
+            [4, 11],
+        ])
     })
 })
 

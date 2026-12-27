@@ -139,9 +139,18 @@ export async function workout(viewer: string, id: string, group?: string) {
         }),
     )
 }
-/** Trends for the viewer, or for a group member who shares whole workouts. */
-export async function loadProgress(viewer: string, athlete?: string, group?: string, discipline?: Discipline): Promise<Progress> {
-    const query = new URLSearchParams(Object.entries({ athlete, group, discipline }).flatMap(([k, v]) => (v ? [[k, v]] : []))).toString()
+/** Trends for the viewer, or for a group member who shares whole workouts. The last three years, or `all` of them. */
+export async function loadProgress(
+    viewer: string,
+    athlete?: string,
+    group?: string,
+    discipline?: Discipline,
+    all?: boolean,
+): Promise<Progress> {
+    const range = all ? 'all' : undefined
+    const query = new URLSearchParams(
+        Object.entries({ athlete, group, discipline, range }).flatMap(([k, v]) => (v ? [[k, v]] : [])),
+    ).toString()
     return ProgressSchema.parse(await request('progress' + (query ? '?' + query : ''), { headers: { 'X-Split-Viewer': viewer } }))
 }
 /** The plan of `athlete` from one day through another, with what was done. Changes go through `update` to the `plan/` paths. */
@@ -163,9 +172,9 @@ export const loadPlanSharing = async (viewer: string): Promise<PlanSharing> =>
 /** The viewer's shoes, and which were worn on which day. */
 export const loadShoes = async (viewer: string, from: string, to: string): Promise<ShoeRack> =>
     ShoeRackSchema.parse(await request('shoes?' + new URLSearchParams({ from, to }).toString(), { headers: { 'X-Split-Viewer': viewer } }))
-/** Every sport of the viewer. */
-export const loadLab = async (viewer: string): Promise<Lab> =>
-    LabSchema.parse(await request('lab', { headers: { 'X-Split-Viewer': viewer } }))
+/** Every sport of the viewer. The last three years, or `all` of them. */
+export const loadLab = async (viewer: string, all?: boolean): Promise<Lab> =>
+    LabSchema.parse(await request('lab' + (all ? '?range=all' : ''), { headers: { 'X-Split-Viewer': viewer } }))
 const targets = z.object({
     targets: z.array(TargetStatusSchema),
     /** Whether the viewer sees how far along they are. */

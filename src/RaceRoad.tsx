@@ -1,19 +1,19 @@
-/** The colored top of Progress: the race or the fitness, and the road of weeks that leads there. */
+/** The colored top of Progress: the race or the fitness, and the road of weeks or months that leads there. */
 import { memo, useMemo, useState, type CSSProperties } from 'react'
 import type { Progress } from './analysis/progress'
-import { distance, shift, type Unit } from './metrics'
+import { distance, monday, type Unit } from './metrics'
 import { usePointed } from './pickedDay'
 import { Probe } from './Probe'
 import { BlocksToggle, type Blocks } from './progressCards'
-import { facts, headingOf, raceAhead, roadOf, weekSentence, type Road } from './road'
-import { blockSpans, dateTicks, type Range, type Span } from './trends'
+import { facts, headingOf, monthSentence, raceAhead, roadOf, slotEnd, weekSentence, type Road } from './road'
+import { blockSpans, crowded, dateTicks, type Range, type Span } from './trends'
 
 const goalsLink = '#settings/goals'
 const percent = (share: number) => 100 * share + '%'
 
-/** Where months start. A phone has room for about half as many, and so has a range whose months need their year. */
+/** Where months start, or years. A phone has room for about half as many, and so has a range whose months need their year. */
 function monthsOf(weeks: string[], count: number, flagged: boolean) {
-    const most = weeks.length > 54 ? { many: 8, few: 3 } : { many: 12, few: 6 }
+    const most = weeks.length > 54 ? { many: 8, few: crowded(weeks) ? 4 : 3 } : { many: 12, few: 6 }
     const many = dateTicks(weeks, most.many),
         few = dateTicks(weeks, most.few)
     // The last label has to end before the flag's date, or before the edge.
@@ -60,7 +60,7 @@ const Behind = memo(function Behind({
                         className="road-block"
                         style={{ left: percent(first / count), width: percent((last + 1 - first) / count) }}
                     >
-                        {block.name}
+                        <span>{block.name}</span>
                     </span>
                 )
             })}
@@ -127,13 +127,17 @@ function Weeks({
     range: Range
     blocks: Blocks
 }) {
-    const { slots, now, goal, measure } = road,
+    const { slots, now, goal, measure, months } = road,
         count = slots.length
     const starts = useMemo(() => slots.map(slot => slot.week), [slots])
-    const spans = useMemo(() => (blocks.on ? blockSpans(progress.blocks, starts) : []), [blocks.on, progress.blocks, starts])
+    const spans = useMemo(
+        () => (blocks.on ? blockSpans(progress.blocks, starts, start => slotEnd(start, months)) : []),
+        [blocks.on, progress.blocks, starts, months],
+    )
     const { active, ...pointed } = usePointed(starts, row => {
         const start = starts[row]
-        return start === undefined ? undefined : shift(start, 6)
+        // A month that is not over ends with this week, which is as far as the charts below go.
+        return start === undefined ? undefined : row === now ? slotEnd(monday(progress.today), false) : slotEnd(start, months)
     })
     const shown = active ?? now,
         slot = slots[shown]
@@ -145,7 +149,7 @@ function Weeks({
 
     const goalText = goal === null ? undefined : `${distance(goal, unit).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${unit}`
     const roomy = (count - 1 - now) / count >= 0.2
-    const text = weekSentence(progress, unit, week, blocks.on)
+    const text = (months ? monthSentence : weekSentence)(progress, unit, week, blocks.on)
     return (
         <>
             <div className="road-head">
@@ -180,7 +184,7 @@ function Weeks({
                     </div>
                 </div>
                 <Probe
-                    label={measure === 'distance' ? 'Running distance by week' : 'Training time by week'}
+                    label={(measure === 'distance' ? 'Running distance by ' : 'Training time by ') + (months ? 'month' : 'week')}
                     text={text}
                     count={count}
                     shown={shown}

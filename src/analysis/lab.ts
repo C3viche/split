@@ -1,8 +1,8 @@
 /** Every sport's numbers week by week, beside the running trends of Progress. */
 import { z } from 'zod'
 import { shift } from '../metrics'
-import { effortDays, fittedSpeed, hardEfforts, within, type Row } from './estimates'
-import { basis, buildProgress, ProgressSchema, training, type ProgressInput } from './progress'
+import { effortDays, fittedSpeed, hardEfforts, type Row } from './estimates'
+import { basis, buildProgress, lately, ProgressSchema, training, type ProgressInput } from './progress'
 import { disciplineOf, profiles, type Discipline } from './sports'
 
 /** The sports with a section of their own. */
@@ -37,9 +37,11 @@ export type Lab = z.infer<typeof LabSchema>
 const sum = (values: number[]) => values.reduce((total, v) => total + v, 0)
 const most = (values: number[]) => (values.length ? Math.max(...values) : null)
 
+/** `rows` are in order of days. */
 function sportWeek(rows: Row[], from: string, to: string): z.infer<typeof SportWeekSchema> {
-    const mine = rows.filter(row => row.day >= from && row.day <= to)
-    const none = mine.length ? null : rows.some(row => row.day <= to) ? 0 : null
+    const mine = lately(rows, to, 7).filter(row => row.day >= from),
+        first = rows[0]?.day
+    const none = !mine.length && first !== undefined && first <= to ? 0 : null
     const known = (key: 'distanceM' | 'elevationGainM') => mine.flatMap(row => row[key] ?? [])
     const distances = known('distanceM'),
         climbs = known('elevationGainM')
@@ -55,16 +57,16 @@ function sportWeek(rows: Row[], from: string, to: string): z.infer<typeof SportW
 /** Every sport week by week. `progress` is the running one. The weekly `fitness` is split by sport, and the parts add up to the whole. */
 export function buildLab(input: Omit<ProgressInput, 'discipline'>): Lab {
     const progress = buildProgress({ ...input, discipline: 'run' })
-    const { rows } = input,
-        { today, heart, loads } = basis(input)
+    const { rows, today, heart, loads, recent } = basis(input)
     const of = (sport: Discipline) => rows.filter(row => disciplineOf[row.sport] === sport)
     const sports = { run: of('run'), ride: of('ride'), swim: of('swim') }
     // The average is linear, so the parts of it add up to the whole.
-    const part = (sport: Discipline) => training(new Map([...loads].filter(([row]) => disciplineOf[row.sport] === sport)), today).days
+    const part = (sport: Discipline) =>
+        training(new Map([...loads].filter(([row]) => disciplineOf[row.sport] === sport)), today, recent).days
     const parts = { run: part('run'), ride: part('ride'), swim: part('swim'), other: part('other') }
-    const whole = training(loads, today).days
+    const whole = training(loads, today, recent).days
     const power = (asOf: string, seconds: 300 | 1200) =>
-        most(within(sports.ride, asOf, effortDays).flatMap(row => row.analysis?.bestPower[seconds] ?? []))
+        most(lately(sports.ride, asOf, effortDays).flatMap(row => row.analysis?.bestPower[seconds] ?? []))
 
     return {
         progress,
@@ -82,7 +84,7 @@ export function buildLab(input: Omit<ProgressInput, 'discipline'>): Lab {
                 swim: sportWeek(sports.swim, week, asOf),
                 power5: power(asOf, shortPowerSec),
                 power20: power(asOf, thresholdPower.seconds),
-                swimSpeed: fittedSpeed(hardEfforts(sports.swim, asOf, profiles.swim, heart)) ?? null,
+                swimSpeed: fittedSpeed(hardEfforts(lately(sports.swim, asOf, effortDays), asOf, profiles.swim, heart)) ?? null,
             }
         }),
     }
