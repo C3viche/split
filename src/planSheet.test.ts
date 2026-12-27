@@ -338,7 +338,12 @@ const plan: Plan = {
 }
 const pair = '00000000-0000-4000-8000-000000000001'
 const rack: ShoeRack = {
-    shoes: [{ id: pair, name: 'Blue pair', startM: 160934.4, limitM: 804672, retired: null, usual: true, distanceM: 321868.8, runs: 20 }],
+    shoes: [
+        {
+            ...{ id: pair, name: 'Blue pair', startM: 160934.4, limitM: 804672, retired: null, usual: true, distanceM: 321868.8, runs: 20 },
+            ...{ labels: ['Training'], usualFor: ['Training'] },
+        },
+    ],
     worn: [{ day: '2030-01-09', activity: null, shoe: pair, distanceM: 1 }],
 }
 

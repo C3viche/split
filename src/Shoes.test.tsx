@@ -8,6 +8,7 @@ const mile = 1609.344,
     today = '2031-06-11'
 const pair = (id: string, extra: Partial<Shoe> = {}): Shoe => ({
     ...{ id, name: id, startM: 0, limitM: 400 * mile, retired: null, usual: false, distanceM: 100 * mile, runs: 12 },
+    ...{ labels: ['Training'], usualFor: extra.usual ? ['Training'] : [] },
     ...extra,
 })
 const page = (shoes: Shoe[], worn: ShoeRack['worn'] = []) =>

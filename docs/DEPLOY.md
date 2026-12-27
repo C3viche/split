@@ -159,6 +159,8 @@ To roll back, do not roll the dashboard back to stop imports. The older dashboar
 
 `migrations/0018_plan_sport.sql` adds a `sport` column on `blocks`: what a plan is for. Plans that are there go by the sport with the most goals until someone chooses. Apply it **before** merging, and only once the version with `0017_plans_by_group.sql` is live, because an earlier one cannot add plans to a table with another column. Without it the Schedule, Progress and Settings pages fail.
 
+`migrations/0020_shoe_labels.sql` adds a `labels` column on `shoes`, where pairs that are there become Training, and the table `shoe_label_defaults`, which holds the usual pair for each other label. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it the rack cannot be loaded, and shoes cannot be added or changed.
+
 ## Track
 
 `migrations/0019_track_workouts.sql` adds the table `track_workouts`, which holds the workouts that members save on the Track page. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it saved workouts cannot be loaded or saved.

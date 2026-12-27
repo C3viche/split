@@ -76,7 +76,7 @@ expect(labelsOfRuns([10_000], [{}], false)).toEqual([[]])
   - `POST /shoes/:id/usual` takes `{ from, label? }`, `label` being `Training` when left out. 400 when the pair does not have that label.
   - `POST /shoes/:id` answers 409 `{ error: 'Usual Training pair' }` when it would take Training off the usual Training pair.
 
-- [ ] **Step 1: Write the migration.**
+- [x] **Step 1: Write the migration.**
 
 ```sql
 -- What a pair is for, as a list of labels. Additive: the version before this one names the columns it writes.
@@ -91,7 +91,7 @@ CREATE TABLE shoe_label_defaults(
 CREATE INDEX shoe_label_default ON shoe_label_defaults(owner,shoe);
 ```
 
-- [ ] **Step 2: Write the failing tests**, each against the API as the file does now:
+- [x] **Step 2: Write the failing tests**, each against the API as the file does now:
   - a race that is run, in `users.goal` on that day, sends both runs of the day to the Racing pair; a ride race does not
   - a planned Long run goes to the Long run pair; without a usual one, to Training; planned outside any block, to Training
   - a label "Trail" matches a planned type "trail"
@@ -100,10 +100,10 @@ CREATE INDEX shoe_label_default ON shoe_label_defaults(owner,shoe);
   - taking a label off ends it from today, and earlier runs stay; taking Training off the usual pair is 409
   - an edit without `labels` keeps them; nine labels, one of 25 characters or one with a control character is 400
   - every test that is there passes, with `labels` and `usualFor` added to what the rack returns
-- [ ] **Step 3:** `npx vitest run worker/shoes.test.ts`. Expected: the new ones fail.
-- [ ] **Step 4: Implement.** `Stored` gets `labelled: { label, day, shoe: string | null }[]`, `raceDays: Set<string>` and `planned: Map<string, PlannedRun[]>`. The usual pair for a key is the last one by day, none when that is null or retired by then. Planned runs come from `plan_days` where a row of `blocks` covers the day. Making a pair usual for a label deletes that label's later rows, as Training does now.
-- [ ] **Step 5:** `npx vitest run worker`. Expected: pass.
-- [ ] **Step 6:** Commit "Give each run the usual pair for its kind".
+- [x] **Step 3:** `npx vitest run worker/shoes.test.ts`. Expected: the new ones fail.
+- [x] **Step 4: Implement.** `Stored` gets `labelled: { label, day, shoe: string | null }[]`, `raceDays: Set<string>` and `planned: Map<string, PlannedRun[]>`. The usual pair for a key is the last one by day, none when that is null or retired by then. Planned runs come from `plan_days` where a row of `blocks` covers the day. Making a pair usual for a label deletes that label's later rows, as Training does now.
+- [x] **Step 5:** `npx vitest run worker`. Expected: pass.
+- [x] **Step 6:** Commit "Give each run the usual pair for its kind".
 
 ### Task 3: Labels on the rack and in its dialogs
 

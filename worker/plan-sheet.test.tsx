@@ -43,7 +43,7 @@ describe('bringing a workbook in', () => {
             PlanSchema.parse(await (await send(`plan?athlete=${athlete}&from=${from}&to=${to}`, {}, viewer)).json()),
         loadShoes: async () => {
             if (!shoes) throw new RequestFailed(404)
-            const shoe = { startM: 0, limitM: null, retired: null, usual: false, distanceM: 0, runs: 0 }
+            const shoe = { startM: 0, limitM: null, retired: null, usual: false, distanceM: 0, runs: 0, labels: ['Training'], usualFor: [] }
             return { shoes: [...shoes].map(([name, id]) => ({ ...shoe, id, name })), worn: [] }
         },
         update: async (viewer: string, path: string, body: unknown): Promise<unknown> => {
