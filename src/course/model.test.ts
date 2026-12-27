@@ -56,10 +56,34 @@ describe('the course of a race', () => {
         expect(courseNamed({ event: 'Sanlam Cape Town Marathon' })).toBe('capetown')
         expect(courseNamed({ event: 'Big Sur International Marathon', raceDistanceM: 42195 })).toBe('bigsur')
     })
+    it('allows for close spellings and a sponsor in front', () => {
+        for (const event of [
+            'Pittsburgh Marathon',
+            "DICK'S Sporting Goods Pittsburgh Marathon",
+            '2027 pittsburg marathon',
+            'Marathon of Pittsburgh',
+        ])
+            expect(courseNamed({ event }), event).toBe('pittsburgh')
+        for (const event of [
+            'Jersey City Marathon',
+            'New Jersey City Marathon',
+            'The Jersey-City Marathon 2027',
+            'Sponsor JERSEY CITY MARATHON',
+        ])
+            expect(courseNamed({ event }), event).toBe('jerseycity')
+    })
+    it('has every course once, under a name that opens it', () => {
+        expect(new Set(courseList.map(course => course.name)).size).toBe(courseList.length)
+        for (const event of ['Pittsburgh Marathon', 'Jersey City Marathon'])
+            expect(courseList.filter(course => course.name === event).map(course => course.id)).toEqual([courseNamed({ event })])
+    })
     it('is not guessed for another race in the same city', () => {
         expect(courseNamed({ event: 'Boston Half Marathon' })).toBeUndefined()
         expect(courseNamed({ event: 'Boston 5K', raceDistanceM: 5000 })).toBeUndefined()
         expect(courseNamed({ event: 'Paris Marathon' })).toBeUndefined()
+        expect(courseNamed({ event: 'Pittsburgh Half Marathon' })).toBeUndefined()
+        expect(courseNamed({ event: 'Jersey City Half Marathon' })).toBeUndefined()
+        expect(courseNamed({ event: 'New Jersey Marathon' })).toBeUndefined()
         expect(courseNamed({})).toBeUndefined()
     })
 })

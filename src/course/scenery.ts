@@ -105,6 +105,14 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
             along.push(place * pieces, place * pieces)
             if (i < steps) faces.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2)
         }
+        // Inside a tight corner the edge runs backwards. Those pieces are turned over, or they would look like shadows.
+        for (let f = 0; f < faces.length; f += 3) {
+            const [a, b, c] = [faces[f]! * 3, faces[f + 1]! * 3, faces[f + 2]! * 3]
+            const up =
+                (position[b + 2]! - position[a + 2]!) * (position[c]! - position[a]!) -
+                (position[b]! - position[a]!) * (position[c + 2]! - position[a + 2]!)
+            if (up < 0) [faces[f + 1], faces[f + 2]] = [faces[f + 2]!, faces[f + 1]!]
+        }
         put(mesh({ position: [position, 3], along: [along, 1] }, faces), material).receiveShadow = true
     }
 
@@ -227,7 +235,7 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
                 const [wide, , deep] = mark.size,
                     most = Math.max(wide, 1, deep),
                     real = (mark.real * most) / course.unit,
-                    size = (real + (2.5 + real * 1.2) * Math.min(1, course.unit / 150)) / most,
+                    size = (mark.scale ? real * mark.scale : real + (2.5 + real * 1.2) * Math.min(1, course.unit / 150)) / most,
                     along = { x: Math.cos(turn), z: -Math.sin(turn) }
                 // It keeps clear of the road, by how far it reaches in that direction.
                 const point = road[beside]!,
@@ -239,7 +247,7 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
                     z = point.z + out.z * room
                 }
                 model.scale.setScalar(size)
-                model.position.set(x, (groundAt(x, z)?.y ?? 0) - 0.05, z)
+                model.position.set(x, (groundAt(x, z)?.y ?? 0) - 0.05 - (mark.sunk ?? 0), z)
                 model.rotation.y = turn
                 // A long building takes a row of circles, not one that would clear the streets around it.
                 const short = (Math.min(wide, deep) * size) / 2,

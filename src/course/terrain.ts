@@ -255,10 +255,14 @@ export function terrainOf(course: CourseFile, marks: Landmark[]) {
             ways = 24,
             reach = 18.4,
             full = Math.PI * 2
+        const sight = course.see && onMap({ lon: course.see[0], lat: course.see[1] })
         const costs = Array.from({ length: stops + 1 }, (_, k) => {
             const point = at(k / stops),
                 right = side(k / stops),
-                heading = Math.atan2(right.z, -right.x)
+                heading = Math.atan2(right.z, -right.x),
+                // Away from the sight, and how much it counts from here.
+                away = sight ? Math.atan2(point.x - sight.x, point.z - sight.z) : 0,
+                draw = sight ? 2.4 * clamp(2 - Math.hypot(point.x - sight.x, point.z - sight.z) / 24, 0, 1) : 0
             return Array.from({ length: ways }, (_, way) => {
                 const angle = (way / ways) * full
                 let need = 0
@@ -268,7 +272,7 @@ export function terrainOf(course: CourseFile, marks: Landmark[]) {
                     if (spot) need = Math.max(need, (spot.y + 0.6 - (point.y + 1 + 7 * t)) / t)
                 }
                 const off = Math.abs(Math.atan2(Math.sin(angle - heading - Math.PI), Math.cos(angle - heading - Math.PI)))
-                return Math.min(need, 30) * 1.2 + (off - 0.85) ** 2 * 1.1
+                return Math.min(need, 30) * 1.2 + (off - 0.85) ** 2 * 1.1 + draw * (1 - Math.cos(angle - away))
             })
         })
         let sums = costs[0]!
