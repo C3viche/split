@@ -42,7 +42,8 @@ import './course.css'
 const goalsLink = '#settings/goals'
 const firstCourse = { run: 'boston', ride: 'alpedhuez', swim: 'alcatraz' } as const satisfies Record<RaceSport, CourseId>
 const stillQuery = '(prefers-reduced-motion: reduce)'
-const isStill = () => matchMedia(stillQuery).matches
+let motion: MediaQueryList | undefined
+const isStill = () => (motion ??= matchMedia(stillQuery)).matches
 
 /** Someone who has not picked a runner has one that stays the same. */
 const runnerOf = (id: string, picked?: number) =>
@@ -380,14 +381,18 @@ function Track({
     const [flat, setFlat] = useState(false),
         [ready, setReady] = useState<CourseId>()
     const [wide, setWide] = useState(false)
-    const tapped = useRef<(place: number) => void>(undefined)
+    const tapped = useRef<(place: number) => void>(undefined),
+        woken = useRef<() => void>(undefined)
     useEffect(() => {
         let started: Stage | undefined,
             gone = false
         import('./stage')
             .then(({ openStage }) => {
                 if (gone || !scene.current || !corner.current || !dock.current) return
-                started = openStage(scene.current, corner.current, dock.current, sport, isStill, place => tapped.current?.(place))
+                started = openStage(scene.current, corner.current, dock.current, sport, isStill, {
+                    tap: place => tapped.current?.(place),
+                    wake: () => woken.current?.(),
+                })
                 setStage(started)
             })
             // Without WebGL, or without a connection, the hills below still show everything.
@@ -430,7 +435,8 @@ function Track({
     const places = useRef(new Map<string, number>()),
         /** The speed right now, which eases into the chosen one. */
         pull = useRef(speed)
-    useFrames(seconds => {
+    const wake = useFrames((seconds, ms) => {
+        let moving = playing
         pull.current = isStill() ? speed : pull.current + (speed - pull.current) * (1 - Math.exp(-7 * seconds))
         if (playing) {
             if (racing) {
@@ -448,6 +454,7 @@ function Track({
         for (const [id, goal] of goals) {
             const now = places.current.get(id) ?? goal,
                 way = goal - now
+            if (way) moving = true
             places.current.set(id, Math.abs(way) < 1e-5 || isStill() ? goal : now + way * (1 - Math.exp(-(racing ? 14 : 4) * seconds)))
         }
         for (const dot of hills.current?.querySelectorAll<HTMLElement>('[data-dot]') ?? []) {
@@ -457,7 +464,11 @@ function Track({
             dot.style.top = heightAt(file, at).toFixed(2) + '%'
         }
         hills.current?.style.setProperty('--done', ((places.current.get(me.id) ?? 0) * 100).toFixed(3) + '%')
-        stage?.draw(places.current, seconds, playing ? playback.tempo(pull.current) : 1)
+        // Without anything that moves nothing is drawn, which spares the battery.
+        return stage?.draw(places.current, seconds, playing ? playback.tempo(pull.current) : 1, ms) || moving
+    })
+    useEffect(() => {
+        woken.current = wake
     })
 
     // ---- Controls

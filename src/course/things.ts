@@ -1,7 +1,7 @@
 /** Everything that stands beside the road: trees, houses, towers, crowds, tables with drinks, and boats. */
 import { Color, InstancedMesh, Object3D, Vector3, type Group } from 'three'
 import type { Kit } from './catalog'
-import { sinkingShadow, toned, type Paints } from './paint'
+import { sinkingShadow, thinned, toned, type Paints } from './paint'
 import { tones, type Pair, type Palette } from './palette'
 import type { Shapes } from './shapes'
 import type { Terrain } from './terrain'
@@ -24,6 +24,21 @@ const heights: Record<string, number> = {
     chalet: 0.72,
     'timber-house': 0.72,
 }
+/** The share of trees, houses and spectators that a plainer picture leaves out. All else says something about the course. */
+const spare = (name: string) =>
+    name === 'spectators'
+        ? 0.4
+        : /^(tower|home|terrace|house-|chalet|timber)/.test(name)
+          ? 0.3
+          : name === 'church-village' || /^(aid|feather|marker|swim|kayak|ferry|sailing)/.test(name)
+            ? 0
+            : 0.5
+/** The things of one kind in one square of land. Those that can be left out are the last. */
+export interface Crowd {
+    mesh: InstancedMesh
+    all: number
+    kept: number
+}
 /** From here on, away from the road, simple shapes are enough. */
 const simplyFrom = 7.4
 /** The side of a square of land whose things are drawn, or left out, together. */
@@ -36,7 +51,15 @@ interface Room {
     room: number
 }
 
-export function thingsOf(terrain: Terrain, kit: Kit, shapes: Shapes, paints: Paints, palette: Palette, group: Group, taken: Room[]) {
+export function thingsOf(
+    terrain: Terrain,
+    kit: Kit,
+    shapes: Shapes,
+    paints: Paints,
+    palette: Palette,
+    group: Group,
+    taken: Room[],
+): Crowd[] {
     // Without their file the simple shapes stand in.
     const known = (names: readonly string[], instead: string[]) => {
         const there = names.filter(name => shapes.has(name))
@@ -49,7 +72,8 @@ export function thingsOf(terrain: Terrain, kit: Kit, shapes: Shapes, paints: Pai
     const random = numbers(),
         helper = new Object3D(),
         tint = new Color()
-    const spots = new Map<string, Spot[]>()
+    const spots = new Map<string, Spot[]>(),
+        crowds: Crowd[] = []
     const add = (name: string, spot: Spot) => {
         const list = spots.get(name)
         if (list) list.push(spot)
@@ -305,20 +329,26 @@ export function thingsOf(terrain: Terrain, kit: Kit, shapes: Shapes, paints: Pai
             if (members) members.push(spot)
             else squares.set(name, [spot])
         }
+        const share = spare(name)
         for (const members of squares.values()) {
+            // Which ones go is drawn by lot, and always the same.
+            const lots = members.map(spot => ({ spot, lot: random() })).sort((a, b) => b.lot - a.lot),
+                kept = lots.filter(({ lot }) => lot >= share).length
             const all = paints.keep(new InstancedMesh(shape.geometry, material, members.length))
             all.customDepthMaterial = shadow
             all.castShadow = all.receiveShadow = true
-            members.forEach(({ x, y, z, tall, turn, wide }, i) => {
+            lots.forEach(({ spot: { x, y, z, tall, turn, wide }, lot }, i) => {
                 helper.position.set(x, y, z)
                 helper.rotation.set(0, turn, 0)
                 helper.scale.set(wide ?? tall, tall, wide ?? tall)
                 helper.updateMatrix()
                 all.setMatrixAt(i, helper.matrix)
-                all.setColorAt(i, tint.setScalar(0.93 + random() * 0.07))
+                const [low, high] = lot < share ? thinned.spare : thinned.kept
+                all.setColorAt(i, tint.setScalar(low + (high - low) * (lot < share ? lot / share : (lot - share) / (1 - share))))
             })
             all.computeBoundingSphere()
             group.add(all)
+            crowds.push({ mesh: all, all: members.length, kept })
         }
     }
 
@@ -326,4 +356,5 @@ export function thingsOf(terrain: Terrain, kit: Kit, shapes: Shapes, paints: Pai
     buildStreets()
     buildLand()
     for (const [name, list] of spots) draw(name, list)
+    return crowds
 }
