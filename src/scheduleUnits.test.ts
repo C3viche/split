@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { must } from './testing'
-import { amount, minutesText, rangeAmount, rangeText, readRange, readTime } from './scheduleUnits'
+import { amount, minutesText, rangeAmount, rangeText, readRange, readTime, stridesText } from './scheduleUnits'
 
 const mile = 1609.344
 
@@ -45,4 +45,11 @@ it('reads times', () => {
     expect([readTime('4:00', { stored: [240] }), readTime('4:30', { done: true })]).toEqual([240, 270])
     for (const typed of ['0', 'x', '1:99', '1:2:3:4', '45:']) expect(readTime(typed), typed).toBeNull()
     expect([minutesText(2700), minutesText(5400), minutesText(7200)]).toEqual(['45 min', '1 h 30 min', '2 h'])
+})
+
+it('says strides, with their length when there is one', () => {
+    expect(stridesText({ count: 6, when: 'after', distanceM: 100 })).toBe('6 × 100 m strides after')
+    expect(stridesText({ count: 6, when: 'before', durationSec: 20 })).toBe('6 × 20 s strides before')
+    expect(stridesText({ count: 6, when: 'after' })).toBe('6 strides after')
+    expect(stridesText({ count: 1, when: 'before', distanceM: 100 })).toBe('1 × 100 m stride before')
 })

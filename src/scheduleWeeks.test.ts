@@ -9,6 +9,7 @@ import {
     monthBy,
     percentOf,
     phasesOf,
+    planned,
     planWeeks,
     reread,
     same,
@@ -83,9 +84,19 @@ describe('a day', () => {
         expect(state(gym, [], undefined, true, 'Push')).toBe('done')
         expect(state(gym, [])).toBe('missed')
         expect(state(gym, [did('', 'other', 3)])).toBe('missed')
-        // Beside a run, the run decides.
-        expect(state([run(5), ...gym], ran(5))).toBe('done')
+    })
+    it('wants the gym beside a run too, and only from oneself', () => {
+        const gym: Session[] = [{ sport: 'gym', type: 'Push' }]
+        expect(state([run(5), ...gym], ran(5))).toBe('short')
+        expect(state([run(5), ...gym], ran(5), '2030-01-16')).toBe('ahead')
+        expect(state([run(5), ...gym], ran(5), undefined, true, 'Push')).toBe('done')
+        expect(state([run(5), ...gym], [...ran(5), did('', 'other', 0, { strength: true })])).toBe('done')
+        expect(state([run(5), ...gym], [], undefined, true, 'Push')).toBe('short')
         expect(state([run(5), ...gym], [])).toBe('missed')
+        expect(state([run(0, 5), ...gym], [])).toBe('missed')
+        // Someone else may have written it in their notes.
+        expect(state([run(5), ...gym], ran(5), undefined, false)).toBe('done')
+        expect(state([run(6), run(4)], ran(10))).toBe('done')
     })
     it('does not call someone else’s gym missed, because only they can read their notes', () => {
         expect(state([{ sport: 'gym' }], [], undefined, false)).toBeUndefined()
@@ -192,6 +203,12 @@ it('moves a plan by whole weeks and leaves the rest behind', () => {
         days: [{ day: '2030-06-16', plan: { sessions: [run(9)] } }],
         weeks: [{ week: '2030-06-10', plan: { goals: { run: miles(35) }, phase: 'Endurance', down: true } }],
     })
+})
+
+it('counts strides as part of the run', () => {
+    const quick: Session = { ...run(6), strides: { count: 6, when: 'after', distanceM: 100 } }
+    expect(planned([quick, run(4)], 'run')).toEqual(planned([run(6), run(4)], 'run'))
+    expect(cutDay([run(6)], [quick])).toBe(false)
 })
 
 it('sees what is cut', () => {

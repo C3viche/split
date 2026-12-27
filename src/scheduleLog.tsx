@@ -4,8 +4,20 @@ import { ArrowDownRight, ChevronDown, Dumbbell, Moon, NotebookPen, Pencil } from
 import type { Unit } from './metrics'
 import type { PlanSport, Session } from './plan'
 import { isPlanSport } from './scheduleDraft'
-import { doneText, doneWords, sessionWords, span, spoken, sportNames, states, stateWords, Struck, weekTone } from './scheduleParts'
-import { minutesText, rangeAmount, rangeText, unitOf } from './scheduleUnits'
+import {
+    doneText,
+    doneWords,
+    sessionWords,
+    span,
+    spoken,
+    sportNames,
+    states,
+    stateWords,
+    Struck,
+    TileIcons,
+    weekTone,
+} from './scheduleParts'
+import { minutesText, rangeAmount, rangeText, stridesText, unitOf } from './scheduleUnits'
 import { planned, same, type Day, type Phase, type Sport, type Week } from './scheduleWeeks'
 import { formatDay } from './ui'
 
@@ -22,19 +34,25 @@ export interface Edits {
     week: (week: string) => void
 }
 
-/** The most telling thing about a day in as few characters as a phone has room for. */
-export function brief({ plan, done, state }: Day, main: PlanSport, unit: Unit): { text?: string; sport?: Session['sport'] } {
+/** The most telling thing about a day in as few characters as a phone has room for, and `all` its activities, the main sport first. */
+export function brief(
+    { plan, done, state }: Day,
+    main: PlanSport,
+    unit: Unit,
+): { text?: string; sport?: Session['sport']; all: Session['sport'][] } {
     const sports = plan?.sessions.map(session => session.sport) ?? []
     const first = [main, ...sports, ...done.map(item => item.sport)].find(
         sport => sports.includes(sport) || (state === 'extra' && done.some(item => item.sport === sport)),
     )
-    if (!first) return {}
+    const each = sports.length ? sports : state === 'extra' ? done.map(item => (item.strength ? 'gym' : item.sport)) : [],
+        all = [...each.filter(sport => sport === main), ...each.filter(sport => sport !== main)]
+    if (!first) return { all }
     const ran = done.find(item => item.sport === first)
-    if (!isPlanSport(first)) return { sport: first }
+    if (!isPlanSport(first)) return { sport: first, all }
     if (ran?.distanceM && (state === 'done' || state === 'short' || state === 'extra'))
-        return { sport: first, text: doneText(ran.distanceM, first, unit) }
+        return { sport: first, text: doneText(ran.distanceM, first, unit), all }
     const range = planned(plan?.sessions ?? [], first)
-    return { sport: first, text: range && rangeAmount(range, first, unit) }
+    return { sport: first, text: range && rangeAmount(range, first, unit), all }
 }
 
 /** What a day holds, for a screen reader. */
@@ -52,9 +70,9 @@ export const stateShown = (day: Day, week: Week, { shared }: Rights) =>
     shared && (day.state !== 'extra' || week.detailed) ? day.state : undefined
 
 function Cell({ day, main, unit, today, rights }: { day: Day; main: PlanSport; unit: Unit; today: string; rights: Rights }) {
-    const { text, sport } = brief(day, main, unit)
+    const { text, sport, all } = brief(day, main, unit)
     const Mark = day.state && states[day.state][1],
-        Icon = sport && (sport !== main || !text) ? sportNames[sport][1] : undefined
+        Icon = all.length < 2 && sport && (sport !== main || !text) ? sportNames[sport][1] : undefined
     return (
         <li
             className="cell-day"
@@ -71,6 +89,7 @@ function Cell({ day, main, unit, today, rights }: { day: Day; main: PlanSport; u
             <span className="cell-body" data-tight={(Icon && text && text.length > 3) || undefined} aria-hidden="true">
                 {Icon && <Icon size={14} />}
                 {text && <b data-long={text.length > 4 || undefined}>{text}</b>}
+                {all.length > 1 && <TileIcons sports={all} />}
                 {day.plan?.sessions.length === 0 && !text && <Moon size={16} />}
             </span>
             <span className="cell-mark" aria-hidden="true">
@@ -130,7 +149,7 @@ function Planned({ day, unit }: { day: Day; unit: Unit }) {
                 </p>
             )}
             {plan?.sessions.map((session, i) => {
-                const { sport, distanceM, durationSec, type, detail } = session
+                const { sport, distanceM, durationSec, type, detail, strides } = session
                 const [name, Icon] = sportNames[sport]
                 const size =
                     distanceM && isPlanSport(sport) ? rangeText(distanceM, sport, unit) : durationSec ? minutesText(durationSec) : name
@@ -140,6 +159,7 @@ function Planned({ day, unit }: { day: Day; unit: Unit }) {
                         <p>
                             <b>{size}</b> {type}
                             {distanceM && durationSec && <span className="quiet"> in {minutesText(durationSec)}</span>}
+                            {strides && <span className="session-strides">{'+ ' + stridesText(strides)}</span>}
                             {detail && <span className="session-detail">{detail}</span>}
                         </p>
                     </div>

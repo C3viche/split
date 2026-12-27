@@ -18,7 +18,7 @@ import { duration, pace, type Unit } from './metrics'
 import type { Actual, PlannedWeek, PlanSport, Session } from './plan'
 import { planSports } from './plan'
 import { isPlanSport } from './scheduleDraft'
-import { amount, length, minutesText, rangeText, unitOf } from './scheduleUnits'
+import { amount, length, minutesText, rangeText, stridesText, unitOf } from './scheduleUnits'
 import { planned, type Block, type Day, type DayState, type Phase, type Week } from './scheduleWeeks'
 import { formatDay } from './ui'
 
@@ -37,6 +37,19 @@ export const states: Record<NonNullable<DayState>, readonly [string, LucideIcon]
     extra: ['Not in the plan', CirclePlus],
     ahead: ['To do', CircleDashed],
 }
+
+/** An icon for each activity of a day, and after three of them how many more. */
+export const TileIcons = ({ sports }: { sports: Session['sport'][] }) => (
+    <span className="tile-icons" aria-hidden="true">
+        <span>
+            {sports.slice(0, 3).map((sport, i) => {
+                const Icon = sportNames[sport][1]
+                return <Icon key={i} size={12} />
+            })}
+        </span>
+        {sports.length > 3 && <span>+{sports.length - 3}</span>}
+    </span>
+)
 
 export const Struck = ({ children }: { children: ReactNode }) => (
     <s>
@@ -63,11 +76,11 @@ export function toneAt(at: number): CSSProperties {
 export const weekTone = (phases: Phase[], phase: Phase, week: Week) =>
     toneAt(phases.length === 1 && !phase.name ? (week.number - 1) / Math.max(1, phase.weeks.length - 1) : phase.at)
 
-/** "9–13 mi Long run", or the time when there is no distance. */
-export function sessionWords({ sport, distanceM, durationSec, type }: Session, unit: Unit): string {
+/** "9–13 mi Long run", or the time when there is no distance, and "+ 6 × 100 m strides after". */
+export function sessionWords({ sport, distanceM, durationSec, type, strides }: Session, unit: Unit): string {
     const size = distanceM && isPlanSport(sport) ? rangeText(distanceM, sport, unit) : durationSec ? minutesText(durationSec) : ''
     const name = sport === 'run' && size ? '' : sport === 'other' && type ? '' : sportNames[sport][0].toLowerCase()
-    return [size, name, type].filter(Boolean).join(' ')
+    return [size, name, type, strides && '+ ' + stridesText(strides)].filter(Boolean).join(' ')
 }
 export const dayWords = (sessions: Session[] | undefined, unit: Unit) =>
     !sessions ? 'nothing planned' : sessions.length ? sessions.map(item => sessionWords(item, unit)).join(', then ') : 'rest day'
@@ -78,17 +91,19 @@ export const goalWords = (goals: PlannedWeek['goals'], unit: Unit) =>
 export const stateName = (state: NonNullable<DayState>, own: boolean) =>
     state === 'missed' && !own ? 'Nothing recorded' : states[state][0]
 
-/** What is left of a day that is not all done: "3 mi short", or "3 mi to go" while it lasts. */
-export function stateWords({ state, plan, done, day }: Day, unit: Unit, today: string, own: boolean): string {
+/** What is left of a day that is not all done: "3 mi short" or "Gym not done", or "3 mi to go" while it lasts. */
+export function stateWords({ state, plan, done, log, day }: Day, unit: Unit, today: string, own: boolean): string {
     if (!state) return ''
+    const lifted = !!log?.gym || done.some(({ strength }) => strength)
     // Begun today and not all of it yet.
-    if (state !== 'short' && !(state === 'ahead' && done.length)) return stateName(state, own)
+    if (state !== 'short' && !(state === 'ahead' && (done.length || lifted))) return stateName(state, own)
     for (const sport of planSports) {
         const range = planned(plan?.sessions ?? [], sport),
             left = range && range.min - (done.find(item => item.sport === sport)?.distanceM ?? 0)
         if (range && left && left > range.min * 0.1)
             return `${length(left, sport, unit, sport === 'swim' ? 0 : 1)} ${day === today ? 'to go' : 'short'}`
     }
+    if (own && !lifted && plan?.sessions.some(({ sport }) => sport === 'gym')) return day === today ? 'Gym to go' : 'Gym not done'
     return stateName(state, own)
 }
 

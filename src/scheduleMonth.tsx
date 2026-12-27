@@ -5,8 +5,8 @@ import type { Unit } from './metrics'
 import { planSports, type PlanSport, type Session } from './plan'
 import { isPlanSport } from './scheduleDraft'
 import { Bar, brief, DayRow, daySaid, stateShown, Total, type Edits, type Rights } from './scheduleLog'
-import { dated, doneText, span, spoken, sportNames, stateName, states, weekTone } from './scheduleParts'
-import { minutesText, rangeText, unitOf } from './scheduleUnits'
+import { dated, doneText, span, spoken, sportNames, stateName, states, TileIcons, weekTone } from './scheduleParts'
+import { minutesText, rangeText, stridesText, unitOf } from './scheduleUnits'
 import { monthBy, planned, weeksOfMonth, type Block, type Day, type Phase, type Week } from './scheduleWeeks'
 import { formatDay } from './ui'
 
@@ -80,6 +80,14 @@ function Entry({ day, sport, unit }: { day: Day; sport: Session['sport']; unit: 
                 </span>
             </p>
             {type && <p className="month-type">{type}</p>}
+            {sessions.map(
+                ({ strides }, i) =>
+                    strides && (
+                        <p key={i} className="month-type">
+                            {'+ ' + stridesText(strides)}
+                        </p>
+                    ),
+            )}
             {far && range && isPlanSport(sport) && (
                 <Bar item={{ sport, goal: range, doneM: did!.distanceM }} top={Math.max(range.max, did!.distanceM)} />
             )}
@@ -197,8 +205,8 @@ export function MonthView({
                         <tr key={week.week} style={weekTone(phases, phase, week)}>
                             {week.days.map(day => {
                                 const edit = editing(day),
-                                    { text, sport } = brief(day, main, unit),
-                                    Icon = sport && (sport !== main || !text) ? sportNames[sport][1] : undefined
+                                    { text, sport, all } = brief(day, main, unit),
+                                    Icon = all.length < 2 && sport && (sport !== main || !text) ? sportNames[sport][1] : undefined
                                 const date = Number(day.day.slice(8))
                                 return (
                                     <td
@@ -235,7 +243,14 @@ export function MonthView({
                                         ) : (
                                             <div aria-hidden="true">
                                                 <span className="month-brief">
-                                                    {Icon ? <Icon size={16} /> : text ? <b>{text}</b> : day.plan && <Moon size={14} />}
+                                                    {Icon ? (
+                                                        <Icon size={16} />
+                                                    ) : text ? (
+                                                        <b>{text}</b>
+                                                    ) : (
+                                                        day.plan && all.length < 2 && <Moon size={14} />
+                                                    )}
+                                                    {all.length > 1 && <TileIcons sports={all} />}
                                                 </span>
                                                 <Marks {...{ day, week, rights }} small />
                                             </div>

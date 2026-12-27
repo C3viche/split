@@ -1,6 +1,7 @@
 /** What the export and the import of plans agree on: units, and how a plan is put into the words of a spreadsheet. */
 import type { Unit } from './metrics'
 import type { PlanSport, Range, Session } from './plan'
+import { stridesText } from './scheduleUnits'
 import { formatDay } from './ui'
 
 export type SheetUnit = Unit | 'm' | 'yd'
@@ -29,8 +30,8 @@ export const goalText = (sessions: Session[], unit: SheetUnit) =>
         .join(' + ')
 
 /** Such as "Endurance, 6 mi at half marathon pace". The time is in here when the goal cell already holds a distance. */
-export const sessionText = ({ type, detail, distanceM, durationSec }: Session) =>
-    [type, detail, distanceM && durationSec && minutes(durationSec)].filter(Boolean).join(', ')
+export const sessionText = ({ type, detail, strides, distanceM, durationSec }: Session) =>
+    [type, detail, strides && stridesText(strides), distanceM && durationSec && minutes(durationSec)].filter(Boolean).join(', ')
 
 /** The names at the top of a tab, with the value of each under it. */
 export const labels = { plan: 'PLAN', name: 'NAME', sport: 'SPORT', first: 'FIRST DAY', last: 'LAST DAY' }

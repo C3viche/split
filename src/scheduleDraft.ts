@@ -5,11 +5,13 @@ import {
     PlannedDaySchema,
     PlannedWeekSchema,
     planSports,
+    StridesSchema,
     type DayLog,
     type PlannedDay,
     type PlannedWeek,
     type PlanSport,
     type Session,
+    type Strides,
 } from './plan'
 import { rangeAmount, readRange, readTime, timeText } from './scheduleUnits'
 import { cutDay, cutWeek, same, type Row, type StoredDay, type StoredWeek } from './scheduleWeeks'
@@ -24,8 +26,23 @@ export interface SessionDraft {
     time: string
     type: string
     detail: string
+    /** Kept while the sport is something else, and read only on a run. */
+    strides?: StridesDraft
 }
+export interface StridesDraft {
+    count: string
+    when: Strides['when']
+    /** Empty when it does not matter how long they are. */
+    length: string
+    by: 'm' | 's'
+}
+export const newStrides: StridesDraft = { count: '6', when: 'after', length: '100', by: 'm' }
 export const newSession = (sport: Session['sport'] = 'run'): SessionDraft => ({ sport, distance: '', time: '', type: '', detail: '' })
+
+const stridesDraft = ({ count, when, distanceM, durationSec }: Strides): StridesDraft => ({
+    ...{ count: String(count), when },
+    ...{ length: String(distanceM ?? durationSec ?? ''), by: durationSec ? 's' : 'm' },
+})
 
 export interface DayDraft {
     rest: boolean
@@ -37,18 +54,31 @@ export const dayDraft =
     (unit: Unit) =>
     (stored: StoredDay | undefined): DayDraft => ({
         rest: stored?.sessions.length === 0,
-        sessions: (stored?.sessions ?? []).map(({ sport, distanceM, durationSec, type = '', detail = '' }) => ({
+        sessions: (stored?.sessions ?? []).map(({ sport, distanceM, durationSec, type = '', detail = '', strides }) => ({
             sport,
             distance: distanceM && isPlanSport(sport) ? rangeAmount(distanceM, sport, unit) : '',
             time: timeText(durationSec),
             type,
             detail,
+            ...(strides && { strides: stridesDraft(strides) }),
         })),
         keep: true,
     })
 
 const badDistance = 'Enter a distance such as 9, or 9–13 for a range.',
-    badTime = 'Enter a time such as 45 or 1:30:00.'
+    badTime = 'Enter a time such as 45 or 1:30:00.',
+    badStrides = 'Enter strides such as 6, each 100 m or 20 s.'
+
+/** Null is what cannot be read. */
+function readStrides({ count, when, length, by }: StridesDraft): Strides | null {
+    const each = length.trim() && Number(length.replace(',', '.'))
+    return (
+        StridesSchema.safeParse({
+            ...{ count: Number(count), when },
+            ...(each !== '' && (by === 'm' ? { distanceM: each } : { durationSec: each })),
+        }).data ?? null
+    )
+}
 
 function readSession(draft: SessionDraft, unit: Unit, before: Session[]): Read<Session> {
     const { sport } = draft
@@ -65,6 +95,8 @@ function readSession(draft: SessionDraft, unit: Unit, before: Session[]): Read<S
     if (range === null) return { problem: badDistance }
     const durationSec = readTime(draft.time, { stored: before.flatMap(({ durationSec }) => durationSec ?? []) })
     if (durationSec === null) return { problem: badTime }
+    const strides = sport === 'run' && draft.strides ? readStrides(draft.strides) : undefined
+    if (strides === null) return { problem: badStrides }
     const type = draft.type.trim(),
         detail = draft.detail.trim()
     return {
@@ -74,6 +106,7 @@ function readSession(draft: SessionDraft, unit: Unit, before: Session[]): Read<S
             ...(durationSec && { durationSec }),
             ...(type && { type }),
             ...(detail && { detail }),
+            ...(strides && { strides }),
         },
     }
 }

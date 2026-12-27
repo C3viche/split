@@ -61,6 +61,18 @@ describe('how a day went', () => {
         expect(state(gym, { you: true })).toBe('missed')
         expect(state({ ...gym, gym: true })).toBe('done')
     })
+    it('counts the gym beside a run on one’s own plan only', () => {
+        const both = (...done: [PlanSport, number][]): FriendDay => ({
+            ...entry(past, { ...plan(['run', miles(5)])!, gym: true }, ...done),
+        })
+        expect(state(both(['run', 5]))).toBe('done')
+        expect(state(both(['run', 5]), { you: true })).toBe('short')
+        expect(state({ ...both(['run', 5]), gym: true }, { you: true })).toBe('done')
+        expect(state({ ...both(['run', 5]), day: today }, { you: true })).toBe('ahead')
+        // Lifting without the run is a start.
+        expect(state({ ...both(), gym: true }, { you: true })).toBe('short')
+        expect(state(both(), { you: true })).toBe('missed')
+    })
     it('is unknown when training is not shared', () => {
         expect(state(entry(past, plan(['run', miles(5)])), { trained: false })).toBeNull()
         expect(state(entry(past, plan()), { trained: false })).toBeNull()
