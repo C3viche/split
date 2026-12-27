@@ -38,6 +38,19 @@ export const states: Record<NonNullable<DayState>, readonly [string, LucideIcon]
     ahead: ['To do', CircleDashed],
 }
 
+/** An icon for each activity of a day, and after three of them how many more. */
+export const TileIcons = ({ sports }: { sports: Session['sport'][] }) => (
+    <span className="tile-icons" aria-hidden="true">
+        <span>
+            {sports.slice(0, 3).map((sport, i) => {
+                const Icon = sportNames[sport][1]
+                return <Icon key={i} size={12} />
+            })}
+        </span>
+        {sports.length > 3 && <span>+{sports.length - 3}</span>}
+    </span>
+)
+
 export const Struck = ({ children }: { children: ReactNode }) => (
     <s>
         <span className="sr-only">Before it was cut: </span>

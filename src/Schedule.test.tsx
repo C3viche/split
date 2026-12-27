@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Actual, Plan, Session } from './plan'
-import { WeekLog, type Rights } from './scheduleLog'
-import { stateWords } from './scheduleParts'
+import { brief, WeekLog, type Rights } from './scheduleLog'
+import { stateWords, TileIcons } from './scheduleParts'
 import { Season } from './scheduleSeason'
 import { phasesOf, planWeeks } from './scheduleWeeks'
 import { must } from './testing'
@@ -94,7 +94,13 @@ describe('the weeks of a plan', () => {
 describe('a day with a run and the gym', () => {
     const both = [run(5), { sport: 'gym' as const }]
     const words = (day: string, distance: number, change: Partial<Plan> = {}) => {
-        const plan = { ...mine, days: [{ day, sessions: both, ...kept }], actual: distance ? [did(day, distance)] : [], logs: [], ...change }
+        const plan = {
+            ...mine,
+            days: [{ day, sessions: both, ...kept }],
+            actual: distance ? [did(day, distance)] : [],
+            logs: [],
+            ...change,
+        }
         const found = planWeeks(plan, block).flatMap(week => week.days)
         return stateWords(must(found.find(item => item.day === day)), 'mi', plan.today, plan.own)
     }
@@ -113,6 +119,54 @@ describe('a day with a run and the gym', () => {
     it('is done with the run alone when it is someone else’s', () => {
         expect(words('2030-01-14', 5, { own: false, logs: null })).toBe('Done')
         expect(words('2030-01-14', 3, { own: false, logs: null })).toBe('2 mi short')
+    })
+})
+
+describe('the small tile of a day', () => {
+    const gym: Session = { sport: 'gym' },
+        ride: Session = { sport: 'ride', distanceM: miles(30) }
+    const dayOf = (sessions: Session[] | undefined, actual: Actual[] = []) => {
+        const plan = { ...mine, days: sessions ? [{ day: '2030-01-17', sessions, ...kept }] : [], actual, logs: [] }
+        const days = planWeeks(plan, block).flatMap(week => week.days)
+        return must(days.find(({ day }) => day === '2030-01-17'))
+    }
+    const short = (...from: Parameters<typeof dayOf>) => brief(dayOf(...from), 'run', 'mi')
+    const tile = (sessions: Session[]) => {
+        const { html } = page({ ...mine, days: [{ day: '2030-01-17', sessions, ...kept }], logs: [] }, [])
+        return must(/Thursday, Jan 17:.*?<span class="cell-body"([^>]*)>(.*?)<\/span><span class="cell-mark"/.exec(html)?.slice(1))
+    }
+    it('names every activity, the main sport first', () => {
+        expect(short([gym, run(5)])).toEqual({ sport: 'run', text: '5', all: ['run', 'gym'] })
+        expect(short([run(6), run(4)])).toEqual({ sport: 'run', text: '10', all: ['run', 'run'] })
+        expect(short([gym, ride])).toEqual({ sport: 'gym', all: ['gym', 'ride'] })
+        expect(short([])).toEqual({ all: [] })
+        expect(short(undefined)).toEqual({ all: [] })
+    })
+    it('names every sport done on a day that was not planned', () => {
+        const other = (sport: Actual['sport'], strength = false): Actual => ({ ...did('2030-01-17', 3), sport, strength })
+        const done = [other('ride'), did('2030-01-17', 5), other('other', true)]
+        expect(short(undefined, done)).toEqual({ sport: 'run', text: '5', all: ['run', 'ride', 'gym'] })
+        expect(short([], done).all).toEqual(['run', 'ride', 'gym'])
+        // Beside a plan, what was planned is what counts.
+        expect(short([run(5)], done).all).toEqual(['run'])
+    })
+    it('has three icons at most, then a number', () => {
+        const icons = (sports: Session['sport'][]) => renderToStaticMarkup(<TileIcons sports={sports} />)
+        expect(icons(['run', 'gym']).match(/<svg/g)).toHaveLength(2)
+        expect(icons(['run', 'gym', 'ride'])).not.toContain('+')
+        const six = icons(['run', 'run', 'gym', 'ride', 'swim', 'other'])
+        expect(six.match(/<svg/g)).toHaveLength(3)
+        expect(six).toContain('+3')
+        expect(six).toMatch(/^<span[^>]* aria-hidden="true"/)
+    })
+    it('puts the distance over the icons, and is as before with one activity', () => {
+        expect(tile([gym, run(5)]).join('')).toMatch(/<b>5<\/b><span class="tile-icons"/)
+        expect(tile([run(8)])).toEqual([' aria-hidden="true"', '<b>8</b>'])
+        const [attributes, body] = tile([ride]) as [string, string]
+        expect(attributes).toBe(' aria-hidden="true"')
+        expect(body).toMatch(/^<svg [^>]*width="14".*<\/svg><b>30<\/b>$/)
+        expect(tile([gym])[1]).toMatch(/^<svg [^>]*width="14"[^>]*lucide-dumbbell.*<\/svg>$/)
+        expect(tile([])[1]).toMatch(/^<svg [^>]*width="16"[^>]*lucide-moon.*<\/svg>$/)
     })
 })
 

@@ -67,11 +67,11 @@ expect(state([run(6), run(4)], ran(10))).toBe('done')
 - Produces: `brief(day, main, unit): { text?: string; sport?: Session['sport']; all: Session['sport'][] }`. `all` has one entry per planned session, main sport first, otherwise in planned order. On a day not in the plan it has one per sport done.
 - Produces: `TileIcons({ sports }: { sports: Session['sport'][] })` in `src/scheduleParts.tsx`: 12 px icons, 3 at most, then `+n`. Hidden from screen readers, which already get `daySaid`.
 
-- [ ] **Step 1: Write the failing tests.** For a run plan: gym + run gives `all: ['run', 'gym']` and the run's distance as `text`. Two runs give `['run', 'run']` and their total. Six sessions render 3 icons and `+3`. A day with one session renders the same HTML as before.
-- [ ] **Step 2:** `npx vitest run src/Schedule.test.tsx`. Expected: fail.
-- [ ] **Step 3: Implement.** With more than one entry in `all`, the tile has `text` (when there is one) above `TileIcons`, and none of the single icon. The closed week's tiles grow together, so a row stays level.
-- [ ] **Step 4:** Run the test again. Expected: pass. Then look at both tiles at 320 and 390 px in WebKit and Firefox: no overflow, and the state's mark stays visible.
-- [ ] **Step 5:** Commit "Show every activity of a day on its small tile".
+- [x] **Step 1: Write the failing tests.** For a run plan: gym + run gives `all: ['run', 'gym']` and the run's distance as `text`. Two runs give `['run', 'run']` and their total. Six sessions render 3 icons and `+3`. A day with one session renders the same HTML as before.
+- [x] **Step 2:** `npx vitest run src/Schedule.test.tsx`. Expected: fail.
+- [x] **Step 3: Implement.** With more than one entry in `all`, the tile has `text` (when there is one) above `TileIcons`, and none of the single icon. The closed week's tiles grow together, so a row stays level.
+- [x] **Step 4:** Run the test again. Expected: pass. Then look at both tiles at 320 and 390 px in WebKit and Firefox: no overflow, and the state's mark stays visible.
+- [x] **Step 5:** Commit "Show every activity of a day on its small tile".
 
 ### Task 3: Several activities in "Plan the days"
 
