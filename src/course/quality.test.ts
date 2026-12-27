@@ -54,6 +54,25 @@ it('notices a few lost frames a second, only later', () => {
     const [first] = run(qualityOf(), device([18.5, 12, 10, 8]), 10)
     expect(first?.level).toBe(1)
 })
+it('notices one lost frame in twenty when it goes on', () => {
+    expect(levels(run(qualityOf(), (level, i) => (level ? hz60 : i % 18 ? hz60 : 2 * hz60), 12))).toEqual([1])
+})
+it('waits with its judgement while it is told to', () => {
+    const quality = qualityOf(3)
+    // What the level leaves out goes slowly, and only then are its frames quick.
+    let at = 0
+    const seen = run(
+        quality,
+        () => {
+            if (at < 1500) quality.pause()
+            const ms = at < 1500 ? 60 : hz60
+            at += ms
+            return ms
+        },
+        10,
+    )
+    expect(seen).toEqual([])
+})
 it('skips a level when frames are very late', () => {
     const seen = run(qualityOf(), device([90, 60, 15, 10]), 10)
     expect(levels(seen)).toEqual([2])

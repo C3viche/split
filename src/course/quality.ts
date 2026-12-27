@@ -11,7 +11,10 @@ export interface Quality {
     drew: (ms: number) => Level
     /** After a frame in which nothing was drawn. It shows how often this browser draws at all, such as 30 times a second to save power. */
     idle: (ms: number) => void
-    /** Something is about to take long once, such as another scene. The frames right after it do not count. */
+    /**
+     * Something is about to take long once, such as another scene. The frames right after it do not count.
+     * Also said with every frame while a level is still being reached, such as trees that are sinking away.
+     */
     pause: () => void
 }
 
@@ -85,8 +88,8 @@ export function qualityOf(start: Level = 0): Quality & {
         }
         const much = mean / (limit * slack),
             far = usual > limit * slack * 2.2
-        late = far ? late + 3 : much > 1.2 ? late + 2 : much > 1.06 ? late + 1 : Math.max(0, late - 1)
-        if (much > 1.06) {
+        late = far ? late + 3 : much > 1.2 ? late + 2 : much > 1.04 ? late + 1 : Math.max(0, late - 1)
+        if (much > 1.04) {
             fine = 0
             if (late >= enough && futile < searches) down(mean, far ? 2 : 1)
             return
