@@ -449,7 +449,11 @@ describe('blocks', () => {
     it('stops at 50 blocks', async () => {
         await DB.batch(
             Array.from({ length: 50 }, (_, i) =>
-                DB.prepare("INSERT INTO blocks VALUES(?,'mia','Week',?,?)").bind('b' + i, shift('2020-01-01', i), shift('2020-01-01', i)),
+                DB.prepare("INSERT INTO blocks(id,owner,name,start_day,end_day) VALUES(?,'mia','Week',?,?)").bind(
+                    'b' + i,
+                    shift('2020-01-01', i),
+                    shift('2020-01-01', i),
+                ),
             ),
         )
         const res = await post('blocks', base)

@@ -514,7 +514,7 @@ export async function fillPractice(env: Required<StorageEnv>, now = new Date(), 
                     ['Race build', -111, 0],
                 ].map(([name, from, to]) =>
                     DB.prepare(
-                        'INSERT OR IGNORE INTO blocks SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS(SELECT 1 FROM blocks WHERE owner=?2 AND start_day<=?5 AND end_day>=?4)',
+                        'INSERT OR IGNORE INTO blocks(id,owner,name,start_day,end_day) SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS(SELECT 1 FROM blocks WHERE owner=?2 AND start_day<=?5 AND end_day>=?4)',
                     ).bind(`practice-${name}-${owner}`, owner, name, shift(date, Number(from)), shift(date, Number(to))),
                 ),
             )

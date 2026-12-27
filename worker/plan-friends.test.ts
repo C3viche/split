@@ -79,7 +79,7 @@ beforeEach(async () => {
     await sql('UPDATE members SET shared=1,share_plan=0')
     await sql('UPDATE users SET joined=1')
     // Mia is on day 40 of a plan. She ran and lifted yesterday, and typed in a ride the day before.
-    await sql("INSERT INTO blocks VALUES('b','mia','Spring build',?,?)", ago(40), ago(-40))
+    await sql("INSERT INTO blocks(id,owner,name,start_day,end_day) VALUES('b','mia','Spring build',?,?)", ago(40), ago(-40))
     await planned('mia', ago(1), 9000)
     await planned('mia', ago(30), 5000)
     await planned('mia', ago(60), 7000)
