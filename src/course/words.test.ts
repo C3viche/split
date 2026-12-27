@@ -8,6 +8,7 @@ const facts: BlockFacts = {
     place: 9.2 / 16,
     raceM: 42195,
     unit: 'mi',
+    sport: 'run',
     finishSec: 3 * 3600 + 42 * 60,
     startSec: 3 * 3600 + 54 * 60,
     target: false,
@@ -48,7 +49,7 @@ it('tells a short race to the second', () => {
     expect(clockText(1172, true)).toBe('19:32')
     expect(clockText(5400 + 9, true)).toBe('1:30:09')
     expect(clockText(3 * 3600 + 59.6 * 60)).toBe('4:00')
-    const race = { clock: 600, place: 0.5, raceM: 5000, unit: 'km', finishSec: 1200, target: false } as const
+    const race = { clock: 600, place: 0.5, raceM: 5000, unit: 'km', sport: 'run', finishSec: 1200, target: false } as const
     expect(raceWords(race)).toMatchObject({ big: 'Km 2.5', when: '10:00' })
     expect(raceWords({ ...race, clock: 1200 }).big).toBe('20:00')
 })
@@ -56,4 +57,16 @@ it('warns above what a gut takes without practice', () => {
     expect(fuelWords({ grams: 240, perHour: 65, gapMin: 40 })).toMatchObject({ many: true, rate: '65 g carbs an hour' })
     expect(fuelWords({ grams: 200, perHour: 50, gapMin: 40 })).toMatchObject({ many: false, advice: 'Longest gap: 40 min.' })
     expect(fuelWords({ grams: 40, perHour: null, gapMin: null }).rate).toBe('40 g carbs')
+})
+it('speaks of rides and swims as what they are', () => {
+    const ride = { ...facts, sport: 'ride', target: true, climbM: 1124 } as const
+    expect(blockWords(ride).line).toBe('Your target time. You are at mile 15.1.')
+    expect(blockWords({ ...ride, target: false, finishSec: null, startSec: null }).line).toContain('Rides have no predicted time.')
+    expect(blockWords({ ...facts, sport: 'swim', raceM: 2414, target: true }).line).toBe(
+        'Your target. A predicted finish takes its place after a few hard swims. You are at mile 0.86.',
+    )
+    expect(raceWords({ clock: 9, place: 0, raceM: 2414, unit: 'km', sport: 'swim', finishSec: 3000, target: false }).line).toBe(
+        'Everyone swims at their predicted pace',
+    )
+    expect(fuelWords({ grams: 240, perHour: 65, gapMin: 40 }, 'ride').advice).toContain('on long rides first')
 })

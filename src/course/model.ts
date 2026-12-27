@@ -1,13 +1,14 @@
 /** Everything about the race course that can be worked out without drawing it. */
 import type { Progress } from '../analysis/progress'
 import { profiles, raceDistance } from '../analysis/sports'
-import type { CourseId, Fuel } from '../data'
+import type { CourseId, Fuel, RaceSport } from '../data'
 import { monday, shift } from '../metrics'
 
 /** A course as its file has it. Lengths are metres in a frame turned so that the course runs from left to right. */
 export interface CourseFile {
     id: CourseId
     name: string
+    sport: RaceSport
     /** Metres of climbing over the whole of it. */
     climbM: number
     lengthM: number
@@ -53,25 +54,39 @@ export const weekNumber = (weeks: number) => clamp(Math.floor(weeks + 1e-6) + 1,
 /** The first day of a week of the block. */
 export const weekStart = (raceDay: string, weeks: number) => shift(raceDay, Math.round((weeks - blockWeeks) * 7))
 
-const named: [RegExp, CourseId][] = [
-    [/\bboston\b/i, 'boston'],
-    [/\b(new\s+york|nyc)\b/i, 'newyork'],
-    [/\blondon\b/i, 'london'],
-    [/\bbig\s+sur\b/i, 'bigsur'],
-    [/\bjungfrau/i, 'jungfrau'],
-    [/\brennsteig/i, 'rennsteig'],
-    [/\btokyo\b/i, 'tokyo'],
-    [/\bsydney\b/i, 'sydney'],
-    [/\bberlin\b/i, 'berlin'],
-    [/\bchicago\b/i, 'chicago'],
-    [/\bcape\s?town\b/i, 'capetown'],
-]
-/** The course a race is run on, going by its name. A shorter race in the same city is run somewhere else. */
-export function courseNamed(race: { event?: string; raceDistanceM?: number | null }): CourseId | undefined {
-    const { event = '', raceDistanceM } = race
+const named: Record<RaceSport, [RegExp, CourseId][]> = {
+    run: [
+        [/\bboston\b/i, 'boston'],
+        [/\b(new\s+york|nyc)\b/i, 'newyork'],
+        [/\blondon\b/i, 'london'],
+        [/\bbig\s+sur\b/i, 'bigsur'],
+        [/\bjungfrau/i, 'jungfrau'],
+        [/\brennsteig/i, 'rennsteig'],
+        [/\btokyo\b/i, 'tokyo'],
+        [/\bsydney\b/i, 'sydney'],
+        [/\bberlin\b/i, 'berlin'],
+        [/\bchicago\b/i, 'chicago'],
+        [/\bcape\s?town\b/i, 'capetown'],
+    ],
+    ride: [
+        [/\balpe\s+d['’]?\s?huez\b/i, 'alpedhuez'],
+        [/\bkona\b/i, 'konabike'],
+        [/\broubaix\b/i, 'roubaix'],
+    ],
+    swim: [
+        [/\balcatraz\b/i, 'alcatraz'],
+        [/\b(bosphorus|bosporus|boğaziçi)\b/i, 'bosphorus'],
+        [/\bkona\b/i, 'konaswim'],
+    ],
+}
+/** The course of a race, going by its name. A shorter run in the same city is somewhere else. */
+export function courseNamed(race: { event?: string; raceDistanceM?: number | null; sport?: RaceSport }): CourseId | undefined {
+    const { event = '', raceDistanceM, sport = 'run' } = race
+    const found = named[sport].find(([name]) => name.test(event))?.[1]
+    if (sport !== 'run') return found
     const meters = raceDistanceM ?? raceDistance(event) ?? marathonM
     if (Math.abs(meters - marathonM) > marathonM * 0.02) return undefined
-    return named.find(([name]) => name.test(event))?.[1]
+    return found
 }
 
 /** How much a line of heights climbs. */
@@ -117,15 +132,23 @@ export interface Pacing {
     /** The share of the course that is done after a share of the time. */
     placeAt: (time: number) => number
 }
-/** Uphill takes longer and downhill a little less, as much as a runner's effort does. The whole time stays what it was. */
-export function pacing({ ele, lengthM }: Pick<CourseFile, 'ele' | 'lengthM'>): Pacing {
+/** How much longer a slope of one takes up and how much less down, and the least and most that it changes the time by. */
+const effort = {
+    run: { up: 4, down: 2, least: -0.2, most: 1.2 },
+    // At 8% a rider is at about a third of their speed on the flat, and down it they are held back by the air.
+    ride: { up: 24, down: 8, least: -0.45, most: 3 },
+    swim: { up: 0, down: 0, least: 0, most: 0 },
+} as const satisfies Record<RaceSport, unknown>
+/** Uphill takes longer and downhill less, by as much as the sport makes of it. The whole time stays what it was. */
+export function pacing({ ele, lengthM, sport }: Pick<CourseFile, 'ele' | 'lengthM' | 'sport'>): Pacing {
+    const { up, down, least, most } = effort[sport]
     const pieces = ele.length - 1,
         spent = [0]
     for (let i = 1; i <= pieces; i++) {
         const from = Math.max(0, i - 4),
             to = Math.min(pieces, i + 3)
         const slope = (ele[to]! - ele[from]!) / (((to - from) * lengthM) / pieces)
-        spent.push(spent[i - 1]! + 1 + clamp(slope * (slope > 0 ? 4 : 2), -0.2, 1.2))
+        spent.push(spent[i - 1]! + 1 + clamp(slope * (slope > 0 ? up : down), least, most))
     }
     const all = spent[pieces]!
     return {
@@ -157,17 +180,21 @@ export function predictionAtStart(weeks: Progress['weeks'], raceDay: string): nu
     return weeks.find(week => week.week >= start && week.predictionSec !== null)?.predictionSec ?? null
 }
 
-/** A finish over another distance, by the same rule that predicts them. */
-export const overDistance = (seconds: number, fromM: number, toM: number) => seconds * (toM / fromM) ** (profiles.run.predictExponent ?? 1)
+/** A finish over another distance, by the same rule that predicts them. A sport without one keeps its speed. */
+export const overDistance = (seconds: number, fromM: number, toM: number, sport: RaceSport) =>
+    seconds * (toM / fromM) ** (profiles[sport].predictExponent ?? 1)
 
 /** What a friend's training says about them on the course. Null for whatever is not known or not shared. */
-export function friendOn(progress: Pick<Progress, 'goal' | 'weeks' | 'today'>, courseM: number) {
+export function friendOn(progress: Pick<Progress, 'goal' | 'weeks' | 'today'>, courseM: number, sport: RaceSport) {
     const { goal, weeks, today } = progress
-    const seconds = predictionBy(weeks, today)
+    // Rides are not predicted, so there a friend's own target counts, if their race is a ride too.
+    const target = sport === 'ride' && goal?.sport === 'ride' ? goal.targetSec : null
+    const seconds = predictionBy(weeks, today) ?? target
     return {
         weeks: goal?.date && goal.date >= today ? weeksIn(goal.date, today) : null,
-        finishSec: seconds !== null && goal?.raceDistanceM ? overDistance(seconds, goal.raceDistanceM, courseM) : null,
+        finishSec: seconds !== null && goal?.raceDistanceM ? overDistance(seconds, goal.raceDistanceM, courseM, sport) : null,
         runner: goal?.runner,
+        figure: goal?.figure,
     }
 }
 

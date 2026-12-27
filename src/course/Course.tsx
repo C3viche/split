@@ -1,13 +1,16 @@
 /** The member's race as a course they move along, week by week, with their friends and their fuel on it. */
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
-import type { Athlete, CourseId, Goal } from '../data'
-import { raceDistance } from '../analysis/sports'
-import type { Unit } from '../metrics'
+import type { Athlete, CourseId, Goal, RaceSport } from '../data'
+import { targetSeconds } from '../analysis/estimates'
+import { profiles, raceDistance } from '../analysis/sports'
+import { distance, type Unit } from '../metrics'
 import { usePeers } from '../peers'
+import { sportNames } from '../RaceForm'
+import type { Race } from '../races'
 import { useSeries, type Loader } from '../series'
-import { color, gain } from '../ui'
-import { courseList, fileOf, heightsFrom, outlineOf, runnerNames, type Outline } from './catalog'
+import { color, formatDay, gain } from '../ui'
+import { coursesFor, figureLike, figureNames, fileOf, heightsFrom, outlineOf, runnerNames, type Outline } from './catalog'
 import { FuelShelf, FuelSums, PickedFuel, useFuel } from './FuelPlan'
 import { heightAt, Hills } from './Hills'
 import {
@@ -17,6 +20,7 @@ import {
     fuelSums,
     isStretch,
     marathonM,
+    overDistance,
     pacing,
     placeOf,
     predictionAtStart,
@@ -28,12 +32,13 @@ import {
 } from './model'
 import type { Figure, Showing, Stage } from './stage'
 import { useCourseFile, useFrames, useMine, useSaver, type Mine } from './useCourse'
-import { blockWords, clockText, isShort, raceWords, spotText, stretchText } from './words'
+import { blockWords, clockText, isShort, raceWords, spotText, sportWords, stretchText } from './words'
 import './course.css'
 
 const goalsLink = '#settings/goals'
-/** How fast the race and the block go by: race seconds, and weeks, in one second. */
-const speed = { race: 300, block: 1.1 }
+/** How fast the race and the block go by: races in one second, and weeks. A marathon takes about three quarters of a minute. */
+const speed = { race: 300, block: 1.1, shortest: 20 }
+const firstCourse = { run: 'boston', ride: 'alpedhuez', swim: 'alcatraz' } as const satisfies Record<RaceSport, CourseId>
 const stillQuery = '(prefers-reduced-motion: reduce)'
 const isStill = () => matchMedia(stillQuery).matches
 
@@ -60,37 +65,85 @@ function OutlineLine({ shape }: { shape: Outline['shape'] }) {
     )
 }
 
-function CoursePicker({ id, unit, current, pick }: { id: string; unit: Unit; current: CourseId; pick: (id: CourseId) => void }) {
+function CoursePicker({
+    id,
+    sport,
+    unit,
+    current,
+    pick,
+    races,
+    race,
+    open,
+}: {
+    id: string
+    sport: RaceSport
+    unit: Unit
+    current: CourseId
+    pick: (id: CourseId) => void
+    races: Race[]
+    race?: Race
+    /** Shows another of the member's races. */
+    open: (race: Race) => void
+}) {
+    const about = ({ kind, lengthM, climbM }: Outline) => {
+        const climb = `${gain(climbM, unit)} of climbing`,
+            long = `${+distance(lengthM, unit).toFixed(1)} ${unit === 'mi' ? 'miles' : 'km'}`
+        return [kind, ...(sport === 'run' ? [climb] : sport === 'ride' ? [long, climb] : [long])].join(', ')
+    }
     return (
-        <div id={id} className="course-list" role="group" aria-label="Pick a course">
-            {courseList.map(course => (
-                <button key={course.id} type="button" aria-pressed={course.id === current} onClick={() => pick(course.id)}>
-                    <span>
-                        {course.name}
-                        <small>
-                            {course.kind}, {gain(course.climbM, unit)} of climbing
-                        </small>
-                    </span>
-                    <OutlineLine shape={course.shape} />
-                </button>
-            ))}
+        <div id={id} className="course-list">
+            {races.length > 1 && (
+                <div role="group" aria-label="Your races">
+                    <h2>Your races</h2>
+                    {races.map(other => (
+                        <button key={other.id} type="button" aria-pressed={other.id === race?.id} onClick={() => open(other)}>
+                            <span>
+                                {other.event}
+                                <small>
+                                    {sportNames[other.sport ?? 'run']}
+                                    {other.date && ', ' + formatDay(other.date, { month: 'short', day: 'numeric' })}
+                                </small>
+                            </span>
+                        </button>
+                    ))}
+                </div>
+            )}
+            <div role="group" aria-label="Pick a course">
+                {races.length > 1 && <h2>Course</h2>}
+                {coursesFor(sport).map(course => (
+                    <button key={course.id} type="button" aria-pressed={course.id === current} onClick={() => pick(course.id)}>
+                        <span>
+                            {course.name}
+                            <small>{about(course)}</small>
+                        </span>
+                        {sport !== 'swim' && <OutlineLine shape={course.shape} />}
+                    </button>
+                ))}
+            </div>
         </div>
     )
 }
 
-function RunnerPicker({ id, current, pick }: { id: string; current: number; pick: (runner: number) => void }) {
+/** Small round pictures: the eight runners, or the two who ride or swim. */
+function AthletePicker({ id, sport, current, pick }: { id: string; sport: RaceSport; current: number; pick: (athlete: number) => void }) {
+    const names = sport === 'run' ? runnerNames : figureNames
     return (
-        <div id={id} className="course-faces" role="group" aria-label="Pick your runner">
-            {runnerNames.map((name, i) => (
+        <div
+            id={id}
+            className="course-faces"
+            data-sport={sport}
+            role="group"
+            aria-label={`Pick your ${sportWords[sport].athlete}`}
+            style={{ '--faces': `url(${fileOf(sport === 'run' ? 'faces.jpg' : 'athletes/faces.jpg')})` } as CSSProperties}
+        >
+            {names.map((name, i) => (
                 <button
                     key={name}
                     type="button"
                     aria-label={name}
                     aria-pressed={i + 1 === current}
-                    style={{
-                        backgroundImage: `url(${fileOf('faces.jpg')})`,
-                        backgroundPosition: `${(i / (runnerNames.length - 1)) * 100}% 0`,
-                    }}
+                    // The swimmers come after the cyclists.
+                    style={{ backgroundPosition: `${sport === 'run' ? (i / 7) * 100 : ((i + (sport === 'swim' ? 2 : 0)) / 3) * 100}% 0` }}
                     onClick={() => pick(i + 1)}
                 />
             ))}
@@ -113,6 +166,7 @@ interface Props {
 
 export function Course(props: Props) {
     const { mine, retry } = useMine(props.viewer, props.today, props.sample)
+    const [shown, setShown] = useState<string>()
     if (!mine || mine === 'failed')
         return (
             <div className="course">
@@ -131,37 +185,72 @@ export function Course(props: Props) {
                 </p>
             </div>
         )
-    return <Track key={mine.race?.id ?? 'none'} {...props} mine={mine} />
+    const race = mine.races.find(race => race.id === shown) ?? mine.races[0]
+    return <Track key={race?.id ?? 'none'} {...props} mine={mine} race={race} open={race => setShown(race.id)} />
 }
 
-function Track({ viewer, group, today, athletes, unit, loader, sample, back, mine }: Props & { mine: Mine }) {
-    const { race } = mine,
-        me = athletes[0]!
+function Track({
+    viewer,
+    group,
+    today,
+    athletes,
+    unit,
+    loader,
+    sample,
+    back,
+    mine,
+    race,
+    open: openRace,
+}: Props & { mine: Mine; race?: Race; open: (race: Race) => void }) {
+    const me = athletes[0]!,
+        sport = race?.sport ?? 'run'
     const { save, failed: unsaved, again } = useSaver(viewer, !!sample)
     const [picked, setPicked] = useState(race?.course)
-    const [runner, setRunner] = useState(mine.runner)
+    const [runner, setRunner] = useState(mine.runner),
+        [figure, setFigure] = useState(mine.figure)
+    /** Who someone is here. The runners are not the ones who ride and swim. */
+    const athleteOf = useCallback(
+        (id: string, runner?: number, figure?: number) =>
+            sport === 'run' ? runnerOf(id, runner) : (figure ?? figureLike(runnerOf(id, runner))),
+        [sport],
+    )
     const own = race && courseNamed(race),
-        courseId = picked ?? own ?? 'boston'
+        // One that was picked before the race became another sport no longer fits.
+        courseId = (picked && outlineOf(picked).sport === sport ? picked : own) ?? firstCourse[sport]
     const { file: whole, failed, retry } = useCourseFile(courseId)
 
     // ---- What is known about everyone
     const friends = useMemo(() => athletes.slice(1), [athletes])
-    const { progress } = useSeries(loader, viewer, me.id, group, 'run')
+    const { progress } = useSeries(loader, viewer, me.id, group, sport)
     const { entries } = usePeers(
         loader,
         viewer,
         group,
-        'run',
+        sport,
         friends.map(friend => friend.id),
     )
-    const raceM = race ? (race.raceDistanceM ?? raceDistance(race.event) ?? marathonM) : marathonM
+    const raceM =
+        race?.raceDistanceM ?? raceDistance(race?.event ?? '', sport) ?? (sport === 'run' ? marathonM : outlineOf(own ?? courseId).lengthM)
+    const spot = (at: number) => spotText(at, raceM, unit, sport)
     const file = useMemo(() => whole && stretchOf(whole, raceM), [whole, raceM])
     const raceDay = race?.date
     const weeksDone = raceDay ? weeksIn(raceDay, today) : 0
-    const predicted = progress && race ? predictionBy(progress.weeks, today) : null
+    // What is known is about the main race, and holds for another of the sport by the same rule.
+    const mainM = progress?.goal?.raceDistanceM,
+        rated = useMemo(
+            () =>
+                progress && mainM && race
+                    ? progress.weeks.map(week => ({
+                          ...week,
+                          predictionSec: week.predictionSec === null ? null : overDistance(week.predictionSec, mainM, raceM, sport),
+                      }))
+                    : [],
+            [progress, mainM, race, raceM, sport],
+        )
+    const predicted = predictionBy(rated, today)
     const target = predicted === null
-    const finishSec = predicted ?? (race && progress?.goal?.targetSec) ?? null
-    const startSec = progress && raceDay ? predictionAtStart(progress.weeks, raceDay) : null
+    const finishSec = predicted ?? (race && progress ? targetSeconds(race.target, raceM, profiles[sport]) : null) ?? null
+    const startSec = raceDay ? predictionAtStart(rated, raceDay) : null
 
     const [mode, setMode] = useState<'block' | 'race'>('block')
     const [weeks, setWeeks] = useState(() => Math.max(0, weeksDone))
@@ -171,29 +260,36 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
 
     const entrants = useMemo(() => {
         const list: Entrant[] = [
-            { id: me.id, name: 'You', runner: runnerOf(me.id, runner), color: color(me), lane: 0, weeks: weeksDone, finishSec },
+            { id: me.id, name: 'You', athlete: athleteOf(me.id, runner, figure), color: color(me), lane: 0, weeks: weeksDone, finishSec },
         ]
         friends.forEach((friend, i) => {
             const entry = entries.get(friend.id)
             if (typeof entry !== 'object') return
-            const known = friendOn(entry, raceM)
+            const known = friendOn(entry, raceM, sport)
             // Beside the member, each a little further out, on alternating sides.
             const lane = (i % 2 ? 1 : -1) * (0.3 - 0.07 * (Math.floor(i / 2) % 3))
-            list.push({ ...known, id: friend.id, name: friend.name, runner: runnerOf(friend.id, known.runner), color: color(friend), lane })
+            list.push({
+                ...known,
+                id: friend.id,
+                name: friend.name,
+                athlete: athleteOf(friend.id, known.runner, known.figure),
+                color: color(friend),
+                lane,
+            })
         })
         // Who the member was when the block began, to race against.
         if (startSec !== null && !target && Math.abs(startSec - predicted) >= 30)
             list.push({
                 id: 'start',
                 name: 'You at the start',
-                runner: runnerOf(me.id, runner),
+                athlete: athleteOf(me.id, runner, figure),
                 color: 'var(--m-elev)',
                 lane: 0.16,
                 weeks: null,
                 finishSec: startSec,
             })
         return list
-    }, [me, friends, entries, raceM, weeksDone, finishSec, startSec, target, predicted, runner])
+    }, [me, friends, entries, raceM, weeksDone, finishSec, startSec, target, predicted, runner, figure, athleteOf, sport])
     const shown = useMemo(
         () => entrants.filter((entrant, i) => i === 0 || (racing ? entrant.finishSec : entrant.weeks) !== null),
         [entrants, racing],
@@ -229,7 +325,7 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
         import('./stage')
             .then(({ openStage }) => {
                 if (gone || !scene.current || !corner.current || !dock.current) return
-                started = openStage(scene.current, corner.current, dock.current, isStill, place => tapped.current?.(place))
+                started = openStage(scene.current, corner.current, dock.current, sport, isStill, place => tapped.current?.(place))
                 setStage(started)
             })
             // Without WebGL, or without a connection, the hills below still show everything.
@@ -241,7 +337,7 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
             started?.dispose()
             setStage(undefined)
         }
-    }, [])
+    }, [sport])
     const showing: Showing = {
         figures: shown,
         fuel: plan.items,
@@ -273,7 +369,8 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
     useFrames(seconds => {
         if (playing) {
             if (racing) {
-                const next = Math.min(lastSec, clock + seconds * speed.race)
+                // A swim of half an hour would be over before anyone has looked around.
+                const next = Math.min(lastSec, clock + seconds * Math.min(speed.race, lastSec / speed.shortest))
                 setClock(next)
                 if (next >= lastSec) setPlaying(false)
             } else {
@@ -338,14 +435,19 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
         // The course the race's name leads to needs no choice of its own.
         if (race) save(`races/${race.id}/course`, { course: id === own ? null : id })
     }
-    function pickRunner(next: number) {
-        setRunner(next)
-        save('runner', { runner: next })
+    function pickAthlete(next: number) {
+        if (sport === 'run') {
+            setRunner(next)
+            save('runner', { runner: next })
+        } else {
+            setFigure(next)
+            save('figure', { figure: next })
+        }
     }
 
-    const then = progress && raceDay && weeks < weeksDone - 0.05 ? predictionBy(progress.weeks, weekStart(raceDay, weeks)) : finishSec
+    const then = !target && raceDay && weeks < weeksDone - 0.05 ? predictionBy(rated, weekStart(raceDay, weeks)) : finishSec
     const words = racing
-        ? raceWords({ clock, place, raceM, unit, finishSec, target })
+        ? raceWords({ clock, place, raceM, unit, sport, finishSec, target })
         : blockWords({
               raceDay,
               today: weeksDone,
@@ -353,6 +455,7 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
               place,
               raceM,
               unit,
+              sport,
               finishSec: then,
               startSec,
               target: target && then !== null,
@@ -366,7 +469,7 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
                 ? {
                       entrant,
                       order: entrant.finishSec!,
-                      text: clock >= entrant.finishSec! ? clockText(entrant.finishSec!, isShort(finishSec)) : spotText(at, raceM, unit),
+                      text: clock >= entrant.finishSec! ? clockText(entrant.finishSec!, isShort(finishSec)) : spot(at),
                   }
                 : { entrant, order: -at, text: at > 0 ? 'week ' + weekNumber(at * blockWeeks) : 'at the start' }
         })
@@ -380,6 +483,7 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
             aria-label="Race course"
             data-open={open}
             data-wide={wide || undefined}
+            data-sport={sport}
             style={{ '--you': color(me) } as CSSProperties}
         >
             {/* Everything the picture shows is also in the words and the hills around it. */}
@@ -400,7 +504,16 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
                     </button>
                 </h1>
                 {open === 'courses' ? (
-                    <CoursePicker id={ids.courses} unit={unit} current={courseId} pick={pickCourse} />
+                    <CoursePicker
+                        id={ids.courses}
+                        sport={sport}
+                        unit={unit}
+                        current={courseId}
+                        pick={pickCourse}
+                        races={mine.races}
+                        race={race}
+                        open={other => (other.id === race?.id ? setOpen(undefined) : openRace(other))}
+                    />
                 ) : (
                     <>
                         {standing && (
@@ -440,10 +553,17 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
                                 aria-controls={ids.runners}
                                 onClick={() => toggle('runners')}
                             >
-                                Your runner
+                                Your {sportWords[sport].athlete}
                                 <ChevronDown size={14} aria-hidden="true" />
                             </button>
-                            {open === 'runners' && <RunnerPicker id={ids.runners} current={runnerOf(me.id, runner)} pick={pickRunner} />}
+                            {open === 'runners' && (
+                                <AthletePicker
+                                    id={ids.runners}
+                                    sport={sport}
+                                    current={athleteOf(me.id, runner, figure)}
+                                    pick={pickAthlete}
+                                />
+                            )}
                         </div>
                     </>
                 )}
@@ -499,11 +619,11 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
                         )}
                         {race && <b>{words.when}</b>}
                     </div>
-                    {race && sums && (
+                    {race && sums && sport !== 'swim' && (
                         <>
                             <div id={ids.fuel} className="course-fuel">
                                 <FuelShelf plan={plan} finishSec={finishSec} pace={pace} />
-                                <FuelSums sums={sums} />
+                                <FuelSums sums={sums} sport={sport} />
                             </div>
                             <button
                                 type="button"
@@ -523,15 +643,15 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
                         file={file}
                         place={place}
                         label={racing ? 'Your place in the race' : 'Week of the block'}
-                        text={`${words.when}, ${spotText(place, raceM, unit)}`}
+                        text={`${words.when}, ${spot(place)}`}
                         move={move}
                         dots={shown}
                         plan={plan}
-                        spot={at => spotText(at, raceM, unit)}
+                        spot={spot}
                     />
                 )}
                 <div className="course-foot">
-                    <PickedFuel plan={plan} racing={racing} finishSec={finishSec} pace={pace} spot={at => spotText(at, raceM, unit)} />
+                    <PickedFuel flat={sport === 'swim'} plan={plan} racing={racing} finishSec={finishSec} pace={pace} spot={spot} />
                     <p role="status">
                         {unsaved && (
                             <>
@@ -543,7 +663,7 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
                         )}
                     </p>
                     <p>
-                        Hills are drawn taller, and most buildings are decoration. Map ©{' '}
+                        {sport === 'swim' ? 'Currents are not shown' : 'Hills are drawn taller'}, and most buildings are decoration. Map ©{' '}
                         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
                             OpenStreetMap
                         </a>

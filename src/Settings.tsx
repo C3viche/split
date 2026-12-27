@@ -173,9 +173,10 @@ function Races({ races, run, viewer, unit, today }: { races: Race[]; run: Run; v
     const main = mainRace(races, today),
         coming = ahead(races, today).filter(race => race !== main)
     const past = races.filter(race => race !== main && !isAhead(race, today)).sort((a, b) => b.date!.localeCompare(a.date!))
-    const details = ({ date, target, raceDistanceM, event }: Race) => {
-        const meters = raceDistanceM ?? raceDistance(event)
+    const details = ({ date, target, raceDistanceM, event, sport }: Race) => {
+        const meters = raceDistanceM ?? raceDistance(event, sport)
         return [
+            sport === 'swim' ? 'Swim' : sport === 'ride' && 'Bike ride',
             date ? formatDay(date, { month: 'short', day: 'numeric', year: 'numeric' }) : 'No date',
             meters && shownLength(meters, lengthUnit(meters, unit)) + ' ' + lengthUnit(meters, unit),
             target && 'Target ' + target,

@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from 'react'
 import { raceDistance } from './analysis/sports'
 import { SettingsConflict, update } from './client'
-import { raceLimit } from './data'
+import { raceLimit, raceSports, type RaceSport } from './data'
 import { distance, type Unit } from './metrics'
 import type { Race } from './races'
 import { Modal } from './ui'
@@ -17,21 +17,23 @@ export const lengthUnit = (meters: number | undefined, unit: Unit): LengthUnit =
 
 export interface RaceFields {
     event: string
+    sport: RaceSport
     length: string
     unit: LengthUnit
 }
-/** The race after its name changes. A distance typed by hand is kept. */
-export function renamed(race: RaceFields, event: string, preferred: Unit): RaceFields {
-    const before = raceDistance(race.event),
-        meters = raceDistance(event)
-    if (race.length !== '' && race.length !== (before ? shownLength(before, race.unit) : '')) return { ...race, event }
-    if (!meters) return { ...race, event, length: '' }
+/** The race after its name or its sport changes. A distance typed by hand is kept. */
+export function renamed(race: RaceFields, change: Partial<Pick<RaceFields, 'event' | 'sport'>>, preferred: Unit): RaceFields {
+    const next = { ...race, ...change },
+        before = raceDistance(race.event, race.sport),
+        meters = raceDistance(next.event, next.sport)
+    if (race.length !== '' && race.length !== (before ? shownLength(before, race.unit) : '')) return next
+    if (!meters) return { ...next, length: '' }
     const unit = meters < 3000 ? 'm' : race.unit === 'm' ? preferred : race.unit
-    return { event, length: shownLength(meters, unit), unit }
+    return { ...next, length: shownLength(meters, unit), unit }
 }
 /** The exact distance behind what the field shows: 26.22 mi beside "Marathon" is 42,195 m. */
-function exactLength({ event, length, unit }: RaceFields, stored?: number) {
-    return [stored, raceDistance(event)].find(meters => meters && shownLength(meters, unit) === length)
+function exactLength({ event, sport, length, unit }: RaceFields, stored?: number) {
+    return [stored, raceDistance(event, sport)].find(meters => meters && shownLength(meters, unit) === length)
 }
 /** The race in another unit. Only a known distance is converted, because a typed one may be meant in the new unit. */
 export function remeasured(race: RaceFields, unit: LengthUnit, stored?: number): RaceFields {
@@ -39,13 +41,15 @@ export function remeasured(race: RaceFields, unit: LengthUnit, stored?: number):
     return { ...race, unit, length: meters ? shownLength(meters, unit) : race.length }
 }
 
+export const sportNames: Record<RaceSport, string> = { run: 'Run', ride: 'Bike ride', swim: 'Swim' }
 const lengthUnits = { mi: 'miles', km: 'kilometres', m: 'metres' } as const
 
 /** The race as the server takes it. Saving replaces the whole race, so every part is sent. */
 export function raceBody({ date, target, ...fields }: RaceFields & Record<'date' | 'target', string>, stored?: number) {
-    const { event, length } = fields
+    const { event, length, sport } = fields
     return {
         event: event.trim(),
+        ...(sport === 'run' ? {} : { sport }),
         ...(date ? { date } : {}),
         ...(target.trim() ? { target: target.trim() } : {}),
         ...(length ? { raceDistanceM: exactLength(fields, stored) ?? Number(length) * metersIn(fields.unit) } : {}),
@@ -70,9 +74,10 @@ export function RaceForm({
 }) {
     const [race, setRace] = useState<RaceFields>(() => {
         const event = known?.event ?? '',
-            meters = known?.raceDistanceM ?? raceDistance(event),
+            sport = known?.sport ?? 'run',
+            meters = known?.raceDistanceM ?? raceDistance(event, sport),
             shown = lengthUnit(meters, unit)
-        return { event, length: meters ? shownLength(meters, shown) : '', unit: shown }
+        return { event, sport, length: meters ? shownLength(meters, shown) : '', unit: shown }
     })
     const [problem, setProblem] = useState('')
     const [busy, setBusy] = useState(false)
@@ -109,8 +114,18 @@ export function RaceForm({
                         maxLength={60}
                         autoComplete="off"
                         value={race.event}
-                        onChange={event => setRace(renamed(race, event.target.value, unit))}
+                        onChange={event => setRace(renamed(race, { event: event.target.value }, unit))}
                     />
+                </label>
+                <label>
+                    Sport
+                    <select value={race.sport} onChange={event => setRace(renamed(race, { sport: event.target.value as RaceSport }, unit))}>
+                        {raceSports.map(sport => (
+                            <option key={sport} value={sport}>
+                                {sportNames[sport]}
+                            </option>
+                        ))}
+                    </select>
                 </label>
                 <div className="goal-pair">
                     <label>
@@ -154,7 +169,12 @@ export function RaceForm({
                         ))}
                     </select>
                 </div>
-                <small>Used to predict your finish time. Filled in for common race names; leave it blank for obstacle races.</small>
+                <small>
+                    {race.sport === 'ride'
+                        ? 'Rides have no predicted time, because hills, wind and riding in a group change it too much. Your target is used instead.'
+                        : 'Used to predict your finish time. Filled in for common race names' +
+                          (race.sport === 'run' ? '; leave it blank for obstacle races.' : '.')}
+                </small>
                 {!known && (
                     <>
                         <label className="row">

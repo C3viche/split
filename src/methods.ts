@@ -23,7 +23,7 @@ import { singleLegBelow } from './analysis/form'
 import type { FormulaSet, Variants } from './analysis/formulas'
 import { thresholdPower } from './analysis/lab'
 import { assumedRestingHr, averaged, baseline, fatigueDays, fitnessDays, median, steadyDays, type Progress } from './analysis/progress'
-import { cost, enduranceExponent, formMinSec, sustained, thresholdShare, type Discipline } from './analysis/sports'
+import { cost, enduranceExponent, formMinSec, sustained, swimExponent, thresholdShare, type Discipline } from './analysis/sports'
 import { bestWindows, breakSec, decouplingSpan, efficiencySpan, peakSec, steady } from './analysis/workout'
 import { averagedWeeks, since } from './trends'
 
@@ -243,6 +243,13 @@ export const references = {
         url: 'https://pubmed.ncbi.nlm.nih.gov/7235349/',
         note: 'We have not read this paper. The formula and exponent were checked in Drake and others.',
     },
+    savaglio2000: {
+        authors: 'Savaglio S, Carbone V',
+        year: 2000,
+        title: 'Scaling in athletic world records',
+        where: 'Nature 404:244',
+        url: 'https://arxiv.org/abs/nlin/0003042',
+    },
     shaw2020: {
         authors: 'Shaw JW, Springham M, Brown DD, Mattiussi AM, Pedlar CR, Tallent J',
         year: 2020,
@@ -305,14 +312,26 @@ const heartRates: Step = {
         null,
 }
 
-const hardStretches: Step = {
+const hardStretchesOf = (workout: 'run' | 'swim'): Step => ({
     title: 'Find the hard stretches',
-    text: `Split takes the fastest stretch of ${lengths()} in each run. A stretch counts only if its average heart rate was this high:`,
+    text: `Split takes the fastest stretch of ${lengths()} in each ${workout}. A stretch counts only if its average heart rate was this high:`,
     equations: [[hrAvg, '≥', ...atShare(thresholdReserve.low)]],
     where: [[hrAvg, 'average heart rate over the stretch, bpm'], bpm.rest, bpm.max],
-    ownRule: `The ${percent(thresholdReserve.low)} limit and the ${effortDays} days. The formulas below expect all-out efforts, so an easy run would make the athlete look slow. ${percent(thresholdReserve.low)} is where Pfitzinger’s lactate threshold range starts.`,
+    ownRule: `The ${percent(thresholdReserve.low)} limit and the ${effortDays} days. The formulas below expect all-out efforts, so an easy ${workout} would make the athlete look slow. ${percent(thresholdReserve.low)} is where Pfitzinger’s lactate threshold range starts.`,
     numbers: ({ hardHr }) => (hardHr === null ? null : `${hardHr} bpm or more`),
-}
+})
+const hardStretches = hardStretchesOf('run')
+const scaleToRace = (exponent: number): Step => ({
+    title: 'Scale to the race',
+    text: `Each hard stretch of ${lengths(predictMinSec)} gives a time. The fastest is shown.`,
+    equations: [[symbol('T'), '=', t, '×', power(['(', over([symbol('D')], [d]), ')'], [exponent])]],
+    where: [
+        [symbol('T'), 'predicted finish time'],
+        [t, 'length of the hard stretch, in the same unit'],
+        [symbol('D'), 'race distance'],
+        [d, 'distance covered in the stretch, in the same unit'],
+    ],
+})
 
 const hardData = `Outdoor road and track runs of the last ${effortDays} days with speed and heart rate. Treadmill runs are left out, because their speed is usually a guess.`
 
@@ -399,21 +418,7 @@ export const methods = {
     prediction: {
         title: 'How the predicted time is calculated',
         summary: 'A hard stretch from a recent run, stretched to the race distance. The exponent makes longer races a little slower.',
-        steps: [
-            hardStretches,
-            {
-                title: 'Scale to the race',
-                text: `Each hard stretch of ${lengths(predictMinSec)} gives a time. The fastest is shown.`,
-                equations: [[symbol('T'), '=', t, '×', power(['(', over([symbol('D')], [d]), ')'], [enduranceExponent])]],
-                where: [
-                    [symbol('T'), 'predicted finish time'],
-                    [t, 'length of the hard stretch, in the same unit'],
-                    [symbol('D'), 'race distance'],
-                    [d, 'distance covered in the stretch, in the same unit'],
-                ],
-            },
-            heartRates,
-        ],
+        steps: [hardStretches, scaleToRace(enduranceExponent), heartRates],
         data: hardData + ' The race distance comes from the goal.',
         limits: 'It assumes training for the distance. A long race predicted from a short stretch can come out too fast.',
         differs: [
@@ -423,6 +428,31 @@ export const methods = {
         sources: [
             ['riegel1981', 'The formula.'],
             ['drake2024', 'Prints it with the exponent 1.06, and tests it against critical speed.'],
+            ['karvonen1957', 'Heart-rate reserve.'],
+            ['pfitzinger2012', 'The heart-rate range the limit is taken from.'],
+        ],
+    },
+    swimPrediction: {
+        title: 'How the predicted swim time is calculated',
+        summary: 'A hard stretch from a recent swim, stretched to the race distance. The exponent makes longer races a little slower.',
+        steps: [
+            hardStretchesOf('swim'),
+            {
+                ...scaleToRace(swimExponent),
+                ownRule:
+                    'The exponent. Savaglio and Carbone found how much slower long swimming records are than short ones, for men and for women. 1.04 is the middle of the two.',
+            },
+            heartRates,
+        ],
+        data: `Swims of the last ${effortDays} days with speed and heart rate. The race distance comes from the goal.`,
+        limits: 'It knows nothing of waves, currents, cold or a wetsuit. Open water is often slower than a pool, and a current can make it much faster.',
+        differs: [
+            'The records behind the exponent are pool swims of 400 to 1,500 metres. Most open water races are longer.',
+            'Records are all-out. Split uses stretches inside training swims, which rarely are, so it can read slow.',
+        ],
+        sources: [
+            ['riegel1981', 'The formula.'],
+            ['savaglio2000', 'The swimming records the exponent is worked out from.'],
             ['karvonen1957', 'Heart-rate reserve.'],
             ['pfitzinger2012', 'The heart-rate range the limit is taken from.'],
         ],
@@ -940,7 +970,7 @@ export type Estimate = 'prediction' | 'threshold' | 'vo2max'
 const bySport: Record<Discipline, Partial<Record<Estimate, MethodId>>> = {
     run: { prediction: 'prediction', threshold: 'threshold', vo2max: 'vo2max' },
     ride: {},
-    swim: {},
+    swim: { prediction: 'swimPrediction' },
     other: {},
 }
 export const methodFor = (discipline: Discipline, estimate: Estimate): MethodId | null => bySport[discipline][estimate] ?? null

@@ -37,6 +37,8 @@ export const sustained = { base: 0.8, slow: { scale: 0.1894393, rate: 0.012778 }
 export const thresholdShare = 0.88
 /** Riegel's exponent. */
 export const enduranceExponent = 1.06
+/** From how the speed of swimming records falls with time, to the power 0.043 for men and 0.030 for women: 1 / (1 − 0.0365). */
+export const swimExponent = 1.04
 export const formMinSec = 2700
 
 /** VO2max implied by an all-out effort. */
@@ -54,6 +56,9 @@ export function thresholdSpeed(vo2max: number): number {
     const c = cost.a - thresholdShare * vo2max
     return (-cost.b + Math.sqrt(cost.b * cost.b - 4 * cost.c * c)) / (2 * cost.c) / 60
 }
+
+/** People enter the swim and the ride of a triathlon by its name. */
+const halfIronman = /\b(half[\s-]*ironman|70\.3)\b/i
 
 export const profiles: Record<Discipline, SportProfile> = {
     run: {
@@ -76,8 +81,34 @@ export const profiles: Record<Discipline, SportProfile> = {
             [/(?<!([02-9]|\d\d|half|quarter)[\s-]*)\bmile\b/i, 1609.344],
         ],
     },
-    ride: { label: 'Cycling', paceUnit: 'speed', effortSports: ['cycling'], maxSpeedMps: 30, raceDistances: [] },
-    swim: { label: 'Swimming', paceUnit: 'per_100m', effortSports: ['swimming'], maxSpeedMps: 3, raceDistances: [] },
+    ride: {
+        label: 'Cycling',
+        paceUnit: 'speed',
+        effortSports: ['cycling'],
+        maxSpeedMps: 30,
+        raceDistances: [
+            [/\balpe\s+d['’]?\s?huez\b/i, 13800],
+            [/\broubaix\b/i, 170000],
+            [halfIronman, 90100],
+            [/\b(ironman|kona)\b/i, 180200],
+        ],
+    },
+    swim: {
+        label: 'Swimming',
+        paceUnit: 'per_100m',
+        effortSports: ['swimming'],
+        maxSpeedMps: 3,
+        predictExponent: swimExponent,
+        raceDistances: [
+            [/(?<![\d.,])10\s?(k|km|,?000\s?m)\b/i, 10000],
+            [/(?<![\d.,])5\s?(k|km|,?000\s?m)\b/i, 5000],
+            [/(?<![\d.,])1,?500\s?m(et(er|re)s?)?\b/i, 1500],
+            [halfIronman, 1900],
+            [/\b(ironman|kona)\b/i, 3800],
+            [/\balcatraz\b/i, 2414],
+            [/\b(bosphorus|bosporus|boğaziçi)\b/i, 6500],
+        ],
+    },
     other: { label: 'Other', paceUnit: 'speed', effortSports: ['hiking'], maxSpeedMps: 30, raceDistances: [] },
 }
 

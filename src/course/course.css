@@ -60,14 +60,16 @@
 .course-rows li[data-you] { font-weight: 700 }
 .course-team { margin-top: 4px }
 
-.course-list button { display: grid; grid-template-columns: 1fr 74px; gap: 0 16px; align-items: center; width: 100%; min-height: 54px; text-align: left; color: var(--ink); line-height: 1.3 }
+.course-list button { display: grid; grid-template-columns: minmax(0, 1fr) 74px; white-space: normal; gap: 0 16px; align-items: center; width: 100%; min-height: 54px; padding-block: 5px; text-align: left; color: var(--ink); line-height: 1.3 }
+.course-list h2 { margin: 10px 0 2px; color: var(--muted); font-size: .75rem; font-weight: 600 }
 .course-list small { display: block; font-weight: 500 }
 .course-list svg { width: 74px; height: 26px; overflow: visible; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; transition: stroke .15s }
 .course-list button:hover svg { stroke: var(--ink) }
 .course-list button[aria-pressed=true] { font-weight: 700 }
 .course-list button[aria-pressed=true] svg { stroke: var(--accent); stroke-width: 2.2 }
 .course-faces { display: grid; grid-template-columns: repeat(4, 52px); gap: 8px; padding: 4px }
-.course .course-faces button { width: 52px; height: 52px; border-radius: 50%; background-size: 800% 100%; transition: scale .2s cubic-bezier(.2,.8,.2,1), box-shadow .15s }
+.course .course-faces button { width: 52px; height: 52px; border-radius: 50%; background-image: var(--faces); background-size: 800% 100%; transition: scale .2s cubic-bezier(.2,.8,.2,1), box-shadow .15s }
+.course .course-faces:not([data-sport=run]) button { background-size: 400% 100% }
 .course-faces button:hover { scale: 1.07 }
 .course-faces button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--you) }
 
@@ -107,6 +109,9 @@
 .course-hills input { position: absolute; left: -14px; top: 0; width: calc(100% + 28px); height: 100%; margin: 0; opacity: 0; cursor: ew-resize; appearance: none }
 .course-hills input::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 64px }
 .course-hills input::-moz-range-thumb { width: 28px; height: 64px; border: 0 }
+/* The water is flat, and nothing is eaten in it. */
+.course[data-sport=swim] .course-strip { padding-top: 4px }
+.course[data-sport=swim] .course-hills { height: 30px }
 .course-strip[data-armed] .course-hills { cursor: copy }
 .course-strip[data-armed] input { pointer-events: none }
 .course-dot { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--canvas); pointer-events: none }

@@ -73,4 +73,15 @@ export const ground: readonly Thing[] = ['land', 'wood', 'land', 'low', 'city', 
 export const road = { edge: ['#ffffff', '#4a4f55'], surface: ['#aab1ba', '#34383d'] } as const satisfies Record<string, Pair>
 export const gates = { start: ['#17181b', '#f0f1f3'], finish: ['#27730f', '#7ed463'] } as const satisfies Record<string, Pair>
 export const fuelColors = { gel: '#2f8a17', chews: '#bb387d', drink: '#0a8fb8', label: '#ffffff', cap: '#17181b' } as const
+export const bikeColors = {
+    frame: '#30353a',
+    tyre: '#1c1f22',
+    rim: '#3a4046',
+    metal: '#8d949a',
+    accent: '#3f8068',
+    white: '#e6e4dc',
+    grip: '#24282b',
+} as const
+/** The course of a swim, on top of the water. */
+export const lane = ['#d9ecf5', '#2a5268'] as const satisfies Pair
 export const lights = { sky: '#ffffff', ground: '#d9dde2', sun: '#ffffff' } as const

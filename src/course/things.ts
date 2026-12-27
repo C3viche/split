@@ -45,7 +45,7 @@ export function thingsOf(terrain: Terrain, kit: Kit, shapes: Shapes, paints: Pai
     const homes = known(kit.homes, ['home']),
         towers = known(kit.towers, []),
         trees = known(kit.trees, ['round'])
-    const { course, road, pieces, grid, over, at, side, groundAt, nearest, edge } = terrain
+    const { course, afloat, road, pieces, grid, over, at, side, groundAt, nearest, edge } = terrain
     const random = numbers(),
         helper = new Object3D(),
         tint = new Color()
@@ -114,8 +114,21 @@ export function thingsOf(terrain: Terrain, kit: Kit, shapes: Shapes, paints: Pai
                 stand('feather-flag', 1 - far * one, way, 1.3, 2.3, 0.1)
             }
         }
-        for (let meters = 5000, way = 1; meters < course.lengthM * 0.97; meters += 5000, way = -way)
-            stand('aid-station', meters / course.lengthM, way, 1.15, 0.76, 1.2)
+        if (afloat) {
+            // What marks the way and keeps the swimmers company.
+            const float = (name: string, place: number, way: number, out: number, tall: number, room: number) => {
+                const { x, z, turn } = beside(place, way, out)
+                if (!isWater(x, z) || nearest(x, z).far < out - 0.12 || !isFree(x, z, room)) return
+                claim({ x, z, room })
+                add(name, { x, y: -0.05, z, tall, turn: turn + (way * Math.PI) / 2 })
+            }
+            for (const way of [1, -1]) float('marker-buoy', 1.2 * one, way, 0.9, 0.85, 0.3)
+            for (let far = 9, way = 1; far < length - 4; far += 9, way = -way) float('swim-buoy', far * one, way, 0.8, 0.42, 0.3)
+            for (let far = 5, way = -1; far < length - 4; far += 17, way = -way)
+                float('kayak', far * one, way, 2.1 + random() * 0.6, 0.6, 0.9)
+        } else
+            for (let meters = 5000, way = 1; meters < course.lengthM * 0.97; meters += 5000, way = -way)
+                stand('aid-station', meters / course.lengthM, way, 1.15, 0.76, 1.2)
         for (const [, place] of course.places)
             for (const way of [1, -1])
                 for (let n = -1; n <= 1; n++) if (random() < 0.62) stand('spectators', place + n * 2.7 * one, way, 1.12, 1.2, 0.5)
@@ -205,7 +218,7 @@ export function thingsOf(terrain: Terrain, kit: Kit, shapes: Shapes, paints: Pai
                     const { y, gap, kind } = ground,
                         near = gap < simplyFrom
                     if (kind === '2') {
-                        if (gap < 2.6 || random() > 0.022) continue
+                        if (gap < (afloat ? 4 : 2.6) || random() > (afloat ? 0.006 : 0.022)) continue
                         // Only where there is room to sail.
                         if (![0, 1, 2, 3].every(q => isWater(x + Math.cos((q * Math.PI) / 2) * 2.2, z + Math.sin((q * Math.PI) / 2) * 2.2)))
                             continue

@@ -236,15 +236,17 @@ describe('sport registry', () => {
         expect(bestWindows).toHaveLength(7)
     })
 
-    test('only running has formulas', () => {
+    test('only running has all formulas', () => {
         expect(profiles.run.vo2max).toBe(vdot)
         expect(profiles.run.thresholdSpeed).toBe(thresholdSpeed)
         expect(profiles.run.predictExponent).toBe(1.06)
         for (const discipline of ['ride', 'swim', 'other'] as const) {
             expect(profiles[discipline].vo2max).toBeUndefined()
             expect(profiles[discipline].thresholdSpeed).toBeUndefined()
-            expect(profiles[discipline].predictExponent).toBeUndefined()
         }
+        // Swims are predicted too. A ride depends too much on hills, wind and company.
+        expect(profiles.swim.predictExponent).toBeCloseTo(1 / (1 - (0.043 + 0.03) / 2), 2)
+        expect(profiles.ride.predictExponent).toBeUndefined()
     })
 
     test('Daniels values', () => {
@@ -274,5 +276,9 @@ describe('sport registry', () => {
         ]
         for (const [event, distance] of cases) expect(raceDistance(event), event).toBe(distance)
         expect(raceDistance('10K', 'ride')).toBeUndefined()
+        expect(raceDistance('Marathon swim', 'swim')).toBeUndefined()
+        expect(raceDistance('Ironman Lanzarote', 'swim')).toBe(3800)
+        expect(raceDistance('Ironman 70.3 Nice', 'swim')).toBe(1900)
+        expect(raceDistance('Half Ironman', 'swim')).toBe(1900)
     })
 })

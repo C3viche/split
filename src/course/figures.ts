@@ -1,4 +1,4 @@
-/** The runners, and the fuel that stands on the road. */
+/** The athletes, their bikes, and the fuel that stands on the road. */
 import {
     AnimationMixer,
     CylinderGeometry,
@@ -14,13 +14,15 @@ import {
     type AnimationClip,
     type BufferGeometry,
     type Color,
+    type MeshStandardMaterialParameters,
     type Texture,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
-import type { Fuel } from '../data'
-import { fileOf, type Landmark } from './catalog'
+import type { Fuel, RaceSport } from '../data'
+import { bikeAt, type Bike } from './bike'
+import { athleteFile, fileOf, type Landmark } from './catalog'
 import { depthOnly, washed } from './paint'
 import { fuelColors } from './palette'
 import { shaped, type Shaped } from './shapes'
@@ -30,11 +32,12 @@ export interface Model {
     clips: AnimationClip[]
     skin: Texture
 }
-/** A runner's shape and the picture on it. They are two files because the page may not read a picture from inside another file. */
-export async function loadRunner(number: number): Promise<Model> {
+/** An athlete's shape and the picture on it. They are two files because the page may not read a picture from inside another file. */
+export async function loadAthlete(sport: RaceSport, number: number): Promise<Model> {
+    const file = athleteFile(sport, number)
     const [model, skin] = await Promise.all([
-        new GLTFLoader().loadAsync(fileOf(`runners/${number}.glb`)),
-        new TextureLoader().loadAsync(fileOf(`runners/${number}.jpg`)),
+        new GLTFLoader().loadAsync(fileOf(file + '.glb')),
+        new TextureLoader().loadAsync(fileOf(file + '.jpg')),
     ])
     skin.flipY = false
     skin.colorSpace = SRGBColorSpace
@@ -53,60 +56,109 @@ export async function loadLandmark({ file, size, zones }: Landmark): Promise<Sha
 
 export interface Person {
     group: Group
-    /** Moves the legs. Someone who stops walks into standing still. */
+    /** Moves arms and legs. Someone who stops comes to rest: standing, on one foot beside the saddle, or swimming slowly. */
     step: (seconds: number, moving: boolean) => void
     dispose: () => void
 }
-/** The member wears their runner's own colors. Everyone else is see-through and has the color they have in all of Split. */
-export function personOf({ scene, clips, skin }: Model, wash?: Color): Person {
+/** Two of the wheels turn while the rider does, and the cranks go round once for each time the legs do. */
+function bikeOf(shape: Bike, add: (shape: BufferGeometry, at: readonly [number, number, number]) => Mesh) {
+    add(shape.frame, [0, 0, 0])
+    const wheels = [add(shape.wheel, bikeAt.rear), add(shape.wheel, bikeAt.front)],
+        crank = add(shape.crank, bikeAt.crank),
+        pedals = [1, -1].map(side => ({ side, mesh: add(shape.pedal, [0, 0, 0]) }))
+    return (round: number, rolled: number) => {
+        const angle = round * Math.PI * 2,
+            [, low, middle] = bikeAt.crank
+        crank.rotation.x = angle
+        for (const wheel of wheels) wheel.rotation.x += rolled
+        for (const { side, mesh } of pedals)
+            mesh.position.set(side * bikeAt.pedal, low - side * Math.sin(angle) * bikeAt.arm, middle + side * Math.cos(angle) * bikeAt.arm)
+    }
+}
+/** The member wears their athlete's own colors. Everyone else is see-through and has the color they have in all of Split. */
+export function personOf({ scene, clips, skin }: Model, bike?: Bike, wash?: Color): Person {
     const group = new Group(),
         body = clone(scene),
-        paint = new MeshStandardMaterial({ map: skin, flatShading: true, roughness: 0.75 }),
-        hidden = depthOnly()
-    if (wash) washed(paint, wash)
+        hidden = depthOnly(),
+        paints: MeshStandardMaterial[] = []
+    const paintOf = (look: MeshStandardMaterialParameters) => {
+        const paint = new MeshStandardMaterial({ flatShading: true, ...look })
+        if (wash) washed(paint, wash)
+        paints.push(paint)
+        return paint
+    }
+    /** Drawn into the depth first, so that the far arm does not show through the chest. */
+    const dress = (mesh: Mesh, paint: MeshStandardMaterial, depth?: Mesh) => {
+        mesh.material = paint
+        mesh.frustumCulled = false
+        mesh.castShadow = true
+        if (!depth) return
+        depth.frustumCulled = false
+        depth.renderOrder = 1
+        mesh.renderOrder = 2
+    }
+    const paint = paintOf({ map: skin, roughness: 0.75 })
     body.scale.setScalar(1.9)
     const meshes: SkinnedMesh[] = []
     body.traverse(part => {
         if (part instanceof SkinnedMesh) meshes.push(part as SkinnedMesh)
     })
     for (const mesh of meshes) {
-        mesh.material = paint
-        mesh.frustumCulled = false
-        mesh.castShadow = true
-        if (!wash) continue
-        // Drawn into the depth first, so that the far arm does not show through the chest.
-        const depth = new SkinnedMesh(mesh.geometry, hidden)
-        depth.bind(mesh.skeleton, mesh.bindMatrix)
-        depth.position.copy(mesh.position)
-        depth.quaternion.copy(mesh.quaternion)
-        depth.scale.copy(mesh.scale)
-        depth.frustumCulled = false
-        depth.renderOrder = 1
-        mesh.renderOrder = 2
-        mesh.parent?.add(depth)
+        const depth = wash && new SkinnedMesh(mesh.geometry, hidden)
+        depth?.bind(mesh.skeleton, mesh.bindMatrix)
+        depth?.position.copy(mesh.position)
+        depth?.quaternion.copy(mesh.quaternion)
+        depth?.scale.copy(mesh.scale)
+        dress(mesh, paint, depth)
+        if (depth) mesh.parent?.add(depth)
     }
     group.add(body)
+    const metal = bike && paintOf({ vertexColors: true, roughness: 0.6 })
+    const ride =
+        bike &&
+        metal &&
+        bikeOf(bike, (shape, at) => {
+            const part = new Mesh(shape),
+                depth = wash && new Mesh(shape, hidden)
+            part.position.set(...at)
+            dress(part, metal, depth)
+            if (depth) part.add(depth)
+            group.add(part)
+            return part
+        })
+
     const mixer = new AnimationMixer(body),
         action = (name: string) => {
             const clip = clips.find(clip => clip.name === name)
             return clip && mixer.clipAction(clip).play()
         }
-    const run = action('run'),
-        idle = action('idle')
-    if (run) run.time = Math.random() * 0.6
-    let running = 0
+    const move = action('move') ?? action('run'),
+        rest = action('rest') ?? action('idle'),
+        long = move?.getClip().duration ?? 1
+    // The clips are moved on by hand. A rider's feet belong to the pedals, so they stop only where the resting pose has them.
+    if (move) move.timeScale = 0
+    let going = 0,
+        time = ride ? 0 : Math.random() * long,
+        turning = false
     return {
         group,
         step(seconds, moving) {
-            running = Math.min(1, Math.max(0, running + (moving ? 1 : -1) * seconds * 5))
-            run?.setEffectiveWeight(running)
-            idle?.setEffectiveWeight(1 - running)
+            const next = time + seconds * (rest ? 1 : 0.45 + 0.55 * going)
+            if (moving) turning = true
+            else if (!ride || next >= long) turning = false
+            if (turning || !ride) time = next % long
+            else time = 0
+            going = Math.min(1, Math.max(0, going + (turning ? 1 : -1) * seconds * 5))
+            if (move) move.time = time
+            move?.setEffectiveWeight(rest ? going : 1)
+            rest?.setEffectiveWeight(1 - going)
             mixer.update(seconds)
+            ride?.(time / long, turning ? seconds * 9 : 0)
         },
         dispose() {
             mixer.stopAllAction()
             for (const mesh of meshes) mesh.skeleton.dispose()
-            paint.dispose()
+            for (const paint of paints) paint.dispose()
             hidden.dispose()
         },
     }

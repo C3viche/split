@@ -90,7 +90,9 @@ function separate(road: Vector3[]) {
 
 export function terrainOf(course: CourseFile, marks: Landmark[]) {
     const pieces = course.ele.length - 1,
-        { unit } = course
+        { unit } = course,
+        // A swim lies on the water, with nothing under it.
+        afloat = course.sport === 'swim'
     const height = (meters: number) => (Math.max(0, meters - course.base) / unit) * course.tall
     const road = course.ele.map((ele, i) => new Vector3(course.road[2 * i]! / unit, height(ele), -course.road[2 * i + 1]! / unit))
     const middle = new Box3().setFromPoints(road).getCenter(new Vector3()).setY(0)
@@ -126,12 +128,12 @@ export function terrainOf(course: CourseFile, marks: Landmark[]) {
     const over = road.map(point => {
         const n = Math.round((gridZ(0) - point.z) / step) * w + Math.round((point.x - gridX(0)) / step),
             land = course.land[n] ?? -1
-        return kind[n] === '2' || (land >= 0 && point.y - height(land) > 0.9)
+        return !afloat && (kind[n] === '2' || (land >= 0 && point.y - height(land) > 0.9))
     })
     for (let i = 1; i < pieces; i++) if (over[i - 1] && over[i + 1]) over[i] = true
     for (let i = 0; i <= pieces; i++) if (over[i] && !over[i - 1] && !over[i + 1]) over[i] = false
     const spans: Span[] = []
-    for (const mark of marks.filter(mark => mark.kind === 'bridge')) {
+    for (const mark of afloat ? [] : marks.filter(mark => mark.kind === 'bridge')) {
         const { x, z } = onMap(mark),
             { at } = nearest(x, z),
             middle = road[at]!.clone(),
@@ -187,6 +189,21 @@ export function terrainOf(course: CourseFile, marks: Landmark[]) {
                 land[n] = sum / count
             }
     }
+    // Where a road climbs in bends, the land of the upper one must not hang over the lower one.
+    if (!afloat)
+        for (let j = 0; j < h; j++)
+            for (let i = 0; i < w; i++) {
+                const n = j * w + i
+                if (course.land[n]! < 0 || gap[n]! > 2.6) continue
+                const x = gridX(i),
+                    z = gridZ(j)
+                for (const point of road) {
+                    const dx = point.x - x,
+                        dz = point.z - z
+                    if (Math.abs(dx) > 2.2 || Math.abs(dz) > 2.2) continue
+                    land[n] = Math.min(land[n]!, Math.max(0, point.y - 0.16) + Math.max(0, Math.hypot(dx, dz) - 0.75 - step * 0.45) * 3)
+                }
+            }
     const whole = (i: number, j: number) => {
         if (i < 0 || j < 0 || i >= w - 1 || j >= h - 1) return false
         const n = j * w + i
@@ -297,6 +314,7 @@ export function terrainOf(course: CourseFile, marks: Landmark[]) {
 
     return {
         course,
+        afloat,
         pieces,
         road,
         box: new Box3().setFromPoints(road),

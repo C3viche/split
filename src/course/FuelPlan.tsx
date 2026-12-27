@@ -1,6 +1,6 @@
 /** What to take and where: a shelf to pick from, even plans, and what it all comes to. */
 import { useRef, useState } from 'react'
-import type { Fuel } from '../data'
+import type { Fuel, RaceSport } from '../data'
 import { fuelLimit } from '../data'
 import { fileOf } from './catalog'
 import { fuelAt, fuelKinds, gelsEvery, type fuelSums, type Pacing } from './model'
@@ -106,8 +106,8 @@ export function FuelShelf({ plan, finishSec, pace }: { plan: FuelPlan; finishSec
     )
 }
 
-export function FuelSums({ sums }: { sums: ReturnType<typeof fuelSums> }) {
-    const { many, rate, advice } = fuelWords(sums)
+export function FuelSums({ sums, sport }: { sums: ReturnType<typeof fuelSums>; sport: RaceSport }) {
+    const { many, rate, advice } = fuelWords(sums, sport)
     return (
         <div className="course-sums" data-many={many || undefined}>
             <b>{rate}</b>
@@ -122,9 +122,12 @@ export function PickedFuel({
     finishSec,
     pace,
     spot,
+    flat,
 }: {
     plan: FuelPlan
     racing: boolean
+    /** There are no hills to speak of. */
+    flat: boolean
     finishSec: number | null
     pace?: Pacing
     spot: (place: number) => string
@@ -135,7 +138,7 @@ export function PickedFuel({
             <p className="course-hint">
                 {plan.armed
                     ? 'Tap the hills or the road to place it.'
-                    : `Drag along the hills to move through the ${racing ? 'race' : 'block'}.`}
+                    : `Drag along the ${flat ? 'line' : 'hills'} to move through the ${racing ? 'race' : 'block'}.`}
             </p>
         )
     return (

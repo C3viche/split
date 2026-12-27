@@ -80,7 +80,7 @@ export const GroupSchema = z.object({
 })
 export type Group = z.infer<typeof GroupSchema>
 
-/** The courses there is a model of. Each has a file in src/course/courses. */
+/** The courses there is a model of. Each has a file in src/course/files/courses. */
 export const courses = [
     'tokyo',
     'boston',
@@ -93,17 +93,31 @@ export const courses = [
     'bigsur',
     'jungfrau',
     'rennsteig',
+    'alpedhuez',
+    'konabike',
+    'roubaix',
+    'alcatraz',
+    'bosphorus',
+    'konaswim',
 ] as const
 export const CourseSchema = z.enum(courses)
 export type CourseId = z.infer<typeof CourseSchema>
 /** The figures a member can be on a course. */
 export const runners = 8
 export const RunnerSchema = z.int().min(1).max(runners)
+/** There are two cyclists and two swimmers. The same number stands for the same person in both. */
+export const figures = 2
+export const FigureSchema = z.int().min(1).max(figures)
 /** Something to eat or drink, and where on the course: 0 is the start and 1 the finish. */
 export const FuelSchema = z.object({ kind: z.enum(['gel', 'chews', 'drink']), at: z.number().min(0).max(1) })
 export type Fuel = z.infer<typeof FuelSchema>
 /** A gel every ten minutes of a seven hour marathon. */
 export const fuelLimit = 40
+
+/** What a race can be. One without a sport is a run, as all of them were before there was a choice. */
+export const raceSports = ['run', 'ride', 'swim'] as const
+export const RaceSportSchema = z.enum(raceSports)
+export type RaceSport = z.infer<typeof RaceSportSchema>
 
 /** Of a race only the name is certain. */
 export const RaceSchema = z.object({
@@ -111,6 +125,7 @@ export const RaceSchema = z.object({
     date: z.iso.date().optional(),
     target: z.string().min(1).optional(),
     raceDistanceM: positive.max(500_000).optional(),
+    sport: RaceSportSchema.optional().catch(undefined),
     /** The course the member picked for it. Left out, the name decides. One that is no longer offered counts as none. */
     course: CourseSchema.optional().catch(undefined),
 })
@@ -118,8 +133,9 @@ export const RaceSchema = z.object({
 export const GoalSchema = RaceSchema.partial().extend({
     athleteId: id,
     weeklyDistanceM: positive.optional(),
-    /** Who the athlete is on a course. */
+    /** Who the athlete is on a course that is run, and on one that is ridden or swum. */
     runner: RunnerSchema.optional().catch(undefined),
+    figure: FigureSchema.optional().catch(undefined),
     /** The other races still to come, soonest first. */
     others: z.array(RaceSchema).optional(),
 })
@@ -273,11 +289,13 @@ export const RaceInputSchema = z.strictObject({
     date: z.iso.date().optional(),
     target: text(30).min(1).optional(),
     raceDistanceM: positive.max(500_000).optional(),
+    sport: RaceSportSchema.optional(),
 })
 /** Null goes back to what the race's name says. */
 export const CourseInputSchema = z.strictObject({ course: CourseSchema.nullable() })
 export const FuelInputSchema = z.strictObject({ fuel: z.array(z.strictObject(FuelSchema.shape)).max(fuelLimit) })
 export const RunnerInputSchema = z.strictObject({ runner: RunnerSchema })
+export const FigureInputSchema = z.strictObject({ figure: FigureSchema })
 /** Races one member can keep, past ones included. */
 export const raceLimit = 20
 /** Together, what members run adds up. For everyone, each of them does it. */

@@ -1,7 +1,15 @@
 /** The races and weekly distance a member is after, kept together in users.goal. */
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { CourseInputSchema, FuelInputSchema, RaceInputSchema, raceLimit, RunnerInputSchema, WeeklyInputSchema } from '../src/data'
+import {
+    CourseInputSchema,
+    FigureInputSchema,
+    FuelInputSchema,
+    RaceInputSchema,
+    raceLimit,
+    RunnerInputSchema,
+    WeeklyInputSchema,
+} from '../src/data'
 import { todayIn } from '../src/metrics'
 import { isAhead, readPlan, withMain, withoutRace, writePlan, type Plan } from '../src/races'
 import type { ContextEnv } from './app'
@@ -40,6 +48,12 @@ raceWrites.post('/runner', async c => {
     const body = RunnerInputSchema.safeParse(c.var.input)
     if (!body.success) return c.json(invalid, 400)
     return (await change(c, plan => ({ ...plan, runner: body.data.runner }))) ?? c.json({ ok: true })
+})
+
+raceWrites.post('/figure', async c => {
+    const body = FigureInputSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    return (await change(c, plan => ({ ...plan, figure: body.data.figure }))) ?? c.json({ ok: true })
 })
 
 raceWrites.post('/races', async c => {

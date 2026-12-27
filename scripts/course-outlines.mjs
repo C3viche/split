@@ -3,8 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { courses } from '../src/data.ts'
 const kinds = { suburb: 'Towns', city: 'City', coast: 'Coast', mountain: 'Mountains', forest: 'Forest' }
 const outlines = courses.map(id => {
-    const { name, look, lengthM, climbM, ele } = JSON.parse(readFileSync(`src/course/files/courses/${id}.json`, 'utf8'))
+    const { name, sport, look, lengthM, climbM, ele } = JSON.parse(readFileSync(`src/course/files/courses/${id}.json`, 'utf8'))
     const shape = Array.from({ length: 49 }, (_, i) => Math.round(ele[Math.round((i / 48) * (ele.length - 1))]))
-    return { id, name, kind: kinds[look], lengthM, climbM, shape }
+    return { id, name, sport, kind: kinds[look], lengthM, climbM, shape }
 })
 writeFileSync('src/course/outlines.json', '[\n' + outlines.map(course => JSON.stringify(course)).join(',\n') + '\n]\n')

@@ -206,7 +206,8 @@ function Markers({ items }: { items: ReturnType<typeof markersOf> }) {
     )
 }
 
-const hardOnly = 'Each week uses hard runs from the 90 days before it.'
+const hardOnly = ({ progress }: Context) =>
+    `Each week uses hard ${progress.discipline === 'swim' ? 'swims' : 'runs'} from the 90 days before it.`
 
 /** Why an estimate is blank and what would fill it. Easy running never does. */
 function needsHardRun({ progress, own }: Context, blank: string, efforts: string) {
@@ -243,7 +244,7 @@ function PredictionChart({ context }: { context: Context }) {
             reversed
             span={300}
             tick={duration}
-            caption={'Faster is higher. ' + hardOnly}
+            caption={'Faster is higher. ' + hardOnly(context)}
             missing={() => noEstimate(context.progress)}
             reference={goal?.targetSec && goal.target ? { at: goal.targetSec, label: 'Target ' + goal.target } : undefined}
             marks={[{ name: 'Predicted time', kind: 'line', color: metric.pace, value: w => w.predictionSec, format: one(duration) }]}
@@ -270,6 +271,12 @@ function predictedBlank(context: Context): Blank | undefined {
             action: own && <SettingsLink>Set a goal</SettingsLink>,
             text: own ? 'Add a race to your goal to follow your predicted time against its target.' : name + ' has no race goal.',
         }
+    const sport = goal.sport ?? 'run'
+    if (sport !== progress.discipline)
+        return {
+            ...blank,
+            text: `${own ? 'Your' : name + '’s'} main race is a ${sport}, so ${profile.label.toLowerCase()} does not predict it.`,
+        }
     return {
         ...blank,
         text:
@@ -278,7 +285,11 @@ function predictedBlank(context: Context): Blank | undefined {
                       ? 'Add the race distance in Settings to see an estimated finish time.'
                       : 'No finish time estimate without a race distance.') + ' Obstacle races have none.'
                 : profile.predictExponent
-                  ? needsHardRun(context, noEstimate(progress), 'an outdoor run with a stretch of 10 minutes or more')
+                  ? needsHardRun(
+                        context,
+                        noEstimate(progress),
+                        `${progress.discipline === 'swim' ? 'a swim' : 'an outdoor run'} with a hard stretch of 10 minutes or more`,
+                    )
                   : `Finish times are not estimated for ${profile.label.toLowerCase()} yet.`,
     }
 }
@@ -661,7 +672,7 @@ function ThresholdCard({ context }: { context: Context }) {
                     tick={scale.tick}
                     span={scale.reversed ? 30 : 3}
                     missing={() => 'Not enough hard running'}
-                    caption={(scale.reversed ? 'Faster is higher. ' : '') + hardOnly}
+                    caption={(scale.reversed ? 'Faster is higher. ' : '') + hardOnly(context)}
                     marks={[
                         {
                             name: compared ? 'You' : 'Threshold',
@@ -735,7 +746,7 @@ function Vo2Card({ context }: { context: Context }) {
                     caption={
                         'ml/kg/min' +
                         (mixed ? '. Device and estimate use different methods.' : '') +
-                        (source === 'EST' ? (mixed ? ' ' : '. ') + hardOnly : '')
+                        (source === 'EST' ? (mixed ? ' ' : '. ') + hardOnly(context) : '')
                     }
                     marks={[
                         ...(both

@@ -188,6 +188,16 @@ export function predictSeconds(efforts: HardEffort[], distanceM: number, profile
     return times.length ? Math.min(...times) : undefined
 }
 
+/** From here on a target of two numbers is in hours and minutes. */
+const longM = 21000
+
+/** The target of a race in seconds. "1:05" for a swim or a climb is an hour and five minutes when nobody could do it in 65 seconds. */
+export function targetSeconds(target: string | undefined, distanceM: number | null, { maxSpeedMps }: SportProfile): number | null {
+    const seconds = target ? parseTarget(target, distanceM ?? undefined) : undefined
+    if (!seconds) return null
+    return distanceM && distanceM < longM && distanceM / seconds > maxSpeedMps ? seconds * 60 : seconds
+}
+
 /** Seconds in a target such as `3:10:00`, `43:00`, or `3:10` for a long race. */
 export function parseTarget(target: string, distanceM?: number): number | undefined {
     const match = /^(\d{1,3}):([0-5]\d)(?::([0-5]\d))?$/.exec(target.trim())
@@ -195,7 +205,7 @@ export function parseTarget(target: string, distanceM?: number): number | undefi
     // The pattern always captures the first two groups.
     const [first, second, third] = [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)]
     // Fifty or more cannot be a half marathon in hours, so `95:00` stays minutes.
-    const hours = match[3] !== undefined || ((distanceM ?? 0) >= 21000 && first < 50)
+    const hours = match[3] !== undefined || ((distanceM ?? 0) >= longM && first < 50)
     const seconds = hours ? first * 3600 + second * 60 + third : first * 60 + second
     return seconds || undefined
 }

@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { courses, runners } from '../data'
+import { raceDistance } from '../analysis/sports'
 import { must } from '../testing'
-import { courseList, fileOf, kits, landmarks, runnerNames } from './catalog'
+import { athleteFile, courseList, figureNames, fileOf, kits, landmarks, runnerNames } from './catalog'
 import {
     blockWeeks,
     courseNamed,
@@ -23,7 +24,7 @@ import {
 } from './model'
 
 const read = (id: string) => JSON.parse(readFileSync(`src/course/files/courses/${id}.json`, 'utf8')) as CourseFile
-const flat = pacing({ ele: Array.from({ length: 101 }, () => 10), lengthM: marathonM })
+const flat = pacing({ ele: Array.from({ length: 101 }, () => 10), lengthM: marathonM, sport: 'run' })
 const week = (week: string, predictionSec: number | null) => ({ week, predictionSec }) as Parameters<typeof predictionBy>[0][number]
 
 describe('the training block', () => {
@@ -91,10 +92,31 @@ describe('a race shorter than the course', () => {
     })
 })
 
+describe('the course of a ride or a swim', () => {
+    it('goes by its name and its sport', () => {
+        expect(courseNamed({ event: 'Ironman Kona', sport: 'swim' })).toBe('konaswim')
+        expect(courseNamed({ event: 'Ironman Kona', sport: 'ride' })).toBe('konabike')
+        expect(courseNamed({ event: 'Ironman Kona' })).toBeUndefined()
+        expect(courseNamed({ event: 'Sharkfest Alcatraz', sport: 'swim', raceDistanceM: 2000 })).toBe('alcatraz')
+        expect(courseNamed({ event: 'London Marathon', sport: 'ride' })).toBeUndefined()
+    })
+    it('is as long as the form fills in for its name', () => {
+        for (const { id, name, sport, lengthM } of courseList) expect(raceDistance(name, sport) ?? lengthM, id).toBe(lengthM)
+    })
+    it('takes a rider much longer up than down, and a swimmer the same everywhere', () => {
+        const ele = Array.from({ length: 101 }, (_, i) => (i < 50 ? i : 100 - i) * 8),
+            shape = { ele, lengthM: 10_000 }
+        const over = (sport: 'run' | 'ride' | 'swim') => pacing({ ...shape, sport }).timeAt(0.5)
+        expect(over('swim')).toBeCloseTo(0.5)
+        expect(over('ride')).toBeGreaterThan(over('run'))
+        expect(over('ride')).toBeGreaterThan(0.75)
+    })
+})
+
 describe('pacing', () => {
     it('is even on the flat and slower uphill, over the same time', () => {
         expect(flat.timeAt(0.25)).toBeCloseTo(0.25)
-        const climb = pacing({ ele: Array.from({ length: 101 }, (_, i) => Math.max(0, i - 50) * 30), lengthM: marathonM })
+        const climb = pacing({ ele: Array.from({ length: 101 }, (_, i) => Math.max(0, i - 50) * 30), lengthM: marathonM, sport: 'run' })
         expect(climb.timeAt(0.5)).toBeLessThan(0.45)
         expect([climb.timeAt(0), climb.timeAt(1)]).toEqual([0, 1])
         for (const place of [0, 0.1, 0.5, 0.77, 1]) expect(climb.placeAt(climb.timeAt(place))).toBeCloseTo(place)
@@ -125,15 +147,16 @@ describe('predictions', () => {
     })
     it('are converted for a friend with another race, and left out for one without', () => {
         const goal = { event: 'Town 10K', date: '2027-03-01', raceDistanceM: 10000, targetSec: null, runner: 4 }
-        const friend = friendOn({ goal, weeks: [week('2027-01-04', 2400)], today: '2027-01-11' }, marathonM)
+        const friend = friendOn({ goal, weeks: [week('2027-01-04', 2400)], today: '2027-01-11' }, marathonM, 'run')
         expect(friend.runner).toBe(4)
         expect(friend.weeks).toBe(9)
         // Slower by the mile than over 10K.
         expect(must(friend.finishSec ?? undefined)).toBeGreaterThan(2400 * 4.2195)
-        expect(friendOn({ goal: null, weeks: [week('2027-01-04', null)], today: '2027-01-11' }, marathonM)).toEqual({
+        expect(friendOn({ goal: null, weeks: [week('2027-01-04', null)], today: '2027-01-11' }, marathonM, 'run')).toEqual({
             weeks: null,
             finishSec: null,
             runner: undefined,
+            figure: undefined,
         })
     })
 })
@@ -150,13 +173,20 @@ describe('the files', () => {
             Math.hypot(course.road[2 * i + 2]! - course.road[2 * i]!, course.road[2 * i + 3]! - course.road[2 * i + 1]!),
         )
         // The road has no jumps, and is as long as the race.
-        expect(Math.max(...steps)).toBeLessThan(90)
-        expect(Math.abs(steps.reduce((a, b) => a + b) / marathonM - 1)).toBeLessThan(0.05)
+        const long = steps.reduce((a, b) => a + b)
+        expect(Math.max(...steps)).toBeLessThan((long / steps.length) * 2.5)
+        // Alcatraz is sold as 1.5 miles, but the way from the ferry to the beach is about 1.9 on the map.
+        const apart = id === 'alcatraz' ? 0.3 : 0.05
+        expect(Math.abs(long / course.lengthM - 1)).toBeLessThan(apart)
+        if (course.sport === 'run') expect(course.lengthM).toBe(marathonM)
         expect(courseList.find(outline => outline.id === id)?.name).toBe(course.name)
     })
     it('have every runner and landmark, and all that stands beside a road', () => {
         expect(runnerNames).toHaveLength(runners)
         for (let i = 1; i <= runners; i++) for (const end of ['glb', 'jpg']) expect(fileOf(`runners/${i}.${end}`)).toBeTruthy()
+        for (const sport of ['ride', 'swim'] as const)
+            for (const i of figureNames.keys())
+                for (const end of ['.glb', '.jpg']) expect(fileOf(athleteFile(sport, i + 1) + end)).toBeTruthy()
         for (const { file } of landmarks) expect(fileOf(`landmarks/${file}.glb`)).toBeTruthy()
         const file = readFileSync('src/course/files/objects.glb'),
             { nodes } = JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12)).toString()) as { nodes: { name: string }[] }

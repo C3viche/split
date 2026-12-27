@@ -1,4 +1,5 @@
 /** What the Course page says, apart from how it looks. */
+import type { RaceSport } from '../data'
 import { distance, type Unit } from '../metrics'
 import { formatDay } from '../ui'
 import { blockWeeks, easyCarbs, weekNumber, weekStart, type fuelSums } from './model'
@@ -18,8 +19,16 @@ export function clockText(seconds: number, short = false): string {
 /** Below this a finish is told to the second. */
 export const isShort = (finishSec: number) => finishSec < 2 * 3600
 
-export const spotText = (place: number, raceM: number, unit: Unit) =>
-    `${unit === 'mi' ? 'mile' : 'km'} ${distance(place * raceM, unit).toFixed(1)}`
+/** Swims are short, so a tenth of a mile is too coarse for them. */
+export const spotText = (place: number, raceM: number, unit: Unit, sport: RaceSport = 'run') =>
+    `${unit === 'mi' ? 'mile' : 'km'} ${distance(place * raceM, unit).toFixed(sport === 'swim' ? 2 : 1)}`
+
+/** What each sport is called on this page. */
+export const sportWords = {
+    run: { athlete: 'runner', does: 'run', all: 'runs', session: 'runs' },
+    ride: { athlete: 'cyclist', does: 'ride', all: 'rides', session: 'rides' },
+    swim: { athlete: 'swimmer', does: 'swim', all: 'swims', session: 'swims' },
+} as const satisfies Record<RaceSport, unknown>
 
 /** The last part of a course that a shorter race is run on. */
 export function stretchText(raceM: number, unit: Unit) {
@@ -45,6 +54,7 @@ export interface BlockFacts {
     place: number
     raceM: number
     unit: Unit
+    sport: RaceSport
     /** The finish at the moment looked at, and when the block began. */
     finishSec: number | null
     startSec: number | null
@@ -53,8 +63,8 @@ export interface BlockFacts {
     climbM: number
 }
 /** The big number, the sentence under it and the time beside the play button, for the training block. */
-export function blockWords({ raceDay, today, shown, place, raceM, unit, finishSec, startSec, target, climbM }: BlockFacts) {
-    const at = `You are at ${spotText(place, raceM, unit)}.`
+export function blockWords({ raceDay, today, shown, place, raceM, unit, sport, finishSec, startSec, target, climbM }: BlockFacts) {
+    const at = `You are at ${spotText(place, raceM, unit, sport)}.`
     const days = raceDay ? Math.round((blockWeeks - today) * 7) : null
     const when = !raceDay
         ? 'At the start'
@@ -65,7 +75,12 @@ export function blockWords({ raceDay, today, shown, place, raceM, unit, finishSe
             : `Week ${weekNumber(shown)} of ${blockWeeks}`
     const notes: string[] = []
     if (finishSec !== null) {
-        if (target) notes.push('Your target. A predicted finish takes its place after a few runs.')
+        if (target)
+            notes.push(
+                sport === 'ride'
+                    ? 'Your target time.'
+                    : `Your target. A predicted finish takes its place after a few hard ${sportWords[sport].session}.`,
+            )
         else if (shown > today + 0.05) notes.push('Your predicted finish so far.')
         else if (startSec !== null && Math.abs(startSec - finishSec) >= 30)
             notes.push(
@@ -73,7 +88,12 @@ export function blockWords({ raceDay, today, shown, place, raceM, unit, finishSe
             )
         else notes.push('Predicted finish.')
         if (!target && climbM > hillyM) notes.push('It does not count the climbing.')
-    } else notes.push('A predicted finish shows up after a few runs.')
+    } else
+        notes.push(
+            sport === 'ride'
+                ? 'Rides have no predicted time. Give the race a target such as 1:05:00 to ride it here.'
+                : `A predicted finish shows up after a few hard ${sportWords[sport].session} with heart rate.`,
+        )
     if (raceDay) {
         if (today < 0 && shown <= 0)
             notes.push(`Your block starts ${blockWeeks} weeks before the race, and you wait at the start until then.`)
@@ -99,6 +119,7 @@ export function raceWords({
     place,
     raceM,
     unit,
+    sport,
     finishSec,
     target,
 }: {
@@ -106,12 +127,14 @@ export function raceWords({
     place: number
     raceM: number
     unit: Unit
+    sport: RaceSport
     finishSec: number
     target: boolean
 }) {
     const short = isShort(finishSec),
         done = clock >= finishSec,
-        spot = spotText(place, raceM, unit)
+        spot = spotText(place, raceM, unit, sport),
+        { does, all } = sportWords[sport]
     return {
         big: done ? clockText(finishSec, short) : spot[0]!.toUpperCase() + spot.slice(1),
         line: done
@@ -119,14 +142,16 @@ export function raceWords({
                 ? 'Your target finish'
                 : 'Your predicted finish'
             : target
-              ? 'You run at your target pace'
-              : 'Everyone runs at their predicted pace',
+              ? sport === 'ride'
+                  ? `Everyone ${all} at the pace of their target`
+                  : `You ${does} at your target pace`
+              : `Everyone ${all} at their predicted pace`,
         when: clockText(clock, short),
     }
 }
 
 /** What a fuel plan comes to, and the one thing to say about it. */
-export function fuelWords({ grams, perHour, gapMin }: ReturnType<typeof fuelSums>) {
+export function fuelWords({ grams, perHour, gapMin }: ReturnType<typeof fuelSums>, sport: RaceSport = 'run') {
     const many = perHour !== null && perHour > easyCarbs
     return {
         many,
@@ -134,7 +159,7 @@ export function fuelWords({ grams, perHour, gapMin }: ReturnType<typeof fuelSums
         advice: !grams
             ? 'Pick something, then tap the hills.'
             : many
-              ? `Practice more than ${easyCarbs} g an hour on long runs first.`
+              ? `Practice more than ${easyCarbs} g an hour on long ${sportWords[sport].session} first.`
               : gapMin === null
                 ? 'The rate shows once you have a finish time.'
                 : `Longest gap: ${gapMin} min.`,

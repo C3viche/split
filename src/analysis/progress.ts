@@ -8,8 +8,8 @@ import {
     lt1,
     thresholdReserve,
     maxHr,
-    parseTarget,
     predictSeconds,
+    targetSeconds,
     trimp,
     trimpWeights,
     vo2maxEstimate,
@@ -313,14 +313,16 @@ export function buildProgress(input: ProgressInput): Progress {
     const profile = profiles[discipline]
 
     const { health, today, earliest, max, resting, heart, loads } = basis(input)
-    const raceDistanceM = goal?.raceDistanceM ?? (goal?.event ? raceDistance(goal.event) : undefined) ?? null
+    const sport = goal?.sport ?? 'run'
+    const raceDistanceM = goal?.raceDistanceM ?? (goal?.event ? raceDistance(goal.event, sport) : undefined) ?? null
     const context: Context = {
         rows,
         health: [...health.values()],
         loads,
         profile,
         heart,
-        raceDistanceM,
+        // The training for one sport says nothing about a race in another.
+        raceDistanceM: sport === discipline ? raceDistanceM : null,
         own: rows.filter(row => disciplineOf[row.sport] === discipline),
     }
     const { first, days: trained } = training(loads, today)
@@ -351,7 +353,7 @@ export function buildProgress(input: ProgressInput): Progress {
         goal: goal && {
             ...goal,
             raceDistanceM,
-            targetSec: (goal.target && parseTarget(goal.target, raceDistanceM ?? undefined)) || null,
+            targetSec: targetSeconds(goal.target, raceDistanceM, profiles[sport]),
         },
     }
 }

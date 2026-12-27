@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { goalOn, mainRace, readPlan, withoutRace, writePlan, type Race } from './races'
+import { goalOn, mainRace, raceOf, readPlan, withoutRace, writePlan, type Race } from './races'
 
 const today = '2027-03-01'
 const race = (id: string, date?: string, more = {}): Race => ({ id, event: id, ...(date ? { date } : {}), ...more })
@@ -41,6 +41,20 @@ describe('the main race', () => {
         expect(withoutRace(races, 'main', today).map(r => r.id)).toEqual(['a', 'b'])
         expect(withoutRace(races, 'b', today).map(r => r.id)).toEqual(['main', 'a'])
     })
+})
+
+it('finds the race that training for a sport is for', () => {
+    const races = [
+        race('marathon', '2027-04-11'),
+        race('old swim', '2027-02-01', { sport: 'swim' }),
+        race('lake', '2027-06-01', { sport: 'swim' }),
+    ]
+    expect(raceOf(races, today, 'run')?.id).toBe('marathon')
+    expect(raceOf(races, today, 'swim')?.id).toBe('lake')
+    // Without one of the sport it is the main race, which then has no prediction.
+    expect(raceOf(races, today, 'ride')?.id).toBe('marathon')
+    expect(goalOn({ races }, today, 'swim')).toMatchObject({ event: 'lake', sport: 'swim', others: [{ event: 'marathon' }] })
+    expect(goalOn({ races }, today, 'other')).toMatchObject({ event: 'marathon' })
 })
 
 it('gives others the coming races only, soonest first and without ids', () => {
