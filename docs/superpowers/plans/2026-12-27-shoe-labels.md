@@ -123,6 +123,6 @@ CREATE INDEX shoe_label_default ON shoe_label_defaults(owner,shoe);
 
 ### Task 4: Check it all
 
-- [ ] **Step 1:** `npm run format:check && npm run lint && npm test && npm run build`. Expected: all pass.
-- [ ] **Step 2:** On the practice database: add a pair for racing and long runs and a custom "Trail" one, plan a long run and a race, and check which pair each run gets. Look at the rack and its dialogs at 320, 390 and 1280 px in Chrome, WebKit and Firefox.
+- [x] **Step 1:** `npm run format:check && npm run lint && npm test && npm run build`. Expected: all pass.
+- [x] **Step 2:** On the practice database: add a pair for racing and long runs and a custom "Trail" one, plan a long run and a race, and check which pair each run gets. Look at the rack and its dialogs at 320, 390 and 1280 px in Chrome, WebKit and Firefox.
 - [ ] **Step 3:** The pull request says that migration 0020 goes first, and gives the short command for it.
