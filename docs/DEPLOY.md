@@ -153,6 +153,8 @@ To roll back, do not roll the dashboard back to stop imports. The older dashboar
 
 `migrations/0016_plans.sql` adds training plans: the tables `plan_days`, `plan_weeks`, `day_logs`, `plan_helpers`, `shoes`, `shoe_defaults` and `run_shoes`, and a `share_plan` column on `athlete_settings` that starts off. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it the Schedule page fails, and so does confirming that two recordings are the same workout.
 
+`migrations/0017_plans_by_group.sql` adds a `share_plan` column on `members`, so that plans are shared group by group. Whoever shared their plans keeps sharing them with the groups that could see them. Apply it **before** merging. It is additive too. Without it the Schedule page fails.
+
 ## Apple Watch
 
 `migrations/0015_apple.sql` adds a `source` column to `ingest_tokens`. Apply it **before** merging. It is additive, so the running version keeps working with it. The new version reads the column on every import and in Settings, and fails without it.

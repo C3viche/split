@@ -66,7 +66,7 @@ it('removes analysis, blocks and history state with the athlete', async () => {
     await save(env, 'gone', 'garmin', [{ ...run, streams }])
     await DB.batch([
         DB.prepare("INSERT INTO connections(id,owner,source) VALUES('link','gone','coros')"),
-        DB.prepare("INSERT INTO blocks VALUES('b','gone','Base','2026-01-01','2026-02-01')"),
+        DB.prepare("INSERT INTO blocks(id,owner,name,start_day,end_day) VALUES('b','gone','Base','2026-01-01','2026-02-01')"),
         DB.prepare("INSERT INTO history(connection,target) VALUES('link','2023-12-24')"),
         DB.prepare("INSERT INTO waiting(connection,upstream,sport,since) VALUES('link','1',100,0)"),
     ])

@@ -11,7 +11,7 @@ Members keep their training log in a spreadsheet: weekly goals first, days fille
 - **Schedule page.** Weeks with a goal per sport, a phase ("Endurance") and an optional down week. Days with sessions: distance or a range ("9 to 13"), run type, workout detail, gym. Beside each, what was done.
 - **A plan belongs to one profile.** It is a training block with days and weeks under it. Making a plan starts with whose it is: your own, or someone's who asked you to help. It is always set against its owner's training.
 - **Helpers.** An athlete lets someone in one of their groups help. A helper can make and change any of that athlete's plans. The grant works only while the two are in a group together.
-- **Group sharing.** One switch, off at first. Members of a group you share with then see your plans, and never change them.
+- **Group sharing.** Chosen group by group, off at first. Members of a chosen group then see your plans, and never change them.
 - **Shoes.** Named pairs with a starting distance, an optional limit, and a usual pair. Any run can have another pair.
 - **Excel.** Export a plan to a workbook laid out like the owner's log, with working formulas. Bring an existing log in once.
 

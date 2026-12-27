@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
 import { must } from '../src/testing'
@@ -185,4 +185,21 @@ it('keeps the deployed Worker’s statements working and deletes health records 
     expect(db.prepare("SELECT categories FROM athlete_settings WHERE athlete_id='new'").get()).toEqual({ categories: null })
     db.exec("DELETE FROM users WHERE athlete_id='new'")
     expect(db.prepare('SELECT count(*) n FROM health_records').get()).toEqual({ n: 0 })
+})
+
+it('keeps sharing plans with the groups that could see them, and with no other', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys=ON')
+    const files = readdirSync('migrations').sort(),
+        last = files.findIndex(file => file.startsWith('0017'))
+    for (const file of files.slice(0, last)) db.exec(read('migrations/' + file))
+    db.exec(`INSERT INTO users(athlete_id,email,role) VALUES('mia','mia@example.com','admin'),('eli','eli@example.com','member');
+        INSERT INTO athlete_settings(athlete_id,share_plan) VALUES('mia',1),('eli',0);
+        INSERT INTO training_groups VALUES('club','Club'),('track','Track');
+        INSERT INTO members(group_id,owner,shared) VALUES('club','mia',1),('track','mia',0),('club','eli',1);`)
+    db.exec(read('migrations/' + must(files[last])))
+    expect(db.prepare('SELECT group_id,owner FROM members WHERE share_plan=1').all()).toEqual([{ group_id: 'club', owner: 'mia' }])
+    // As the deployed Worker adds someone to a group.
+    db.exec("INSERT INTO members(group_id,owner) VALUES('track','eli')")
+    expect(db.prepare("SELECT share_plan FROM members WHERE group_id='track' AND owner='eli'").get()).toEqual({ share_plan: 0 })
 })

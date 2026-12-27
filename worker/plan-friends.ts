@@ -163,7 +163,7 @@ planFriendReads.get('/plans', async c => {
     const { results: members } = await db
         .prepare(
             `SELECT m.owner id FROM members m WHERE m.group_id=?1 AND EXISTS(SELECT 1 FROM members WHERE group_id=?1 AND owner=?2)
-        AND (m.owner=?2 OR m.shared=1 OR EXISTS(SELECT 1 FROM plan_helpers h WHERE h.owner=m.owner AND h.helper=?2))`,
+        AND (m.owner=?2 OR (m.shared=1 AND m.share_plan=1) OR EXISTS(SELECT 1 FROM plan_helpers h WHERE h.owner=m.owner AND h.helper=?2))`,
         )
         .bind(group, viewer)
         .all<{ id: string }>()
@@ -187,10 +187,10 @@ planFriendReads.get('/plan/sharing', async c => {
         db = c.env.DB
     const person = 'u.athlete_id id,u.display_name name,u.photo_key photo'
     const [settings, groups, helpers, candidates] = await db.batch<Record<string, never>>([
-        db.prepare('SELECT visibility,share_plan shared FROM athlete_settings WHERE athlete_id=?').bind(viewer),
+        db.prepare('SELECT visibility FROM athlete_settings WHERE athlete_id=?').bind(viewer),
         db
             .prepare(
-                'SELECT g.id,g.name,m.shared FROM members m JOIN training_groups g ON g.id=m.group_id WHERE m.owner=? ORDER BY m.rowid',
+                'SELECT g.id,g.name,m.shared,m.share_plan plans FROM members m JOIN training_groups g ON g.id=m.group_id WHERE m.owner=? ORDER BY m.rowid',
             )
             .bind(viewer),
         db
@@ -207,15 +207,16 @@ planFriendReads.get('/plan/sharing', async c => {
             .bind(viewer),
     ])
     const rows = <T>(answer: D1Result | undefined) => (answer?.results ?? []) as T[]
-    const own = rows<{ visibility: PlanSharing['visibility']; shared: number }>(settings)[0]
+    const own = rows<{ visibility: PlanSharing['visibility'] }>(settings)[0]
     if (!own) return c.json({ error: 'Unavailable' }, 503)
-    const mine = rows<{ id: string; name: string; shared: number }>(groups).map(group => ({ ...group, shared: !!group.shared }))
     return c.json(
         PlanSharingSchema.parse({
-            shared: !!own.shared,
-            open: own.visibility === 'group' && mine.some(({ shared }) => shared),
             visibility: own.visibility,
-            groups: mine,
+            groups: rows<{ id: string; name: string; shared: number; plans: number }>(groups).map(group => ({
+                ...group,
+                shared: !!group.shared,
+                plans: !!group.plans,
+            })),
             helpers: rows<Person & { together: number }>(helpers).map(helper => ({
                 ...helper,
                 photo: photoUrl(helper.photo),
@@ -230,13 +231,19 @@ planFriendReads.get('/plan/sharing', async c => {
 export const planFriendWrites = new Hono<ContextEnv>()
 const done = (c: Context<ContextEnv>) => c.json({ ok: true })
 
+/** Shares the viewer's plans with one of their groups, or no longer. */
 planFriendWrites.post('/plan/sharing', async c => {
-    const body = z.strictObject({ shared: z.boolean() }).safeParse(c.var.input)
+    const body = z.strictObject({ group: z.string().min(1).max(64), on: z.boolean() }).safeParse(c.var.input)
     if (!body.success) return c.json(invalid, 400)
-    await c.env.DB.prepare('UPDATE athlete_settings SET share_plan=? WHERE athlete_id=?')
-        .bind(Number(body.data.shared), c.var.athleteId)
-        .run()
-    return done(c)
+    const db = c.env.DB
+    const [change] = await batch2(db, [
+        db
+            .prepare('UPDATE members SET share_plan=? WHERE group_id=? AND owner=?')
+            .bind(Number(body.data.on), body.data.group, c.var.athleteId),
+        // The older Worker shares with every group while this is on. Should it ever run again, it shares with none.
+        db.prepare('UPDATE athlete_settings SET share_plan=0 WHERE athlete_id=?').bind(c.var.athleteId),
+    ])
+    return change.meta.changes ? done(c) : c.json(missing, 404)
 })
 
 /** Lets someone help with the viewer's own plans, or no longer. */

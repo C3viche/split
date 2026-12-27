@@ -105,7 +105,7 @@ beforeAll(async () => {
             ),
         ),
         DB.prepare("UPDATE users SET goal=? WHERE athlete_id='mia'").bind(JSON.stringify(goal)),
-        DB.prepare("INSERT INTO blocks VALUES('b','mia','Secret base',?,?)").bind(ago(60), ago(1)),
+        DB.prepare("INSERT INTO blocks(id,owner,name,start_day,end_day) VALUES('b','mia','Secret base',?,?)").bind(ago(60), ago(1)),
         ...[
             { kind: 'habit', measure: 'runs', amount: 1, weeks: 2, start: ago(40), name: 'Secret habit' },
             { kind: 'speed', distanceM: 1000, seconds: 240, start: ago(40), end: ago(-9) },

@@ -490,6 +490,7 @@ export async function fillPractice(env: Required<StorageEnv>, now = new Date(), 
     const goals = plans(today)
     let count = 0
     await DB.prepare("INSERT OR IGNORE INTO members(group_id,owner,shared) VALUES ('club','zoe',1),('club','dev',1)").run()
+    await DB.prepare("UPDATE members SET share_plan=1 WHERE owner IN ('eli','dev') AND shared=1").run()
     for (const [owner, plan] of Object.entries(goals)) {
         await DB.batch([
             DB.prepare("UPDATE users SET display_name=? WHERE athlete_id=? AND display_name='Athlete'").bind(people[owner]!.name, owner),
@@ -498,14 +499,9 @@ export async function fillPractice(env: Required<StorageEnv>, now = new Date(), 
                 ? []
                 : [
                       DB.prepare(
-                          `UPDATE athlete_settings SET visibility='group',share_routes=1,share_health_metrics=?,categories=?,share_plan=?
+                          `UPDATE athlete_settings SET visibility='group',share_routes=1,share_health_metrics=?,categories=?
                 WHERE athlete_id=?`,
-                      ).bind(
-                          owner === 'zoe' ? 0 : 1,
-                          JSON.stringify(owner === 'zoe' ? defaultCategories : categories),
-                          owner === 'zoe' ? 0 : 1,
-                          owner,
-                      ),
+                      ).bind(owner === 'zoe' ? 0 : 1, JSON.stringify(owner === 'zoe' ? defaultCategories : categories), owner),
                   ]),
         ])
         // The race may be one that was typed in, so the blocks lead up to whatever is stored.
@@ -518,7 +514,7 @@ export async function fillPractice(env: Required<StorageEnv>, now = new Date(), 
                     ['Race build', -111, 0],
                 ].map(([name, from, to]) =>
                     DB.prepare(
-                        'INSERT OR IGNORE INTO blocks SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS(SELECT 1 FROM blocks WHERE owner=?2 AND start_day<=?5 AND end_day>=?4)',
+                        'INSERT OR IGNORE INTO blocks(id,owner,name,start_day,end_day) SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS(SELECT 1 FROM blocks WHERE owner=?2 AND start_day<=?5 AND end_day>=?4)',
                     ).bind(`practice-${name}-${owner}`, owner, name, shift(date, Number(from)), shift(date, Number(to))),
                 ),
             )

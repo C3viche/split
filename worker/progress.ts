@@ -143,7 +143,7 @@ export async function addBlock(c: Context<ContextEnv>, owner: string, { name, st
     // Checked and written in one statement, so two requests cannot both pass.
     const added = await db
         .prepare(
-            `INSERT INTO blocks SELECT ?1,?2,?3,?4,?5 WHERE NOT ${overlap}
+            `INSERT INTO blocks(id,owner,name,start_day,end_day) SELECT ?1,?2,?3,?4,?5 WHERE NOT ${overlap}
         AND (SELECT count(*) FROM blocks WHERE owner=?2)<${blockLimit}`,
         )
         .bind(...values)
