@@ -113,6 +113,14 @@ it('goes back to its best when nothing helps', () => {
         expect(seen.at(-1)!.at).toBeLessThan(8)
     }
 })
+it('does not search again for a little more lateness when nothing helped', () => {
+    const quality = qualityOf()
+    run(quality, () => 50, 15)
+    expect(quality.level).toBe(0)
+    expect(run(quality, () => 62, 60)).toEqual([])
+    // Twice as slow is worth another look.
+    expect(run(quality, () => 110, 10)).not.toEqual([])
+})
 it('keeps the best level that is no worse when even the plainest is late', () => {
     const quality = qualityOf()
     run(quality, device([60, 36, 25, 25], 0), 14)
