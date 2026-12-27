@@ -30,8 +30,8 @@ export interface TrackPlan {
 export interface Fitness {
     /** By Daniels and Gilbert, from hard efforts or a race. */
     vo2: number
-    /** Metres in a usual week. */
-    weekM: number
+    /** Metres in a usual week. Null while there is no whole week to go by. */
+    weekM: number | null
 }
 
 /** One rep or one rest. */
@@ -45,8 +45,10 @@ export interface Part {
     atSec: number
     fromM: number
 }
-/** A plan and someone's fitness, worked out. */
+/** A plan and someone's fitness, worked out. Its rest is filled in both ways, so save the plan and not this. */
 export interface Workout extends TrackPlan {
+    /** False without fitness: `vo2`, `own` and `jog` then come from the typed pace or a neutral default, and nothing is advised. */
+    known: boolean
     kindNow: Kind
     /** What the length and the pace say it is. */
     guess: Kind
@@ -55,7 +57,7 @@ export interface Workout extends TrackPlan {
     speed: number
     jog: number
     vo2: number
-    weekM: number
+    weekM: number | null
     repSec: number
     parts: Part[]
     seconds: number
