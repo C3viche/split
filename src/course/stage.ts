@@ -288,7 +288,9 @@ export function openStage(
         const { thin } = seen,
             goal = look.full ? thinned.none : thinned.all
         if (thin.value === goal) return
-        const step = still() ? 1 : (seconds / 1.5) * (thinned.all - thinned.none)
+        // Until they are gone nothing is saved, and the level cannot be judged.
+        quality.pause()
+        const step = still() ? 1 : (seconds / 1.2) * (thinned.all - thinned.none)
         thin.value = clamp(goal, thin.value - step, thin.value + step)
         if (thin.value === thinned.all) crowd(false)
     }
