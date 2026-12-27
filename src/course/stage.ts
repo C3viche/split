@@ -25,8 +25,9 @@ import { bikeShape } from './bike'
 import { kits, landmarks } from './catalog'
 import { itemOf, loadAthlete, loadLandmark, personOf, type Model, type Person } from './figures'
 import type { CourseFile } from './model'
-import { seen as makeSeen, setPage, wakePaint } from './paint'
+import { seen as makeSeen, setPage, thinned, wakePaint } from './paint'
 import { lights } from './palette'
+import { rememberedQuality } from './quality'
 import { sceneryOf, type Scenery } from './scenery'
 import { loadShapes, type Shapes } from './shapes'
 import { terrainOf, type Terrain } from './terrain'
@@ -60,8 +61,11 @@ export interface Stage {
     /** Shows another course. Rejects when its files cannot be loaded, and then the one before stays. */
     course: (id: CourseId, file: CourseFile) => Promise<void>
     show: (next: Showing) => void
-    /** Draws one frame, with everyone where they are at this moment, from 0 to 1. `tempo` is how fast their legs move, 1 as usual. */
-    draw: (places: ReadonlyMap<string, number>, seconds: number, tempo: number) => void
+    /**
+     * Draws one frame, with everyone where they are at this moment, from 0 to 1. `tempo` is how fast their legs move, 1 as usual.
+     * `ms` is the whole time since the frame before. Answers whether anything goes on moving.
+     */
+    draw: (places: ReadonlyMap<string, number>, seconds: number, tempo: number, ms: number) => boolean
     dispose: () => void
 }
 
@@ -70,6 +74,21 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 /** The share of the way to go in a moment, the same at any frame rate. */
 const soon = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds)
 const up = new Vector3(0, 1, 0)
+
+/**
+ * What each level of quality draws: the share of the screen's pixels in each direction, the side of the picture of the shadows, and
+ * whether every tree, house and spectator is there. Nothing here makes the shaders new, which would stop the picture for a moment.
+ */
+const looks = [
+    { sharp: 1, shadows: 2048, full: true },
+    { sharp: 0.75, shadows: 2048, full: true },
+    { sharp: 0.62, shadows: 1024, full: true },
+    { sharp: 0.55, shadows: 1024, full: false },
+] as const
+/** On a screen with large pixels fewer than these would show. */
+const roughest = 0.7
+/** With reduced motion, this many seconds after the last change everything has come to rest. */
+const settling = 3
 
 interface Runner {
     figure: Figure
@@ -90,7 +109,7 @@ const views = {
 
 /**
  * `host` gets the picture and the names over it. `corner` and `dock` are the words that lie over it, top left and at the bottom,
- * and are kept clear. `tap` is told of a place on the road that was tapped.
+ * and are kept clear. `tap` is told of a place on the road that was tapped, and `wake` when there is something to draw again.
  */
 export function openStage(
     host: HTMLElement,
@@ -98,7 +117,7 @@ export function openStage(
     dock: HTMLElement,
     sport: RaceSport,
     still: () => boolean,
-    tap: (place: number) => void,
+    { tap, wake }: { tap: (place: number) => void; wake: () => void },
 ): Stage {
     // Throws where there is no WebGL.
     const renderer = new WebGLRenderer({ antialias: true, alpha: true })
@@ -119,11 +138,16 @@ export function openStage(
         done = new Color(),
         seen = makeSeen()
     sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
+    const quality = rememberedQuality('course')
+    let look: (typeof looks)[number] = looks[quality.level]
+    sun.shadow.mapSize.setScalar(look.shadows)
     Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 140 })
     sun.shadow.bias = -0.0015
     sun.shadow.normalBias = 0.09
-    sun.shadow.radius = 5
+    const soften = () => {
+        sun.shadow.radius = 5 * (look.shadows / 2048)
+    }
+    soften()
     const maker = new PMREMGenerator(renderer),
         room = maker.fromScene(new RoomEnvironment(), 0.04)
     maker.dispose()
@@ -141,7 +165,7 @@ export function openStage(
 
     const view = views[sport],
         bike = sport === 'ride' ? bikeShape() : undefined,
-        wake =
+        waves =
             sport === 'swim'
                 ? { shape: new PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2).rotateY(Math.PI), paint: wakePaint(seen) }
                 : undefined
@@ -151,7 +175,17 @@ export function openStage(
         showing: Showing = { figures: [], fuel: [], picked: null, wide: false, racing: false, playing: false },
         places: ReadonlyMap<string, number> = new Map(),
         dark = false,
-        asked = 0
+        asked = 0,
+        /** A course is on its way, and there is none yet. */
+        loading = false,
+        /** Seconds left until everything has come to rest. */
+        lively = settling,
+        inSight = true
+    /** Something changed, so there is something to draw. */
+    function stir() {
+        lively = settling
+        wake()
+    }
     const runners = new Map<string, Runner>(),
         items = new Map<number, { kind: Fuel['kind']; group: Group; dispose: () => void }>()
     let names: { tag: HTMLElement; at: Vector3; wide: number }[] = []
@@ -187,6 +221,7 @@ export function openStage(
         const mine = runners.get(me() ?? '')
         if (mine) done.copy(mine.color)
         scenery?.theme(dark)
+        stir()
     }
     const swatch = document.createElement('i')
     tags.append(swatch)
@@ -214,10 +249,48 @@ export function openStage(
         below = dock.offsetHeight
         above = width < height ? sheet.bottom + 8 : 0
         open = clamp((height - below - above) / height, 0.35, 1)
-        renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
-        renderer.setSize(width, height, false)
         camera.aspect = width / height
         aim()
+        // A new size empties the picture, and this may run after the last drawing before the screen shows it.
+        if (fit() && terrain) renderer.render(scene, camera)
+        stir()
+    }
+    /** Gives the picture its size in pixels. Answers whether it changed. */
+    function fit() {
+        const best = Math.min(devicePixelRatio, 2),
+            ratio = Math.max(best * look.sharp, Math.min(best, roughest)),
+            { width: wide, height: high } = canvas
+        if (wide === Math.floor(width * ratio) && high === Math.floor(height * ratio)) return false
+        renderer.setPixelRatio(ratio)
+        renderer.setSize(width, height, false)
+        return true
+    }
+    /** Goes to the level of quality that keeps the picture smooth. It is drawn right after, so nothing is ever empty. */
+    function adapt() {
+        const next = looks[quality.level]
+        if (next === look) return
+        const { shadows, full } = look
+        look = next
+        fit()
+        if (next.shadows !== shadows) {
+            sun.shadow.mapSize.setScalar(next.shadows)
+            sun.shadow.map?.dispose()
+            sun.shadow.map = null
+            soften()
+        }
+        if (next.full && !full) crowd(true)
+    }
+    function crowd(whole: boolean) {
+        for (const { mesh, all, kept } of scenery?.crowds ?? []) mesh.count = whole ? all : kept
+    }
+    /** Trees, houses and spectators sink into the ground one after another. Those that are gone are no longer drawn at all. */
+    function thinOut(seconds: number) {
+        const { thin } = seen,
+            goal = look.full ? thinned.none : thinned.all
+        if (thin.value === goal) return
+        const step = still() ? 1 : (seconds / 1.5) * (thinned.all - thinned.none)
+        thin.value = clamp(goal, thin.value - step, thin.value + step)
+        if (thin.value === thinned.all) crowd(false)
     }
     function aim() {
         // This also brings the camera's own numbers up to date.
@@ -304,17 +377,27 @@ export function openStage(
         const { athlete: number, id } = runner.figure
         const model = await modelOf(number).catch(() => undefined)
         // They may have left or changed while the files were on their way. Without files there is still their name.
-        if (!model || disposed || runners.get(id) !== runner || runner.figure.athlete !== number) return
+        const late = () => disposed || runners.get(id) !== runner || runner.figure.athlete !== number
+        if (!model || late()) return
+        const person = personOf(model, bike, id === me() ? undefined : runner.color)
+        if (waves) {
+            const behind = new Mesh(waves.shape, waves.paint)
+            behind.position.y = 0.012
+            behind.renderOrder = 3
+            person.group.add(behind)
+        }
+        // The first with a new kind of paint would stop the picture for a moment.
+        await renderer.compileAsync(person.group, camera, scene)
+        if (late()) {
+            person.dispose()
+            return
+        }
         if (runner.person) scene.remove(runner.person.group)
         runner.person?.dispose()
-        runner.person = personOf(model, bike, id === me() ? undefined : runner.color)
-        if (wake) {
-            const waves = new Mesh(wake.shape, wake.paint)
-            waves.position.y = 0.012
-            waves.renderOrder = 3
-            runner.person.group.add(waves)
-        }
-        scene.add(runner.person.group)
+        runner.person = person
+        scene.add(person.group)
+        quality.pause()
+        stir()
     }
     function show(next: Showing) {
         const wide = showing.wide !== next.wide
@@ -357,21 +440,41 @@ export function openStage(
             items.set(id, { kind, group, dispose: () => things.forEach(thing => thing.dispose()) })
         }
         if (wide) fly(false)
+        stir()
     }
 
     async function course(id: CourseId, file: CourseFile) {
-        const ticket = ++asked,
-            marks = landmarks.filter(mark => mark.course === id),
+        const ticket = ++asked
+        loading = !terrain
+        try {
+            await build(id, file, ticket)
+        } finally {
+            if (ticket === asked) loading = false
+        }
+    }
+    async function build(id: CourseId, file: CourseFile, ticket: number) {
+        const marks = landmarks.filter(mark => mark.course === id),
             kit = kits[id]
         // A course without its landmarks is still the course.
         const [objects, ...found] = await Promise.all([
             (shapes ??= loadShapes()),
             ...marks.map(mark => loadLandmark(mark).catch(() => undefined)),
         ])
-        if (disposed || ticket !== asked) return
+        const late = () => disposed || ticket !== asked
+        if (late()) return
         const next = terrainOf(file, marks)
         const built = marks.flatMap((mark, i) => (found[i] ? [{ mark, shape: found[i] }] : []))
         const made = sceneryOf(next, built, kit, objects, done, seen)
+        // The shaders are made ready while the course before is still in sight, and with them the glass a landmark can turn to.
+        for (const clear of [true, false]) {
+            for (const { paint } of made.famous) paint.transparent = clear
+            if (clear) renderer.compile(made.group, camera, scene)
+        }
+        await renderer.compileAsync(made.group, camera, scene)
+        if (late()) {
+            made.dispose()
+            return
+        }
         const old = scenery
         if (old) scene.remove(old.group)
         for (const { tag } of names) tag.remove()
@@ -386,9 +489,12 @@ export function openStage(
         scene.add(made.group)
         old?.dispose()
         names = file.places.map(([name, at]) => ({ tag: nameTag(name), at: next.at(at), wide: 0 }))
+        crowd(seen.thin.value < thinned.all)
         theme()
         size()
         fly(true)
+        quality.pause()
+        stir()
     }
 
     // ---- Every frame
@@ -397,8 +503,8 @@ export function openStage(
         focus = new Vector3(),
         move = new Vector3(),
         steady = new Vector3()
-    const texel = 68 / 2048
-    let spin = 0
+    let spin = 0,
+        rested = false
     /** Where a point is on the picture, in CSS pixels, or nothing when it is behind the camera. */
     function onPage(point: Vector3, above: number) {
         spot.copy(point)
@@ -421,6 +527,7 @@ export function openStage(
             const now = places.get(id) ?? 0,
                 step = now - runner.before
             runner.before = now
+            if (step) lively = settling
             at(now, spot)
             side(now, right)
             const out = lane * view.apart * Math.min(grow, 1.2)
@@ -561,9 +668,17 @@ export function openStage(
         }
     }
 
-    function draw(now: ReadonlyMap<string, number>, seconds: number, tempo: number) {
+    function draw(now: ReadonlyMap<string, number>, seconds: number, tempo: number, ms: number) {
         places = now
-        if (!terrain || !scenery) return
+        if (!terrain || !scenery) {
+            quality.idle(ms)
+            return loading
+        }
+        if (!inSight) return !(rested = true)
+        if (rested) quality.pause()
+        else quality.drew(ms)
+        adapt()
+        thinOut(seconds)
         spin += seconds
         if (!still()) seen.time.value = spin
         const far = camera.position.distanceTo(controls.target),
@@ -583,6 +698,7 @@ export function openStage(
         seen.clear.value += ((showing.wide ? 0 : 1) - seen.clear.value) * soon(5, seconds)
         clearLandmarks(scenery.famous, seconds)
         // The shadows move in whole steps of their picture, or their edges would crawl.
+        const texel = 68 / look.shadows
         steady.copy(controls.target).applyQuaternion(sunIn)
         steady.x = Math.round(steady.x / texel) * texel
         steady.y = Math.round(steady.y / texel) * texel
@@ -590,6 +706,10 @@ export function openStage(
         sun.target.position.copy(steady)
         sun.position.copy(steady).add(sunFrom)
         renderer.render(scene, camera)
+        // People breathe, water flows and fuel turns, but not with reduced motion.
+        lively = still() ? lively - seconds : settling
+        rested = lively <= 0
+        return !rested
     }
 
     // ---- Listening
@@ -615,6 +735,12 @@ export function openStage(
     controls.addEventListener('start', () => {
         flight = undefined
     })
+    controls.addEventListener('change', stir)
+    const sight = new IntersectionObserver(([entry]) => {
+        inSight = !!entry?.isIntersecting
+        if (inSight) stir()
+    })
+    sight.observe(host)
     const sizes = new ResizeObserver(size)
     for (const part of [host, corner, dock]) sizes.observe(part)
     const themed = host.closest('[data-theme]'),
@@ -630,6 +756,7 @@ export function openStage(
         dispose() {
             disposed = true
             sizes.disconnect()
+            sight.disconnect()
             themes.disconnect()
             controls.dispose()
             for (const runner of runners.values()) drop(runner)
@@ -647,8 +774,8 @@ export function openStage(
             scenery?.dispose()
             void shapes?.then(all => all.forEach(({ geometry }) => geometry.dispose()))
             for (const shape of Object.values(bike ?? {})) shape.dispose()
-            wake?.shape.dispose()
-            wake?.paint.dispose()
+            waves?.shape.dispose()
+            waves?.paint.dispose()
             room.dispose()
             sun.dispose()
             renderer.dispose()

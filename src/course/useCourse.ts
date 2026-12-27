@@ -132,23 +132,36 @@ export function useCourseFile(id: CourseId) {
     return { file, failed: lost?.id === id && lost.attempt === attempt && file?.id !== id, retry: () => setAttempt(n => n + 1) }
 }
 
-/** Runs once before every frame, with the seconds since the last. */
-export function useFrames(frame: (seconds: number) => void) {
-    const latest = useRef(frame)
+/**
+ * Runs once before every frame, with the seconds since the last, for as long as `frame` answers that more is to come.
+ * It starts again with every render, and with what this gives back. `ms` is the whole time since the last frame, also after a long stop.
+ */
+export function useFrames(frame: (seconds: number, ms: number) => boolean) {
+    const latest = useRef(frame),
+        start = useRef<() => void>(undefined)
+    const wake = useCallback(() => start.current?.(), [])
     useEffect(() => {
-        latest.current = frame
-    })
-    useEffect(() => {
-        let last = performance.now(),
+        let last: number | undefined,
             id = 0
         const next = (now: number) => {
-            // After a pause everything goes on from where it was.
-            const seconds = Math.min(0.05, Math.max(0, now - last) / 1000)
+            const ms = last === undefined ? 1000 / 60 : Math.max(0, now - last)
             last = now
-            latest.current(seconds)
-            id = requestAnimationFrame(next)
+            id = 0
+            // After a pause everything goes on from where it was.
+            if (latest.current(Math.min(0.05, ms / 1000), ms)) id ||= requestAnimationFrame(next)
+            else if (!id) last = undefined
         }
-        id = requestAnimationFrame(next)
-        return () => cancelAnimationFrame(id)
+        start.current = () => {
+            id ||= requestAnimationFrame(next)
+        }
+        return () => {
+            start.current = undefined
+            cancelAnimationFrame(id)
+        }
     }, [])
+    useEffect(() => {
+        latest.current = frame
+        wake()
+    })
+    return wake
 }
