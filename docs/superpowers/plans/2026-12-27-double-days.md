@@ -1,0 +1,93 @@
+# Several Activities in a Day Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Every part of the Schedule page handles a day with several activities.
+
+**Architecture:** `PlannedDay.sessions` already holds up to six. This changes the shared rule for how a day went (`src/friendPlans.ts`), its words, the small tiles and the week form. No API or database change.
+
+**Tech Stack:** React 19, TypeScript, Vitest, plain CSS.
+
+**Spec:** `docs/superpowers/specs/2026-12-27-double-days-design.md`
+
+## Global Constraints
+
+- At most 6 sessions a day. At most 3 icons on a tile, then "+n".
+- Exact words: "Gym not done", "Gym to go".
+- A page about another athlete never says "your", and never says their gym was missed.
+- No new dependency, no migration. `npm run lint`, `npm test`, `npm run build` and `npm run format:check` pass.
+- Layout is looked at in Chrome, Safari (WebKit) and Firefox, at 320, 390 and 1280 px, without opening windows on the user's screen.
+
+## Review Focus
+
+- Gym done but the planned run skipped: "Short of plan", not "Missed" (Task 1).
+- Someone else's run and gym day without a recorded gym: still "Done" (Task 1).
+- Changing one of several sessions in the week form: the others keep their time and workout text (Task 3).
+- Removing the first of two sessions: the second stays, and is not turned into "Nothing yet" (Task 3).
+- Five or six activities on a 320 px phone: the tile does not overflow (Task 2).
+
+---
+
+### Task 1: Gym counts toward a day being done
+
+**Files:**
+- Modify: `src/friendPlans.ts` (`dayState`), `src/scheduleParts.tsx` (`stateWords`)
+- Test: `src/scheduleWeeks.test.ts`, `src/friendPlans.test.ts`, `src/Schedule.test.tsx`
+
+**Interfaces:**
+- Produces: `dayState` and `stateWords` keep their signatures.
+
+- [ ] **Step 1: Write the failing tests.** In `scheduleWeeks.test.ts` replace the expectation that a run without its gym is done:
+
+```ts
+expect(state([run(5), ...gym], ran(5))).toBe('short')
+expect(state([run(5), ...gym], ran(5), '2030-01-16')).toBe('ahead')
+expect(state([run(5), ...gym], ran(5), undefined, true, 'Push')).toBe('done')
+expect(state([run(5), ...gym], [], undefined, true, 'Push')).toBe('short')
+expect(state([run(5), ...gym], [])).toBe('missed')
+expect(state([run(5), ...gym], ran(5), undefined, false)).toBe('done')
+expect(state([run(6), run(4)], ran(10))).toBe('done')
+```
+
+  Test `stateWords` for the first two: `'Gym not done'` and `'Gym to go'`. With the run short as well, the distance is said instead, such as `'2.0 mi short'`.
+- [ ] **Step 2:** `npx vitest run src/scheduleWeeks.test.ts src/friendPlans.test.ts src/Schedule.test.tsx`. Expected: the new cases fail.
+- [ ] **Step 3: Implement.** In `dayState`, a day with planned distance sports is done when all are met and, if `person.you && planned.gym`, `gym` is true. In the past, any training that day, gym included, makes it `short` rather than `missed`. In `stateWords`, after the loop over sports, name the gym when it is planned on one's own plan and neither recorded nor noted.
+- [ ] **Step 4:** Run the same command. Expected: pass.
+- [ ] **Step 5:** Commit "Count the gym toward a day that has both".
+
+### Task 2: Small tiles show every activity
+
+**Files:**
+- Modify: `src/scheduleLog.tsx` (`brief`, `Cell`), `src/scheduleMonth.tsx` (small calendar), `src/schedule.css`
+- Test: `src/Schedule.test.tsx`
+
+**Interfaces:**
+- Produces: `brief(day, main, unit): { text?: string; sport?: Session['sport']; all: Session['sport'][] }`. `all` has one entry per planned session, main sport first, otherwise in planned order. On a day not in the plan it has one per sport done.
+- Produces: `TileIcons({ sports }: { sports: Session['sport'][] })` in `src/scheduleParts.tsx`: 12 px icons, 3 at most, then `+n`. Hidden from screen readers, which already get `daySaid`.
+
+- [ ] **Step 1: Write the failing tests.** For a run plan: gym + run gives `all: ['run', 'gym']` and the run's distance as `text`. Two runs give `['run', 'run']` and their total. Six sessions render 3 icons and `+3`. A day with one session renders the same HTML as before.
+- [ ] **Step 2:** `npx vitest run src/Schedule.test.tsx`. Expected: fail.
+- [ ] **Step 3: Implement.** With more than one entry in `all`, the tile has `text` (when there is one) above `TileIcons`, and none of the single icon. The closed week's tiles grow together, so a row stays level.
+- [ ] **Step 4:** Run the test again. Expected: pass. Then look at both tiles at 320 and 390 px in WebKit and Firefox: no overflow, and the state's mark stays visible.
+- [ ] **Step 5:** Commit "Show every activity of a day on its small tile".
+
+### Task 3: Several activities in "Plan the days"
+
+**Files:**
+- Modify: `src/scheduleForms.tsx` (`DaysForm`), `src/schedule.css` (`.quick`)
+- Test: `src/Schedule.test.tsx`
+
+**Interfaces:**
+- Consumes: `newSession(sport)`, `DayDraft`, `sportsOf` as they are.
+- Produces: `QuickDay({ row, unit, main, names, change }: { row: DayRow; unit: Unit; main: PlanSport; names: string; change: (draft: DayDraft) => void })`, exported for its test.
+
+- [ ] **Step 1: Write the failing tests.** Two sessions render two lines, labelled "Monday, activity 1" and "Monday, activity 2", each with "Remove Monday, activity 2" and so on. "Add an activity on Monday" is there from one session up to five, and not at six, on a rest day or on an empty day. "Change it from the day itself" is gone. A change to line 2 leaves line 1's `time` and `detail` alone. Removing line 1 of two leaves line 2 as it was.
+- [ ] **Step 2:** `npx vitest run src/Schedule.test.tsx`. Expected: fail.
+- [ ] **Step 3: Implement.** One line per session: sport, distance, type, remove. The first line's list also offers "Nothing yet" and "Rest day" while it is the only one. "+" adds `newSession('gym')` when the day has only the main sport, otherwise `newSession(main)`. A single line has no remove button, since "Nothing yet" does that.
+- [ ] **Step 4:** Run the test again. Expected: pass. Then save a week with a double day in the running app, open the day's own form, and check that both activities are there.
+- [ ] **Step 5:** Commit "Plan several activities a day for a whole week at once".
+
+### Task 4: Check it all
+
+- [ ] **Step 1:** `npm run format:check && npm run lint && npm test && npm run build`. Expected: all pass.
+- [ ] **Step 2:** In the running app, take one week through gym + run, ride + run, two runs and a rest day, on the week view, the calendar and the group view.
