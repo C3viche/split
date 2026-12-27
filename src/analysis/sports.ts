@@ -41,21 +41,28 @@ export const enduranceExponent = 1.06
 export const swimExponent = 1.04
 export const formMinSec = 2700
 
+/** The oxygen that running at a speed costs, in ml/kg/min. */
+export function oxygenAt(speedMps: number): number {
+    const v = speedMps * 60
+    return cost.a + cost.b * v + cost.c * v * v
+}
+
 /** VO2max implied by an all-out effort. */
 export function vdot(speedMps: number, seconds: number): number {
-    const v = speedMps * 60
     const minutes = seconds / 60
-    const oxygen = cost.a + cost.b * v + cost.c * v * v
     const { base, slow, fast } = sustained
     const fraction = base + slow.scale * Math.exp(-slow.rate * minutes) + fast.scale * Math.exp(-fast.rate * minutes)
-    return oxygen / fraction
+    return oxygenAt(speedMps) / fraction
+}
+
+/** Speed in m/s whose oxygen cost is this share of VO2max. */
+export function speedAt(vo2max: number, share: number): number {
+    const c = cost.a - share * vo2max
+    return (-cost.b + Math.sqrt(cost.b * cost.b - 4 * cost.c * c)) / (2 * cost.c) / 60
 }
 
 /** Speed in m/s whose oxygen cost is 88% of VO2max. */
-export function thresholdSpeed(vo2max: number): number {
-    const c = cost.a - thresholdShare * vo2max
-    return (-cost.b + Math.sqrt(cost.b * cost.b - 4 * cost.c * c)) / (2 * cost.c) / 60
-}
+export const thresholdSpeed = (vo2max: number) => speedAt(vo2max, thresholdShare)
 
 /** People enter the swim and the ride of a triathlon by its name. */
 const halfIronman = /\b(half[\s-]*ironman|70\.3)\b/i
