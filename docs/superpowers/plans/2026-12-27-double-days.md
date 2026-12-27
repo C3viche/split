@@ -1,10 +1,10 @@
-# Several Activities in a Day Implementation Plan
+# Several Activities in a Day, and Strides Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Every part of the Schedule page handles a day with several activities.
+**Goal:** Every part of the Schedule page handles a day with several activities, and a run can have strides before or after it.
 
-**Architecture:** `PlannedDay.sessions` already holds up to six. This changes the shared rule for how a day went (`src/friendPlans.ts`), its words, the small tiles and the week form. No API or database change.
+**Architecture:** `PlannedDay.sessions` already holds up to six. This changes the shared rule for how a day went (`src/friendPlans.ts`), its words, the small tiles and the week form. Strides are an optional part of a run session in the stored JSON. No new route and no database change.
 
 **Tech Stack:** React 19, TypeScript, Vitest, plain CSS.
 
@@ -13,7 +13,8 @@
 ## Global Constraints
 
 - At most 6 sessions a day. At most 3 icons on a tile, then "+n".
-- Exact words: "Gym not done", "Gym to go".
+- Exact words: "Gym not done", "Gym to go", "+ 6 × 100 m strides after", "+ 6 × 20 s strides before", "+ 6 strides after".
+- Strides: 1 to 20, each up to 400 m or 120 s, only on a run. They never add to a distance.
 - A page about another athlete never says "your", and never says their gym was missed.
 - No new dependency, no migration. `npm run lint`, `npm test`, `npm run build` and `npm run format:check` pass.
 - Layout is looked at in Chrome, Safari (WebKit) and Firefox, at 320, 390 and 1280 px, without opening windows on the user's screen.
@@ -25,6 +26,7 @@
 - Changing one of several sessions in the week form: the others keep their time and workout text (Task 3).
 - Removing the first of two sessions: the second stays, and is not turned into "Nothing yet" (Task 3).
 - Five or six activities on a 320 px phone: the tile does not overflow (Task 2).
+- A run with strides is changed to another sport: the strides go, and the day still saves (Task 4).
 
 ---
 
@@ -87,7 +89,26 @@ expect(state([run(6), run(4)], ran(10))).toBe('done')
 - [ ] **Step 4:** Run the test again. Expected: pass. Then save a week with a double day in the running app, open the day's own form, and check that both activities are there.
 - [ ] **Step 5:** Commit "Plan several activities a day for a whole week at once".
 
-### Task 4: Check it all
+### Task 4: Strides before or after a run
+
+**Files:**
+- Modify: `src/plan.ts`, `src/scheduleDraft.ts`, `src/scheduleForms.tsx` (`SessionFields`, `QuickDay`), `src/scheduleParts.tsx`, `src/scheduleLog.tsx` (`Planned`), `src/planSheet.ts` (`sessionText`), `src/schedule.css`
+- Test: `src/scheduleDraft.test.ts`, `src/Schedule.test.tsx`, `src/planSheet.test.ts`, `worker/plan.test.ts`
+
+**Interfaces:**
+- Consumes: `QuickDay` from Task 3.
+- Produces:
+  - In `src/plan.ts`: `StridesSchema`, strict: `{ count: int 1–20, when: 'before' | 'after', distanceM?: positive, max 400, durationSec?: positive, max 120 }`, never both lengths. `SessionSchema.strides` is optional and refused on any sport but `run`. `type Strides`.
+  - `SessionDraft.strides?: { count: string; when: Strides['when']; length: string; by: 'm' | 's' }` and `newStrides = { count: '6', when: 'after', length: '100', by: 'm' }`
+  - `stridesText(strides: Strides): string` in `src/scheduleUnits.ts`, used by the page and by the export: `'6 × 100 m strides after'`
+
+- [ ] **Step 1: Write the failing tests.** The three wordings in Global Constraints. A run with strides goes through `dayDraft` and `readDay` unchanged. Count `0`, `21` or `six`, and a length of `401` m, are refused with "Enter strides such as 6, each 100 m or 20 s." The API stores strides on a run and answers 400 for them on a ride. A run with strides changed to Ride saves without them. `planned()` gives the same distance with and without strides. `sessionText` has type, detail and then strides.
+- [ ] **Step 2:** `npx vitest run src/scheduleDraft.test.ts src/Schedule.test.tsx src/planSheet.test.ts worker/plan.test.ts`. Expected: the new ones fail.
+- [ ] **Step 3: Implement.** On a run, the day's form has "Add strides", which opens count, length with m or s, "Before the run" or "After the run", and "Remove strides". The week form has one "Strides" button on each run line with `aria-pressed`: on adds `newStrides`, off removes them, and strides already set another way are left alone until it is pressed. `sessionWords` and the open day's row add "+ " and `stridesText`. The small tiles do not show them. Lengths stay in metres for miles users too, as on a track.
+- [ ] **Step 4:** Run the same command. Expected: pass.
+- [ ] **Step 5:** Commit "Plan strides before or after a run".
+
+### Task 5: Check it all
 
 - [ ] **Step 1:** `npm run format:check && npm run lint && npm test && npm run build`. Expected: all pass.
-- [ ] **Step 2:** In the running app, take one week through gym + run, ride + run, two runs and a rest day, on the week view, the calendar and the group view.
+- [ ] **Step 2:** In the running app, take one week through gym + run, ride + run, two runs, a run with strides and a rest day, on the week view, the calendar and the group view.
