@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
     ArrowLeft,
+    CalendarDays,
     Check,
     ChevronDown,
     FlaskConical,
@@ -12,6 +13,7 @@ import {
     Users,
 } from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
+import { Schedule } from './Schedule'
 import { parseTab, Settings, type Tab } from './Settings'
 import {
     deviceZone,
@@ -40,6 +42,7 @@ import { CardGrid } from './CardGrid'
 import { TrainingLab } from './Lab'
 import { cardNames, overviewBoards, progressBoard, type CardId, type Layout } from './layout'
 import { TrendCard, Trends } from './OverviewTrends'
+import { NavMenu } from './NavMenu'
 import { Progress } from './Progress'
 import { SharingPrompt } from './Sharing'
 import './overview.css'
@@ -340,7 +343,7 @@ function watchScheme(changed: () => void) {
     return () => media.removeEventListener('change', changed)
 }
 
-const places = ['progress', 'lab', 'course'] as const
+const places = ['progress', 'lab', 'schedule', 'course'] as const
 type Place = (typeof places)[number]
 
 /** The open page lives in the address, so reload and Back keep their meaning. */
@@ -518,6 +521,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
     const logged = detailed.filter(person => !hides(person, 'workouts'))
     // Drop open details and chart filters when a peer withdraws access.
     const scope = JSON.stringify([personal, group?.id, detailed.map(person => [person.id, person.hidden])])
+    const place = (name: NonNullable<typeof page>) => ({ open: page === name, go: () => open(page === name ? null : name) })
     const back = (
         <>
             <button type="button" className="progress-back" onClick={() => open(null)}>
@@ -548,55 +552,42 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                             }}
                         />
                     </div>
-                    <div className="flex items-center gap-3 preferences">
-                        <button
-                            className="personal"
-                            aria-label="Progress"
-                            aria-pressed={page === 'progress'}
-                            onClick={() => open(page === 'progress' ? null : 'progress')}
-                        >
-                            <TrendingUp size={18} aria-hidden="true" />
-                            <span>Progress</span>
-                        </button>
-                        <button
-                            className="personal"
-                            aria-label="Race course"
-                            aria-pressed={page === 'course'}
-                            onClick={() => open(page === 'course' ? null : 'course')}
-                        >
-                            <Mountain size={18} aria-hidden="true" />
-                            <span>Course</span>
-                        </button>
-                        <button
-                            className="personal"
-                            aria-label="Training lab"
-                            aria-pressed={page === 'lab'}
-                            onClick={() => open(page === 'lab' ? null : 'lab')}
-                        >
-                            <FlaskConical size={18} aria-hidden="true" />
-                            <span>Lab</span>
-                        </button>
-                        <button className="icon" aria-label="Settings" aria-pressed={!!tab} onClick={() => open(tab ? null : 'profile')}>
-                            <Gear size={19} />
-                        </button>
-                        <button
-                            className="personal"
-                            aria-label="My training"
-                            aria-pressed={personal && !tab && !page}
-                            onClick={() => {
-                                setPersonal(!!tab || !!page || !personal || !group)
-                                if (tab || page) open(null)
-                            }}
-                        >
-                            <Avatar person={viewer} />
-                            <span>My training</span>
-                        </button>
-                    </div>
+                    <NavMenu
+                        items={[
+                            {
+                                ...{ name: 'Overview', icon: <LayoutDashboard size={18} />, wide: 'none' },
+                                open: !personal && !tab && !page,
+                                go: () => {
+                                    setPersonal(!group)
+                                    if (tab || page) open(null)
+                                },
+                            },
+                            { name: 'Schedule', icon: <CalendarDays size={18} aria-hidden="true" />, ...place('schedule') },
+                            { name: 'Progress', icon: <TrendingUp size={18} aria-hidden="true" />, ...place('progress') },
+                            { name: 'Course', icon: <Mountain size={18} aria-hidden="true" />, ...place('course') },
+                            { name: 'Lab', icon: <FlaskConical size={18} aria-hidden="true" />, ...place('lab') },
+                            {
+                                ...{ name: 'Settings', icon: <Gear size={19} aria-hidden="true" />, wide: 'icon', open: !!tab },
+                                go: () => open(tab ? null : 'profile'),
+                            },
+                            {
+                                ...{ name: 'My training', icon: <Avatar person={viewer} />, open: personal && !tab && !page },
+                                go: () => {
+                                    setPersonal(!!tab || !!page || !personal || !group)
+                                    if (tab || page) open(null)
+                                },
+                            },
+                        ]}
+                    />
                 </nav>
             </header>
             {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)} />}
             {tab ? (
                 <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)} unit={unit} saved={setChosen} />
+            ) : page === 'schedule' ? (
+                <main>
+                    <Schedule viewer={viewer.id} unit={unit} today={today} demo={demo} goals={data.goals} back={back} />
+                </main>
             ) : page === 'lab' ? (
                 <main>
                     <TrainingLab viewer={viewer.id} unit={unit} demo={demo} loader={loaders?.lab} back={back} />

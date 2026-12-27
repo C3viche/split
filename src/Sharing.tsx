@@ -82,6 +82,7 @@ export function SharingChoices({ ticked, routes }: { ticked: Category[]; routes:
                 <legend>Maps</legend>
                 <Choice name="routes" checked={routes} label="Route maps" detail="Of shared workouts, with starts and ends hidden." />
             </fieldset>
+            <small>Training plans have a switch of their own, under Sharing on the Schedule page.</small>
             <small>Hidden data still feeds your estimates, and an estimate you show can hint at what it came from.</small>
         </div>
     )

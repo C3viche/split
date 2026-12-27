@@ -411,6 +411,8 @@ export async function resolveMatch(db: D1Database, owner: string, id: string, ta
         const [keep, drop] = row.quality > match.quality ? [row, match] : [match, row]
         ops.push(
             db.prepare('UPDATE aliases SET activity=? WHERE owner=? AND activity=?').bind(keep.id, owner, drop.id),
+            // The shoes chosen for the run go along with it, unless the recording that stays has a choice of its own.
+            db.prepare('UPDATE OR IGNORE run_shoes SET activity=? WHERE owner=? AND activity=?').bind(keep.id, owner, drop.id),
             db.prepare('DELETE FROM activities WHERE owner=? AND id=?').bind(owner, drop.id),
         )
         if (drop.object_key) ops.push(discard(db, drop.object_key))

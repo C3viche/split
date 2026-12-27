@@ -48,6 +48,11 @@ describe('the course of a race', () => {
         expect(courseNamed({ event: '131st Boston Marathon' })).toBe('boston')
         expect(courseNamed({ event: 'TCS New York City Marathon' })).toBe('newyork')
         expect(courseNamed({ event: 'TCS London Marathon' })).toBe('london')
+        expect(courseNamed({ event: 'BMW Berlin Marathon' })).toBe('berlin')
+        expect(courseNamed({ event: 'Bank of America Chicago Marathon' })).toBe('chicago')
+        expect(courseNamed({ event: 'Tokyo Marathon' })).toBe('tokyo')
+        expect(courseNamed({ event: 'TCS Sydney Marathon' })).toBe('sydney')
+        expect(courseNamed({ event: 'Sanlam Cape Town Marathon' })).toBe('capetown')
         expect(courseNamed({ event: 'Big Sur International Marathon', raceDistanceM: 42195 })).toBe('bigsur')
     })
     it('is not guessed for another race in the same city', () => {

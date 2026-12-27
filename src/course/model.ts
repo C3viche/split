@@ -62,10 +62,16 @@ const named: Record<RaceSport, [RegExp, CourseId][]> = {
         [/\bbig\s+sur\b/i, 'bigsur'],
         [/\bjungfrau/i, 'jungfrau'],
         [/\brennsteig/i, 'rennsteig'],
+        [/\btokyo\b/i, 'tokyo'],
+        [/\bsydney\b/i, 'sydney'],
+        [/\bberlin\b/i, 'berlin'],
+        [/\bchicago\b/i, 'chicago'],
+        [/\bcape\s?town\b/i, 'capetown'],
     ],
     ride: [
         [/\balpe\s+d['’]?\s?huez\b/i, 'alpedhuez'],
         [/\bkona\b/i, 'konabike'],
+        [/\broubaix\b/i, 'roubaix'],
     ],
     swim: [
         [/\balcatraz\b/i, 'alcatraz'],

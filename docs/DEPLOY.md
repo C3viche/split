@@ -149,6 +149,10 @@ After deploying, check:
 
 To roll back, do not roll the dashboard back to stop imports. The older dashboard does not know stored keys. They stay sealed and unused there. Its Garmin Disconnect works by the importer token. A connection moved from a private Worker still has a revoked one, so Disconnect there removes the connection and its stored key. Any other stored key has none, and stays. To stop imports, set `GARMIN_ENABLED` to 0 instead. Disconnecting in the newer dashboard still works while it is 0.
 
+## Training plans
+
+`migrations/0016_plans.sql` adds training plans: the tables `plan_days`, `plan_weeks`, `day_logs`, `plan_helpers`, `shoes`, `shoe_defaults` and `run_shoes`, and a `share_plan` column on `athlete_settings` that starts off. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it the Schedule page fails, and so does confirming that two recordings are the same workout.
+
 ## Apple Watch
 
 `migrations/0015_apple.sql` adds a `source` column to `ingest_tokens`. Apply it **before** merging. It is additive, so the running version keeps working with it. The new version reads the column on every import and in Settings, and fails without it.

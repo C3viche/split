@@ -88,6 +88,7 @@ export const profiles: Record<Discipline, SportProfile> = {
         maxSpeedMps: 30,
         raceDistances: [
             [/\balpe\s+d['’]?\s?huez\b/i, 13800],
+            [/\broubaix\b/i, 170000],
             [halfIronman, 90100],
             [/\b(ironman|kona)\b/i, 180200],
         ],

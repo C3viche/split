@@ -10,7 +10,7 @@ import { sportNames } from '../RaceForm'
 import type { Race } from '../races'
 import { useSeries, type Loader } from '../series'
 import { color, formatDay, gain } from '../ui'
-import { coursesFor, figureLike, figureNames, fileOf, outlineOf, runnerNames, type Outline } from './catalog'
+import { coursesFor, figureLike, figureNames, fileOf, heightsFrom, outlineOf, runnerNames, type Outline } from './catalog'
 import { FuelShelf, FuelSums, PickedFuel, useFuel } from './FuelPlan'
 import { heightAt, Hills } from './Hills'
 import {
@@ -667,7 +667,7 @@ function Track({
                         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
                             OpenStreetMap
                         </a>
-                        , heights from Terrain Tiles.
+                        , heights from {heightsFrom[courseId] ?? 'Terrain Tiles'}.
                     </p>
                 </div>
             </section>

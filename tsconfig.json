@@ -10,6 +10,8 @@
         "noUnusedParameters": true,
         "noFallthroughCasesInSwitch": true,
         "noUncheckedIndexedAccess": true,
+        // The declarations of saxes do not pass this version of TypeScript. Our own code is checked in full.
+        "skipLibCheck": true,
         "noEmit": true,
         "types": ["vite/client"]
     },

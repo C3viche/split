@@ -82,14 +82,20 @@ export type Group = z.infer<typeof GroupSchema>
 
 /** The courses there is a model of. Each has a file in src/course/files/courses. */
 export const courses = [
+    'tokyo',
     'boston',
-    'newyork',
     'london',
+    'sydney',
+    'capetown',
+    'berlin',
+    'chicago',
+    'newyork',
     'bigsur',
     'jungfrau',
     'rennsteig',
     'alpedhuez',
     'konabike',
+    'roubaix',
     'alcatraz',
     'bosphorus',
     'konaswim',
@@ -259,7 +265,7 @@ export const SettingsSchema = z.strictObject({
 export type Settings = z.infer<typeof SettingsSchema>
 
 // Control and text-direction characters could disguise a name.
-const text = (max: number) =>
+export const text = (max: number) =>
     z
         .string()
         .trim()
