@@ -88,6 +88,7 @@ describe('empty and partial data', () => {
             lt1Hr: null,
             vo2max: null,
             vo2Source: null,
+            vo2Efforts: null,
             predictionSec: null,
             efficiency: null,
             decoupling: null,
@@ -154,6 +155,24 @@ describe('weekly estimates', () => {
         const estimated = week(build({ rows: efforts }))
         expect(estimated.vo2Source).toBe('EST')
         expect(estimated.vo2max).toBeGreaterThan(40)
+    })
+
+    test('what the efforts show is kept beside the reading of a device', () => {
+        const shown = Math.max(...[300, 600, 1200, 1800].map(t => vdot(best[t as 300], t)))
+        const worn = week(build({ rows: efforts, health: [{ day: ago(2), vo2Max: 55.5 }] }))
+        expect(worn.vo2max).toBe(55.5)
+        expect(worn.vo2Efforts).toBeCloseTo(shown)
+        expect(week(build({ rows: efforts })).vo2Efforts).toBeCloseTo(shown)
+        // A watch alone shows no effort, and neither does a ride.
+        expect(week(build({ health: [{ day: ago(2), vo2Max: 55.5 }] })).vo2Efforts).toBeNull()
+        expect(week(build({ rows: efforts, discipline: 'ride' })).vo2Efforts).toBeNull()
+    })
+
+    test('an answer from before the efforts were sent still reads', () => {
+        const progress = build({ rows: efforts })
+        const older = JSON.parse(JSON.stringify(progress, (key, value: unknown) => (key === 'vo2Efforts' ? undefined : value))) as unknown
+        expect(JSON.stringify(older)).not.toContain('vo2Efforts')
+        expect(ProgressSchema.parse(older).weeks.at(-1)).toEqual({ ...week(progress), vo2Efforts: null })
     })
 
     test('a goal gets its distance, target and prediction', () => {

@@ -3,6 +3,7 @@ import { clockText } from './words'
 import {
     examples,
     firstPlan,
+    fitnessOf,
     follow,
     jogShare,
     kindInfo,
@@ -16,7 +17,9 @@ import {
     workoutOf,
     type Runner,
 } from './model'
+import type { Progress, Week } from '../analysis/progress'
 import { speedAt } from '../analysis/sports'
+import { shift } from '../metrics'
 import { kinds, lapM, mileM, type Kind, type TrackPlan } from './types'
 
 const fitness = { vo2: 52, weekM: 40 * mileM }
@@ -133,6 +136,61 @@ describe('a workout', () => {
         expect(at(0.93, { repM: 1000, restSec: 90 })).toBe('vo2')
         expect(at(0.93, { repM: 1000, reps: 1 })).toBe('vo2')
         expect(at(0.88, { repM: 1000, restSec: 90 })).toBe('threshold')
+    })
+})
+
+describe('fitness from what Split knows', () => {
+    /** Weeks from Monday, November 23, 2026 on. Today is a Wednesday, so the last of six is not over. */
+    const known = (weeks: Partial<Week>[], more: Partial<Progress> = {}) =>
+        ({
+            discipline: 'run',
+            today: '2026-12-30',
+            weeks: weeks.map((week, i) => ({
+                week: shift('2026-12-28', 7 * (i + 1 - weeks.length)),
+                distanceM: null,
+                vo2Efforts: null,
+                vo2max: null,
+                ...week,
+            })),
+            ...more,
+        }) as Pick<Progress, 'discipline' | 'today' | 'weeks'>
+    const run = (distanceM: number | null) => ({ distanceM, vo2Efforts: 50, vo2max: 58 })
+
+    it('is what the efforts show, and not what a watch says', () => {
+        expect(fitnessOf(known([run(1000)]))?.vo2).toBe(50)
+        expect(fitnessOf(known([{ distanceM: 1000, vo2max: 58, vo2Source: 'DEVICE' }]))).toBeNull()
+    })
+    it('takes the efforts of the latest week, which looks back 90 days by itself', () => {
+        expect(fitnessOf(known([run(1000), { distanceM: 2000 }]))).toBeNull()
+        expect(fitnessOf(known([{ vo2Efforts: 48 }, { vo2Efforts: 51 }]))?.vo2).toBe(51)
+    })
+    it('averages the last four whole weeks', () => {
+        expect(fitnessOf(known([90, 10, 20, 30, 40, 5].map(km => run(km * 1000))))?.weekM).toBe(25000)
+        // A week without a run counts, and one with a run of no known length does not.
+        expect(fitnessOf(known([run(20000), run(0), run(10000), run(30000), run(5000)]))?.weekM).toBe(15000)
+        expect(fitnessOf(known([run(20000), run(null), run(10000), run(30000), run(5000)]))?.weekM).toBe(20000)
+    })
+    it('counts a week that ends today as one that is not over', () => {
+        const sunday = known([run(10000), run(20000)], { today: '2027-01-03' })
+        expect(fitnessOf(sunday)?.weekM).toBe(10000)
+        expect(fitnessOf({ ...sunday, today: '2027-01-04' })?.weekM).toBe(15000)
+    })
+    it('knows no week of a new member', () => {
+        expect(fitnessOf(known([run(8000)]))).toEqual({ vo2: 50, weekM: null })
+        expect(fitnessOf(known([]))).toBeNull()
+        expect(fitnessOf(null)).toBeNull()
+    })
+    it('comes from a typed race first', () => {
+        const race = { meters: 5000, seconds: 1197 }
+        expect(fitnessOf(null, race)).toEqual({ vo2: vo2FromRace(5000, 1197), weekM: null })
+        expect(fitnessOf(known([run(20000), run(1000)]), race)).toEqual({ vo2: vo2FromRace(5000, 1197), weekM: 20000 })
+        // One that the formulas cannot judge changes nothing.
+        expect(fitnessOf(known([run(1000)]), { meters: 100, seconds: 12 })?.vo2).toBe(50)
+        expect(fitnessOf(null, { meters: 100, seconds: 12 })).toBeNull()
+    })
+    it('does not come from another sport', () => {
+        expect(fitnessOf(known([run(20000), run(1000)], { discipline: 'ride' }))).toBeNull()
+        expect(fitnessOf(known([run(20000), run(1000)], { discipline: 'ride' }), { meters: 5000, seconds: 1197 })?.weekM).toBeNull()
     })
 })
 

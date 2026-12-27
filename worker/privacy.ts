@@ -152,6 +152,7 @@ const weekRules: Rules<Week> = {
     thresholdHrHigh: 'lt2',
     vo2max: 'vo2max',
     vo2Source: 'vo2max',
+    vo2Efforts: 'vo2max',
     predictionSec: 'predictions',
 }
 const dayRules: Rules<Day> = {
