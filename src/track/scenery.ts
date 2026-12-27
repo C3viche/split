@@ -82,11 +82,11 @@ export function plant(
         color = new Color()
     places.forEach(({ x, z, turn, tall }, i) => {
         const wide = tall * (0.92 + chance() * 0.16)
-        matrix.compose(new Vector3(x, 0, z), turned.setFromAxisAngle(up, turn), new Vector3(wide, tall, wide))
+        matrix.compose(new Vector3(x, -0.1, z), turned.setFromAxisAngle(up, turn), new Vector3(wide, tall, wide))
         mesh.setMatrixAt(i, matrix.multiply(matrixWorld))
         // No two of them have quite the same green.
         const light = 0.9 + chance() * 0.17,
-            warm = (chance() - 0.5) * 0.14
+            warm = (chance() - 0.5) * 0.08
         mesh.setColorAt(i, color.setRGB(light * (1 + warm), light, light * (1 - warm)))
     })
     mesh.receiveShadow = true
@@ -102,8 +102,7 @@ export async function openTrees(scene: Scene, look: Look, gone: () => boolean): 
         for (const near of [true, false]) {
             const shape = shapes.find(({ name }) => name === (near ? kind : kind + '-far')) ?? shapes.find(({ name }) => name === kind),
                 places = trees.filter(tree => tree.kind === kind && tree.near === near)
-            // The shadows of those further back would fall on the page.
-            if (shape && places.length) plant(scene, look, shape, places, kind).castShadow = near
+            if (shape && places.length) plant(scene, look, shape, places, kind).castShadow = true
         }
 }
 

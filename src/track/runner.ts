@@ -6,6 +6,7 @@ import {
     MeshStandardMaterial,
     Quaternion,
     SkinnedMesh,
+    Vector3,
     type AnimationAction,
     type AnimationClipJSON,
     type Texture,
@@ -34,7 +35,11 @@ function fitted(clip: AnimationClip, { rest, hips }: Gaits, mesh: SkinnedMesh, o
     const { bones, boneInverses } = mesh.skeleton
     const lies = (name: string) => {
         const i = bones.findIndex(bone => bone.name === name)
-        return i < 0 ? undefined : new Quaternion().setFromRotationMatrix(boneInverses[i]!.clone().invert())
+        if (i < 0) return undefined
+        // The model is scaled, so its turn has to be taken apart from its size.
+        const q = new Quaternion()
+        boneInverses[i]!.clone().invert().decompose(new Vector3(), q, new Vector3())
+        return q
     }
     const heights = own?.tracks.find(({ name }) => name.endsWith('Hips.position'))?.values
     let sum = 0
