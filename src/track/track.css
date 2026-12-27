@@ -1,0 +1,742 @@
+/* The page is one screen, as the course is: the track fills it, and the words lie on it where the land fades into the page. */
+.dashboard:has(.track-page) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 580px;
+}
+.dashboard:has(.track-page) > main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+}
+.track-page {
+    --c: var(--track-fast);
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    isolation: isolate;
+    font-size: 0.9375rem;
+    line-height: 1.4;
+}
+.track-page ::selection {
+    background: color-mix(in srgb, var(--track-fast) 28%, transparent);
+}
+.track-page button {
+    min-height: 44px;
+    color: var(--muted);
+    font-weight: 570;
+    white-space: nowrap;
+}
+.track-page button:hover,
+.track-page button[aria-pressed='true'],
+.track-page button[aria-expanded='true'] {
+    color: var(--ink);
+}
+.track-page button:disabled {
+    opacity: 0.35;
+}
+.track-page p {
+    margin: 0;
+}
+.track-page a {
+    color: var(--accent);
+    font-weight: 600;
+}
+.track-page [hidden] {
+    display: none;
+}
+
+.track-scene,
+.track-scene canvas,
+.track-over {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+.track-scene {
+    touch-action: none;
+    transition: opacity 0.25s;
+}
+.track-scene[data-away] {
+    opacity: 0;
+}
+.track-scene[data-can='mark'] {
+    cursor: crosshair;
+}
+.track-page[data-view='run'] .track-scene {
+    cursor: grab;
+}
+.track-page[data-view='run'] .track-scene:active {
+    cursor: grabbing;
+}
+.track-over {
+    pointer-events: none;
+    overflow: hidden;
+}
+/* The land fades into the page where words sit, so nothing needs a box. */
+.track-fade {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(90deg, var(--canvas) 300px, transparent 440px), linear-gradient(var(--canvas) 20px, transparent 110px);
+}
+.track-page[data-view='run'] .track-fade {
+    background: radial-gradient(540px 400px at 0 0, var(--canvas) 48%, transparent), linear-gradient(var(--canvas) 20px, transparent 110px);
+}
+
+/* Names on the track, and the two handles. Each frame puts them where the track is. */
+.track-mark,
+.track-much,
+.track-stem,
+.track-page .track-hold {
+    position: absolute;
+    left: 0;
+    top: 0;
+    will-change: transform;
+}
+.track-mark {
+    padding: 2px 4px;
+    font-size: 0.75rem;
+    color: var(--muted);
+    white-space: nowrap;
+    transition: opacity 0.2s;
+    text-shadow:
+        0 0 3px var(--canvas),
+        0 0 6px var(--canvas);
+}
+.track-much {
+    font-size: 1rem;
+    font-weight: 660;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    text-shadow:
+        0 0 3px var(--canvas),
+        0 0 3px var(--canvas),
+        0 0 6px var(--canvas);
+}
+.track-stem {
+    height: 2px;
+    background: var(--c);
+    transform-origin: 0 50%;
+}
+.track-page .track-hold {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    min-height: 0;
+    margin: -26px;
+    pointer-events: auto;
+    touch-action: none;
+    cursor: grab;
+}
+.track-hold:active {
+    cursor: grabbing;
+}
+.track-hold::before {
+    content: '';
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: 0 0 0 3px var(--canvas);
+    transition: scale 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.track-hold:hover::before {
+    scale: 1.15;
+}
+.track-hold[data-held]::before {
+    scale: 1.4;
+}
+.track-hold:focus-visible {
+    outline-offset: -8px;
+    border-radius: 50%;
+}
+.track-over [data-hold='rest'],
+.track-over [data-stem='rest'] {
+    --c: var(--track-rest);
+}
+.track-page:is([data-view='run'], [data-covered]) .track-over {
+    visibility: hidden;
+}
+
+.track-words {
+    position: absolute;
+    left: 24px;
+    top: 12px;
+    width: 340px;
+}
+.track-back {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 30px;
+}
+.track-title {
+    display: flex;
+    align-items: center;
+    gap: 0 18px;
+}
+.track-title h1 {
+    min-width: 0;
+    font-size: inherit;
+    letter-spacing: 0;
+}
+.track-title > button {
+    flex: none;
+    color: var(--accent);
+}
+.track-page .track-menu {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+}
+.track-menu span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.track-menu svg {
+    flex: none;
+    transition: rotate 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.track-menu[aria-expanded='true'] svg {
+    rotate: 180deg;
+}
+
+/* The workout as a sentence. */
+.track-page .track-say {
+    margin-top: 2px;
+    font-size: 2.125rem;
+    line-height: 1.36;
+    font-weight: 680;
+    letter-spacing: -0.04em;
+    color: var(--muted);
+}
+.track-say > span:not(.track-typed) {
+    font-weight: 500;
+}
+.track-page .track-say button {
+    min-height: 0;
+    font-weight: 500;
+    letter-spacing: inherit;
+    text-decoration: underline dotted 2px var(--line-hover);
+    text-underline-offset: 0.2em;
+}
+.track-page .track-say .track-by {
+    margin-left: 10px;
+    padding-block: 12px;
+    font-size: 0.875rem;
+    letter-spacing: 0;
+    text-decoration: underline solid 1px var(--line-hover);
+    text-underline-offset: 4px;
+}
+/* The box lies over a copy of its text, which gives it its width. */
+.track-typed {
+    --line: var(--line-hover);
+    position: relative;
+    display: inline-block;
+    min-width: 1.4em;
+    white-space: nowrap;
+    color: var(--ink);
+}
+.track-typed::after {
+    content: attr(data-text);
+    visibility: hidden;
+    white-space: pre;
+    padding: 0 0.04em;
+}
+.track-typed[data-tone='fast'] {
+    --line: var(--track-fast);
+}
+.track-typed[data-tone='rest'] {
+    --line: var(--track-rest);
+}
+.track-typed input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0 0.04em;
+    border: 0;
+    border-radius: 0;
+    outline: 0;
+    background: none;
+    box-shadow: inset 0 -2px var(--line);
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: center;
+    caret-color: var(--track-fast);
+    transition: box-shadow 0.15s;
+}
+.track-typed:not([data-tone]) input:is(:hover, :focus) {
+    --line: var(--ink);
+}
+.track-typed input:focus {
+    box-shadow: inset 0 -3px var(--line);
+}
+.track-typed input[aria-invalid] {
+    box-shadow: inset 0 -3px var(--danger);
+    color: var(--danger);
+}
+.track-page .track-wrong {
+    color: var(--danger);
+    font-size: 0.875rem;
+}
+.track-page .track-sum {
+    margin-top: 10px;
+    color: var(--muted);
+    font-size: 1.0625rem;
+}
+.track-sum .track-typed,
+.track-from .track-typed {
+    font-weight: 600;
+}
+.track-sum .track-typed input,
+.track-from .track-typed input {
+    box-shadow: inset 0 -1px var(--line);
+}
+.track-sum b {
+    color: var(--ink);
+    font-weight: 600;
+}
+.track-kind {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 14px;
+    margin-top: 10px;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+.track-page .track-kind .track-menu {
+    color: var(--ink);
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+}
+.track-page .track-kind span button {
+    min-height: 0;
+    margin: -12px 0;
+    padding: 12px 0;
+    color: var(--accent);
+}
+.track-tip p {
+    text-wrap: pretty;
+    max-width: 320px;
+}
+.track-page .track-tip .track-source {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 0.8125rem;
+}
+.track-page .track-tip button {
+    color: var(--accent);
+}
+
+.track-list button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 16px;
+    align-items: center;
+    width: 100%;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.track-page .track-list button {
+    color: var(--ink);
+}
+.track-list small {
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 400;
+}
+.track-page .track-list button[aria-pressed='true'] {
+    font-weight: 680;
+}
+.track-list h2 {
+    margin: 12px 0 2px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+.track-saved {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+}
+.track-saved > :last-child {
+    display: grid;
+    place-items: center;
+    grid-template-columns: auto;
+    width: 44px;
+}
+.track-page .track-saved > :last-child:not(:hover) {
+    color: var(--muted);
+}
+.track-page :is(.track-from, .track-list > p[role='status']) {
+    margin: 2px 0 8px;
+    color: var(--muted);
+}
+.track-page :is(.track-from, .track-list > p[role='status']) button {
+    display: inline;
+    width: auto;
+    min-height: 0;
+    margin: -10px 0;
+    padding: 10px 0;
+    color: var(--accent);
+    font-weight: 600;
+}
+.track-page .track-words:has(.track-list[id]) {
+    max-height: calc(100% - 12px);
+    display: flex;
+    flex-direction: column;
+}
+.track-words > .track-list {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-hover) transparent;
+    margin-inline: -6px;
+    padding-inline: 6px;
+}
+.track-save {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+.track-save input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: inset 0 -2px var(--line-hover);
+    font: inherit;
+    font-weight: 600;
+    outline: 0;
+}
+.track-save input:focus {
+    box-shadow: inset 0 -2px var(--ink);
+}
+.track-page .track-save button[type='submit'] {
+    color: var(--accent);
+}
+
+/* The same corner while running. */
+.track-now b {
+    display: block;
+    font-size: 1.25rem;
+    font-weight: 660;
+    letter-spacing: -0.03em;
+}
+.track-page .track-clock {
+    margin: 4px 0 6px;
+    font-size: 4.25rem;
+    line-height: 1;
+    font-weight: 680;
+    letter-spacing: -0.04em;
+}
+.track-now p:last-child {
+    color: var(--muted);
+    font-size: 1.0625rem;
+}
+.track-now[data-easy] .track-clock {
+    color: var(--track-rest);
+}
+
+.track-top {
+    position: absolute;
+    right: 24px;
+    top: 6px;
+    display: flex;
+    gap: 22px;
+}
+.track-pick {
+    position: relative;
+}
+.track-pick::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 7px;
+    height: 2px;
+    background: var(--accent);
+    transform: scaleX(0);
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.track-pick[aria-pressed='true']::after {
+    transform: none;
+}
+
+/* The whole workout, which is also the slider: the real one lies over it, unseen. */
+.track-dock {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 34px 24px 0;
+    pointer-events: none;
+    background: linear-gradient(transparent, var(--canvas) 44px);
+}
+.track-dock > * {
+    pointer-events: auto;
+}
+.track-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+}
+.track-page .track-play {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 48px;
+    margin-left: -10px;
+    color: var(--ink);
+}
+.track-play svg {
+    width: 28px;
+    height: 28px;
+    fill: currentColor;
+}
+.track-strip {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 48px;
+}
+.track-bars {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    opacity: 0.36;
+}
+.track-bars[data-done] {
+    opacity: 1;
+    clip-path: inset(0 calc(100% - var(--done, 0%)) 0 0);
+}
+.track-bars i {
+    display: block;
+    flex: 1 0 0;
+    min-width: 0;
+    border-inline: 1px solid transparent;
+    background: var(--track-rest) padding-box;
+    border-radius: 3px 3px 0 0;
+    transition: height 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.track-bars i[data-fast] {
+    background-color: var(--track-fast);
+}
+.track-strip::after {
+    content: '';
+    position: absolute;
+    top: -5px;
+    bottom: 0;
+    left: var(--done, 0%);
+    width: 2px;
+    margin-left: -1px;
+    background: var(--ink);
+    border-radius: 2px;
+    pointer-events: none;
+}
+.track-strip input {
+    position: absolute;
+    left: -14px;
+    top: -6px;
+    width: calc(100% + 28px);
+    height: calc(100% + 12px);
+    margin: 0;
+    opacity: 0;
+    cursor: ew-resize;
+    touch-action: pan-y;
+    appearance: none;
+}
+.track-strip input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 28px;
+    height: 56px;
+}
+.track-strip input::-moz-range-thumb {
+    width: 28px;
+    height: 56px;
+    border: 0;
+}
+.track-strip:has(input:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 6px;
+    border-radius: 4px;
+}
+.track-end {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 112px;
+    height: 48px;
+}
+.track-end > button {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+}
+.track-page .track-end > button {
+    color: var(--ink);
+}
+.track-end > div {
+    display: flex;
+    gap: 14px;
+}
+.track-end .track-pick {
+    min-width: 28px;
+}
+.track-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 24px;
+    min-height: 36px;
+    color: var(--muted);
+    font-size: 0.8125rem;
+}
+.track-page .track-wait {
+    position: absolute;
+    inset: 0 0 60px;
+    display: grid;
+    place-content: center;
+    padding: 24px;
+    padding-left: max(24px, min(390px, 40vw));
+    text-align: center;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    pointer-events: none;
+}
+
+@media (max-width: 760px) {
+    .track-fade {
+        background: linear-gradient(var(--canvas) calc(var(--words, 260px) - 6px), transparent calc(var(--words, 260px) + 26px));
+    }
+    .track-page[data-view='run'] .track-fade {
+        background: linear-gradient(var(--canvas) 180px, transparent 260px);
+    }
+    .track-page[data-covered] .track-fade {
+        background: var(--canvas);
+    }
+    .track-page[data-covered] .track-dock {
+        visibility: hidden;
+    }
+    .track-words {
+        left: 16px;
+        right: 16px;
+        top: 4px;
+        width: auto;
+    }
+    .track-top {
+        right: 16px;
+        top: 0;
+        gap: 18px;
+    }
+    .track-title {
+        margin-top: -4px;
+    }
+    .track-page .track-say {
+        margin-top: -4px;
+        font-size: 1.6875rem;
+        line-height: 1.42;
+    }
+    .track-say .track-wide {
+        display: none;
+    }
+    .track-page .track-sum {
+        margin-top: 4px;
+        font-size: 0.9375rem;
+    }
+    /* Safari zooms into a smaller one. */
+    .track-sum .track-typed,
+    .track-from .track-typed {
+        font-size: 1rem;
+    }
+    .track-kind {
+        margin-top: 0;
+        font-size: 0.8125rem;
+    }
+    .track-page .track-kind .track-menu {
+        font-size: 1rem;
+    }
+    .track-tip {
+        min-height: 62px;
+        font-size: 0.875rem;
+        line-height: 1.35;
+    }
+    .track-page .track-tip p {
+        display: inline;
+        max-width: none;
+    }
+    .track-tip button {
+        display: block;
+        margin: -10px 0 -14px;
+    }
+    .track-page .track-clock {
+        font-size: 3.375rem;
+    }
+    .track-dock {
+        padding: 24px 16px max(10px, env(safe-area-inset-bottom));
+    }
+    .track-row {
+        gap: 10px;
+    }
+    .track-end {
+        min-width: 84px;
+    }
+    .track-end > button {
+        min-width: 40px;
+    }
+    .track-end > div {
+        gap: 4px;
+    }
+    .track-end .track-pick {
+        min-width: 26px;
+    }
+    .track-foot {
+        min-height: 20px;
+    }
+    .track-foot > :last-child {
+        font-size: 0.75rem;
+    }
+    .track-page .track-wait {
+        inset: var(--words, 300px) 0 90px;
+        padding-left: 24px;
+    }
+}
+@media (max-height: 640px) and (min-width: 761px) {
+    .track-page .track-say {
+        font-size: 1.6875rem;
+    }
+    .track-kind {
+        margin-top: 2px;
+    }
+    .track-page .track-sum {
+        margin-top: 4px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .track-page *,
+    .track-page ::before,
+    .track-page ::after {
+        transition: none !important;
+    }
+}
+@media (forced-colors: active) {
+    .track-page {
+        --track-fast: Highlight;
+    }
+}

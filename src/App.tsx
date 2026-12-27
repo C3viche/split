@@ -11,6 +11,7 @@ import {
     Settings as Gear,
     TrendingUp,
     Users,
+    Timer,
 } from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { Schedule } from './Schedule'
@@ -48,6 +49,7 @@ import { SharingPrompt } from './Sharing'
 import './overview.css'
 
 const Course = lazy(() => import('./course/Course').then(({ Course }) => ({ default: Course })))
+const Track = lazy(() => import('./track/Track').then(({ Track }) => ({ default: Track })))
 
 function GroupPicker({ groups, current, choose }: { groups: Group[]; current?: Group; choose: (id: string) => void }) {
     const [open, setOpen] = useState(false)
@@ -343,7 +345,7 @@ function watchScheme(changed: () => void) {
     return () => media.removeEventListener('change', changed)
 }
 
-const places = ['progress', 'lab', 'schedule', 'course'] as const
+const places = ['progress', 'lab', 'schedule', 'course', 'track'] as const
 type Place = (typeof places)[number]
 
 /** The open page lives in the address, so reload and Back keep their meaning. */
@@ -565,6 +567,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                             { name: 'Schedule', icon: <CalendarDays size={18} aria-hidden="true" />, ...place('schedule') },
                             { name: 'Progress', icon: <TrendingUp size={18} aria-hidden="true" />, ...place('progress') },
                             { name: 'Course', icon: <Mountain size={18} aria-hidden="true" />, ...place('course') },
+                            { name: 'Track', icon: <Timer size={18} aria-hidden="true" />, ...place('track') },
                             { name: 'Lab', icon: <FlaskConical size={18} aria-hidden="true" />, ...place('lab') },
                             {
                                 ...{ name: 'Settings', icon: <Gear size={19} aria-hidden="true" />, wide: 'icon', open: !!tab },
@@ -603,6 +606,20 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                             unit={unit}
                             loader={loaders?.progress ?? loadProgress}
                             sample={demo ? (data.goals.find(goal => goal.athleteId === viewer.id) ?? { athleteId: viewer.id }) : undefined}
+                            back={back}
+                        />
+                    </Suspense>
+                </main>
+            ) : page === 'track' ? (
+                <main>
+                    <Suspense>
+                        <Track
+                            key={viewer.id}
+                            viewer={viewer.id}
+                            group={group?.id}
+                            unit={unit}
+                            loader={loaders?.progress ?? loadProgress}
+                            demo={demo}
                             back={back}
                         />
                     </Suspense>

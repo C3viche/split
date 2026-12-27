@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { SavedWorkoutsSchema, TrackPlanSchema, TrackWorkoutInputSchema } from './saved'
+import { TrackPlanSchema } from './model'
+import { SavedWorkoutsSchema, TrackWorkoutInputSchema } from './saved'
 import type { TrackPlan } from './types'
 
 const plan: TrackPlan = {
@@ -10,12 +11,12 @@ const takes = (change: object) => TrackPlanSchema.safeParse({ ...plan, ...change
 
 it('takes a plan up to its bounds and nothing past them', () => {
     const bounds: [string, number[], number[]][] = [
-        ['reps', [1, 50], [0, 51, 2.5]],
-        ['repM', [50, 1609.344, 50_000], [49.9, 50_001]],
-        ['restM', [0, 5000], [-1, 5001]],
-        ['restSec', [0, 3600], [-1, 3601]],
-        ['startM', [0, 400], [-1, 401]],
-        ['lapSec', [30, 300], [29, 301]],
+        ['reps', [1, 40], [0, 41, 2.5]],
+        ['repM', [50, 1609.344, 20_000], [49.9, 20_001]],
+        ['restM', [0, 1609.344], [-1, 1610]],
+        ['restSec', [0, 900], [-1, 901]],
+        ['startM', [0, 399.9], [-1, 400]],
+        ['lapSec', [39, 285], [38, 286]],
     ]
     for (const [key, good, bad] of bounds) {
         for (const value of good) expect(takes({ [key]: value }), `${key} ${value}`).toBe(true)

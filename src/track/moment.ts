@@ -48,7 +48,6 @@ export function momentOf(workout: Workout, seconds: number, unit: Unit): Moment 
               : `${Math.round(left)} m left`,
         easy: !part.fast,
         spoken,
-        // The metres left change more often than the clock does.
-        key: index * 1e6 + (part.fast || part.stand ? shown : 1e5 + Math.round(left)),
+        key: index * 1e10 + shown * 1e5 + (part.fast ? lap : part.stand ? 0 : Math.round(left)),
     }
 }
