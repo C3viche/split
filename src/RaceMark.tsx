@@ -19,6 +19,9 @@ export function guessed(item: NormalizedActivity, sport: RaceSport, preferred: U
     return { event: name, sport, length: meters ? shownLength(meters, unit) : '', unit, ...(meters ? { meters } : {}) }
 }
 
+/** What was pressed to get here is gone. The same function every time, so it runs once. */
+const focusOnce = (link: HTMLAnchorElement | null) => link?.focus({ preventScroll: true })
+
 export function RaceMark({ viewer, item, unit }: { viewer: string; item: NormalizedActivity; unit: Unit }) {
     const sport = raceSports.find(sport => sport === disciplineOf[item.sport])
     return sport ? <RaceQuestion key={item.id} viewer={viewer} item={item} sport={sport} unit={unit} /> : null
@@ -108,9 +111,12 @@ export function RaceQuestion({
                 </div>
             ) : open ? (
                 races.length >= raceLimit ? (
-                    <p className="race-full" role="status">
-                        You have {raceLimit} races, the most Split keeps. <a href="#settings/goals">Remove one in Settings</a> to add this
-                        one.
+                    <p className="race-full" role="alert">
+                        You have {raceLimit} races, the most Split keeps.{' '}
+                        <a href="#settings/goals" ref={focusOnce}>
+                            Remove one in Settings
+                        </a>{' '}
+                        to add this one.
                     </p>
                 ) : (
                     <RaceNaming

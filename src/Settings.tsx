@@ -642,6 +642,13 @@ export function Settings({
             await reload()
         }
     }
+    function closeSeen() {
+        setSeen(undefined)
+        // The button that opened it is gone when the race was undone there.
+        requestAnimationFrame(() => {
+            if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true })
+        })
+    }
     async function see(activity: string) {
         setMessage('')
         try {
@@ -660,6 +667,8 @@ export function Settings({
             <h1 ref={heading} tabIndex={-1}>
                 Settings
             </h1>
+            {/* Outside the panel, whose styles are not its own. */}
+            {seen && <Workout item={seen} person={viewer} unit={unit} own close={closeSeen} />}
             <div className="settings-layout">
                 <SettingsTabs tab={current} admin={!!account?.admin} select={open} />
                 <div className="settings-panel">
@@ -673,8 +682,6 @@ export function Settings({
                             <Privacy viewer={viewer.id} section="tokens" />
                         </>
                     )}
-                    {/* Outside the forms below, whose styles are not its own. */}
-                    {seen && <Workout item={seen} person={viewer} unit={unit} own close={() => setSeen(undefined)} />}
                     {current === 'account' && <Privacy viewer={viewer.id} section="account" />}
                     {current === 'privacy' && <Privacy viewer={viewer.id} section="privacy" saved={levelSaved} />}
                     {account && (

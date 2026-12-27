@@ -114,7 +114,7 @@ export function SportLabel({ sport, name }: { sport: Sport; name?: string }) {
     return (
         <span className="flex items-center gap-2">
             <Icon size={18} className={sport + ' flex-none'} />
-            {name ?? label}
+            <span className="line-clamp-2 text-left">{name ?? label}</span>
         </span>
     )
 }
