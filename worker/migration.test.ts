@@ -203,3 +203,21 @@ it('keeps sharing plans with the groups that could see them, and with no other',
     db.exec("INSERT INTO members(group_id,owner) VALUES('track','eli')")
     expect(db.prepare("SELECT share_plan FROM members WHERE group_id='track' AND owner='eli'").get()).toEqual({ share_plan: 0 })
 })
+
+it('adds the sport of a plan beside the plans that are there, and beside the version that does not know it', () => {
+    const db = new DatabaseSync(':memory:')
+    const files = readdirSync('migrations').sort(),
+        last = files.findIndex(file => file.startsWith('0018'))
+    for (const file of files.slice(0, last)) db.exec(read('migrations/' + file))
+    db.exec("INSERT INTO users(athlete_id,email,role) VALUES('mia','mia@example.com','admin')")
+    const add = (id: string) =>
+        db.exec(`INSERT INTO blocks(id,owner,name,start_day,end_day) VALUES('${id}','mia','Build','2030-01-07','2030-02-03')`)
+    add('before')
+    db.exec(read('migrations/' + must(files[last])))
+    add('after')
+    expect(db.prepare('SELECT id,sport FROM blocks ORDER BY id').all()).toEqual([
+        { id: 'after', sport: null },
+        { id: 'before', sport: null },
+    ])
+    expect(() => db.exec("UPDATE blocks SET sport='gym'")).toThrow()
+})

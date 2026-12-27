@@ -26,7 +26,18 @@ import {
 } from './scheduleDraft'
 import { dayWords, goalWords, span, spoken, sportNames } from './scheduleParts'
 import { rangeText, unitOf } from './scheduleUnits'
-import { planned, reread, same, type Block, type Log, type Row, type StoredDay, type StoredWeek, type Week } from './scheduleWeeks'
+import {
+    planned,
+    reread,
+    same,
+    sportsOf,
+    type Block,
+    type Log,
+    type Row,
+    type StoredDay,
+    type StoredWeek,
+    type Week,
+} from './scheduleWeeks'
 import { formatDay, Modal, Segments } from './ui'
 
 /** What a form needs to know about where it writes. It keeps this while it is open, whatever the page does behind it. */
@@ -269,7 +280,20 @@ function SessionFields({
     )
 }
 
-function DayFields({ row, unit, plan, change }: { row: DayRow; unit: Unit; plan: Plan; change: (draft: DayDraft) => void }) {
+function DayFields({
+    row,
+    unit,
+    plan,
+    main,
+    change,
+}: {
+    row: DayRow
+    unit: Unit
+    plan: Plan
+    /** What the plan is for, which a new session starts as. */
+    main: PlanSport
+    change: (draft: DayDraft) => void
+}) {
     const { draft, base } = row
     const set = (part: Partial<DayDraft>) => change({ ...draft, ...part })
     const sessions = readSessions(draft, unit, base),
@@ -303,7 +327,7 @@ function DayFields({ row, unit, plan, change }: { row: DayRow; unit: Unit; plan:
                     ))}
                     {!draft.sessions.length && <p className="quiet">Nothing planned.</p>}
                     {draft.sessions.length < 6 && (
-                        <button type="button" className="add" onClick={() => set({ sessions: [...draft.sessions, newSession()] })}>
+                        <button type="button" className="add" onClick={() => set({ sessions: [...draft.sessions, newSession(main)] })}>
                             <Plus size={16} aria-hidden="true" /> {draft.sessions.length ? 'Add another session' : 'Add a session'}
                         </button>
                     )}
@@ -314,7 +338,7 @@ function DayFields({ row, unit, plan, change }: { row: DayRow; unit: Unit; plan:
     )
 }
 
-function LogFields({ draft, unit, change }: { draft: LogDraft; unit: Unit; change: (draft: LogDraft) => void }) {
+function LogFields({ draft, unit, main, change }: { draft: LogDraft; unit: Unit; main: PlanSport; change: (draft: LogDraft) => void }) {
     const set = (part: Partial<LogDraft>) => change({ ...draft, ...part })
     return (
         <>
@@ -405,7 +429,7 @@ function LogFields({ draft, unit, change }: { draft: LogDraft; unit: Unit; chang
                 )
             })}
             {draft.logged.length < 6 && (
-                <button type="button" className="add" onClick={() => set({ logged: [...draft.logged, newLogged()] })}>
+                <button type="button" className="add" onClick={() => set({ logged: [...draft.logged, newLogged(main)] })}>
                     <Plus size={16} aria-hidden="true" /> Type in a workout
                 </button>
             )}
@@ -419,14 +443,15 @@ function LogFields({ draft, unit, change }: { draft: LogDraft; unit: Unit; chang
 
 /** One day: what is planned, and on one's own plan what there is to say about it. */
 export function DayForm({ day, ...place }: Place & { day: string }) {
-    const { viewer, unit, plan, block, saved, close } = place
+    const { viewer, unit, plan, block, weeks, saved, close } = place
+    const [main] = sportsOf(weeks, block)
     const outside = day < block.start || day > block.end,
         editable = plan.canEdit && !outside
     const [row, setRow] = useState<DayRow>(() => {
         const base = plan.days.find(item => item.day === day),
             draft = dayDraft(unit)(base)
         // Someone who opens an empty day is here to fill it.
-        return { key: day, base, draft: base ? draft : { ...draft, sessions: [newSession()] } }
+        return { key: day, base, draft: base ? draft : { ...draft, sessions: [newSession(main)] } }
     })
     const [log, setLog] = useState(() => {
         const base: Log | undefined = plan.logs?.find(item => item.day === day)
@@ -437,7 +462,7 @@ export function DayForm({ day, ...place }: Place & { day: string }) {
     const [busy, setBusy] = useState(false)
 
     // The first session that is offered counts once something is typed in it.
-    const blank = !row.base && same(row.draft, { ...dayDraft(unit)(undefined), sessions: [newSession()] })
+    const blank = !row.base && same(row.draft, { ...dayDraft(unit)(undefined), sessions: [newSession(main)] })
     const typed = (!blank && !same(row.draft, dayDraft(unit)(row.base))) || !same(log.draft, logDraft(log.base, unit))
 
     async function submit() {
@@ -478,9 +503,9 @@ export function DayForm({ day, ...place }: Place & { day: string }) {
                 />
             )}
             {tab === 'plan' ? (
-                <DayFields {...{ row, unit, plan }} change={draft => setRow({ ...row, draft })} />
+                <DayFields {...{ row, unit, plan, main }} change={draft => setRow({ ...row, draft })} />
             ) : (
-                <LogFields draft={log.draft} unit={unit} change={draft => setLog({ ...log, draft })} />
+                <LogFields draft={log.draft} {...{ unit, main }} change={draft => setLog({ ...log, draft })} />
             )}
         </FormModal>
     )
@@ -637,18 +662,12 @@ function PhaseNames({ id, weeks }: { id: string; weeks: Week[] }) {
 
 /** Goals for one week, or for all weeks of the plan in one sheet. */
 export function WeeksForm({ only, ...place }: Place & { only?: Week }) {
-    const { unit, weeks, saved, close } = place
+    const { unit, block, weeks, saved, close } = place
     const names = useId()
     const [rows, setRows] = useState<WeekRow[]>(() =>
         (only ? [only] : weeks).map(({ week, plan: base }) => ({ key: week, base, draft: weekDraft(unit)(base) })),
     )
-    const [sports, setSports] = useState<PlanSport[]>(() =>
-        planSports.filter(
-            sport =>
-                sport === 'run' ||
-                weeks.some(week => week.plan?.goals[sport] || week.sports.some(item => item.sport === sport && item.goal)),
-        ),
-    )
+    const [sports, setSports] = useState<PlanSport[]>(() => planSports.filter(sport => sportsOf(weeks, block).includes(sport)))
     const [problem, setProblem] = useState('')
     const [busy, setBusy] = useState(false)
     const typed = rows.some(row => !same(row.draft, weekDraft(unit)(row.base)))
@@ -697,7 +716,7 @@ export function WeeksForm({ only, ...place }: Place & { only?: Week }) {
                     className="add"
                     onClick={() => setSports(planSports.filter(s => s === sport || sports.includes(s)))}
                 >
-                    <Plus size={16} aria-hidden="true" /> {sport === 'ride' ? 'Riding goals' : 'Swimming goals'}
+                    <Plus size={16} aria-hidden="true" /> {{ run: 'Running goals', ride: 'Riding goals', swim: 'Swimming goals' }[sport]}
                 </button>
             ))}
         </div>

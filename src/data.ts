@@ -262,9 +262,11 @@ export type GroupTarget = z.infer<typeof GroupTargetSchema>
 export const maxHrRange = { min: 100, max: 220 } as const
 /** Null goes back to the estimate. */
 export const MaxHrInputSchema = z.strictObject({ maxHr: z.int().min(maxHrRange.min).max(maxHrRange.max).nullable() })
-/** A training block covers its start and end days, up to two years of them. */
+/** What has a distance goal, and what a plan can be for. */
+export const planSports = ['run', 'ride', 'swim'] as const
+/** A training block covers its start and end days, up to two years of them. Without a sport, the one it has stays. */
 export const BlockInputSchema = z
-    .strictObject({ name: text(40).min(1), start: z.iso.date(), end: z.iso.date() })
+    .strictObject({ name: text(40).min(1), start: z.iso.date(), end: z.iso.date(), sport: z.enum(planSports).optional() })
     .refine(({ start, end }) => start <= end && Date.parse(end) - Date.parse(start) < 730 * 86_400_000)
 export const PreferencesSchema = z.strictObject({ unit: z.enum(['km', 'mi']), theme: z.enum(['system', 'light', 'dark']) })
 export type Preferences = z.infer<typeof PreferencesSchema>

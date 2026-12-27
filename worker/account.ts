@@ -1,6 +1,5 @@
 import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
-import type { Block } from '../src/analysis/progress'
 import type { ContextEnv } from './app'
 import { batch3 } from './db'
 import { bounded } from './files'
@@ -10,6 +9,7 @@ import { maxHrOf } from './maxHr'
 import { cleanJpeg, maxPhoto } from './photo'
 import { guard } from './store'
 import { EmailSchema, GroupNameSchema, PreferencesSchema, ProfileSchema } from '../src/data'
+import type { Plan } from '../src/plan'
 import { readPlan } from '../src/races'
 
 export const photoUrl = (key: string | null) => (key ? '/api/photos/' + key : null)
@@ -17,15 +17,16 @@ export const photoUrl = (key: string | null) => (key ? '/api/photos/' + key : nu
 const together = `EXISTS(SELECT 1 FROM members a JOIN members b USING(group_id) WHERE a.owner=? AND b.owner=u.athlete_id)`
 type Person = { id: string; displayName: string; fullName: string | null; photo: string | null }
 
+type PlanBlock = Plan['blocks'][number]
 export async function blocksOf(db: D1Database, owner: string) {
     const { results } = await db
         .prepare(
-            `SELECT id,name,start_day start,end_day "end" FROM blocks
+            `SELECT id,name,start_day start,end_day "end",sport FROM blocks
         WHERE owner=? ORDER BY start_day`,
         )
         .bind(owner)
-        .all<Block>()
-    return results
+        .all<Omit<PlanBlock, 'sport'> & { sport: PlanBlock['sport'] | null }>()
+    return results.map(({ sport, ...block }): PlanBlock => (sport ? { ...block, sport } : block))
 }
 
 /** Reads and the binary upload, mounted ahead of the JSON-only middleware. */
