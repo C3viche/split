@@ -33,6 +33,8 @@ export interface CourseFile {
     land: number[]
     /** One digit for each cell: open, wood, water, houses, city, rock, snow, sand, park. */
     kind: string
+    /** What to have in the picture where it is near, as a longitude and a latitude: a skyline across a river. */
+    see?: [lon: number, lat: number]
     places: [name: string, at: number][]
     frame: { lon0: number; lat0: number; kx: number; ky: number; cos: number; sin: number }
 }
@@ -67,6 +69,8 @@ const named: Record<RaceSport, [RegExp, CourseId][]> = {
         [/\bberlin\b/i, 'berlin'],
         [/\bchicago\b/i, 'chicago'],
         [/\bcape\s?town\b/i, 'capetown'],
+        [/\bpitt?sburgh?\b/i, 'pittsburgh'],
+        [/\bjersey[\s-]*city\b/i, 'jerseycity'],
     ],
     ride: [
         [/\balpe\s+d['’]?\s?huez\b/i, 'alpedhuez'],

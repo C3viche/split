@@ -90,6 +90,8 @@ export const courses = [
     'berlin',
     'chicago',
     'newyork',
+    'pittsburgh',
+    'jerseycity',
     'bigsur',
     'jungfrau',
     'rennsteig',

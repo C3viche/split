@@ -4,8 +4,8 @@ import marks from './landmarks.json'
 import outlines from './outlines.json'
 import { walls, type Pair } from './palette'
 
-/** Built with a hash in the name, so a browser keeps them. */
-const files = import.meta.glob<string>('./files/**/*.{glb,jpg,json,png}', { eager: true, query: '?url', import: 'default' })
+/** Built with a hash in the name, so a browser keeps them. Never put in the code as data, which the page may not fetch. */
+const files = import.meta.glob<string>('./files/**/*.{glb,jpg,json,png}', { eager: true, query: '?url&no-inline', import: 'default' })
 export function fileOf(path: string): string {
     const url = files['./files/' + path]
     if (!url) throw new Error('No file ' + path)
@@ -60,6 +60,10 @@ export interface Landmark {
     /** Which way the model's x axis points, in degrees from north. */
     bearing: number
     size: [number, number, number]
+    /** How many times its true size it is drawn, where the usual rule would make it too large for its place. */
+    scale?: number
+    /** How many units its foot lies below the ground at its middle, for what stands on a slope. */
+    sunk?: number
     /** Parts with a color of their own, by their triangles. Left out, all of it has one. */
     zones?: [name: string, from: number, to: number][]
     /** Of a bridge: how high its road runs, how many units long it is drawn, and how much taller and wider than true. */
@@ -81,6 +85,14 @@ export interface Kit {
 export const kits: Record<CourseId, Kit> = {
     boston: { homes: ['house-clapboard'], towers: ['tower-glass'], trees: ['tree-street', 'tree-street', 'tree-plane'], roof: walls.slate },
     newyork: { homes: ['house-brownstone'], towers: ['tower-chicago', 'tower-glass'], trees: ['tree-street'], wall: walls.brick },
+    pittsburgh: {
+        homes: ['house-brownstone', 'house-brownstone', 'house-clapboard'],
+        towers: ['tower-glass', 'tower-chicago'],
+        trees: ['tree-street', 'tree-plane'],
+        wall: walls.brick,
+        roof: walls.slate,
+    },
+    jerseycity: { homes: ['house-brownstone'], towers: ['tower-glass'], trees: ['tree-street', 'tree-plane'], wall: walls.brick },
     london: { homes: ['house-london-terrace'], towers: ['tower-glass'], trees: ['tree-plane'], roof: walls.slate },
     bigsur: { homes: ['house-clapboard'], towers: [], trees: ['tree-umbrella-pine', 'tree-eucalyptus'] },
     jungfrau: { homes: ['chalet'], towers: [], trees: ['tree-spruce'] },

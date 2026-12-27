@@ -15,7 +15,7 @@ A page called **Course**, opened from the menu, from their race on the overview 
 - **Training block.** The runner stands where the block stands: week 9 of 16 is 9/16 of the way. The predicted finish is the one on Progress, with how much it changed since the block began. Friends who share their goal stand at their own week, each as their own runner in their Split color.
 - **Race day.** Everyone starts together and runs at their predicted pace, slower uphill. One more ghost is the member as they were when the block began.
 - **Fuel.** Gels, chews and drinks are placed along the hills, or one gel every 30 or 40 minutes. The page adds up the grams of carbs an hour and the longest gap. Only the member sees their plan.
-- **Course and runner.** Eleven courses: the marathon majors (Tokyo, Boston, London, Sydney, Berlin, Chicago, New York City, and Cape Town, which joins them in 2027), and Big Sur, Jungfrau and Rennsteig for coast, mountains and forest. Eight runners. Rides have Alpe d'Huez, Kona and Paris-Roubaix; swims have Alcatraz, the Bosphorus and Kona. Two cyclists and two swimmers.
+- **Course and runner.** Thirteen courses: the marathon majors (Tokyo, Boston, London, Sydney, Berlin, Chicago, New York City, and Cape Town, which joins them in 2027), Big Sur, Jungfrau and Rennsteig for coast, mountains and forest, and Pittsburgh and Jersey City. Eight runners. Rides have Alpe d'Huez, Kona and Paris-Roubaix; swims have Alcatraz, the Bosphorus and Kona. Two cyclists and two swimmers.
 - **Another race.** The list of courses starts with the member's own races, so a runner who also enters a swim can switch.
 
 ## Rules
