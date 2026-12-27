@@ -44,7 +44,7 @@
   - `interface PlannedRun { type?: string; distanceM?: Range }`
   - `labelsOfRuns(runs: number[], planned: PlannedRun[], race: boolean): string[][]`: for each run's metres, the keys to try in order, without `training`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 expect(cleanLabels(['racing', ' Trail ', 'TRAIL', 'Long Run'])).toEqual(['Racing', 'Trail', 'Long run'])
@@ -56,10 +56,10 @@ expect(labelsOfRuns([10_000], [], true)).toEqual([['racing']])
 expect(labelsOfRuns([10_000], [{}], false)).toEqual([[]])
 ```
 
-- [ ] **Step 2:** `npx vitest run src/shoeLabels.test.ts`. Expected: fail, no such module.
-- [ ] **Step 3: Implement.** Pair runs with planned runs one to one, smallest gap first. The gap is 0 inside the range, else the distance to its nearer end. Planned runs without a distance are paired last, in order. A planned type `Race` makes the whole day a race.
-- [ ] **Step 4:** Run it again. Expected: pass.
-- [ ] **Step 5:** Commit "Work out what kind of run a pair of shoes was for".
+- [x] **Step 2:** `npx vitest run src/shoeLabels.test.ts`. Expected: fail, no such module.
+- [x] **Step 3: Implement.** Pair runs with planned runs one to one, smallest gap first. The gap is 0 inside the range, else the distance to its nearer end. Planned runs without a distance are paired last, in order. A planned type `Race` makes the whole day a race.
+- [x] **Step 4:** Run it again. Expected: pass.
+- [x] **Step 5:** Commit "Work out what kind of run a pair of shoes was for".
 
 ### Task 2: Store labels and pick the pair
 
