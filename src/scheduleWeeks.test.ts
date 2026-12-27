@@ -12,6 +12,7 @@ import {
     planWeeks,
     reread,
     same,
+    sportsOf,
     startFor,
     weekCount,
     weeksOfMonth,
@@ -249,4 +250,22 @@ it('puts a week that runs over into both of its months', () => {
         '2030-02-25',
     ])
     expect([monthBy('2030-12', 1), monthBy('2030-01', -1)]).toEqual(['2031-01', '2029-12'])
+})
+
+describe('the sports of a plan', () => {
+    const goals = (...weeks: Plan['weeks'][number]['goals'][]) =>
+        planWeeks(
+            make({ weeks: weeks.map((goals, i) => ({ week: ['2030-01-07', '2030-01-14'][i]!, goals, revision: 1, editor: null })) }),
+            block,
+        )
+    const some = { min: 1000, max: 1000 }
+
+    it('begin with what it is for, also before it has a goal', () => {
+        expect(sportsOf(goals(), { sport: 'swim' })).toEqual(['swim'])
+        expect(sportsOf(goals({ run: some }, { run: some, ride: some }), { sport: 'swim' })).toEqual(['swim', 'run', 'ride'])
+    })
+    it('go by the goals when nobody has said', () => {
+        expect(sportsOf(goals({ ride: some }, { run: some, ride: some }), {})).toEqual(['ride', 'run'])
+        expect(sportsOf(goals(), {})).toEqual(['run'])
+    })
 })

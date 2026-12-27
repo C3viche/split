@@ -14,7 +14,7 @@ import { MonthBar, MonthView } from './scheduleMonth'
 import { progressWords, dated, sportNames } from './scheduleParts'
 import { EditPlan, NewPlan } from './schedulePlans'
 import { Season } from './scheduleSeason'
-import { currentBlock, phasesOf, planWeeks, type Block, type Week } from './scheduleWeeks'
+import { currentBlock, phasesOf, planWeeks, sportsOf, type Block, type Week } from './scheduleWeeks'
 import { Shoes } from './Shoes'
 import { Segments, useRemembered } from './ui'
 import './schedule.css'
@@ -36,13 +36,6 @@ type Dialog =
     | { kind: 'days' | 'week'; plan: Plan; block: Block; weeks: Week[]; week: Week }
     | { kind: 'weeks' | 'edit'; plan: Plan; block: Block; weeks: Week[] }
     | { kind: 'new'; plan: Plan }
-
-/** The sports with a goal somewhere in the plan, most weeks first. */
-function sportsOf(weeks: Week[]): PlanSport[] {
-    const count = (sport: PlanSport) => weeks.filter(week => week.sports.some(item => item.sport === sport && item.goal)).length
-    const found = planSports.filter(count)
-    return found.length ? found.sort((a, b) => count(b) - count(a)) : ['run']
-}
 
 function Loading() {
     return (
@@ -125,7 +118,7 @@ function OpenPlan({
 }) {
     const weeks = planWeeks(plan, block),
         phases = phasesOf(weeks),
-        sports = sportsOf(weeks)
+        sports = sportsOf(weeks, block)
     const { today, own, canEdit } = plan
     const now = weeks.find(week => week.when === 'now'),
         start = now ?? (today < block.start ? weeks[0] : undefined)
@@ -135,7 +128,7 @@ function OpenPlan({
     const [target, setTarget] = useState<{ week: string }>()
     const [asWeeks, switchView] = useRemembered('split-schedule-weeks')
     const [month, setMonth] = useState((start ?? weeks.at(-1)!).week.slice(0, 7))
-    const main = chosen && sports.includes(chosen) ? chosen : sports[0]!
+    const main = chosen && sports.includes(chosen) ? chosen : sports[0]
     useEffect(() => {
         if (!target) return
         const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -428,6 +421,7 @@ export function Schedule({
             {place && dialog.kind === 'edit' && (
                 <EditPlan
                     {...{ viewer, plan: place.plan, block: place.block, close }}
+                    main={sportsOf(place.weeks, place.block)[0]}
                     saved={next => {
                         if (next) openBlock(next)
                         else setChosen(undefined)
@@ -439,6 +433,7 @@ export function Schedule({
                 <NewPlan
                     {...{ viewer, planners, goals, close }}
                     plan={dialog.plan}
+                    main={block ? sportsOf(planWeeks(dialog.plan, block), block)[0] : 'run'}
                     made={(id, next, blank) => void made(id, next, blank)}
                 />
             )}

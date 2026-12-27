@@ -3,10 +3,10 @@ import { useState } from 'react'
 import { z } from 'zod'
 import { loadPlan, RequestFailed, SettingsConflict, update } from './client'
 import type { Goal } from './data'
-import type { Plan, Planners } from './plan'
+import { planSports, type Plan, type Planners, type PlanSport } from './plan'
 import { ahead } from './races'
 import { FormModal, refusal } from './scheduleForms'
-import { dated } from './scheduleParts'
+import { dated, sportNames } from './scheduleParts'
 import { copied, startFor, weekCount, type Block } from './scheduleWeeks'
 import { shift } from './metrics'
 import { formatDay, Segments } from './ui'
@@ -50,6 +50,23 @@ function Length({ weeks, set }: { weeks: string; set: (weeks: string) => void })
         </div>
     )
 }
+/** What the plan is for. Goals and workouts in the others can be added to any plan. */
+function MainSport({ sport, set }: { sport: PlanSport; set: (sport: PlanSport) => void }) {
+    return (
+        <div className="plan-length">
+            <p aria-hidden="true">Sport</p>
+            <div>
+                <Segments
+                    label="Sport"
+                    options={planSports.map(value => [value, sportNames[value][0]] as const)}
+                    selected={sport}
+                    select={set}
+                />
+            </div>
+        </div>
+    )
+}
+
 /** The first day of a plan of that many weeks, or undefined when there is no such plan. */
 function startOf(end: string, weeks: string) {
     const count = Number(weeks)
@@ -76,6 +93,7 @@ interface Source {
 export function NewPlan({
     viewer,
     plan,
+    main,
     planners,
     goals,
     made,
@@ -84,6 +102,8 @@ export function NewPlan({
     viewer: string
     /** The plan on the page. Its athlete is offered first, and its blocks can be copied. */
     plan: Plan
+    /** The sport of the plan on the page, which is offered first. */
+    main: PlanSport
     planners: Planners
     goals: Goal[]
     made: (athlete: string, block: Block, blank: boolean) => void
@@ -93,7 +113,7 @@ export function NewPlan({
     const [athlete, setAthlete] = useState(plan.canEdit ? plan.athlete.id : viewer)
     const races = racesOf(goals, athlete, plan.today)
     const [first] = races
-    const [fields, setFields] = useState({ name: '', end: first?.date ?? '', weeks: '16', from: '' })
+    const [fields, setFields] = useState({ name: '', end: first?.date ?? '', weeks: '16', from: '', sport: main })
     const [problem, setProblem] = useState('')
     const [busy, setBusy] = useState(false)
     /** Set once the plan is there, so that a second try only copies. */
@@ -123,7 +143,7 @@ export function NewPlan({
         let block = added
         try {
             if (!block) {
-                const wanted = { name, start, end: fields.end }
+                const wanted = { name, start, end: fields.end, sport: fields.sport }
                 block = {
                     ...wanted,
                     id: z.object({ id: z.string() }).parse(await update(viewer, 'plan/blocks', { athlete, block: wanted })).id,
@@ -187,6 +207,7 @@ export function NewPlan({
                         placeholder="Spring marathon"
                     />
                 </label>
+                <MainSport sport={fields.sport} set={sport => set({ sport })} />
                 {sources.length > 0 && (
                     <label>
                         Start from
@@ -194,7 +215,10 @@ export function NewPlan({
                             value={fields.from}
                             onChange={event => {
                                 const block = sources.find(item => item.block.id === event.target.value)?.block
-                                set({ from: event.target.value, ...(block && { weeks: String(weekCount(block)) }) })
+                                set({
+                                    from: event.target.value,
+                                    ...(block && { weeks: String(weekCount(block)), sport: block.sport ?? fields.sport }),
+                                })
                             }}
                         >
                             <option value="">Blank weeks</option>
@@ -243,17 +267,21 @@ export function EditPlan({
     viewer,
     plan,
     block,
+    main,
     saved,
     close,
 }: {
     viewer: string
     plan: Plan
     block: Block
+    /** What the plan is for, or taken to be for. */
+    main: PlanSport
     /** With undefined, the plan is gone. */
     saved: (block?: Block) => void
     close: () => void
 }) {
     const [fields, setFields] = useState({ name: block.name, start: block.start, end: block.end })
+    const [sport, setSport] = useState(main)
     const [weeks, setWeeks] = useState(String(weekCount(block)))
     const [removing, setRemoving] = useState(false)
     const [days, setDays] = useState(true)
@@ -292,20 +320,21 @@ export function EditPlan({
         setBusy(false)
     }
     function submit() {
-        const next = { ...fields, name: fields.name.trim() }
+        // Only a sport that was chosen is sent, so that a new name does not settle it too.
+        const next = { ...fields, name: fields.name.trim(), ...(sport !== main && { sport }) }
         if (!next.name) return setProblem('Give the plan a name.')
         if (!startOf(next.end, weeks)) return setProblem(`A plan can be 1 to ${longest} weeks long.`)
         if (!isDay(next.start) || !isDay(next.end) || next.end < next.start || next.end > shift(next.start, 729))
             return setProblem('The last day comes after the first, and a plan can last up to two years.')
         void send(() => update(viewer, path, { athlete, block: next, was: { name: block.name, start: block.start, end: block.end } }), {
+            ...block,
             ...next,
-            id: block.id,
         })
     }
     return (
         <FormModal
             title="Edit plan"
-            typed={fields.name !== block.name || fields.start !== block.start || fields.end !== block.end}
+            typed={fields.name !== block.name || fields.start !== block.start || fields.end !== block.end || sport !== main}
             {...{ busy, problem, submit, close }}
             action="Save plan"
         >
@@ -313,6 +342,7 @@ export function EditPlan({
                 Name
                 <input value={fields.name} onChange={event => set({ name: event.target.value })} autoComplete="off" maxLength={40} />
             </label>
+            <MainSport sport={sport} set={setSport} />
             <div className="form-pair">
                 <label>
                     First day

@@ -155,6 +155,8 @@ To roll back, do not roll the dashboard back to stop imports. The older dashboar
 
 `migrations/0017_plans_by_group.sql` adds a `share_plan` column on `members`, so that plans are shared group by group. Whoever shared their plans keeps sharing them with the groups that could see them. Apply it **before** merging. It is additive too. Without it the Schedule page fails.
 
+`migrations/0018_plan_sport.sql` adds a `sport` column on `blocks`: what a plan is for. Plans that are there go by the sport with the most goals until someone chooses. Apply it **before** merging, and only once the version with `0017_plans_by_group.sql` is live, because an earlier one cannot add plans to a table with another column. Without it the Schedule, Progress and Settings pages fail.
+
 ## Apple Watch
 
 `migrations/0015_apple.sql` adds a `source` column to `ingest_tokens`. Apply it **before** merging. It is additive, so the running version keeps working with it. The new version reads the column on every import and in Settings, and fails without it.

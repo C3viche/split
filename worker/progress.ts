@@ -136,17 +136,17 @@ const overlap = 'EXISTS(SELECT 1 FROM blocks WHERE owner=?2 AND id!=?1 AND start
 const overlapping = { error: 'Blocks cannot overlap' }
 
 /** Adds a block to `owner`. Whether the caller may is decided before this. */
-export async function addBlock(c: Context<ContextEnv>, owner: string, { name, start, end }: z.infer<typeof BlockInputSchema>) {
+export async function addBlock(c: Context<ContextEnv>, owner: string, { name, start, end, sport }: z.infer<typeof BlockInputSchema>) {
     const db = c.env.DB,
         id = crypto.randomUUID()
     const values = [id, owner, name, start, end]
     // Checked and written in one statement, so two requests cannot both pass.
     const added = await db
         .prepare(
-            `INSERT INTO blocks(id,owner,name,start_day,end_day) SELECT ?1,?2,?3,?4,?5 WHERE NOT ${overlap}
+            `INSERT INTO blocks(id,owner,name,start_day,end_day,sport) SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT ${overlap}
         AND (SELECT count(*) FROM blocks WHERE owner=?2)<${blockLimit}`,
         )
-        .bind(...values)
+        .bind(...values, sport ?? null)
         .run()
     if (added.meta.changes) return c.json({ id }, 201)
     return (await db
@@ -162,16 +162,16 @@ export async function changeBlock(
     c: Context<ContextEnv>,
     owner: string,
     id: string,
-    { name, start, end }: z.infer<typeof BlockInputSchema>,
+    { name, start, end, sport }: z.infer<typeof BlockInputSchema>,
     was?: z.infer<typeof BlockInputSchema>,
 ) {
     const db = c.env.DB
     const changed = await db
         .prepare(
-            `UPDATE blocks SET name=?3,start_day=?4,end_day=?5
+            `UPDATE blocks SET name=?3,start_day=?4,end_day=?5,sport=coalesce(?9,sport)
         WHERE id=?1 AND owner=?2 AND NOT ${overlap} AND (?6 IS NULL OR (name=?6 AND start_day=?7 AND end_day=?8))`,
         )
-        .bind(id, owner, name, start, end, was?.name ?? null, was?.start ?? null, was?.end ?? null)
+        .bind(id, owner, name, start, end, was?.name ?? null, was?.start ?? null, was?.end ?? null, sport ?? null)
         .run()
     if (changed.meta.changes) return c.json({ ok: true })
     const now = await db

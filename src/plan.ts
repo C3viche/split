@@ -1,7 +1,7 @@
 /** Training plans: what a day and a week hold, and what the plan API sends. Metres and seconds throughout. */
 import { z } from 'zod'
 import type { Discipline } from './analysis/sports'
-import { BlockInputSchema, text } from './data'
+import { BlockInputSchema, planSports, text } from './data'
 import { monday } from './metrics'
 
 /** Text that may run over several lines. Other control and text-direction characters could disguise it. */
@@ -12,8 +12,7 @@ const lines = (max: number) =>
         .max(max)
         .regex(/^(?:[^\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]|\n)*$/u)
 
-/** What has a distance goal. */
-export const planSports = ['run', 'ride', 'swim'] as const
+export { planSports }
 export type PlanSport = (typeof planSports)[number]
 
 /** "9 to 13 miles". A single goal has the same number twice. */
@@ -124,7 +123,8 @@ export const PlanSchema = z.object({
     today: day,
     from: day,
     to: day,
-    blocks: z.array(z.object({ id: z.string(), name: z.string(), start: day, end: day })),
+    /** `sport` is what a plan is for. One from before that was asked has none. */
+    blocks: z.array(z.object({ id: z.string(), name: z.string(), start: day, end: day, sport: z.enum(planSports).optional() })),
     days: z.array(PlannedDaySchema.extend({ day, revision: z.int(), editor: z.string().nullable() })),
     weeks: z.array(PlannedWeekSchema.extend({ week: day, revision: z.int(), editor: z.string().nullable() })),
     /** Null when the athlete does not share their mileage with the viewer. */

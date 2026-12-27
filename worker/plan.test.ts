@@ -155,6 +155,28 @@ describe('removing a plan', () => {
         expect((await post(`plan/blocks/${first}`, { athlete: 'mia', block: before })).status).toBe(400)
     })
 
+    it('keeps what a plan is for until another sport is chosen', async () => {
+        const dates = { name: 'Third', start: '2030-02-11', end: '2030-02-24' }
+        const made = await post('plan/blocks', { athlete: 'mia', block: { ...dates, sport: 'ride' } })
+        const { id } = await made.json<{ id: string }>()
+        const sport = async (of: string) => {
+            const { blocks } = await (await get('plan?athlete=mia&from=2030-01-07&to=2030-02-24')).json<Plan>()
+            return blocks.find(block => block.id === of)?.sport
+        }
+        const change = (of: string, block: object, was: object) => post(`plan/blocks/${of}`, { athlete: 'mia', block, was })
+        expect(await sport(id)).toBe('ride')
+        expect((await change(id, { ...dates, name: 'Tour' }, dates)).status).toBe(200)
+        expect(await sport(id)).toBe('ride')
+        // As the training blocks in Settings are saved, which know nothing of sports.
+        expect((await post('blocks/' + id, { ...dates, name: 'Tour' })).status).toBe(200)
+        expect(await sport(id)).toBe('ride')
+        expect((await change(id, { ...dates, sport: 'swim' }, { ...dates, name: 'Tour' })).status).toBe(200)
+        expect(await sport(id)).toBe('swim')
+        expect(await sport(first)).toBeUndefined()
+        expect((await post('plan/blocks', { athlete: 'mia', block: { ...dates, sport: 'gym' } })).status).toBe(400)
+        expect((await post('plan/blocks', { athlete: 'mia', block: { ...dates, sport: 'run' } })).status).toBe(409)
+    })
+
     it('can leave what was planned', async () => {
         expect((await post(`plan/blocks/${first}/delete`, { athlete: 'mia', days: false })).status).toBe(200)
         expect(await left()).toEqual([['Second'], ['2030-01-08', '2030-01-16', '2030-01-17'], ['2030-01-07', '2030-01-14'], 1])

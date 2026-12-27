@@ -122,6 +122,15 @@ export function planWeeks(plan: Plan, block: Block): Week[] {
     return result
 }
 
+/** The sports of a plan: what it is for, then the others with a goal, most weeks first. Without either it is taken for running. */
+export function sportsOf(weeks: Week[], { sport: main }: Pick<Block, 'sport'>): [PlanSport, ...PlanSport[]] {
+    const count = (sport: PlanSport) => weeks.filter(week => week.sports.some(item => item.sport === sport && item.goal)).length
+    const [first, ...others] = planSports
+        .filter(sport => sport === main || count(sport))
+        .sort((a, b) => Number(b === main) - Number(a === main) || count(b) - count(a))
+    return [first ?? 'run', ...others]
+}
+
 export interface Phase {
     name?: string
     weeks: Week[]
