@@ -50,19 +50,7 @@ function Loading() {
 }
 
 /** The name of the plan, which opens another one. The browser's own list lies over it and works with keys and fingers. */
-function PlanTitle({
-    blocks,
-    today,
-    open,
-    choose,
-    earlier,
-}: {
-    blocks: Block[]
-    today: string
-    open: Block
-    choose: (id: string) => void
-    earlier: () => void
-}) {
+function PlanTitle({ blocks, today, open, choose }: { blocks: Block[]; today: string; open: Block; choose: (id: string) => void }) {
     const sorted = [...blocks].sort((a, b) => b.start.localeCompare(a.start))
     const groups = [
         ['Coming up', sorted.filter(block => block.start > today)],
@@ -73,11 +61,7 @@ function PlanTitle({
         <div className="plan-name">
             <h1>{open.name}</h1>
             <ChevronDown size={22} aria-hidden="true" />
-            <select
-                aria-label="Open another plan"
-                value={open.id}
-                onChange={event => (event.target.value === 'earlier' ? earlier() : choose(event.target.value))}
-            >
+            <select aria-label="Open another plan" value={open.id} onChange={event => choose(event.target.value)}>
                 {groups.map(
                     ([name, items]) =>
                         items.length > 0 && (
@@ -90,9 +74,6 @@ function PlanTitle({
                             </optgroup>
                         ),
                 )}
-                <optgroup label="More">
-                    <option value="earlier">Look further back…</option>
-                </optgroup>
             </select>
         </div>
     )
@@ -106,7 +87,6 @@ function OpenPlan({
     show,
     files,
     title,
-    recent,
 }: {
     plan: Plan
     block: Block
@@ -114,7 +94,6 @@ function OpenPlan({
     show: (dialog: Dialog) => void
     files: ReactNode
     title: ReactNode
-    recent: ReactNode
 }) {
     const weeks = planWeeks(plan, block),
         phases = phasesOf(weeks),
@@ -160,7 +139,6 @@ function OpenPlan({
                     </p>
                 </div>
                 <div className="plan-actions">
-                    {recent}
                     {canEdit && (
                         <>
                             <button type="button" className="soft-button" onClick={() => show({ kind: 'weeks', ...base })}>
@@ -260,21 +238,22 @@ export function Schedule({
     const load = useCallback(async () => (demo ? undefined : loadPlan(viewer, athlete, from, to)), [demo, viewer, athlete, from, to])
     const { data, failed, reload } = useFresh(load)
     const { data: planners } = useFresh(useCallback(async (): Promise<Planners> => (demo ? [] : loadPlanners(viewer)), [demo, viewer]))
+    const wanted = data && (data.blocks.find(item => item.id === chosen) ?? currentBlock(data.blocks, data.today))
+    // Every plan is in the list, but the days of one from another time are read when it is opened.
+    const elsewhere = wanted && (wanted.start < from || wanted.end > to) ? holding(wanted) : undefined
+    const moving = !!elsewhere && elsewhere.from !== from
+    if (moving) setSpan(elsewhere)
     // The plan before stays, dimmed, until the next one is in. Nothing stays once a plan can no longer be read.
-    const [last, setLast] = useState<Plan>()
-    if (data && data !== last) setLast(data)
+    const [last, setLast] = useState<{ plan: Plan; block?: Block }>()
+    if (data && !moving && (data !== last?.plan || wanted !== last.block)) setLast({ plan: data, block: wanted })
     if (failed && last) setLast(undefined)
-    const plan = data ?? (failed ? undefined : last)
+    const { plan, block } = data && !moving ? { plan: data, block: wanted } : ((failed ? undefined : last) ?? {})
 
     function openAthlete(id: string) {
         setAthlete(id)
         setChosen(undefined)
         setSpan(around(today))
         say('')
-    }
-    function openBlock(block: Block) {
-        setChosen(block.id)
-        if (block.start < from || block.end > to) setSpan(holding(block))
     }
     const close = () => {
         setDialog(undefined)
@@ -287,7 +266,7 @@ export function Schedule({
     async function made(id: string, block: Block, blank: boolean) {
         close()
         if (id !== athlete) openAthlete(id)
-        openBlock(block)
+        setChosen(block.id)
         say(block.name + ' is ready.')
         if (!blank) return
         // The goals come next. When they cannot be read just now, the page is still there with a button for them.
@@ -296,36 +275,18 @@ export function Schedule({
         if (fresh) setDialog({ kind: 'weeks', plan: fresh, block, weeks: planWeeks(fresh, block) })
     }
 
-    const block = plan && (plan.blocks.find(item => item.id === chosen) ?? currentBlock(plan.blocks, plan.today))
     const name = plan?.athlete.name.split(' ')[0]
     const place = dialog &&
         dialog.kind !== 'new' && { viewer, unit, saved, close, plan: dialog.plan, block: dialog.block, weeks: dialog.weeks }
     const files = plan && planners && (
         <PlanFiles viewer={viewer} unit={unit} plan={plan} planners={planners} changed={() => void reload()} />
     )
-    const further = () => {
-        const start = shift(from, 1 - planSpan)
-        setChosen(undefined)
-        setSpan({ from: start, to: shift(start, planSpan - 1) })
-    }
-    const recent = from !== around(today).from && (
-        <button
-            type="button"
-            className="soft-button"
-            onClick={() => {
-                setChosen(undefined)
-                setSpan(around(today))
-            }}
-        >
-            Back to now
-        </button>
-    )
     return (
         <div className="schedule-page">
             <div className="wrap">
                 <div className="schedule-bar">
                     {back}
-                    {plan?.canEdit && planners && (block || recent) && (
+                    {plan?.canEdit && planners && block && (
                         <button type="button" className="soft-button strong" onClick={() => show({ kind: 'new', plan })}>
                             <Plus size={16} aria-hidden="true" /> New plan
                         </button>
@@ -371,32 +332,20 @@ export function Schedule({
                                 {...{ plan, block, unit }}
                                 show={show}
                                 files={files}
-                                recent={recent}
-                                title={
-                                    <PlanTitle
-                                        blocks={plan.blocks}
-                                        today={plan.today}
-                                        open={block}
-                                        choose={id => openBlock(plan.blocks.find(item => item.id === id) ?? block)}
-                                        earlier={further}
-                                    />
-                                }
+                                title={<PlanTitle blocks={plan.blocks} today={plan.today} open={block} choose={setChosen} />}
                             />
                         ) : (
                             <div className="schedule-empty">
                                 <h1>{plan.own ? 'No plan yet' : `${name} has no plan here`}</h1>
                                 <p>
-                                    {from !== around(today).from
-                                        ? 'There is nothing this far back.'
-                                        : plan.own
-                                          ? 'Start with a goal for each week, then fill in the days as they come closer. Your workouts appear beside them on their own.'
-                                          : plan.canEdit
-                                            ? `You can make one for ${name}. It is set against ${name}’s own training.`
-                                            : 'It will show here once there is one.'}
+                                    {plan.own
+                                        ? 'Start with a goal for each week, then fill in the days as they come closer. Your workouts appear beside them on their own.'
+                                        : plan.canEdit
+                                          ? `You can make one for ${name}. It is set against ${name}’s own training.`
+                                          : 'It will show here once there is one.'}
                                 </p>
                                 <div className="plan-actions">
-                                    {recent}
-                                    {plan.canEdit && planners && !recent && (
+                                    {plan.canEdit && planners && (
                                         <button type="button" className="soft-button strong" onClick={() => show({ kind: 'new', plan })}>
                                             <Plus size={16} aria-hidden="true" /> Make a plan
                                         </button>
@@ -423,8 +372,7 @@ export function Schedule({
                     {...{ viewer, plan: place.plan, block: place.block, close }}
                     main={sportsOf(place.weeks, place.block)[0]}
                     saved={next => {
-                        if (next) openBlock(next)
-                        else setChosen(undefined)
+                        setChosen(next?.id)
                         saved(next ? 'Plan saved.' : place.block.name + ' was removed.')
                     }}
                 />

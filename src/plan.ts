@@ -123,7 +123,10 @@ export const PlanSchema = z.object({
     today: day,
     from: day,
     to: day,
-    /** `sport` is what a plan is for. One from before that was asked has none. */
+    /**
+     * All of the athlete's plans, also those outside `from` and `to`. `sport` is what a plan is for. One from before that
+     * was asked has none.
+     */
     blocks: z.array(z.object({ id: z.string(), name: z.string(), start: day, end: day, sport: z.enum(planSports).optional() })),
     days: z.array(PlannedDaySchema.extend({ day, revision: z.int(), editor: z.string().nullable() })),
     weeks: z.array(PlannedWeekSchema.extend({ week: day, revision: z.int(), editor: z.string().nullable() })),

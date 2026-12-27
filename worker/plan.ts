@@ -115,7 +115,7 @@ planReads.get('/plan', async c => {
         today: todayIn(c.req.header('X-Split-Zone')),
         from,
         to,
-        blocks: (await blocksOf(db, athlete)).filter(({ start, end }) => start <= to && end >= from),
+        blocks: await blocksOf(db, athlete),
         days: rows<Stored & { day: string }>(days).map(({ data, ...row }) => ({ ...(JSON.parse(data) as PlannedDay), ...row })),
         weeks: rows<Stored & { week: string }>(weeks).map(({ data, ...row }) => ({ ...(JSON.parse(data) as PlannedWeek), ...row })),
         actual: actuals(rows<Workout>(workouts), written),
