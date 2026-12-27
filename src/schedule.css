@@ -1005,33 +1005,72 @@
     background: var(--soft);
 }
 
-/* Seven days, one line each. */
+/* Seven days, a line for each activity. On a phone the first line begins beside the name of the day. */
 .quick {
     margin-top: 6px;
 }
 .quick li {
     display: grid;
-    grid-template-columns: 96px 1fr;
-    gap: 6px 10px;
-    align-items: center;
+    gap: 14px;
     padding: 10px 0;
     border-bottom: 1px solid var(--line);
 }
 .quick b {
     font-weight: 640;
 }
+.quick-day {
+    position: relative;
+    z-index: 1;
+    grid-area: 1 / 1;
+    align-self: start;
+    justify-self: start;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 92px;
+    height: 44px;
+}
+.quick-day b {
+    line-height: 1.2;
+}
+.quick-day .quiet {
+    display: block;
+    font-size: 0.8125rem;
+}
+.quick-line {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) 44px;
+    gap: 6px 8px;
+    align-items: center;
+}
+.quick-day + .quick-line {
+    grid-area: 1 / 1;
+}
 .quick :is(select, input) {
     width: 100%;
     margin: 0 !important;
     min-height: 44px;
 }
-.quick .quick-many {
-    margin: 0;
-    overflow-wrap: anywhere;
+.quick .icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+}
+.quick-line > select {
+    grid-area: 1 / 2 / auto / -1;
+}
+.quick-line:has(> .icon) > select {
+    grid-column-end: 3;
+}
+.quick-line + .quick-line > select {
+    grid-column-start: 1;
+}
+.quick-line > .icon {
+    grid-area: 1 / 3;
 }
 .with-unit {
     position: relative;
-    grid-column: 1;
+    grid-area: 2 / 1;
     min-width: 0;
 }
 .with-unit input {
@@ -1047,7 +1086,10 @@
     pointer-events: none;
 }
 .quick-type {
-    grid-column: 2;
+    grid-area: 2 / 2 / auto / -1;
+}
+.quick-line > select + .quick-type {
+    grid-column-start: 1;
 }
 .quick .theirs,
 .sheet .theirs {
@@ -1390,14 +1432,34 @@
 
 @media (min-width: 700px) {
     .quick li {
-        grid-template-columns: 110px 140px 130px 1fr;
+        gap: 8px;
     }
-    .with-unit,
+    .quick-day {
+        width: 150px;
+    }
+    .quick-day .quiet {
+        display: inline;
+        font-size: inherit;
+    }
+    .quick-line {
+        grid-template-columns: 150px 124px 124px minmax(0, 1fr) 44px;
+    }
+    .quick-line > select,
+    .quick-line:has(> .icon) > select,
+    .quick-line + .quick-line > select {
+        grid-area: 1 / 2 / auto / 3;
+    }
+    .with-unit {
+        grid-area: 1 / 3;
+    }
     .quick-type {
-        grid-column: auto;
+        grid-area: 1 / 4;
     }
-    .quick .quick-many {
-        grid-column: 2 / -1;
+    .quick-line > select + .quick-type {
+        grid-area: 1 / 3 / auto / 5;
+    }
+    .quick-line > .icon {
+        grid-area: 1 / 5;
     }
     .sheet li {
         grid-template-columns: 96px minmax(0, 1.6fr) repeat(var(--sports), minmax(0, 1fr)) 48px;

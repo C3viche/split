@@ -83,11 +83,11 @@ expect(state([run(6), run(4)], ran(10))).toBe('done')
 - Consumes: `newSession(sport)`, `DayDraft`, `sportsOf` as they are.
 - Produces: `QuickDay({ row, unit, main, names, change }: { row: DayRow; unit: Unit; main: PlanSport; names: string; change: (draft: DayDraft) => void })`, exported for its test.
 
-- [ ] **Step 1: Write the failing tests.** Two sessions render two lines, labelled "Monday, activity 1" and "Monday, activity 2", each with "Remove Monday, activity 2" and so on. "Add an activity on Monday" is there from one session up to five, and not at six, on a rest day or on an empty day. "Change it from the day itself" is gone. A change to line 2 leaves line 1's `time` and `detail` alone. Removing line 1 of two leaves line 2 as it was.
-- [ ] **Step 2:** `npx vitest run src/Schedule.test.tsx`. Expected: fail.
-- [ ] **Step 3: Implement.** One line per session: sport, distance, type, remove. The first line's list also offers "Nothing yet" and "Rest day" while it is the only one. "+" adds `newSession('gym')` when the day has only the main sport, otherwise `newSession(main)`. A single line has no remove button, since "Nothing yet" does that.
-- [ ] **Step 4:** Run the test again. Expected: pass. Then save a week with a double day in the running app, open the day's own form, and check that both activities are there.
-- [ ] **Step 5:** Commit "Plan several activities a day for a whole week at once".
+- [x] **Step 1: Write the failing tests.** Two sessions render two lines, labelled "Monday, activity 1" and "Monday, activity 2", each with "Remove Monday, activity 2" and so on. "Add an activity on Monday" is there from one session up to five, and not at six, on a rest day or on an empty day. "Change it from the day itself" is gone. A change to line 2 leaves line 1's `time` and `detail` alone. Removing line 1 of two leaves line 2 as it was.
+- [x] **Step 2:** `npx vitest run src/Schedule.test.tsx`. Expected: fail.
+- [x] **Step 3: Implement.** One line per session: sport, distance, type, remove. The first line's list also offers "Nothing yet" and "Rest day" while it is the only one. "+" adds `newSession('gym')` when the day has only the main sport, otherwise `newSession(main)`. A single line has no remove button, since "Nothing yet" does that.
+- [x] **Step 4:** Run the test again. Expected: pass. Then save a week with a double day in the running app, open the day's own form, and check that both activities are there.
+- [x] **Step 5:** Commit "Plan several activities a day for a whole week at once".
 
 ### Task 4: Strides before or after a run
 

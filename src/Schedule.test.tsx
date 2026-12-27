@@ -1,6 +1,9 @@
+import { isValidElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Actual, Plan, Session } from './plan'
+import { dayDraft, newSession, readDay, type DayDraft } from './scheduleDraft'
+import { QuickDay } from './scheduleForms'
 import { brief, WeekLog, type Rights } from './scheduleLog'
 import { stateWords, TileIcons } from './scheduleParts'
 import { Season } from './scheduleSeason'
@@ -190,5 +193,90 @@ describe('the plan of someone else', () => {
         const { text } = page({ ...theirs, actual: null })
         expect(text).not.toMatch(/Missed|To do|short|%|\bdone\b/i)
         expect(text).toContain('9–13 mi Long run')
+    })
+})
+
+/** Everything with a handler in what a component without state renders, by its accessible name. */
+function controls(node: ReactNode, found = new Map<string, Record<string, unknown>>()) {
+    if (Array.isArray(node)) for (const item of node as ReactNode[]) controls(item, found)
+    if (!isValidElement<Record<string, unknown> & { children?: ReactNode }>(node)) return found
+    if (node.props['aria-label']) found.set(node.props['aria-label'] as string, node.props)
+    return controls(node.props.children, found)
+}
+
+describe('a day in the form for a whole week', () => {
+    const monday = '2030-01-14',
+        push: Session = { sport: 'gym', type: 'Push', durationSec: 2700, detail: 'Bench 3 × 8.' },
+        easy: Session = { ...run(6, 6, 'Recovery'), durationSec: 3000, detail: 'Flat.' }
+    const open = (sessions: Session[] | undefined) => {
+        const base = sessions && { day: monday, sessions, ...kept }
+        let draft: DayDraft = dayDraft('mi')(base)
+        const day = () =>
+            QuickDay({ row: { key: monday, base, draft }, unit: 'mi', main: 'run', names: 'n', change: next => (draft = next) })
+        const at = (name: string) => must(controls(day()).get(name), name)
+        return {
+            names: () => [...controls(day()).keys()],
+            html: () => renderToStaticMarkup(day()),
+            press: (name: string) => (at(name).onClick as () => void)(),
+            type: (name: string, value: string) => (at(name).onChange as (event: object) => void)({ target: { value } }),
+            draft: () => draft,
+            saved: () => readDay(draft, 'mi', base),
+        }
+    }
+    it('has a line for each activity, and names them for a screen reader', () => {
+        const two = open([easy, push])
+        expect(two.names()).toEqual([
+            'Add an activity on Monday',
+            ...['Monday, activity 1', 'Monday, activity 1, distance in mi', 'Monday, activity 1, type', 'Remove Monday, activity 1'],
+            ...['Monday, activity 2', 'Monday, activity 2, type', 'Remove Monday, activity 2'],
+        ])
+        expect(two.html()).not.toMatch(/Change it from the day itself|Nothing yet|Rest day/)
+        expect(open([easy]).names()).toEqual(['Add an activity on Monday', 'Monday', 'Monday, distance in mi', 'Monday, type'])
+        expect(open([easy]).html()).toMatch(/Nothing yet.*Rest day/)
+    })
+    it('adds up to six, and none to a rest day or an empty one', () => {
+        const adds = (sessions: Session[] | undefined) => open(sessions).names().includes('Add an activity on Monday')
+        expect([1, 5, 6].map(count => adds(Array<Session>(count).fill(run(1))))).toEqual([true, true, false])
+        expect([adds([]), adds(undefined)]).toEqual([false, false])
+    })
+    it('adds the gym to a day of the main sport, and the main sport to any other', () => {
+        const added = (sessions: Session[]) => {
+            const day = open(sessions)
+            day.press('Add an activity on Monday')
+            return day.draft().sessions.at(-1)
+        }
+        expect(added([easy])).toEqual(newSession('gym'))
+        expect(added([easy, push])).toEqual(newSession('run'))
+        expect(added([push])).toEqual(newSession('run'))
+    })
+    it('changes one activity and leaves the time and workout of the others', () => {
+        const day = open([easy, push])
+        day.type('Monday, activity 2, type', 'Pull')
+        expect(day.saved()).toEqual({ value: { sessions: [easy, { ...push, type: 'Pull' }] } })
+        day.type('Monday, activity 1, distance in mi', '7')
+        day.type('Monday, activity 1, type', '')
+        expect(day.saved()).toEqual({
+            value: {
+                sessions: [
+                    { sport: 'run', distanceM: miles(7), durationSec: 3000, detail: 'Flat.' },
+                    { ...push, type: 'Pull' },
+                ],
+            },
+        })
+        day.type('Monday, activity 2', 'ride')
+        expect(day.draft().sessions.map(({ sport }) => sport)).toEqual(['run', 'ride'])
+    })
+    it('removes one and keeps the other as it was', () => {
+        const day = open([push, easy])
+        day.press('Remove Monday, activity 1')
+        expect(day.draft()).toMatchObject({ rest: false, sessions: [{ sport: 'run', distance: '6', type: 'Recovery', detail: 'Flat.' }] })
+        expect(day.names()).toContain('Monday, distance in mi')
+        // It is the only line now, so it can become a rest day or nothing.
+        day.type('Monday', 'rest')
+        expect(day.saved()).toMatchObject({ value: { sessions: [] } })
+        day.type('Monday', '')
+        expect(day.saved()).toEqual({ value: null })
+        day.type('Monday', 'swim')
+        expect(day.draft().sessions).toEqual([newSession('swim')])
     })
 })

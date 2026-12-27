@@ -512,9 +512,121 @@ export function DayForm({ day, ...place }: Place & { day: string }) {
 }
 
 type Quick = Session['sport'] | 'rest' | ''
-/** Seven days at once, one line each. */
+/** One day of the week form, a line for each activity. What only the day's own form shows stays as it is. */
+export function QuickDay({
+    row,
+    unit,
+    main,
+    names,
+    change,
+}: {
+    row: DayRow
+    unit: Unit
+    /** What the plan is for. */
+    main: PlanSport
+    /** The start of the ids of the lists with names. */
+    names: string
+    change: (draft: DayDraft) => void
+}) {
+    const { key, draft, theirs } = row,
+        { rest, sessions } = draft
+    const day = formatDay(key, { weekday: 'long' }),
+        many = !rest && sessions.length > 1
+    const put = (at: number, session: SessionDraft) =>
+        change({ ...draft, rest: false, sessions: sessions.length ? sessions.map((item, i) => (i === at ? session : item)) : [session] })
+    function choose(at: number, next: Quick) {
+        if (next === 'rest') change({ ...draft, rest: true })
+        else if (next) put(at, { ...(sessions[at] ?? newSession()), sport: next })
+        else change({ ...draft, rest: false, sessions: [] })
+    }
+    const next = sessions.every(({ sport }) => sport === main) ? 'gym' : main
+    // A day with nothing in it, and a rest day, have the list to choose from.
+    const lines = rest || !sessions.length ? [undefined] : sessions
+    return (
+        <li>
+            <div className="quick-day">
+                <b>
+                    {formatDay(key, { weekday: 'short' })} <span className="quiet">{formatDay(key)}</span>
+                </b>
+                {!rest && sessions.length > 0 && sessions.length < 6 && (
+                    <button
+                        type="button"
+                        className="icon"
+                        aria-label={'Add an activity on ' + day}
+                        onClick={() => change({ ...draft, sessions: [...sessions, newSession(next)] })}
+                    >
+                        <Plus size={18} aria-hidden="true" />
+                    </button>
+                )}
+            </div>
+            {lines.map((session, i) => {
+                const name = many ? `${day}, activity ${i + 1}` : day,
+                    sport = session?.sport
+                return (
+                    <div key={i} className="quick-line">
+                        <select
+                            aria-label={name}
+                            value={rest ? 'rest' : (sport ?? '')}
+                            onChange={event => choose(i, event.target.value as Quick)}
+                        >
+                            {!many && <option value="">Nothing yet</option>}
+                            {(Object.keys(sportNames) as Session['sport'][]).map(value => (
+                                <option key={value} value={value}>
+                                    {sportNames[value][0]}
+                                </option>
+                            ))}
+                            {!many && <option value="rest">Rest day</option>}
+                        </select>
+                        {session && sport && isPlanSport(sport) && (
+                            <span className="with-unit">
+                                <input
+                                    aria-label={`${name}, distance in ${unitOf(sport, unit)}`}
+                                    value={session.distance}
+                                    onChange={event => put(i, { ...session, distance: event.target.value })}
+                                    autoComplete="off"
+                                    maxLength={24}
+                                />
+                                <span aria-hidden="true">{unitOf(sport, unit)}</span>
+                            </span>
+                        )}
+                        {session && sport && (
+                            <input
+                                className="quick-type"
+                                aria-label={name + ', type'}
+                                value={session.type}
+                                onChange={event => put(i, { ...session, type: event.target.value })}
+                                list={names + sport}
+                                autoComplete="off"
+                                maxLength={80}
+                                placeholder={kinds[sport][1]}
+                            />
+                        )}
+                        {many && (
+                            <button
+                                type="button"
+                                className="icon"
+                                aria-label={'Remove ' + name}
+                                onClick={() => change({ ...draft, sessions: sessions.filter((_, at) => at !== i) })}
+                            >
+                                <X size={18} aria-hidden="true" />
+                            </button>
+                        )}
+                    </div>
+                )
+            })}
+            {theirs !== undefined && (
+                <p className="theirs">
+                    Now stored: <b>{dayWords(theirs?.sessions, unit)}</b>
+                </p>
+            )}
+        </li>
+    )
+}
+
+/** Seven days at once. */
 export function DaysForm({ week, ...place }: Place & { week: Week }) {
-    const { unit, plan, saved, close } = place
+    const { unit, plan, block, weeks, saved, close } = place
+    const [main] = sportsOf(weeks, block)
     const names = useId()
     const [rows, setRows] = useState<DayRow[]>(() =>
         week.days.filter(day => !day.outside).map(({ day, plan: base }) => ({ key: day, base, draft: dayDraft(unit)(base) })),
@@ -564,73 +676,9 @@ export function DaysForm({ week, ...place }: Place & { week: Week }) {
             wide
         >
             <ul className="quick">
-                {rows.map(({ key, draft, base, theirs }) => {
-                    const name = formatDay(key, { weekday: 'long' }),
-                        session = draft.sessions[0]
-                    const kind: Quick = draft.rest ? 'rest' : (session?.sport ?? '')
-                    const set = (part: Partial<SessionDraft>) =>
-                        put(key, { ...draft, sessions: [{ ...(session ?? newSession()), ...part }] })
-                    function choose(next: Quick) {
-                        if (next === 'rest') put(key, { ...draft, rest: true })
-                        else if (next) put(key, { ...draft, rest: false, sessions: [{ ...(session ?? newSession()), sport: next }] })
-                        else put(key, { ...draft, rest: false, sessions: [] })
-                    }
-                    return (
-                        <li key={key}>
-                            <b>
-                                {formatDay(key, { weekday: 'short' })} <span className="quiet">{formatDay(key)}</span>
-                            </b>
-                            {!draft.rest && draft.sessions.length > 1 ? (
-                                <p className="quick-many">
-                                    {dayWords(base?.sessions, unit)} <span className="quiet">Change it from the day itself.</span>
-                                </p>
-                            ) : (
-                                <>
-                                    <select aria-label={name} value={kind} onChange={event => choose(event.target.value as Quick)}>
-                                        <option value="">Nothing yet</option>
-                                        {(Object.keys(sportNames) as Session['sport'][]).map(sport => (
-                                            <option key={sport} value={sport}>
-                                                {sportNames[sport][0]}
-                                            </option>
-                                        ))}
-                                        <option value="rest">Rest day</option>
-                                    </select>
-                                    {kind && kind !== 'rest' && (
-                                        <>
-                                            {isPlanSport(kind) && (
-                                                <span className="with-unit">
-                                                    <input
-                                                        aria-label={`${name}, distance in ${unitOf(kind, unit)}`}
-                                                        value={session?.distance ?? ''}
-                                                        onChange={event => set({ distance: event.target.value })}
-                                                        autoComplete="off"
-                                                        maxLength={24}
-                                                    />
-                                                    <span aria-hidden="true">{unitOf(kind, unit)}</span>
-                                                </span>
-                                            )}
-                                            <input
-                                                className="quick-type"
-                                                aria-label={name + ', type'}
-                                                value={session?.type ?? ''}
-                                                onChange={event => set({ type: event.target.value })}
-                                                list={names + kind}
-                                                autoComplete="off"
-                                                maxLength={80}
-                                                placeholder={kinds[kind][1]}
-                                            />
-                                        </>
-                                    )}
-                                </>
-                            )}
-                            {theirs !== undefined && (
-                                <p className="theirs">
-                                    Now stored: <b>{dayWords(theirs?.sessions, unit)}</b>
-                                </p>
-                            )}
-                        </li>
-                    )
-                })}
+                {rows.map(row => (
+                    <QuickDay key={row.key} {...{ row, unit, main, names }} change={draft => put(row.key, draft)} />
+                ))}
             </ul>
             {(Object.keys(sportNames) as Session['sport'][]).map(sport => (
                 <Names key={sport} id={names + sport} sport={sport} plan={plan} />
