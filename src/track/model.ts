@@ -1,6 +1,8 @@
 /** What a planned workout comes to, and where its runner is. The Worker reads the schema here, so nothing in this file needs a browser. */
 import { z } from 'zod'
+import type { Progress } from '../analysis/progress'
 import { oxygenAt, speedAt, thresholdSpeed, vdot } from '../analysis/sports'
+import { monday } from '../metrics'
 import { fields, kinds, lapM, mileM, type Fitness, type Kind, type Part, type TrackPlan, type Workout } from './types'
 
 /** What can be typed. `dragM` is what a finger can set, and `lapSec` goes from a sprint to a walk. */
@@ -103,6 +105,26 @@ export function vo2FromRace(meters: number, seconds: number): number | null {
         value = vdot(meters / seconds, seconds)
     const inside = (n: number, { low, high }: { low: number; high: number }) => n >= low && n <= high
     return inside(meters, raceM) && inside(seconds, raceSec) && inside(value, vo2) ? value : null
+}
+
+const usualWeeks = 4
+
+/**
+ * What Split knows of someone: a race they typed, or else what the hard runs of the last 90 days show. Never what a watch
+ * says. Their usual week is the average of the last four whole ones, or of as many as there are. Null without either.
+ */
+export function fitnessOf(
+    progress: Pick<Progress, 'discipline' | 'today' | 'weeks'> | null,
+    race?: { meters: number; seconds: number } | null,
+): Fitness | null {
+    const runs = progress?.discipline === 'run' ? progress : null,
+        vo2 = (race && vo2FromRace(race.meters, race.seconds)) ?? runs?.weeks.at(-1)?.vo2Efforts ?? null
+    if (vo2 === null) return null
+    const weeks = (runs?.weeks ?? [])
+        .filter(({ week }) => week < monday(runs!.today))
+        .slice(-usualWeeks)
+        .flatMap(({ distanceM }) => distanceM ?? [])
+    return { vo2, weekM: weeks.length ? weeks.reduce((sum, meters) => sum + meters, 0) / weeks.length : null }
 }
 
 /** For someone who has not run anything yet and has not typed a pace: 5 km in about 21:50. */

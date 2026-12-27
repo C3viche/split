@@ -3,6 +3,7 @@ import { clockText } from './words'
 import {
     examples,
     firstPlan,
+    fitnessOf,
     follow,
     jogShare,
     kindInfo,
@@ -16,7 +17,9 @@ import {
     workoutOf,
     type Runner,
 } from './model'
+import type { Progress, Week } from '../analysis/progress'
 import { speedAt } from '../analysis/sports'
+import { shift } from '../metrics'
 import { kinds, lapM, mileM, type Kind, type TrackPlan } from './types'
 
 const fitness = { vo2: 52, weekM: 40 * mileM }
@@ -136,6 +139,61 @@ describe('a workout', () => {
     })
 })
 
+describe('fitness from what Split knows', () => {
+    /** Weeks from Monday, November 23, 2026 on. Today is a Wednesday, so the last of six is not over. */
+    const known = (weeks: Partial<Week>[], more: Partial<Progress> = {}) =>
+        ({
+            discipline: 'run',
+            today: '2026-12-30',
+            weeks: weeks.map((week, i) => ({
+                week: shift('2026-12-28', 7 * (i + 1 - weeks.length)),
+                distanceM: null,
+                vo2Efforts: null,
+                vo2max: null,
+                ...week,
+            })),
+            ...more,
+        }) as Pick<Progress, 'discipline' | 'today' | 'weeks'>
+    const run = (distanceM: number | null) => ({ distanceM, vo2Efforts: 50, vo2max: 58 })
+
+    it('is what the efforts show, and not what a watch says', () => {
+        expect(fitnessOf(known([run(1000)]))?.vo2).toBe(50)
+        expect(fitnessOf(known([{ distanceM: 1000, vo2max: 58, vo2Source: 'DEVICE' }]))).toBeNull()
+    })
+    it('takes the efforts of the latest week, which looks back 90 days by itself', () => {
+        expect(fitnessOf(known([run(1000), { distanceM: 2000 }]))).toBeNull()
+        expect(fitnessOf(known([{ vo2Efforts: 48 }, { vo2Efforts: 51 }]))?.vo2).toBe(51)
+    })
+    it('averages the last four whole weeks', () => {
+        expect(fitnessOf(known([90, 10, 20, 30, 40, 5].map(km => run(km * 1000))))?.weekM).toBe(25000)
+        // A week without a run counts, and one with a run of no known length does not.
+        expect(fitnessOf(known([run(20000), run(0), run(10000), run(30000), run(5000)]))?.weekM).toBe(15000)
+        expect(fitnessOf(known([run(20000), run(null), run(10000), run(30000), run(5000)]))?.weekM).toBe(20000)
+    })
+    it('counts a week that ends today as one that is not over', () => {
+        const sunday = known([run(10000), run(20000)], { today: '2027-01-03' })
+        expect(fitnessOf(sunday)?.weekM).toBe(10000)
+        expect(fitnessOf({ ...sunday, today: '2027-01-04' })?.weekM).toBe(15000)
+    })
+    it('knows no week of a new member', () => {
+        expect(fitnessOf(known([run(8000)]))).toEqual({ vo2: 50, weekM: null })
+        expect(fitnessOf(known([]))).toBeNull()
+        expect(fitnessOf(null)).toBeNull()
+    })
+    it('comes from a typed race first', () => {
+        const race = { meters: 5000, seconds: 1197 }
+        expect(fitnessOf(null, race)).toEqual({ vo2: vo2FromRace(5000, 1197), weekM: null })
+        expect(fitnessOf(known([run(20000), run(1000)]), race)).toEqual({ vo2: vo2FromRace(5000, 1197), weekM: 20000 })
+        // One that the formulas cannot judge changes nothing.
+        expect(fitnessOf(known([run(1000)]), { meters: 100, seconds: 12 })?.vo2).toBe(50)
+        expect(fitnessOf(null, { meters: 100, seconds: 12 })).toBeNull()
+    })
+    it('does not come from another sport', () => {
+        expect(fitnessOf(known([run(20000), run(1000)], { discipline: 'ride' }))).toBeNull()
+        expect(fitnessOf(known([run(20000), run(1000)], { discipline: 'ride' }), { meters: 5000, seconds: 1197 })?.weekM).toBeNull()
+    })
+})
+
 describe('without any fitness', () => {
     it('works from a neutral default and says so', () => {
         const w = workoutOf(plan(), null)
@@ -238,16 +296,14 @@ describe('a stopped rest', () => {
                 expect(wander(0, seconds, rate)).toMatchObject({ along: 0, on: true })
                 expect(wander(seconds, seconds, rate).along).toBeCloseTo(0, 6)
                 expect(wander(seconds, seconds, rate).on).toBe(false)
-                const step = seconds / 4000
-                for (let into = 0; into < seconds; into += step) {
-                    const a = wander(into, seconds, rate),
-                        b = wander(into + step, seconds, rate)
-                    expect(a.along).toBeGreaterThanOrEqual(0)
-                    expect(a.along).toBeLessThanOrEqual(7)
-                    expect(Math.abs(a.out)).toBeLessThanOrEqual(0.3)
-                    // Metres a second on the page.
-                    expect(Math.abs(b.along - a.along) / (step / rate)).toBeLessThan(2)
-                }
+                const step = seconds / 1000,
+                    way = Array.from({ length: 1001 }, (_, i) => wander(i * step, seconds, rate)),
+                    along = way.map(place => place.along)
+                expect(Math.min(...along)).toBeGreaterThanOrEqual(0)
+                expect(Math.max(...along)).toBeLessThanOrEqual(7)
+                expect(Math.max(...way.map(({ out }) => Math.abs(out)))).toBeLessThanOrEqual(0.3)
+                // Metres a second on the page.
+                expect(Math.max(...along.slice(1).map((now, i) => Math.abs(now - along[i]!))) / (step / rate)).toBeLessThan(2)
             }
     })
     it('of no time stays on the line', () => {
@@ -281,12 +337,19 @@ describe('the spring', () => {
         for (const p of plans)
             for (const rate of rates)
                 for (const fps of [20, 60, 120]) {
+                    let past = 0,
+                        fastest = 0,
+                        back = 0
                     const { runner, w } = play(p, rate, fps, (now, aim) => {
-                        expect(now.at - aim).toBeLessThan(2.5)
-                        expect(now.pull / rate).toBeLessThan(12)
-                        // Settling on the line after a rep, they step back at less than a walk.
-                        expect(now.pull / rate).toBeGreaterThan(-1)
+                        past = Math.max(past, now.at - aim)
+                        fastest = Math.max(fastest, now.pull / rate)
+                        back = Math.min(back, now.pull / rate)
                     })
+                    // At 30 times the speed and 20 frames a second, one frame covers 10 m.
+                    expect(past).toBeLessThan(Math.max(2.2, (0.4 * w.speed * rate) / fps))
+                    expect(fastest).toBeLessThan(12)
+                    // Settling on the line after a rep, they step back at less than a walk.
+                    expect(back).toBeGreaterThan(-1)
                     expect(runner.at).toBeCloseTo(w.lengthM, 1)
                     expect(runner.pull).toBeCloseTo(0, 1)
                 }

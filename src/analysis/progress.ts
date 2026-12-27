@@ -69,6 +69,8 @@ const WeekSchema = z.object({
     lt1Hr: value,
     vo2max: value,
     vo2Source: z.enum(['DEVICE', 'EST']).nullable(),
+    /** What the hard efforts show, also when `vo2max` is a device's. An answer from before it was sent has none. */
+    vo2Efforts: value.default(null),
     predictionSec: value,
     efficiency: value,
     decoupling: value,
@@ -245,6 +247,7 @@ function weekOf(context: Context, week: string, today: string): Week {
         lt1Hr: first?.hr ?? null,
         vo2max: device ?? estimate ?? null,
         vo2Source: device !== undefined ? 'DEVICE' : estimate !== undefined ? 'EST' : null,
+        vo2Efforts: estimate ?? null,
         predictionSec: raceDistanceM === null ? null : (predictSeconds(hard, raceDistanceM, profile) ?? null),
         efficiency: median(steady.flatMap(row => row.analysis?.efficiency ?? [])),
         decoupling: median(steady.flatMap(row => row.analysis?.decoupling ?? [])),
