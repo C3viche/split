@@ -1,5 +1,5 @@
 /** The track: a workout put together on it, what Split thinks of it, and someone who runs it. */
-import { memo, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown, Minus, Plus, Trash2 } from 'lucide-react'
 import { loadAccount } from '../account'
 import { runnerOf } from '../course/catalog'
@@ -165,6 +165,15 @@ export function Track({ viewer, group, unit, loader, demo, back }: Props) {
         setList(undefined)
         requestAnimationFrame(() => button.current?.focus({ preventScroll: true }))
     }
+    // Safari gives no focus to a button that is clicked, so the key is heard on the whole page.
+    const escape = useEffectEvent((event: KeyboardEvent) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) shut()
+    })
+    useEffect(() => {
+        if (!list) return
+        window.addEventListener('keydown', escape)
+        return () => window.removeEventListener('keydown', escape)
+    }, [list])
     function start(plan: TrackPlan, id: string | null) {
         seek(0)
         setKept(kept => ({ ...kept, plan, open: id }))
@@ -205,9 +214,6 @@ export function Track({ viewer, group, unit, loader, demo, back }: Props) {
             data-view={view}
             data-covered={covered || undefined}
             data-flat={state === 'flat' || undefined}
-            onKeyDown={event => {
-                if (event.key === 'Escape' && list) shut()
-            }}
         >
             {/* Everything that can be dragged here can also be typed, or set with the two sliders on it. */}
             <div ref={scene} className="track-scene" aria-hidden="true" data-away={state !== 'ready' || undefined} />
@@ -623,10 +629,10 @@ export function Track({ viewer, group, unit, loader, demo, back }: Props) {
                             (view === 'run' || seconds > 0
                                 ? `${clockText(seconds)} of ${clockText(workout.seconds)}`
                                 : stage
-                                  ? 'Drag along the track to mark the fast part.'
+                                  ? 'Drag along the track to mark a rep.'
                                   : '')}
                     </p>
-                    <p>Paces and advice are estimates.</p>
+                    <p>Paces are estimates.</p>
                 </div>
             </section>
         </section>

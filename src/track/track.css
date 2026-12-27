@@ -82,7 +82,7 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(90deg, var(--canvas) 300px, transparent 440px), linear-gradient(var(--canvas) 20px, transparent 110px);
+    background: linear-gradient(90deg, var(--canvas) 330px, transparent 450px), linear-gradient(var(--canvas) 20px, transparent 110px);
 }
 .track-page[data-view='run'] .track-fade {
     background: radial-gradient(540px 400px at 0 0, var(--canvas) 48%, transparent), linear-gradient(var(--canvas) 20px, transparent 110px);

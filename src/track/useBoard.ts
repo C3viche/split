@@ -329,9 +329,11 @@ export function useBoard(options: Options) {
         let size = labels.current.get(kind)
         if (size?.text !== text) labels.current.set(kind, (size = { text, wide: label.offsetWidth }))
         const { wide } = size,
-            high = 22
-        let x = knob.x + way.x * (18 + wide / 2),
-            y = knob.y + way.y * (16 + high / 2)
+            high = 22,
+            // Far enough that the label is clear of the handle, whichever way it lies.
+            far = Math.min((wide / 2 + 18) / Math.abs(way.x), (high / 2 + 16) / Math.abs(way.y))
+        let x = knob.x + way.x * far,
+            y = knob.y + way.y * far
         // At the side of a phone there is no room beside it, so it goes above.
         if (x + wide / 2 > width - 6 || x - wide / 2 < 6) {
             x = clamp(knob.x, wide / 2 + 8, width - wide / 2 - 8)
