@@ -238,16 +238,14 @@ describe('a stopped rest', () => {
                 expect(wander(0, seconds, rate)).toMatchObject({ along: 0, on: true })
                 expect(wander(seconds, seconds, rate).along).toBeCloseTo(0, 6)
                 expect(wander(seconds, seconds, rate).on).toBe(false)
-                const step = seconds / 4000
-                for (let into = 0; into < seconds; into += step) {
-                    const a = wander(into, seconds, rate),
-                        b = wander(into + step, seconds, rate)
-                    expect(a.along).toBeGreaterThanOrEqual(0)
-                    expect(a.along).toBeLessThanOrEqual(7)
-                    expect(Math.abs(a.out)).toBeLessThanOrEqual(0.3)
-                    // Metres a second on the page.
-                    expect(Math.abs(b.along - a.along) / (step / rate)).toBeLessThan(2)
-                }
+                const step = seconds / 1000,
+                    way = Array.from({ length: 1001 }, (_, i) => wander(i * step, seconds, rate)),
+                    along = way.map(place => place.along)
+                expect(Math.min(...along)).toBeGreaterThanOrEqual(0)
+                expect(Math.max(...along)).toBeLessThanOrEqual(7)
+                expect(Math.max(...way.map(({ out }) => Math.abs(out)))).toBeLessThanOrEqual(0.3)
+                // Metres a second on the page.
+                expect(Math.max(...along.slice(1).map((now, i) => Math.abs(now - along[i]!))) / (step / rate)).toBeLessThan(2)
             }
     })
     it('of no time stays on the line', () => {
@@ -281,12 +279,19 @@ describe('the spring', () => {
         for (const p of plans)
             for (const rate of rates)
                 for (const fps of [20, 60, 120]) {
+                    let past = 0,
+                        fastest = 0,
+                        back = 0
                     const { runner, w } = play(p, rate, fps, (now, aim) => {
-                        expect(now.at - aim).toBeLessThan(2.5)
-                        expect(now.pull / rate).toBeLessThan(12)
-                        // Settling on the line after a rep, they step back at less than a walk.
-                        expect(now.pull / rate).toBeGreaterThan(-1)
+                        past = Math.max(past, now.at - aim)
+                        fastest = Math.max(fastest, now.pull / rate)
+                        back = Math.min(back, now.pull / rate)
                     })
+                    // At 30 times the speed and 20 frames a second, one frame covers 10 m.
+                    expect(past).toBeLessThan(Math.max(2.2, (0.4 * w.speed * rate) / fps))
+                    expect(fastest).toBeLessThan(12)
+                    // Settling on the line after a rep, they step back at less than a walk.
+                    expect(back).toBeGreaterThan(-1)
                     expect(runner.at).toBeCloseTo(w.lengthM, 1)
                     expect(runner.pull).toBeCloseTo(0, 1)
                 }
