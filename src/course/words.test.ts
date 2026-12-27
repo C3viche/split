@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
+import { blockFor } from './model'
 import { blockWords, clockText, fuelWords, lengthText, raceWords, type BlockFacts } from './words'
 
 const facts: BlockFacts = {
-    raceDay: '2027-04-19',
+    block: blockFor('2027-04-19', 'run', []),
     today: 9.2,
     shown: 9.2,
     place: 9.2 / 16,
@@ -29,6 +30,12 @@ it('waits at the start before the block, and stays at the finish after the race'
     const early = blockWords({ ...facts, today: -3, shown: 0, place: 0, startSec: null })
     expect(early.when).toBe('Starts Dec 28')
     expect(early.line).toContain('you wait at the start until then')
+    expect(early.line).toContain('Your block starts 16 weeks before the race')
+    const planned = blockFor('2027-05-02', 'run', [{ start: '2026-12-28', end: '2027-05-02' }])
+    const plan = blockWords({ ...facts, block: planned, today: -0.3, shown: 0, place: 0 })
+    expect(plan.when).toBe('Starts Dec 28')
+    expect(plan.line).toContain('Your plan starts 18 weeks before the race')
+    expect(blockWords({ ...facts, block: planned }).when).toBe('Week 10 of 18')
     const after = blockWords({ ...facts, today: 16, shown: 16, place: 1 })
     expect(after.when).toBe('Race day')
     expect(after.line).toContain('You made it to the finish.')
@@ -38,7 +45,7 @@ it('promises nothing about weeks still to come', () => {
 })
 it('does without a prediction or a date, and is open about targets and climbing', () => {
     expect(blockWords({ ...facts, finishSec: null, startSec: null }).big).toBe('48 days')
-    expect(blockWords({ ...facts, raceDay: undefined, today: 0, shown: 0, place: 0, finishSec: null })).toMatchObject({
+    expect(blockWords({ ...facts, block: undefined, today: 0, shown: 0, place: 0, finishSec: null })).toMatchObject({
         big: 'No date yet',
         when: 'At the start',
     })

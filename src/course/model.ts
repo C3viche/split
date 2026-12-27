@@ -3,6 +3,7 @@ import type { Progress } from '../analysis/progress'
 import { profiles, raceDistance } from '../analysis/sports'
 import type { CourseId, Fuel, RaceSport } from '../data'
 import { monday, shift } from '../metrics'
+import { weekCount } from '../scheduleWeeks'
 
 /** A course as its file has it. Lengths are metres in a frame turned so that the course runs from left to right. */
 export interface CourseFile {
@@ -40,21 +41,53 @@ export interface CourseFile {
 }
 
 export const marathonM = 42195
-/** A training block is the weeks before the race, the same number for everyone so that friends can be compared. */
-export const blockWeeks = 16
+/** How many weeks before the race someone without a training plan for it starts from. */
+const usualWeeks = 16
+/** The weeks up to a race. Where people are is a share of their own, so friends with longer and shorter ones can be compared. */
+export interface TrainingBlock {
+    raceDay: string
+    start: string
+    /** Where its first week begins, which for a plan is always a Monday. */
+    first: string
+    /** How many weeks it touches. */
+    count: number
+    planned: boolean
+}
+interface PlanDates {
+    start: string
+    end: string
+    sport?: RaceSport
+}
+/** The training plan that leads up to a race. One for another sport, or that is over more than a week before, does not. */
+export function blockFor(raceDay: string, sport: RaceSport, plans: PlanDates[]): TrainingBlock {
+    const plan = plans
+        .filter(plan => (plan.sport ?? sport) === sport && plan.start < raceDay && plan.end >= shift(raceDay, -7))
+        .sort((a, b) => b.start.localeCompare(a.start))[0]
+    if (plan) {
+        const { start } = plan
+        return { raceDay, start, first: monday(start), count: weekCount({ start, end: raceDay }), planned: true }
+    }
+    const start = shift(raceDay, -7 * usualWeeks)
+    return { raceDay, start, first: start, count: usualWeeks, planned: false }
+}
 
 const dayMs = 86_400_000
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
+const weeksFrom = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / dayMs / 7
+/** Its length in weeks. The race is often on a Sunday, a day short of whole ones. */
+export const lengthOf = ({ start, raceDay }: TrainingBlock) => weeksFrom(start, raceDay)
 /** How many weeks of the block have gone by. It is negative before the block and never more than the block. */
-export const weeksIn = (raceDay: string, today: string) =>
-    Math.min(blockWeeks, blockWeeks - (Date.parse(raceDay) - Date.parse(today)) / dayMs / 7)
+export const weeksIn = (block: TrainingBlock, today: string) => Math.min(lengthOf(block), weeksFrom(block.start, today))
 /** Where that is on the course, from 0 at the start to 1 at the finish. */
-export const placeOf = (weeks: number) => clamp(weeks / blockWeeks, 0, 1)
+export const placeOf = (block: TrainingBlock, weeks: number) => clamp(weeks / lengthOf(block), 0, 1)
 /** The week someone is in, counted from one. */
-export const weekNumber = (weeks: number) => clamp(Math.floor(weeks + 1e-6) + 1, 1, blockWeeks)
-/** The first day of a week of the block. */
-export const weekStart = (raceDay: string, weeks: number) => shift(raceDay, Math.round((weeks - blockWeeks) * 7))
+export const weekNumber = ({ first, start, count }: TrainingBlock, weeks: number) =>
+    clamp(Math.floor(weeksFrom(first, start) + weeks + 1e-6) + 1, 1, count)
+/** The first day of a week of the block, counted from one. */
+export const weekStart = ({ first, start }: TrainingBlock, week: number) => (week > 1 ? shift(first, (week - 1) * 7) : start)
+/** The day after so many weeks of it. */
+export const dayAt = ({ start }: TrainingBlock, weeks: number) => shift(start, Math.round(weeks * 7))
 
 const named: Record<RaceSport, [RegExp, CourseId][]> = {
     run: [
@@ -179,8 +212,8 @@ export function pacing({ ele, lengthM, sport }: Pick<CourseFile, 'ele' | 'length
 export const predictionBy = (weeks: Progress['weeks'], day: string) =>
     weeks.findLast(week => week.week <= day && week.predictionSec !== null)?.predictionSec ?? null
 /** The first finish predicted in the block, which is what the member was worth when it began. */
-export function predictionAtStart(weeks: Progress['weeks'], raceDay: string): number | null {
-    const start = monday(weekStart(raceDay, 0))
+export function predictionAtStart(weeks: Progress['weeks'], block: TrainingBlock): number | null {
+    const start = monday(block.start)
     return weeks.find(week => week.week >= start && week.predictionSec !== null)?.predictionSec ?? null
 }
 
@@ -189,13 +222,15 @@ export const overDistance = (seconds: number, fromM: number, toM: number, sport:
     seconds * (toM / fromM) ** (profiles[sport].predictExponent ?? 1)
 
 /** What a friend's training says about them on the course. Null for whatever is not known or not shared. */
-export function friendOn(progress: Pick<Progress, 'goal' | 'weeks' | 'today'>, courseM: number, sport: RaceSport) {
-    const { goal, weeks, today } = progress
+export function friendOn(progress: Pick<Progress, 'goal' | 'weeks' | 'today' | 'blocks'>, courseM: number, sport: RaceSport) {
+    const { goal, weeks, today, blocks } = progress
     // Rides are not predicted, so there a friend's own target counts, if their race is a ride too.
     const target = sport === 'ride' && goal?.sport === 'ride' ? goal.targetSec : null
     const seconds = predictionBy(weeks, today) ?? target
+    const block = goal?.date && goal.date >= today ? blockFor(goal.date, sport, blocks) : null
     return {
-        weeks: goal?.date && goal.date >= today ? weeksIn(goal.date, today) : null,
+        block,
+        weeks: block && weeksIn(block, today),
         finishSec: seconds !== null && goal?.raceDistanceM ? overDistance(seconds, goal.raceDistanceM, courseM, sport) : null,
         runner: goal?.runner,
         figure: goal?.figure,

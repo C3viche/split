@@ -2,7 +2,7 @@
 import type { RaceSport } from '../data'
 import { distance, type Unit } from '../metrics'
 import { formatDay } from '../ui'
-import { blockWeeks, easyCarbs, weekNumber, weekStart, type fuelSums } from './model'
+import { easyCarbs, lengthOf, weekNumber, weekStart, type fuelSums, type TrainingBlock } from './model'
 
 /** Such as "3:42", or "0:19:32" with seconds for a short race. */
 export function clockText(seconds: number, short = false): string {
@@ -52,7 +52,7 @@ const hillyM = 400
 
 export interface BlockFacts {
     /** Left out for a race without a date. */
-    raceDay?: string
+    block?: TrainingBlock
     /** Weeks of the block that are over today, and at the moment that is looked at. */
     today: number
     shown: number
@@ -68,16 +68,17 @@ export interface BlockFacts {
     climbM: number
 }
 /** The big number, the sentence under it and the time beside the play button, for the training block. */
-export function blockWords({ raceDay, today, shown, place, raceM, unit, sport, finishSec, startSec, target, climbM }: BlockFacts) {
+export function blockWords({ block, today, shown, place, raceM, unit, sport, finishSec, startSec, target, climbM }: BlockFacts) {
     const at = `You are at ${spotText(place, raceM, unit, sport)}.`
-    const days = raceDay ? Math.round((blockWeeks - today) * 7) : null
-    const when = !raceDay
+    const long = block ? lengthOf(block) : 0,
+        days = block ? Math.round((long - today) * 7) : null
+    const when = !block
         ? 'At the start'
         : today < 0 && shown <= 0
-          ? `Starts ${dayText(weekStart(raceDay, 0))}`
-          : shown >= blockWeeks
+          ? `Starts ${dayText(block.start)}`
+          : shown >= long
             ? 'Race day'
-            : `Week ${weekNumber(shown)} of ${blockWeeks}`
+            : `Week ${weekNumber(block, shown)} of ${block.count}`
     const notes: string[] = []
     if (finishSec !== null) {
         if (target)
@@ -99,16 +100,19 @@ export function blockWords({ raceDay, today, shown, place, raceM, unit, sport, f
                 ? 'Rides have no predicted time. Give the race a target such as 1:05:00 to ride it here.'
                 : `A predicted finish shows up after a few hard ${sportWords[sport].session} with heart rate.`,
         )
-    if (raceDay) {
+    if (block) {
+        const weeks = Math.max(1, Math.round(long))
         if (today < 0 && shown <= 0)
-            notes.push(`Your block starts ${blockWeeks} weeks before the race, and you wait at the start until then.`)
+            notes.push(
+                `Your ${block.planned ? 'plan' : 'block'} starts ${weeks} ${weeks === 1 ? 'week' : 'weeks'} before the race, and you wait at the start until then.`,
+            )
         else if (shown > today + 0.05)
             notes.push(
-                shown >= blockWeeks
+                shown >= long
                     ? 'The race is here.'
-                    : `Week ${weekNumber(shown)} starts ${dayText(weekStart(raceDay, weekNumber(shown) - 1))}.`,
+                    : `Week ${weekNumber(block, shown)} starts ${dayText(weekStart(block, weekNumber(block, shown)))}.`,
             )
-        else if (shown > today - 0.05) notes.push(today >= blockWeeks ? 'You made it to the finish.' : at)
+        else if (shown > today - 0.05) notes.push(today >= long ? 'You made it to the finish.' : at)
     }
     const big =
         finishSec !== null
