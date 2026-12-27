@@ -3,7 +3,9 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { SportSchema } from '../src/data'
 import { isRun, todayIn } from '../src/metrics'
-import { ShoeInputSchema, ShoeRackSchema, type Shoe, type ShoeRack } from '../src/shoeData'
+import { readPlan } from '../src/races'
+import { ShoeInputSchema, ShoeLabelSchema, ShoeRackSchema, ShoeSchema, type Shoe, type ShoeRack } from '../src/shoeData'
+import { labelKey, labelsOfRuns, type PlannedRun } from '../src/shoeLabels'
 import type { ContextEnv } from './app'
 
 const missing = { error: 'Not found' },
@@ -12,21 +14,29 @@ const runSports = JSON.stringify(SportSchema.options.filter(isRun))
 
 interface Stored {
     /** In the order they were added. */
-    shoes: Pick<Shoe, 'id' | 'name' | 'startM' | 'limitM' | 'retired'>[]
-    /** Which pair is usual from a day on, oldest first. */
+    shoes: Pick<Shoe, 'id' | 'name' | 'startM' | 'limitM' | 'retired' | 'labels'>[]
+    /** Which pair is usual from a day on, oldest first. It is the usual one for Training. */
     usual: { day: string; shoe: string }[]
+    /** The same for every other label, by its key. Without a shoe, none is usual for it from that day on. */
+    labelled: { label: string; day: string; shoe: string | null }[]
     /** Recorded runs, oldest first. `chosen` is 1 for one with a choice of its own, which may be no pair. */
     runs: { id: string; day: string; distanceM: number | null; chosen: number; shoe: string | null }[]
     /** Typed runs. */
     typed: { day: string; distanceM: number; shoe: string | null }[]
+    /** Days with a race that is run, from the list of races. */
+    raceDays: Set<string>
+    /** The runs planned for a day inside a plan. */
+    planned: Map<string, PlannedRun[]>
 }
 
 /** Every pair with all it has run, and which pair each run was worn on. */
-export function rackOf({ shoes, usual, runs, typed }: Stored, today: string): ShoeRack {
+export function rackOf({ shoes, usual, labelled, runs, typed, raceDays, planned }: Stored, today: string): ShoeRack {
     const retired = new Map(shoes.map(shoe => [shoe.id, shoe.retired]))
+    const turns = new Map<string, { day: string; shoe: string | null }[]>([['training', usual]])
+    for (const { label, ...turn } of labelled) turns.set(label, [...(turns.get(label) ?? []), turn])
     /** A usual pair is worn through the day it is put away. From then on there is none until another is chosen. */
-    const usualOn = (day: string) => {
-        const shoe = usual.findLast(from => from.day <= day)?.shoe
+    const usualOn = (day: string, key: string) => {
+        const shoe = turns.get(key)?.findLast(from => from.day <= day)?.shoe
         const last = shoe && retired.get(shoe)
         return last && day > last ? null : shoe
     }
@@ -36,41 +46,66 @@ export function rackOf({ shoes, usual, runs, typed }: Stored, today: string): Sh
         return typed.filter(run => run.day === day && run.shoe && retired.has(run.shoe)).sort((a, b) => gap(a) - gap(b))[0]?.shoe
     }
     const recorded = new Set(runs.map(run => run.day))
-    const worn = [
-        ...runs.map(run => ({
-            ...run,
-            activity: run.id,
-            shoe: run.chosen ? run.shoe : (noted(run.day, run.distanceM ?? 0) ?? usualOn(run.day)),
+    /** `own` is the pair chosen or typed for a run, or null for no pair. Undefined leaves it to the usual ones. */
+    const counted: { day: string; activity: string | null; distanceM: number; own?: string | null }[] = [
+        ...runs.map(({ id, day, distanceM, chosen, shoe }) => ({
+            ...{ day, activity: id, distanceM: distanceM ?? 0 },
+            own: chosen ? shoe : (noted(day, distanceM ?? 0) ?? undefined),
         })),
         // The same rule as actuals() in plan.ts: what was recorded takes the place of what was typed that day.
         ...typed
             .filter(({ day }) => !recorded.has(day))
-            .map(run => ({ ...run, activity: null as string | null, shoe: run.shoe ?? usualOn(run.day) })),
+            .map(({ day, distanceM, shoe }) => ({ day, activity: null, distanceM, own: shoe ?? undefined })),
     ]
-        .flatMap(({ day, activity, shoe, distanceM }) =>
-            // A typed run may name a pair that is not theirs, and that counts for none.
-            shoe && retired.has(shoe) ? [{ day, activity, shoe, distanceM: distanceM ?? 0 }] : [],
-        )
-        .sort((a, b) => a.day.localeCompare(b.day))
+    const days = new Map<string, typeof counted>()
+    for (const run of counted) {
+        const others = days.get(run.day)
+        if (others) others.push(run)
+        else days.set(run.day, [run])
+    }
+    const worn = [...days]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .flatMap(([day, ofDay]) => {
+            const kinds = labelsOfRuns(
+                ofDay.map(run => run.distanceM),
+                planned.get(day) ?? [],
+                raceDays.has(day),
+            )
+            return ofDay.flatMap(({ activity, distanceM, own }, i) => {
+                const pairs = own === undefined ? [...kinds[i]!, 'training'].map(key => usualOn(day, key)) : [own]
+                const shoe = pairs.find(Boolean)
+                // A typed run may name a pair that is not theirs, and that counts for none.
+                return shoe && retired.has(shoe) ? [{ day, activity, shoe, distanceM }] : []
+            })
+        })
     const sums = new Map<string, { distanceM: number; runs: number }>()
     for (const { shoe, distanceM } of worn) {
         const sum = sums.get(shoe)
         sums.set(shoe, { distanceM: (sum?.distanceM ?? 0) + distanceM, runs: (sum?.runs ?? 0) + 1 })
     }
-    const now = usual.findLast(from => from.day <= today)?.shoe
     return {
         shoes: shoes.map(shoe => {
             const { distanceM = 0, runs = 0 } = sums.get(shoe.id) ?? {}
-            return { ...shoe, usual: shoe.id === now && !shoe.retired, distanceM: shoe.startM + distanceM, runs }
+            const isUsual = (label: string) => !shoe.retired && usualOn(today, labelKey(label)) === shoe.id
+            return {
+                ...shoe,
+                ...{ usual: isUsual('Training'), usualFor: shoe.labels.filter(isUsual) },
+                ...{ distanceM: shoe.startM + distanceM, runs },
+            }
         }),
         worn,
     }
 }
 
+const labelsIn = (json: string) => z.array(z.string()).parse(JSON.parse(json))
+
 async function rack(db: D1Database, owner: string, today: string): Promise<ShoeRack> {
-    const [shoes, usual, runs, typed] = await db.batch([
-        db.prepare('SELECT id,name,start_m startM,limit_m limitM,retired FROM shoes WHERE owner=? ORDER BY created,rowid').bind(owner),
+    const [shoes, usual, labelled, runs, typed, goal, plans] = await db.batch([
+        db
+            .prepare('SELECT id,name,start_m startM,limit_m limitM,retired,labels FROM shoes WHERE owner=? ORDER BY created,rowid')
+            .bind(owner),
         db.prepare('SELECT day,shoe FROM shoe_defaults WHERE owner=? ORDER BY day').bind(owner),
+        db.prepare('SELECT label,day,shoe FROM shoe_label_defaults WHERE owner=? ORDER BY day').bind(owner),
         // Without a pair there is nothing to count.
         db
             .prepare(
@@ -86,22 +121,49 @@ async function rack(db: D1Database, owner: string, today: string): Promise<ShoeR
                 FROM day_logs l,json_each(l.data,'$.logged') item WHERE l.owner=? AND item.value->>'sport'='run' ORDER BY l.day,item.key`,
             )
             .bind(owner),
+        db.prepare('SELECT goal FROM users WHERE athlete_id=?').bind(owner),
+        db
+            .prepare(
+                `SELECT p.day,item.value->>'type' type,item.value->>'$.distanceM.min' min,item.value->>'$.distanceM.max' max
+                FROM plan_days p,json_each(p.data,'$.sessions') item WHERE p.owner=?1 AND item.value->>'sport'='run'
+                AND EXISTS(SELECT 1 FROM blocks b WHERE b.owner=?1 AND p.day BETWEEN b.start_day AND b.end_day) ORDER BY p.day,item.key`,
+            )
+            .bind(owner),
     ])
     const rows = <T>(answer: D1Result | undefined) => (answer?.results ?? []) as T[]
-    return rackOf({ shoes: rows(shoes), usual: rows(usual), runs: rows(runs), typed: rows(typed) }, today)
+    const { races } = readPlan(rows<{ goal: string | null }>(goal)[0]?.goal ?? null)
+    const planned = new Map<string, PlannedRun[]>()
+    for (const { day, type, min, max } of rows<{ day: string; type: string | null; min: number | null; max: number | null }>(plans)) {
+        const run = { ...(type && { type }), ...(min !== null && max !== null && { distanceM: { min, max } }) }
+        planned.set(day, [...(planned.get(day) ?? []), run])
+    }
+    return rackOf(
+        {
+            shoes: rows<Omit<Shoe, 'labels'> & { labels: string }>(shoes).map(shoe => ({ ...shoe, labels: labelsIn(shoe.labels) })),
+            ...{ usual: rows(usual), labelled: rows(labelled), runs: rows(runs), typed: rows(typed), planned },
+            raceDays: new Set(races.flatMap(({ date, sport = 'run' }) => (date && sport === 'run' ? [date] : []))),
+        },
+        today,
+    )
 }
 
 export const shoeReads = new Hono<ContextEnv>()
 
+const UnlabelledSchema = ShoeSchema.omit({ labels: true, usualFor: true })
 const window = z.object({ from: z.iso.date(), to: z.iso.date() }).refine(({ from, to }) => from <= to)
 
-/** All of the viewer's pairs, and the runs from `from` through `to` each was worn on. It takes no athlete. */
+/**
+ * All of the viewer's pairs, and the runs from `from` through `to` each was worn on. It takes no athlete. A page from before
+ * the labels refuses fields it does not know, so they are only sent to one that asks for them.
+ */
 shoeReads.get('/shoes', async c => {
     const query = window.safeParse(c.req.query())
     if (!query.success) return c.json(invalid, 400)
     const { from, to } = query.data
     const { shoes, worn } = await rack(c.env.DB, c.var.athleteId, todayIn(c.req.header('X-Split-Zone')))
-    return c.json(ShoeRackSchema.parse({ shoes, worn: worn.filter(({ day }) => day >= from && day <= to) }))
+    const answer = ShoeRackSchema.parse({ shoes, worn: worn.filter(({ day }) => day >= from && day <= to) })
+    if (c.req.query('labels')) return c.json(answer)
+    return c.json({ ...answer, shoes: answer.shoes.map(shoe => UnlabelledSchema.parse(shoe)) })
 })
 
 /** JSON changes, mounted behind the same Origin, viewer and content type checks as account changes. */
@@ -111,10 +173,10 @@ const empty = z.strictObject({})
 shoeWrites.post('/shoes', async c => {
     const body = ShoeInputSchema.safeParse(c.var.input)
     if (!body.success) return c.json(invalid, 400)
-    const { name, startM, limitM } = body.data,
+    const { name, startM, limitM, labels = ['Training'] } = body.data,
         id = crypto.randomUUID()
-    await c.env.DB.prepare('INSERT INTO shoes(id,owner,name,start_m,limit_m,created) VALUES(?,?,?,?,?,?)')
-        .bind(id, c.var.athleteId, name, startM, limitM, Date.now())
+    await c.env.DB.prepare('INSERT INTO shoes(id,owner,name,start_m,limit_m,labels,created) VALUES(?,?,?,?,?,?,?)')
+        .bind(id, c.var.athleteId, name, startM, limitM, JSON.stringify(labels), Date.now())
         .run()
     return c.json({ id }, 201)
 })
@@ -147,31 +209,73 @@ shoeWrites.post('/shoes/wear', async c => {
     return change.meta.changes ? c.json({ ok: true }) : c.json(missing, 404)
 })
 
+/** A label taken off ends the pair's turn as the usual one for it from today. The usual Training pair has to keep that one. */
 shoeWrites.post('/shoes/:id', async c => {
     const body = ShoeInputSchema.safeParse(c.var.input)
     if (!body.success) return c.json(invalid, 400)
-    const { name, startM, limitM } = body.data
-    const change = await c.env.DB.prepare('UPDATE shoes SET name=?,start_m=?,limit_m=? WHERE id=? AND owner=?')
-        .bind(name, startM, limitM, c.req.param('id'), c.var.athleteId)
-        .run()
-    return change.meta.changes ? c.json({ ok: true }) : c.json(missing, 404)
+    const { name, startM, limitM, labels } = body.data,
+        db = c.env.DB,
+        owner = c.var.athleteId,
+        id = c.req.param('id'),
+        text = labels ? JSON.stringify(labels) : null,
+        keys = labels?.map(labelKey)
+    const [found, change] = await db.batch([
+        db.prepare('SELECT 1 FROM shoes WHERE id=? AND owner=?').bind(id, owner),
+        db
+            .prepare(
+                `UPDATE shoes SET name=?3,start_m=?4,limit_m=?5,labels=coalesce(?6,labels) WHERE owner=?1 AND id=?2
+                AND (?7 OR ?2 IS NOT (SELECT shoe FROM shoe_defaults WHERE owner=?1 ORDER BY day DESC LIMIT 1))`,
+            )
+            .bind(owner, id, name, startM, limitM, text, Number(!keys || keys.includes('training'))),
+        // Nothing is left out when the change above was refused, because the pair does not have these labels then.
+        ...(keys
+            ? [
+                  db
+                      .prepare(
+                          `INSERT INTO shoe_label_defaults(owner,label,day,shoe)
+                SELECT owner,label,max(day,?3),NULL FROM shoe_label_defaults d WHERE owner=?1 AND shoe=?2
+                AND label NOT IN (SELECT value FROM json_each(?4))
+                AND NOT EXISTS(SELECT 1 FROM shoe_label_defaults WHERE owner=?1 AND label=d.label AND day>d.day)
+                AND EXISTS(SELECT 1 FROM shoes WHERE owner=?1 AND id=?2 AND labels=?5)
+                ON CONFLICT(owner,label,day) DO UPDATE SET shoe=NULL`,
+                      )
+                      .bind(owner, id, todayIn(c.req.header('X-Split-Zone')), JSON.stringify(keys), text),
+              ]
+            : []),
+    ])
+    if (!found?.results.length) return c.json(missing, 404)
+    return change?.meta.changes ? c.json({ ok: true }) : c.json({ error: 'Usual Training pair' }, 409)
 })
 
-/** Makes a pair the usual one from a day on, in place of any chosen since. Earlier runs keep the pair that was usual then. */
+/**
+ * Makes a pair the usual one for one of its labels from a day on, in place of any chosen since. Earlier runs keep the pair
+ * that was usual then. A page from before the labels names none, and means Training.
+ */
 shoeWrites.post('/shoes/:id/usual', async c => {
-    const body = z.strictObject({ from: z.iso.date() }).safeParse(c.var.input)
+    const body = z.strictObject({ from: z.iso.date(), label: ShoeLabelSchema.default('Training') }).safeParse(c.var.input)
     if (!body.success || body.data.from > todayIn(c.req.header('X-Split-Zone'))) return c.json(invalid, 400)
     const { from } = body.data,
+        label = labelKey(body.data.label),
         db = c.env.DB,
         owner = c.var.athleteId,
         id = c.req.param('id')
-    const shoe = await db.prepare('SELECT retired FROM shoes WHERE id=? AND owner=?').bind(id, owner).first<{ retired: string | null }>()
+    const shoe = await db
+        .prepare('SELECT retired,labels FROM shoes WHERE id=? AND owner=?')
+        .bind(id, owner)
+        .first<{ retired: string | null; labels: string }>()
     if (!shoe) return c.json(missing, 404)
-    if (shoe.retired) return c.json(invalid, 400)
-    await db.batch([
-        db.prepare('DELETE FROM shoe_defaults WHERE owner=? AND day>=?').bind(owner, from),
-        db.prepare('INSERT INTO shoe_defaults(owner,day,shoe) VALUES(?,?,?)').bind(owner, from, id),
-    ])
+    if (shoe.retired || !labelsIn(shoe.labels).some(own => labelKey(own) === label)) return c.json(invalid, 400)
+    await db.batch(
+        label === 'training'
+            ? [
+                  db.prepare('DELETE FROM shoe_defaults WHERE owner=? AND day>=?').bind(owner, from),
+                  db.prepare('INSERT INTO shoe_defaults(owner,day,shoe) VALUES(?,?,?)').bind(owner, from, id),
+              ]
+            : [
+                  db.prepare('DELETE FROM shoe_label_defaults WHERE owner=? AND label=? AND day>=?').bind(owner, label, from),
+                  db.prepare('INSERT INTO shoe_label_defaults(owner,label,day,shoe) VALUES(?,?,?,?)').bind(owner, label, from, id),
+              ],
+    )
     return c.json({ ok: true })
 })
 

@@ -235,3 +235,40 @@ it('adds saved track workouts, which go with their owner', () => {
     db.exec("DELETE FROM users WHERE athlete_id='mia'")
     expect(db.prepare('SELECT id FROM track_workouts').all()).toEqual([{ id: 'b' }])
 })
+
+it('labels the pairs that are there as Training, and the version that knows no labels keeps working', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys=ON')
+    const files = readdirSync('migrations').sort(),
+        last = files.findIndex(file => file.startsWith('0020'))
+    for (const file of files.slice(0, last)) db.exec(read('migrations/' + file))
+    db.exec("INSERT INTO users(athlete_id,email,role) VALUES('mia','mia@example.com','admin'),('eli','eli@example.com','member')")
+    // Every statement of the version before that writes to these tables.
+    const add = (id: string, owner = 'mia') => {
+        db.exec(`INSERT INTO shoes(id,owner,name,start_m,limit_m,created) VALUES('${id}','${owner}','Pair',0,NULL,1)`)
+        db.exec(`DELETE FROM shoe_defaults WHERE owner='${owner}' AND day>='2030-01-01'`)
+        db.exec(`INSERT INTO shoe_defaults(owner,day,shoe) VALUES('${owner}','2030-01-01','${id}')`)
+        db.exec(`UPDATE shoes SET name='Pair',start_m=1,limit_m=2 WHERE id='${id}' AND owner='${owner}'`)
+        db.exec(`UPDATE shoes SET retired=NULL WHERE id='${id}' AND owner='${owner}'`)
+    }
+    add('before')
+    db.exec(read('migrations/' + must(files[last])))
+    add('after')
+    add('theirs', 'eli')
+    expect(db.prepare('SELECT id,labels FROM shoes ORDER BY id').all()).toEqual(
+        ['after', 'before', 'theirs'].map(id => ({ id, labels: '["Training"]' })),
+    )
+    db.exec(`INSERT INTO shoe_label_defaults VALUES('mia','racing','2030-01-01','after'),('mia','racing','2030-02-01',NULL),
+        ('mia','trail','2030-01-01','before'),('eli','racing','2030-01-01','theirs')`)
+    expect(() => db.exec("INSERT INTO shoe_label_defaults VALUES('mia','trail','2030-02-01','theirs')")).toThrow(/FOREIGN KEY/)
+    const left = () => db.prepare('SELECT owner,label,shoe FROM shoe_label_defaults ORDER BY owner,label').all()
+    // It deletes pairs and accounts without knowing the new table.
+    db.exec("DELETE FROM shoes WHERE id='after' AND owner='mia'")
+    expect(left()).toEqual([
+        { owner: 'eli', label: 'racing', shoe: 'theirs' },
+        { owner: 'mia', label: 'racing', shoe: null },
+        { owner: 'mia', label: 'trail', shoe: 'before' },
+    ])
+    db.exec("DELETE FROM users WHERE athlete_id='mia'")
+    expect(left()).toEqual([{ owner: 'eli', label: 'racing', shoe: 'theirs' }])
+})

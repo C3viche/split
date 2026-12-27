@@ -30,12 +30,13 @@ export const typedLength = (meters: number | null, unit: Unit) =>
 
 /** The pair as typed, or nothing when a part cannot be read. A length that still reads as it did `before` stays what it was. */
 export function readShoe(
-    { name, start = '', limit = '' }: { name?: string; start?: string; limit?: string },
+    { name, start = '', limit = '', labels }: { name?: string; start?: string; limit?: string; labels?: string[] },
     unit: Unit,
     before?: Pick<ShoeInput, 'startM' | 'limitM'>,
 ): ShoeInput | undefined {
     const meters = (text: string, was: number | null = null) =>
         // To the millimetre, so that 400 miles are the same number wherever they were typed.
         text === typedLength(was, unit) ? was : text.trim() ? Math.round((Number(text) / distance(1, unit)) * 1000) / 1000 : null
-    return ShoeInputSchema.safeParse({ name, startM: meters(start, before?.startM) ?? 0, limitM: meters(limit, before?.limitM) }).data
+    const lengths = { startM: meters(start, before?.startM) ?? 0, limitM: meters(limit, before?.limitM) }
+    return ShoeInputSchema.safeParse({ name, ...lengths, ...(labels && { labels }) }).data
 }

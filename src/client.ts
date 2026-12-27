@@ -174,9 +174,11 @@ export async function loadGroupPlans(viewer: string, group: string, from: string
 /** Who may see the viewer's plans and who helps with them. Changes go through `update` to the `plan/` paths. */
 export const loadPlanSharing = async (viewer: string): Promise<PlanSharing> =>
     PlanSharingSchema.parse(await request('plan/sharing', { headers: { 'X-Split-Viewer': viewer } }))
-/** The viewer's shoes, and which were worn on which day. */
-export const loadShoes = async (viewer: string, from: string, to: string): Promise<ShoeRack> =>
-    ShoeRackSchema.parse(await request('shoes?' + new URLSearchParams({ from, to }).toString(), { headers: { 'X-Split-Viewer': viewer } }))
+/** The viewer's shoes, and which were worn on which day. `labels` says that this page knows them. */
+export async function loadShoes(viewer: string, from: string, to: string): Promise<ShoeRack> {
+    const query = new URLSearchParams({ from, to, labels: '1' }).toString()
+    return ShoeRackSchema.parse(await request('shoes?' + query, { headers: { 'X-Split-Viewer': viewer } }))
+}
 /** The track workouts the viewer saved, the newest change first. */
 export const loadTrackWorkouts = async (viewer: string): Promise<SavedWorkout[]> =>
     SavedWorkoutsSchema.parse(await request('track/workouts', { headers: { 'X-Split-Viewer': viewer } }))
