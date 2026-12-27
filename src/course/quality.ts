@@ -38,6 +38,8 @@ export function qualityOf(start: Level = 0): Quality & {
         proven = start,
         /** The best that can be had, in milliseconds a frame. The browser may draw less often than 60 times a second. */
         limit = smooth,
+        /** Where nothing helped, only something much slower is worth another search. */
+        slack = 1,
         late = 0,
         fine = 0,
         futile = 0,
@@ -64,7 +66,8 @@ export function qualityOf(start: Level = 0): Quality & {
         }
         // Even the plainest is late. The best that is no worse stays, and what it takes is the most that can be had.
         const best = took.findIndex(time => time <= ms * 1.1) as Level
-        limit = Math.max(limit, took[best]! * 1.1)
+        limit = Math.max(limit, took[best]!)
+        slack = 1.25
         futile++
         took = []
         proven = best
@@ -76,12 +79,16 @@ export function qualityOf(start: Level = 0): Quality & {
             // One long stop counts as one lost frame, however long it was.
             most = 2 * Math.max(usual, limit),
             mean = frames.reduce((sum, ms) => sum + Math.min(ms, most), 0) / frames.length
-        if (mean < limit * 0.8) limit = smooth
-        const much = mean / limit
-        late = usual > limit * 2.2 ? late + 3 : much > 1.2 ? late + 2 : much > 1.06 ? late + 1 : Math.max(0, late - 1)
+        if (mean < limit * 0.8) {
+            limit = smooth
+            slack = 1
+        }
+        const much = mean / (limit * slack),
+            far = usual > limit * slack * 2.2
+        late = far ? late + 3 : much > 1.2 ? late + 2 : much > 1.06 ? late + 1 : Math.max(0, late - 1)
         if (much > 1.06) {
             fine = 0
-            if (late >= enough && futile < searches) down(mean, usual > limit * 2.2 ? 2 : 1)
+            if (late >= enough && futile < searches) down(mean, far ? 2 : 1)
             return
         }
         proven = level
