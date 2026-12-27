@@ -1,0 +1,17 @@
+[
+    {"file":"tower-bridge","course":"london","kind":"bridge","lon":-0.075376,"lat":51.505499,"real":251,"bearing":23,"size":[1,0.3669,0.2125],"deck":0.0599,"span":8,"tall":0.8,"wide":2.7},
+    {"file":"elizabeth-tower","course":"london","kind":"tower","lon":-0.124573,"lat":51.500701,"real":96,"bearing":96,"size":[0.2164,1,0.2164],"zones":[["main",0,2072],["detail",2072,99999]]},
+    {"file":"london-eye","course":"london","kind":"tower","lon":-0.119677,"lat":51.503342,"real":135,"bearing":7,"size":[0.9805,1,0.2897]},
+    {"file":"bixby-bridge","course":"bigsur","kind":"bridge","lon":-121.901923,"lat":36.371561,"real":218,"bearing":344,"size":[1,0.2858,0.147],"deck":0.2731,"span":7,"tall":1,"wide":1.35},
+    {"file":"trinity-church","course":"boston","kind":"tower","lon":-71.075507,"lat":42.350076,"real":64,"bearing":158,"size":[0.7166,1,1.0906]},
+    {"file":"brandenburg-gate","course":"berlin","kind":"tower","lon":13.377824,"lat":52.516283,"real":26,"bearing":353.5,"size":[2.4846,1,1.1769],"zones":[["stone",0,2112],["wall",2112,2244],["roof",2244,2252],["bronze",2252,2664]]},
+    {"file":"berlin-tv-tower","course":"berlin","kind":"tower","lon":13.409421,"lat":52.52082,"real":368,"bearing":90,"size":[0.1841,1,0.1675],"zones":[["stone",0,640],["steel",640,1088],["detail",1088,1232],["red",1232,1294]]},
+    {"file":"sydney-opera-house","course":"sydney","kind":"tower","lon":151.215156,"lat":-33.857148,"real":67,"bearing":90,"size":[2.0237,1,2.7747],"zones":[["shell",0,2488],["podium",2488,2660],["glass",2660,2812]]},
+    {"file":"sydney-harbour-bridge","course":"sydney","kind":"bridge","lon":151.210672,"lat":-33.852282,"real":650,"bearing":27.6,"size":[1,0.2084,0.0954],"deck":0.0877,"span":7.5,"tall":1,"wide":2.5,"zones":[["steel",0,2450],["deck",2450,2534],["stone",2534,2706]]},
+    {"file":"tokyo-tower","course":"tokyo","kind":"tower","lon":139.745447,"lat":35.65859,"real":334,"bearing":33.5,"size":[0.2668,1,0.2668],"zones":[["red",0,1246],["white",1246,1962],["detail",1962,2034]]},
+    {"file":"tokyo-station","course":"tokyo","kind":"tower","lon":139.765923,"lat":35.681412,"real":46.2,"bearing":197,"size":[5.8095,1,1.0584],"zones":[["wall",0,368],["trim",368,878],["roof",878,1822],["detail",1822,2716]]},
+    {"file":"willis-tower","course":"chicago","kind":"tower","lon":-87.635899,"lat":41.878867,"real":527,"bearing":89,"size":[0.1643,1,0.1548],"zones":[["wall",0,74],["glass",74,442],["detail",442,646]]},
+    {"file":"navy-pier-wheel","course":"chicago","kind":"tower","lon":-87.607499,"lat":41.891702,"real":59.6,"bearing":179,"size":[0.9226,1,0.3693],"zones":[["frame",0,1386],["cabin",1386,2436],["detail",2436,2456]]},
+    {"file":"cloud-gate","course":"chicago","kind":"tower","lon":-87.623341,"lat":41.882686,"real":9.7,"bearing":179.5,"size":[2.0703,1,1.325],"zones":[["steel",0,720]]},
+    {"file":"cape-town-stadium","course":"capetown","kind":"tower","lon":18.411146,"lat":-33.903448,"real":52,"bearing":77,"size":[5.05,1,5.3692],"zones":[["skin",0,528],["stone",528,658],["roof",658,834],["seats",834,1186],["detail",1186,1802],["field",1802,1844]]}
+]

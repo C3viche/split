@@ -3,65 +3,30 @@ import {
     BoxGeometry,
     BufferGeometry,
     Color,
-    ConeGeometry,
     CylinderGeometry,
     DoubleSide,
-    ExtrudeGeometry,
     Float32BufferAttribute,
     Group,
-    IcosahedronGeometry,
     InstancedMesh,
     Mesh,
     Object3D,
-    Shape,
-    Vector2,
     Vector3,
     type Material,
     type MeshStandardMaterial,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { Landmark } from './catalog'
-import { depthOnly, landPaint, Paints, roadPaint, sinking, sinkingShadow, type Seen } from './paint'
-import { gates, ground, palettes, road as roadColors, type Pair, type Thing } from './palette'
-import { unit, type Terrain } from './terrain'
-
-/** Always the same numbers, so that a course looks the same on every visit. */
-function numbers(seed = 7) {
-    return () => (seed = (seed * 16807) % 2147483647) / 2147483647
-}
-const box = (w: number, h: number, d: number, y = 0) => new BoxGeometry(w, h, d).translate(0, y + h / 2, 0)
-const cone = (r: number, h: number, y: number) => new ConeGeometry(r, h, 7).translate(0, y + h / 2, 0)
-const points = (list: [number, number][]) => list.map(([x, y]) => new Vector2(x, y))
-
-/** Simple shapes, each about one unit high. */
-const shapes = {
-    round: () => new IcosahedronGeometry(0.4, 1).scale(1, 1.2, 1).translate(0, 0.42, 0),
-    fir: () => mergeGeometries([cone(0.34, 0.62, 0.1), cone(0.27, 0.55, 0.42), cone(0.18, 0.5, 0.74)]),
-    home: () =>
-        new ExtrudeGeometry(
-            new Shape(
-                points([
-                    [-0.3, 0],
-                    [0.3, 0],
-                    [0.3, 0.4],
-                    [0, 0.62],
-                    [-0.3, 0.4],
-                ]),
-            ),
-            { depth: 0.75, bevelEnabled: false },
-        ).translate(0, 0, -0.37),
-    terrace: () => mergeGeometries([box(0.86, 0.34, 0.36), box(0.36, 0.42, 0.8)]),
-    tower0: () => box(0.62, 1, 0.62),
-    tower1: () => mergeGeometries([box(0.74, 0.55, 0.74), box(0.52, 0.3, 0.52, 0.55), box(0.3, 0.15, 0.3, 0.85)]),
-    tower2: () => mergeGeometries([box(0.8, 0.4, 0.6), box(0.46, 0.6, 0.5, 0.4)]),
-}
+import type { Kit, Landmark } from './catalog'
+import { depthOnly, landPaint, Paints, roadPaint, toned, type Seen } from './paint'
+import { gates, ground, palettes, road as roadColors, tones, type Pair } from './palette'
+import type { Shaped, Shapes } from './shapes'
+import type { Terrain } from './terrain'
+import { thingsOf } from './things'
 
 /** A landmark that turns to glass while it is in front of the runner. */
 interface Famous {
     mesh: Mesh
     veil: Mesh
-    mats: MeshStandardMaterial[]
+    paint: MeshStandardMaterial
     clear: number
     reach: number
     top: number
@@ -75,17 +40,15 @@ export interface Scenery {
 }
 export interface Built {
     mark: Landmark
-    geometry: BufferGeometry
+    shape: Shaped
 }
 
-export function sceneryOf(terrain: Terrain, built: Built[], house: BufferGeometry | undefined, done: Color, seen: Seen): Scenery {
+export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Shapes, done: Color, seen: Seen): Scenery {
     const { course, road, pieces, grid, over, spans, at, side, groundAt, edge } = terrain
     const paints = new Paints(seen),
         palette = palettes[course.look],
-        random = numbers(),
         group = new Group(),
         helper = new Object3D()
-    const solid = (thing: Thing) => sinking(paints.matte(palette[thing], { flatShading: true }), seen)
     const put = (geometry: BufferGeometry, material: Material) => {
         const mesh = new Mesh(paints.keep(geometry), material)
         group.add(mesh)
@@ -179,7 +142,11 @@ export function sceneryOf(terrain: Terrain, built: Built[], house: BufferGeometr
         put(mesh({ position: [position, 3] }, faces), paints.matte(palette.tower, { side: DoubleSide, flatShading: true })).castShadow =
             true
         const posts = paints.keep(
-            new InstancedMesh(paints.keep(box(0.95, 1, 0.22, -1)), paints.matte(palette.tower, { flatShading: true }), piers.length),
+            new InstancedMesh(
+                paints.keep(new BoxGeometry(0.95, 1, 0.22).translate(0, -0.5, 0)),
+                paints.matte(palette.tower, { flatShading: true }),
+                piers.length,
+            ),
         )
         piers.forEach(({ point, turn }, i) => {
             helper.position.set(point.x, point.y - 0.12, point.z)
@@ -197,16 +164,13 @@ export function sceneryOf(terrain: Terrain, built: Built[], house: BufferGeometr
     /** Real buildings where they stand, stretched like the hills or they would be specks. Answers the room they take. */
     function buildLandmarks() {
         const taken: { x: number; z: number; room: number }[] = []
-        for (const { mark, geometry } of built) {
-            const look = { side: DoubleSide, flatShading: true }
-            const mats = [paints.matte(palette.tower, look), paints.matte(palette.mark, look)]
-            geometry.clearGroups()
-            const corners = geometry.index?.count ?? 0
-            if (mark.detail) {
-                geometry.addGroup(0, mark.detail * 3, 0)
-                geometry.addGroup(mark.detail * 3, corners - mark.detail * 3, 1)
-            }
-            const model = new Mesh(geometry, mark.detail ? mats : mats[0])
+        for (const { mark, shape } of built) {
+            const { geometry, zones } = shape
+            const paint = toned(
+                paints,
+                zones.map(zone => tones[zone] ?? palette.tower),
+            )
+            const model = new Mesh(geometry, paint)
             model.castShadow = model.receiveShadow = true
             if (mark.kind === 'bridge') {
                 const span = spans.find(span => span.mark === mark)
@@ -214,28 +178,45 @@ export function sceneryOf(terrain: Terrain, built: Built[], house: BufferGeometr
                 const a = road[span.from]!,
                     b = road[span.to]!,
                     long = a.distanceTo(b) * 1.02,
-                    tall = mark.file === 'tower-bridge' ? 0.8 : 1
+                    tall = mark.tall ?? 1
                 model.position.addVectors(a, b).multiplyScalar(0.5)
                 model.position.y += 0.03 - (mark.deck ?? 0) * long * tall
                 // Wide enough for the road, which is drawn many times wider than it is.
-                model.scale.set(long, long * tall, long * (mark.file === 'tower-bridge' ? 2.7 : 1.35))
+                model.scale.set(long, long * tall, long * (mark.wide ?? 1.35))
                 model.rotation.y = Math.atan2(a.z - b.z, b.x - a.x)
                 taken.push({ x: model.position.x, z: model.position.z, room: 2.4 })
             } else {
                 let { x, z } = terrain.onMap(mark)
                 const { at: beside, far } = terrain.nearest(x, z)
                 if (far > edge * 0.7) continue
-                const size = 2.5 + (mark.real / unit) * 2.2,
-                    room = 0.9 + size * Math.max(mark.size[0], mark.size[2]) * 0.55,
-                    point = road[beside]!
+                // The longest side counts, or a stadium would be as wide as a town.
+                const [wide, , deep] = mark.size,
+                    most = Math.max(wide, 1, deep),
+                    real = (mark.real * most) / course.unit,
+                    size = (real + (2.5 + real * 1.2) * Math.min(1, course.unit / 150)) / most,
+                    turn = ((90 - mark.bearing) * Math.PI) / 180 + Math.atan2(course.frame.sin, course.frame.cos),
+                    along = { x: Math.cos(turn), z: -Math.sin(turn) }
+                // It keeps clear of the road, by how far it reaches in that direction.
+                const point = road[beside]!,
+                    out = { x: (x - point.x) / (far || 0.01), z: (z - point.z) / (far || 0.01) },
+                    lies = Math.abs(out.x * along.x + out.z * along.z),
+                    room = 0.9 + (size * (wide * lies + deep * Math.sqrt(1 - Math.min(1, lies ** 2)))) / 2
                 if (far < room) {
-                    x = point.x + ((x - point.x) / (far || 0.01)) * room
-                    z = point.z + ((z - point.z) / (far || 0.01)) * room
+                    x = point.x + out.x * room
+                    z = point.z + out.z * room
                 }
                 model.scale.setScalar(size)
                 model.position.set(x, (groundAt(x, z)?.y ?? 0) - 0.05, z)
-                model.rotation.y = ((90 - mark.bearing) * Math.PI) / 180 + Math.atan2(course.frame.sin, course.frame.cos)
-                taken.push({ x, z, room })
+                model.rotation.y = turn
+                // A long building takes a row of circles, not one that would clear the streets around it.
+                const short = (Math.min(wide, deep) * size) / 2,
+                    reach = (Math.max(wide, deep) * size) / 2 - short,
+                    line = wide > deep ? along : { x: -along.z, z: along.x },
+                    circles = Math.ceil(reach / short)
+                for (let k = -circles; k <= circles; k++) {
+                    const far = circles ? (k / circles) * reach : 0
+                    taken.push({ x: x + line.x * far, z: z + line.z * far, room: short + 0.35 })
+                }
             }
             const veil = new Mesh(geometry, paints.keep(depthOnly()))
             veil.visible = false
@@ -246,7 +227,7 @@ export function sceneryOf(terrain: Terrain, built: Built[], house: BufferGeometr
             famous.push({
                 mesh: model,
                 veil,
-                mats,
+                paint,
                 clear: 1,
                 reach:
                     Math.max(model.scale.x * mark.size[0] * (mark.kind === 'bridge' ? 0.36 : 0.5), (model.scale.z * mark.size[2]) / 2) +
@@ -255,89 +236,6 @@ export function sceneryOf(terrain: Terrain, built: Built[], house: BufferGeometr
             })
         }
         return taken
-    }
-
-    type Spot = [x: number, y: number, z: number, size: number]
-    function many(geometry: BufferGeometry, thing: Thing, spots: Spot[], set: (spot: Spot, i: number) => void) {
-        if (!spots.length) return
-        const all = paints.keep(new InstancedMesh(geometry, solid(thing), spots.length))
-        all.customDepthMaterial = paints.keep(sinkingShadow(seen))
-        all.frustumCulled = false
-        all.castShadow = all.receiveShadow = true
-        spots.forEach((spot, i) => {
-            helper.rotation.set(0, 0, 0)
-            helper.position.set(spot[0], spot[1] - 0.05, spot[2])
-            helper.scale.setScalar(spot[3])
-            set(spot, i)
-            helper.updateMatrix()
-            all.setMatrixAt(i, helper.matrix)
-        })
-        group.add(all)
-    }
-
-    /** Trees and houses by what the map says is there. Which ones, and how high, is made up. */
-    function buildThings(taken: ReturnType<typeof buildLandmarks>) {
-        const trees: Spot[] = [],
-            homes: Spot[] = [],
-            terraces: Spot[] = [],
-            towers: Spot[][] = [[], [], []]
-        const firs = course.look === 'mountain' || course.look === 'forest',
-            city = course.look === 'city',
-            { step } = grid
-        const tries = step * step > 1.2 ? 2 : 1
-        for (let j = 0; j < grid.h; j++)
-            for (let i = 0; i < grid.w; i++) {
-                if (!grid.whole(i, j)) continue
-                for (let n = 0; n < tries; n++) {
-                    const x = grid.x(i) + random() * step,
-                        z = grid.z(j) - random() * step,
-                        spot = groundAt(x, z)
-                    if (!spot || spot.gap < 1.35 || spot.gap > edge * 0.72 || spot.kind === '2') continue
-                    if (taken.some(place => (place.x - x) ** 2 + (place.z - z) ** 2 < place.room ** 2)) continue
-                    const { y, gap, kind } = spot
-                    if (kind === '1')
-                        for (let t = 0; t < (firs ? 3 : 4); t++) {
-                            const a = x + (random() - 0.5) * 1.2,
-                                b = z + (random() - 0.5) * 1.2,
-                                below = groundAt(a, b)
-                            if (below && below.gap > 1.15 && below.kind !== '2') trees.push([a, below.y, b, 0.5 + random() * 0.4])
-                        }
-                    else if (kind === '4') {
-                        if (random() > 0.86) continue
-                        const tall = random() ** 2.4 * (city ? 4.5 : 3) + 0.7
-                        towers[Math.floor(random() * 3)]!.push([x, y, z, tall])
-                    } else if (kind === '3') {
-                        if (city ? random() < 0.62 : random() < (gap < 4 ? 0.4 : 0.1))
-                            (city && random() < 0.75 ? terraces : homes).push([x, y, z, 0.72 + random() * 0.35])
-                        else if (random() < 0.06) trees.push([x, y, z, 0.45 + random() * 0.3])
-                    } else if (kind === '8') {
-                        if (random() < 0.3) trees.push([x, y, z, 0.45 + random() * 0.35])
-                    } else if (kind === '0') {
-                        if (random() < (firs ? 0.07 : 0.05)) trees.push([x, y, z, 0.45 + random() * 0.35])
-                        else if (!city && random() < (gap < 4 ? 0.05 : 0.012)) homes.push([x, y, z, 0.7 + random() * 0.3])
-                    }
-                }
-            }
-        many(paints.keep(firs ? shapes.fir() : shapes.round()), 'tree', trees, ([, , , size], i) => {
-            helper.rotation.y = i
-            helper.scale.setScalar(size * (firs ? 0.95 : 0.8))
-        })
-        many(house ?? paints.keep(shapes.home()), 'house', homes, ([, , , size], i) => {
-            helper.rotation.y = (i % 5) * 0.35 + (i % 2 ? Math.PI / 2 : 0)
-            helper.scale.setScalar(size * (house ? 0.8 : 0.85))
-        })
-        many(paints.keep(shapes.terrace()), 'house', terraces, ([, , , size], i) => {
-            helper.rotation.y = ((i % 4) * Math.PI) / 2
-            helper.scale.set(size, size * (0.8 + (i % 3) * 0.3), size)
-        })
-        const kinds = [shapes.tower0, shapes.tower1, shapes.tower2]
-        kinds.forEach((shape, k) =>
-            many(paints.keep(shape()), 'tower', towers[k]!, ([, , , tall], i) => {
-                const wide = 0.8 + (i % 3) * 0.14 + tall * 0.03
-                helper.rotation.y = ((i % 2) * Math.PI) / 2
-                helper.scale.set(wide, tall, wide)
-            }),
-        )
     }
 
     function gate(place: number, pair: Pair) {
@@ -363,7 +261,7 @@ export function sceneryOf(terrain: Terrain, built: Built[], house: BufferGeometr
     ribbon(0.62, 0.05, paints.matte(roadColors.edge, { side: DoubleSide }))
     buildBridges()
     ribbon(0.5, 0.07, roadPaint(paints, roadColors.surface, done))
-    buildThings(buildLandmarks())
+    thingsOf(terrain, kit, shapes, paints, palette, group, buildLandmarks())
     gate(0.0015, gates.start)
     gate(0.9985, gates.finish)
     return { group, land, famous, theme: dark => paints.theme(dark), dispose: () => paints.dispose() }

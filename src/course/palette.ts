@@ -23,6 +23,50 @@ export const palettes: Record<CourseFile['look'], Palette> = {
     forest: pairs(`#dfe8cf #20281c #bfd3ad #1a2b1e #d6e4c2 #27331f #e9ebdf #262a22 #e6e8e2 #2a2d2a #d2d3cd #3e413c #ffffff #8d99a5
         #e9e0c9 #45402f #abd0d8 #173b43 #aebd9f #364031 #83a684 #28472f #f8f3ea #544a3e #ffffff #454b53 #b9c0c8 #6d757e`),
 }
+/** Parts of trees, houses and whatever stands by the road, where a course has no color of its own for them. */
+export const tones: Partial<Record<string, Pair>> & { roof: Pair } = {
+    trunk: ['#bfb1a0', '#4b4239'],
+    blossom: ['#f1d5dc', '#654a53'],
+    trim: ['#ffffff', '#5a6067'],
+    roof: ['#c6cad0', '#2b2f34'],
+    chimney: ['#d9cfc6', '#423c38'],
+    detail: ['#bcc6d0', '#262a2f'],
+    glass: ['#c9dbe5', '#2f4250'],
+    rail: ['#d3d8dd', '#565c63'],
+    legs: ['#8f98a2', '#474d54'],
+    people: ['#86abbc', '#4f7181'],
+    people2: ['#d9a987', '#8d6a55'],
+    cloth: ['#9cc98c', '#4f7f42'],
+    cups: ['#7fb9d6', '#47809b'],
+    pole: ['#c3cad1', '#5a6067'],
+    hull: ['#ffffff', '#565c63'],
+    sail: ['#fcfcfa', '#6a7078'],
+    deck: ['#dccbb0', '#6e5f49'],
+    cabin: ['#eff2f5', '#4a5057'],
+    paddle: ['#8f98a2', '#6d757e'],
+    body: ['#f2a65e', '#b8712f'],
+    band: ['#ffffff', '#d9dde2'],
+    stone: ['#f1ebe0', '#4c4841'],
+    bronze: ['#a5bfb2', '#56756a'],
+    steel: ['#cdd5dc', '#5f676f'],
+    red: ['#e39a86', '#a35f4e'],
+    white: ['#ffffff', '#8b929a'],
+    shell: ['#ffffff', '#7b828a'],
+    podium: ['#e9d8c5', '#51483d'],
+    frame: ['#f3f5f7', '#6d757e'],
+    skin: ['#eef1f4', '#4d535a'],
+    seats: ['#d3dae1', '#3a4047'],
+    field: ['#bfd9ab', '#35502f'],
+}
+/** Walls and roofs of places that are known for theirs. */
+export const walls = {
+    brick: ['#e9d9cf', '#4d413c'],
+    cream: ['#f6eedd', '#4a443a'],
+    timber: ['#f3e6d3', '#5a4a3b'],
+    slate: ['#b9c0c8', '#2a2f35'],
+    tile: ['#dcb7a2', '#5b4238'],
+    thatch: ['#d6c8a9', '#51472f'],
+} as const satisfies Record<string, Pair>
 /** What each digit of a course's `kind` is drawn as. Water has its own shore, so what is under it is plain land. */
 export const ground: readonly Thing[] = ['land', 'wood', 'land', 'low', 'city', 'rock', 'snow', 'sand', 'park']
 

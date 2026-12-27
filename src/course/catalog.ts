@@ -1,6 +1,8 @@
 /** The courses, runners and landmarks there are, and where their files are. */
 import type { CourseId } from '../data'
+import marks from './landmarks.json'
 import outlines from './outlines.json'
+import { walls, type Pair } from './palette'
 
 /** Built with a hash in the name, so a browser keeps them. */
 const files = import.meta.glob<string>('./files/**/*.{glb,jpg,json,png}', { eager: true, query: '?url', import: 'default' })
@@ -15,6 +17,7 @@ export interface Outline {
     id: CourseId
     name: string
     kind: string
+    lengthM: number
     climbM: number
     /** Heights along the course, for a small line. */
     shape: number[]
@@ -34,7 +37,7 @@ export const runnerNames = [
     'Short blond hair',
 ] as const
 
-/** Real buildings, where they stand. `size` is how large the model is along x, y and z, and `deck` how high its road runs. */
+/** Real buildings, where they stand. `size` is how large the model is along x, y and z. */
 export interface Landmark {
     file: string
     course: CourseId
@@ -46,64 +49,46 @@ export interface Landmark {
     /** Which way the model's x axis points, in degrees from north. */
     bearing: number
     size: [number, number, number]
+    /** Parts with a color of their own, by their triangles. Left out, all of it has one. */
+    zones?: [name: string, from: number, to: number][]
+    /** Of a bridge: how high its road runs, how many units long it is drawn, and how much taller and wider than true. */
     deck?: number
-    /** The first triangle of its fine detail, which is drawn darker. */
-    detail?: number
+    span?: number
+    tall?: number
+    wide?: number
 }
-export const landmarks: Landmark[] = [
-    {
-        file: 'tower-bridge',
-        course: 'london',
-        kind: 'bridge',
-        lon: -0.075376,
-        lat: 51.505499,
-        real: 251,
-        bearing: 23,
-        size: [1, 0.3669, 0.2125],
-        deck: 0.0599,
+export const landmarks = marks as Landmark[]
+/** What is built and grows along a course, from the objects in `objects.glb`. */
+export interface Kit {
+    homes: string[]
+    /** For the tall parts of a city. */
+    towers: string[]
+    trees: string[]
+    wall?: Pair
+    roof?: Pair
+}
+export const kits: Record<CourseId, Kit> = {
+    boston: { homes: ['house-clapboard'], towers: ['tower-glass'], trees: ['tree-street', 'tree-street', 'tree-plane'], roof: walls.slate },
+    newyork: { homes: ['house-brownstone'], towers: ['tower-chicago', 'tower-glass'], trees: ['tree-street'], wall: walls.brick },
+    london: { homes: ['house-london-terrace'], towers: ['tower-glass'], trees: ['tree-plane'], roof: walls.slate },
+    bigsur: { homes: ['house-clapboard'], towers: [], trees: ['tree-umbrella-pine', 'tree-eucalyptus'] },
+    jungfrau: { homes: ['chalet'], towers: [], trees: ['tree-spruce'] },
+    rennsteig: { homes: ['timber-house'], towers: [], trees: ['tree-spruce', 'tree-spruce', 'tree-street'], roof: walls.slate },
+    tokyo: { homes: ['house-tokyo-midrise'], towers: ['tower-glass'], trees: ['tree-cherry', 'tree-street', 'tree-street'] },
+    sydney: { homes: ['house-sydney-terrace'], towers: ['tower-glass'], trees: ['tree-eucalyptus', 'tree-palm', 'tree-eucalyptus'] },
+    berlin: {
+        homes: ['house-berlin-altbau'],
+        towers: ['tower-glass'],
+        trees: ['tree-plane', 'tree-street'],
+        wall: walls.cream,
+        roof: walls.tile,
     },
-    {
-        file: 'elizabeth-tower',
-        course: 'london',
-        kind: 'tower',
-        lon: -0.124573,
-        lat: 51.500701,
-        real: 96,
-        bearing: 96,
-        size: [0.2164, 1, 0.2164],
-        detail: 2072,
-    },
-    {
-        file: 'london-eye',
-        course: 'london',
-        kind: 'tower',
-        lon: -0.119677,
-        lat: 51.503342,
-        real: 135,
-        bearing: 7,
-        size: [0.9805, 1, 0.2897],
-    },
-    {
-        file: 'bixby-bridge',
-        course: 'bigsur',
-        kind: 'bridge',
-        lon: -121.901923,
-        lat: 36.371561,
-        real: 218,
-        bearing: 344,
-        size: [1, 0.2858, 0.147],
-        deck: 0.2731,
-    },
-    {
-        file: 'trinity-church',
-        course: 'boston',
-        kind: 'tower',
-        lon: -71.075507,
-        lat: 42.350076,
-        real: 64,
-        bearing: 158,
-        size: [0.7166, 1, 1.0906],
-    },
-]
-/** The houses of a place, where it has its own. */
-export const houses: Partial<Record<CourseId, string>> = { jungfrau: 'chalet', rennsteig: 'timber-house' }
+    chicago: { homes: ['house-brownstone'], towers: ['tower-chicago', 'tower-glass'], trees: ['tree-street'], wall: walls.brick },
+    capetown: { homes: ['house-cape-dutch'], towers: ['tower-glass'], trees: ['tree-umbrella-pine', 'tree-palm'], roof: walls.thatch },
+}
+
+/** Who measured the heights, where it is not Terrain Tiles. Their terms ask for the name to be shown. */
+export const heightsFrom: Partial<Record<CourseId, string>> = {
+    tokyo: 'the Geospatial Information Authority of Japan',
+    sydney: 'Geoscience Australia',
+}

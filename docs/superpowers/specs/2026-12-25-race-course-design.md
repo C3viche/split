@@ -15,7 +15,7 @@ A page called **Course**, opened from the menu, from their race on the overview 
 - **Training block.** The runner stands where the block stands: week 9 of 16 is 9/16 of the way. The predicted finish is the one on Progress, with how much it changed since the block began. Friends who share their goal stand at their own week, each as their own runner in their Split color.
 - **Race day.** Everyone starts together and runs at their predicted pace, slower uphill. One more ghost is the member as they were when the block began.
 - **Fuel.** Gels, chews and drinks are placed along the hills, or one gel every 30 or 40 minutes. The page adds up the grams of carbs an hour and the longest gap. Only the member sees their plan.
-- **Course and runner.** Six courses: Boston, New York City, London, Big Sur, Jungfrau and Rennsteig, so town, city, coast, mountains and forest. Eight runners.
+- **Course and runner.** Eleven courses: the marathon majors (Tokyo, Boston, London, Sydney, Berlin, Chicago, New York City, and Cape Town, which joins them in 2027), and Big Sur, Jungfrau and Rennsteig for coast, mountains and forest. Eight runners.
 
 ## Rules
 
@@ -25,6 +25,12 @@ A page called **Course**, opened from the menu, from their race on the overview 
 - **Predictions stay honest.** The hills change how the time is spread over the course, never the finish time. A friend's prediction for another distance is converted with the exponent that Progress uses. Whoever has no prediction is left out of race day.
 - **Sharing does not change.** The course and the runner go with the race, which has its own category. The fuel plan is never sent to anyone else.
 - What is real: the road, the heights, water and woods. What is not: single houses and trees, and hills are drawn taller. The page says so.
+
+- **A race shorter than the course is run on its last stretch,** so a 10K ends at the same finish (my call). The page says which part it is. A longer race keeps the whole course.
+
+## What stands beside the road
+
+One file of small shapes serves every course. A course names its own kinds of houses, towers and trees (`kits` in `catalog.ts`). Houses stand in rows with their fronts to the road where the map has a town. Further away simple blocks stand in, which nobody can tell from there. Crowds stand at the start, the finish and the named places, and a table with drinks every 5 km, which is not where the real ones are.
 
 ## How it is stored
 
@@ -47,4 +53,4 @@ In `users.goal`, beside the race. **No migration.** A race gains `course` and `f
 
 ## Later
 
-A check after long runs of how the fuel went, more courses, and bringing a course from a GPX file.
+A check after long runs of how the fuel went, and bringing a course from a GPX file.

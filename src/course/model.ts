@@ -8,7 +8,11 @@ import { monday, shift } from '../metrics'
 export interface CourseFile {
     id: CourseId
     name: string
+    /** Metres of climbing over the whole of it. */
+    climbM: number
     lengthM: number
+    /** Metres in one unit of the model. A runner is a little over one unit tall. */
+    unit: number
     look: 'suburb' | 'city' | 'coast' | 'mountain' | 'forest'
     /** How many times taller than real the hills are drawn. */
     tall: number
@@ -56,6 +60,11 @@ const named: [RegExp, CourseId][] = [
     [/\bbig\s+sur\b/i, 'bigsur'],
     [/\bjungfrau/i, 'jungfrau'],
     [/\brennsteig/i, 'rennsteig'],
+    [/\btokyo\b/i, 'tokyo'],
+    [/\bsydney\b/i, 'sydney'],
+    [/\bberlin\b/i, 'berlin'],
+    [/\bchicago\b/i, 'chicago'],
+    [/\bcape\s?town\b/i, 'capetown'],
 ]
 /** The course a race is run on, going by its name. A shorter race in the same city is run somewhere else. */
 export function courseNamed(race: { event?: string; raceDistanceM?: number | null }): CourseId | undefined {
@@ -63,6 +72,43 @@ export function courseNamed(race: { event?: string; raceDistanceM?: number | nul
     const meters = raceDistanceM ?? raceDistance(event) ?? marathonM
     if (Math.abs(meters - marathonM) > marathonM * 0.02) return undefined
     return named.find(([name]) => name.test(event))?.[1]
+}
+
+/** How much a line of heights climbs. */
+const rise = (ele: number[]) => ele.reduce((sum, here, i) => sum + Math.max(0, here - (ele[i - 1] ?? here)), 0)
+
+/** Whether a race is run on only a part of a course. */
+export const isStretch = (courseM: number, raceM: number) => raceM < courseM * 0.98
+/** The end of a course for a race that is shorter than it, so that it has the same finish. A longer race keeps the whole course. */
+export function stretchOf(course: CourseFile, raceM: number): CourseFile {
+    if (!isStretch(course.lengthM, raceM)) return course
+    const { road, ele, land, w, x0, y0, cell, half } = course,
+        pieces = ele.length - 1,
+        // Enough pieces to turn on, whatever the race.
+        kept = clamp(Math.round((raceM / course.lengthM) * pieces), Math.min(12, pieces), pieces),
+        first = pieces - kept
+    const left = road.slice(2 * first),
+        heights = ele.slice(first)
+    // Land counts as far from the road as the course has it. Cells beside the part that is left out go.
+    const near = land.map((height, n) => {
+        if (height < 0) return height
+        const x = x0 + (n % w) * cell,
+            y = y0 + Math.floor(n / w) * cell
+        for (let i = 0; i < left.length; i += 2) if ((left[i]! - x) ** 2 + (left[i + 1]! - y) ** 2 <= half ** 2) return height
+        return -1
+    })
+    return {
+        ...course,
+        lengthM: raceM,
+        climbM: Math.round((course.climbM * rise(heights)) / (rise(ele) || 1)),
+        road: left,
+        ele: heights,
+        land: near,
+        places: course.places.flatMap(([name, at]): CourseFile['places'] => {
+            const now = (at * pieces - first) / kept
+            return now >= 0 ? [[name, now]] : []
+        }),
+    }
 }
 
 export interface Pacing {

@@ -81,7 +81,19 @@ export const GroupSchema = z.object({
 export type Group = z.infer<typeof GroupSchema>
 
 /** The courses there is a model of. Each has a file in src/course/courses. */
-export const courses = ['boston', 'newyork', 'london', 'bigsur', 'jungfrau', 'rennsteig'] as const
+export const courses = [
+    'tokyo',
+    'boston',
+    'london',
+    'sydney',
+    'capetown',
+    'berlin',
+    'chicago',
+    'newyork',
+    'bigsur',
+    'jungfrau',
+    'rennsteig',
+] as const
 export const CourseSchema = z.enum(courses)
 export type CourseId = z.infer<typeof CourseSchema>
 /** The figures a member can be on a course. */

@@ -21,6 +21,12 @@ export const isShort = (finishSec: number) => finishSec < 2 * 3600
 export const spotText = (place: number, raceM: number, unit: Unit) =>
     `${unit === 'mi' ? 'mile' : 'km'} ${distance(place * raceM, unit).toFixed(1)}`
 
+/** The last part of a course that a shorter race is run on. */
+export function stretchText(raceM: number, unit: Unit) {
+    const long = +distance(raceM, unit).toFixed(1)
+    return `the last ${long} ${unit === 'mi' ? (long === 1 ? 'mile' : 'miles') : 'km'}`
+}
+
 function gapText(seconds: number) {
     const size = Math.abs(seconds)
     return size < 90 ? `${Math.round(size)} s` : `${Math.round(size / 60)} min`

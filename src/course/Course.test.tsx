@@ -25,9 +25,14 @@ it('shows a race on the course its name leads to', () => {
     expect(html).toContain('Week 7 of 16')
 })
 it('says when another course stands in, and keeps one that was picked', () => {
-    expect(render({ athleteId: 'mia', event: 'Berlin Marathon', date: '2027-03-01' })).toContain('On the course of the Boston Marathon')
-    expect(render({ athleteId: 'mia', event: 'Berlin Marathon', date: '2027-03-01', course: 'rennsteig' })).toContain(
+    expect(render({ athleteId: 'mia', event: 'Paris Marathon', date: '2027-03-01' })).toContain('On the course of the Boston Marathon')
+    expect(render({ athleteId: 'mia', event: 'Paris Marathon', date: '2027-03-01', course: 'rennsteig' })).toContain(
         'On the course of the Rennsteig Marathon',
+    )
+})
+it('says which part of a longer course a shorter race is run on', () => {
+    expect(render({ athleteId: 'mia', event: 'Town 10K', date: '2027-03-01', course: 'london' })).toContain(
+        'On the last 6.2 miles of the London Marathon',
     )
 })
 it('asks for a race when there is none, and waits for the account of a member', () => {
