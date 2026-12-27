@@ -61,3 +61,7 @@ export function labelsOfRuns(runs: number[], planned: PlannedRun[], race: boolea
         return [...new Set([...racing, ...(plan ? keysOf(plan) : [])])].filter(key => key !== 'training')
     })
 }
+
+const list = new Intl.ListFormat('en-US')
+/** Such as "Training and Racing". */
+export const labelList = (labels: string[]) => list.format(labels)

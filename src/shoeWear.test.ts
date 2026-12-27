@@ -34,6 +34,14 @@ describe('reading the form', () => {
         expect(readShoe({ name: 'One', start: '3', limit: '600' }, 'km')).toMatchObject({ startM: 3000, limitM: 600_000 })
     })
 
+    it('takes labels, and leaves them out where none are given', () => {
+        const fields = { name: 'One', start: '', limit: '' }
+        expect(readShoe({ ...fields, labels: ['racing', 'Trail', 'trail '] }, 'mi')?.labels).toEqual(['Racing', 'Trail'])
+        expect(readShoe({ ...fields, labels: [] }, 'mi')?.labels).toEqual([])
+        expect(readShoe(fields, 'mi')).not.toHaveProperty('labels')
+        expect(readShoe({ ...fields, labels: ['x'.repeat(25)] }, 'mi')).toBeUndefined()
+    })
+
     it('gives nothing for what is not a pair', () => {
         for (const fields of [{ name: ' ' }, { name: 'One', start: '-1' }, { name: 'One', limit: '0' }, { name: 'One', limit: 'lots' }])
             expect(readShoe(fields, 'mi'), JSON.stringify(fields)).toBeUndefined()

@@ -115,11 +115,11 @@ CREATE INDEX shoe_label_default ON shoe_label_defaults(owner,shoe);
 - Consumes: `cleanLabels`, `shoeLabels`, `Shoe.labels`, `Shoe.usualFor`, `POST /shoes/:id/usual` with `label`.
 - Produces: `LabelPicker({ value, known, change }: { value: string[]; known: string[]; change: (labels: string[]) => void })` in `src/ShoeForm.tsx`: a pressable button for each ready-made label and each used on another pair, and a field with "Add" for a new one.
 
-- [ ] **Step 1: Write the failing tests.** A pair shows its labels. A pair that is usual for two says "Your usual pair for Training and Racing." "Make usual" shows while a pair has a label it is not usual for. `LabelPicker` marks chosen labels with `aria-pressed="true"` and offers another pair's "Trail". Without a usual Training pair the rack says so, naming Training.
-- [ ] **Step 2:** `npx vitest run src/Shoes.test.tsx src/shoeWear.test.ts`. Expected: fail.
-- [ ] **Step 3: Implement.** A new pair starts with Training. "Usual pair for" has a checkbox for each chosen label, ticked when no pair is usual for it yet, with one "From" date. "Make it the usual pair" asks which of the pair's labels, all it is not yet usual for ticked. Enter in the label field adds the label and does not send the form. A 409 on saving says: "This is your usual Training pair. Make another pair usual for Training first."
-- [ ] **Step 4:** Run the tests again. Expected: pass.
-- [ ] **Step 5:** Commit "Label shoes, and choose a usual pair for each label".
+- [x] **Step 1: Write the failing tests.** A pair shows its labels. A pair that is usual for two says "Your usual pair for Training and Racing." "Make usual" shows while a pair has a label it is not usual for. `LabelPicker` marks chosen labels with `aria-pressed="true"` and offers another pair's "Trail". Without a usual Training pair the rack says so, naming Training.
+- [x] **Step 2:** `npx vitest run src/Shoes.test.tsx src/shoeWear.test.ts`. Expected: fail.
+- [x] **Step 3: Implement.** A new pair starts with Training. "Usual pair for" has a checkbox for each chosen label, ticked when no pair is usual for it yet, with one "From" date. "Make it the usual pair" asks which of the pair's labels, all it is not yet usual for ticked. Enter in the label field adds the label and does not send the form. A 409 on saving says: "This is your usual Training pair. Make another pair usual for Training first."
+- [x] **Step 4:** Run the tests again. Expected: pass.
+- [x] **Step 5:** Commit "Label shoes, and choose a usual pair for each label".
 
 ### Task 4: Check it all
 

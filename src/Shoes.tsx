@@ -7,6 +7,7 @@ import { distance, shift, type Unit } from './metrics'
 import { ShoeArt } from './ShoeArt'
 import type { Shoe, ShoeRack } from './shoeData'
 import { ShoeForm, UsualForm } from './ShoeForm'
+import { labelKey, labelList } from './shoeLabels'
 import { limitText, typedLength, wearOf } from './shoeWear'
 import { formatDay } from './ui'
 import './shoeRack.css'
@@ -74,6 +75,7 @@ function Pair({
                 <ShoeArt tone={tone} share={share} />
             </div>
             <h3>{shoe.name}</h3>
+            {shoe.labels.length > 0 && <p className="shoe-for">{shoe.labels.join(', ')}</p>}
             <p className="shoe-far">
                 <b>
                     {distance(shoe.distanceM, unit).toFixed(1)} {unit}
@@ -90,9 +92,13 @@ function Pair({
                 {shoe.runs ? `${shoe.runs} ${shoe.runs === 1 ? 'run' : 'runs'}` : 'No runs counted yet'}
                 {last && `, last ${dayText(last, today)}`}
             </small>
-            {shoe.usual && <p className="shoe-usual">Your usual pair. Runs count for it unless you give them another.</p>}
+            {shoe.usualFor.length > 0 && (
+                <p className="shoe-usual">
+                    Your usual pair for {labelList(shoe.usualFor)}.{shoe.usual && ' Every run without another pair counts for it.'}
+                </p>
+            )}
             <div className="shoe-acts">
-                {!shoe.usual && (
+                {shoe.usualFor.length < shoe.labels.length && (
                     <button
                         type="button"
                         className="text-btn"
@@ -108,6 +114,18 @@ function Pair({
             </div>
         </li>
     )
+}
+
+/** What is said while no pair is usual for Training, and how to change that. */
+function noUsualText(live: Shoe[]) {
+    if (!live.length) return 'All your pairs are retired, so new runs count for none. Add a pair, or bring one back.'
+    const others = live.some(shoe => shoe.usualFor.length)
+    const none = others
+        ? 'You have no usual pair for Training, so runs count only where another pair is usual for their kind.'
+        : 'You have no usual pair, so new runs count for none.'
+    if (!live.some(shoe => shoe.labels.some(label => labelKey(label) === 'training')))
+        return none + ' Give a pair the label Training first, then choose it with “Make usual”.'
+    return `${none} Choose one ${others ? '' : 'for Training '}with “Make usual”.`
 }
 
 /** The rack as it is given, so that it can be checked without a server. */
@@ -128,7 +146,9 @@ export function Rack({
     // A pair keeps its color when others come and go around it.
     const toneOf = new Map(shoes.map((shoe, i) => [shoe.id, tones[i % tones.length]!]))
     const last = new Map(worn.map(({ shoe, day }) => [shoe, day]))
-    const live = shoes.filter(shoe => !shoe.retired).sort((a, b) => Number(b.usual) - Number(a.usual))
+    /** The pair most runs count for comes first, then those that are usual for something. */
+    const rank = (shoe: Shoe) => (shoe.usual ? 2 : shoe.usualFor.length ? 1 : 0)
+    const live = shoes.filter(shoe => !shoe.retired).sort((a, b) => rank(b) - rank(a))
     const retired = shoes.filter(shoe => shoe.retired).sort((a, b) => b.retired!.localeCompare(a.retired!))
     const list = useGlide(live.map(shoe => shoe.id).join())
     if (!shoes.length)
@@ -157,13 +177,7 @@ export function Rack({
                 </button>
             </div>
             {children}
-            {!live.some(shoe => shoe.usual) && (
-                <p className="shoe-none">
-                    {live.length
-                        ? 'You have no usual pair, so new runs count for none. Choose one with “Make usual”.'
-                        : 'All your pairs are retired, so new runs count for none. Add a pair, or bring one back.'}
-                </p>
-            )}
+            {!live.some(shoe => shoe.usual) && <p className="shoe-none">{noUsualText(live)}</p>}
             {live.length > 0 && (
                 <ul ref={list} className="shoe-rack">
                     {live.map(shoe => (
@@ -253,8 +267,8 @@ export function Shoes({ viewer, unit, today, changed }: ShoesProps) {
         <Rack rack={rack} unit={unit} today={today} act={act}>
             <p ref={status} className="shoe-message" role="status" tabIndex={-1}>
                 {returned
-                    ? returned.usual
-                        ? `${returned.name} is back as your usual pair. Runs since you retired it count for it again.`
+                    ? returned.usualFor.length
+                        ? `${returned.name} is back as your usual pair for ${labelList(returned.usualFor)}. Runs since you retired it count for it again.`
                         : `${returned.name} is back on the rack.`
                     : message}
             </p>
@@ -262,7 +276,7 @@ export function Shoes({ viewer, unit, today, changed }: ShoesProps) {
                 (open.action === 'usual' ? (
                     <UsualForm shoe={open.shoe!} {...dialog} />
                 ) : (
-                    <ShoeForm shoe={open.shoe} hasUsual={rack.shoes.some(shoe => shoe.usual)} {...dialog} />
+                    <ShoeForm shoe={open.shoe} shoes={rack.shoes} {...dialog} />
                 ))}
         </Rack>
     )

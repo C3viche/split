@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Shoe, ShoeRack } from './shoeData'
+import { LabelPicker } from './ShoeForm'
 import { ShoeChoice } from './ShoeLine'
 import { Rack } from './Shoes'
 
@@ -37,6 +38,27 @@ describe('the rack', () => {
         expect(html).not.toContain('no usual pair')
     })
 
+    it('says what each pair is for, and for what it is the usual one', () => {
+        const html = page([
+            pair('Both', { labels: ['Training', 'Racing', 'Trail'], usual: true, usualFor: ['Training', 'Racing'] }),
+            pair('Racer', { labels: ['Racing'], usualFor: ['Racing'] }),
+            pair('Plain', { labels: [] }),
+        ])
+        expect(html).toContain('<p class="shoe-for">Training, Racing, Trail</p>')
+        expect(html).toContain('Your usual pair for Training and Racing.')
+        expect(html).toContain('Your usual pair for Racing.')
+        // As long as there is a label it is not the usual pair for.
+        expect(html).toContain('aria-label="Make Both the usual pair"')
+        expect(html).not.toContain('Make Racer')
+        expect(html).not.toContain('Make Plain')
+    })
+
+    it('puts pairs that are usual for something before those that are not, and Training first', () => {
+        const html = page([pair('Spare'), pair('Racer', { labels: ['Racing'], usualFor: ['Racing'] }), pair('Daily', { usual: true })])
+        const places = ['Daily', 'Racer', 'Spare'].map(name => html.indexOf(`<h3>${name}</h3>`))
+        expect(places).toEqual([...places].sort((a, b) => a - b))
+    })
+
     it('says in words which pairs are near or past their limit', () => {
         const html = page([
             pair('Fresh'),
@@ -55,6 +77,16 @@ describe('the rack', () => {
         expect(page([pair('One', { retired: '2031-05-01' })])).toContain('All your pairs are retired')
     })
 
+    it('names Training when that is what has no usual pair, and how to choose one', () => {
+        const racer = pair('Racer', { labels: ['Racing'], usualFor: ['Racing'] })
+        expect(page([racer, pair('One')])).toContain(
+            'You have no usual pair for Training, so runs count only where another pair is usual for their kind. Choose one with “Make usual”.',
+        )
+        expect(page([racer])).toContain('Give a pair the label Training first')
+        expect(page([pair('One')])).toContain('Choose one for Training with “Make usual”.')
+        expect(page([racer, pair('One', { usual: true })])).not.toContain('no usual pair')
+    })
+
     it('keeps retired pairs apart, and offers to bring them back', () => {
         const html = page([pair('Gone', { retired: '2030-05-01' }), pair('Here', { usual: true })])
         expect(html).toContain('Retired pairs (1)')
@@ -62,6 +94,35 @@ describe('the rack', () => {
         expect(html).toContain('100.0 mi, last day May 1, 2030')
         expect(html).toContain('aria-label="Bring Gone back"')
         expect(html).not.toContain('Make Gone')
+    })
+})
+
+describe('choosing labels', () => {
+    const picker = (value: string[], known: string[] = []) =>
+        renderToStaticMarkup(<LabelPicker value={value} known={known} change={() => {}} />)
+    /** Each label with whether it is chosen. */
+    const offered = (html: string) =>
+        [...html.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>(?:<svg.*?<\/svg>)?(.*?)<\/button>/g)].map(([, on, label]) => [
+            label,
+            on === 'true',
+        ])
+
+    it('offers the ready-made ones and those of other pairs, once each', () => {
+        expect(offered(picker(['Racing', 'Mud'], ['Training', 'Trail', 'TRAIL', 'Racing']))).toEqual([
+            ['Training', false],
+            ['Racing', true],
+            ['Long run', false],
+            ['Workout', false],
+            ['Trail', false],
+            ['Mud', true],
+        ])
+    })
+
+    it('says so at eight, and offers no more', () => {
+        const eight = Array.from({ length: 8 }, (_, i) => 'Label ' + i)
+        expect(picker(eight)).toContain('That is the most a pair can have.')
+        expect(picker(eight).match(/aria-disabled="true"/g)).toHaveLength(4)
+        expect(picker(eight.slice(1))).not.toContain('That is the most')
     })
 })
 
