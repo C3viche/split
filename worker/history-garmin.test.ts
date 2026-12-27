@@ -210,10 +210,35 @@ it('done is reported on a short page at the target', async () => {
     const fake = garmin({ history: () => Response.json([activity(ago(1001))]) })
     await sync(fake)
     expect(fake.windows).toEqual([[target, ago(1080)]])
-    expect(await stored()).toEqual({ target, reached: target, done: 1, cursor: { end: null, offset: 0, healthEnd: null } })
+    // With that the first three years are in, and the three before them come next.
+    expect(await stored()).toEqual({ target: ago(2190), reached: target, done: 0, cursor: { end: target, offset: 0, healthEnd: target } })
     await sync(fake)
-    expect(fake.older).toHaveLength(1)
-    expect(fake.windows).toHaveLength(1)
+    expect(must(fake.older[1]).searchParams.get('startDate')).toBe(ago(2190))
+    expect(must(fake.older[1]).searchParams.get('endDate')).toBe(target)
+    expect(fake.windows[1]).toEqual([ago(1122), target])
+})
+
+it('opens an import that had finished at three years again', async () => {
+    await seed({ end: null, offset: 0, healthEnd: null })
+    await DB.prepare('UPDATE history SET reached=target,done=1').run()
+    const fake = garmin({ history: () => Response.json([activity(ago(1500), '7200')]) })
+    await sync(fake)
+    expect(fake.older.map(u => Object.fromEntries(u.searchParams))).toEqual([
+        { startDate: ago(2190), endDate: target, start: '0', limit: '20' },
+    ])
+    expect(await count('7200')).toBe(1)
+    expect(await stored()).toMatchObject({ target: ago(2190), done: 0 })
+})
+
+it('stops asking for health once three years held nothing, and ends in 2000', async () => {
+    await DB.batch([DB.prepare("DELETE FROM activities WHERE owner='zoe'"), DB.prepare("DELETE FROM daily WHERE owner='zoe'")])
+    await seed({ end: null, offset: 0, healthEnd: null })
+    await DB.prepare("UPDATE history SET target='2010-06-01',reached='2010-06-01',done=1").run()
+    const fake = garmin()
+    for (let i = 0; i < 6; i++) await sync(fake)
+    expect(fake.windows).toEqual([])
+    expect(fake.older.map(u => u.searchParams.get('startDate'))).toEqual(['2007-06-02', '2004-06-02', '2001-06-03', '2000-01-01'])
+    expect(await stored()).toMatchObject({ target: '2000-01-01', reached: '2000-01-01', done: 1 })
 })
 
 it('is not done until daily health also reaches the target', async () => {

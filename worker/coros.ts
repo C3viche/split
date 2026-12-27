@@ -7,7 +7,7 @@ import { recordGroupTargets } from './group-targets'
 import { bounded, decodeFit, fitOffset, maxFile } from './files'
 import { batch2 } from './db'
 import { leaseGuard, save, sweep } from './store'
-import { start, finish } from './sync'
+import { finish, firstDay, start } from './sync'
 
 class Throttled extends Error {
     constructor(readonly wait: number) {
@@ -214,7 +214,6 @@ type Waiting = { id: string; sport: number; tries: number; due: number; why: str
 const longestRetry = 168
 const retryHours = [1, 6, 24, 72, longestRetry]
 const perRun = 4,
-    historyDays = 1095,
     historyQueue = 100,
     historyTries = 6,
     newDays = 35
@@ -321,8 +320,12 @@ export async function syncCoros(env: Bindings, id: string) {
                 )
                 .bind(id, began, JSON.stringify(page.rows), run.owner),
             db
-                .prepare('INSERT OR IGNORE INTO history(connection,target,reached) VALUES(?,?,?)')
-                .bind(id, isoDate(today - historyDays * day), isoDate(from)),
+                .prepare(
+                    // An import that finished when three years was all there was goes on from the day it reached.
+                    `INSERT INTO history(connection,target,reached) VALUES(?,?,?)
+                ON CONFLICT(connection) DO UPDATE SET target=excluded.target,done=0 WHERE history.target>excluded.target`,
+                )
+                .bind(id, firstDay, isoDate(from)),
         ])
         const more = page.last < until
         next.from = more ? page.last + day : undefined

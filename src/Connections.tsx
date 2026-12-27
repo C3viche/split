@@ -312,8 +312,9 @@ export function Connections({ viewer, unit, first }: { viewer: Athlete; unit: Un
                     >
                         <div className="privacy connections">
                             <p>
-                                Recent weeks are imported first. Up to 3 years of history then fills in over time, as far as the provider
-                                offers it. New workouts are checked every 30 minutes. Imports follow your current privacy settings.
+                                Recent weeks are imported first. All your older history then fills in over time. COROS takes longer, because
+                                it allows 50 workouts a day. New workouts are checked every 30 minutes. Imports follow your current privacy
+                                settings.
                             </p>
                             <p>
                                 Daily health from a Garmin watch (resting heart rate, HRV, sleep and VO2max) is imported too, and only

@@ -506,7 +506,18 @@ it('stops history at 40 requests a day while new workouts and their retries stil
     expect(downloads().map(x => x.labelId)).toEqual(['12'])
 })
 
+it('goes on to 2000 after an import that had finished at three years', async () => {
+    const seed = DB.prepare('INSERT INTO history(connection,target,reached,done) VALUES(?1,?2,?2,1)')
+    await seed.bind(id, '2096-12-23').run()
+    provide(split(none))
+    await sync()
+    expect(listings()[1]).toEqual(['20961123', '20961222'])
+    expect(await past()).toEqual({ target: '2000-01-01', reached: '2096-11-23', done: 0 })
+})
+
 it('walks back through empty windows to the target, then stops', async () => {
+    // Close to its end, since the clock of these tests is in 2099.
+    await DB.prepare("INSERT INTO history(connection,target,reached) VALUES(?,'2000-01-01','2002-12-15')").bind(id).run()
     const windows: string[][] = []
     provide(
         split(none, args => {
@@ -516,11 +527,11 @@ it('walks back through empty windows to the target, then stops', async () => {
     )
     for (let run = 0; run < 40; run++) await sync()
     expect(windows).toHaveLength(36)
-    expect(windows[0]).toEqual(['20991025', '20991123'])
+    expect(windows[0]).toEqual(['20021115', '20021214'])
     const days = (value: string) => Date.parse(value.replace(/(\d{4})(\d\d)/, '$1-$2-')) / (24 * hour)
     for (let i = 1; i < windows.length; i++) expect(days(must(must(windows[i])[1]))).toBe(days(must(must(windows[i - 1])[0])) - 1)
-    expect(windows.at(-1)![0]).toBe('20961223')
-    expect(await past()).toEqual({ target: '2096-12-23', reached: '2096-12-23', done: 1 })
+    expect(windows.at(-1)![0]).toBe('20000101')
+    expect(await past()).toEqual({ target: '2000-01-01', reached: '2000-01-01', done: 1 })
     expect(await link()).toMatchObject({ state: 'empty', cursor: '' })
 })
 
@@ -584,7 +595,7 @@ it('leaves the incremental result current when a history listing fails, and repe
     expect(await saved()).toHaveLength(2)
     expect(await link()).toMatchObject({ state: 'current', checked: now, failures: 0, retry: now + 30000, lease: null })
     expect(await why()).toEqual(['history_http'])
-    expect(await past()).toEqual({ target: '2096-12-23', reached: '2099-11-24', done: 0 })
+    expect(await past()).toEqual({ target: '2000-01-01', reached: '2099-11-24', done: 0 })
     provide(split(runs(...ids)))
     await sync()
     expect(listings().slice(1)).toEqual([['20991025', '20991123']])
