@@ -14,6 +14,7 @@ import {
     marathonM,
     pacing,
     placeOf,
+    playback,
     predictionAtStart,
     predictionBy,
     stretchOf,
@@ -193,5 +194,20 @@ describe('the files', () => {
         const names = nodes.map(node => node.name)
         for (const { homes, towers, trees } of Object.values(kits))
             expect(names).toEqual(expect.arrayContaining([...homes, ...towers, ...trees]))
+    })
+})
+
+describe('playing', () => {
+    it('shows a marathon in about 40 seconds, and a short race in no less than 20', () => {
+        expect((3.2 * 3600) / playback.raceRate(3.2 * 3600)).toBeCloseTo(38.4)
+        expect(1500 / playback.raceRate(1500)).toBeCloseTo(20)
+    })
+    it('moves legs a little faster or slower, never at the pace of a cartoon', () => {
+        // The clip of the run has two steps in 0.63 seconds.
+        const steps = playback.speeds.map(speed => (120 / 0.63) * playback.tempo(speed))
+        expect(playback.tempo(1)).toBe(1)
+        expect(steps[0]).toBeGreaterThan(160)
+        expect(steps.at(-1)).toBeLessThan(225)
+        expect(steps).toEqual(steps.toSorted((a, b) => a - b))
     })
 })

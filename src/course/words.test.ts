@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { blockWords, clockText, fuelWords, raceWords, type BlockFacts } from './words'
+import { blockWords, clockText, fuelWords, lengthText, raceWords, type BlockFacts } from './words'
 
 const facts: BlockFacts = {
     raceDay: '2027-04-19',
@@ -69,4 +69,7 @@ it('speaks of rides and swims as what they are', () => {
         'Everyone swims at their predicted pace',
     )
     expect(fuelWords({ grams: 240, perHour: 65, gapMin: 40 }, 'ride').advice).toContain('on long rides first')
+})
+it('says how long something plays', () => {
+    expect([0.4, 38.2, 89, 100, 200].map(lengthText)).toEqual(['1 second', '38 seconds', '89 seconds', '2 minutes', '3 minutes'])
 })
