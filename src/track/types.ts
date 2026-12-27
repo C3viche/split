@@ -138,8 +138,8 @@ export interface Stage {
     lean: () => number
     dispose: () => void
 }
-/** Throws when there is no WebGL. `still` is asked every frame whether motion is unwanted. */
-export type OpenStage = (canvas: HTMLCanvasElement, still: () => boolean) => Stage
+/** Throws when there is no WebGL. `still` is asked every frame whether motion is unwanted, and `runner` is one of the Course page's eight. */
+export type OpenStage = (canvas: HTMLCanvasElement, still: () => boolean, runner: number) => Stage
 
 /** A saved workout. */
 export interface SavedWorkout {

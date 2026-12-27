@@ -132,3 +132,7 @@ export const heightsFrom: Partial<Record<CourseId, string>> = {
     tokyo: 'the Geospatial Information Authority of Japan',
     sydney: 'Geoscience Australia',
 }
+
+/** Someone who has not picked a runner has one that stays the same. */
+export const runnerOf = (id: string, picked?: number) =>
+    picked ?? ([...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % runnerNames.length) + 1

@@ -1,23 +1,11 @@
 /** Saved track workouts as the API sends and takes them. Only ever the viewer's own. */
 import { z } from 'zod'
 import { text } from '../data'
-import { fields, kinds, type SavedWorkout, type TrackPlan } from './types'
+import { TrackPlanSchema } from './model'
+import type { SavedWorkout } from './types'
 
 /** The most one member can save. */
 export const savedLimit = 50
-
-export const TrackPlanSchema = z.strictObject({
-    reps: z.int().min(1).max(50),
-    repM: z.number().min(50).max(50_000),
-    restBy: z.enum(['time', 'distance']),
-    restM: z.number().min(0).max(5000),
-    restSec: z.number().min(0).max(3600),
-    stand: z.boolean(),
-    startM: z.number().min(0).max(400),
-    kind: z.enum(kinds).nullable(),
-    lapSec: z.number().min(30).max(300).nullable(),
-    field: z.enum(fields),
-} satisfies { [Key in keyof TrackPlan]: z.ZodType<TrackPlan[Key]> })
 
 /** `POST /api/track/workouts`, which answers 201 `{id, changed}`. */
 export const TrackWorkoutInputSchema = z.strictObject({ name: text(60).min(1), plan: TrackPlanSchema })

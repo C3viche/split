@@ -11,7 +11,7 @@ import { sportNames } from '../RaceForm'
 import type { Race } from '../races'
 import { useSeries, type Loader } from '../series'
 import { color, formatDay, gain } from '../ui'
-import { coursesFor, figureLike, figureNames, fileOf, heightsFrom, outlineOf, runnerNames, type Outline } from './catalog'
+import { coursesFor, figureLike, figureNames, fileOf, heightsFrom, outlineOf, runnerNames, runnerOf, type Outline } from './catalog'
 import { FuelShelf, FuelSums, PickedFuel, useFuel } from './FuelPlan'
 import { heightAt, Hills } from './Hills'
 import {
@@ -43,10 +43,6 @@ const goalsLink = '#settings/goals'
 const firstCourse = { run: 'boston', ride: 'alpedhuez', swim: 'alcatraz' } as const satisfies Record<RaceSport, CourseId>
 const stillQuery = '(prefers-reduced-motion: reduce)'
 const isStill = () => matchMedia(stillQuery).matches
-
-/** Someone who has not picked a runner has one that stays the same. */
-const runnerOf = (id: string, picked?: number) =>
-    picked ?? ([...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % runnerNames.length) + 1
 
 interface Entrant extends Figure {
     /** The weeks up to their race, how many are over, and their finish over the member's distance. Null when not known. */
