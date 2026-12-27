@@ -1,6 +1,7 @@
 /** The track as a 3D picture: the plan drawn on it, the runner, the stadium and its people. It draws what it is told and changes nothing else. */
 import { DirectionalLight, HemisphereLight, PCFShadowMap, PMREMGenerator, Scene, Vector3, WebGLRenderer } from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { lights } from './colors'
 import { openCrowd, type Crowd } from './crowd'
 import { openFraming } from './framing'
 import { openGround } from './ground'
@@ -32,8 +33,8 @@ export const openStage = ((canvas, still, number): Stage => {
         framing = openFraming(still),
         { camera, aim } = framing,
         // Flat ground in the sun comes out in exactly the color it was given.
-        sky = new HemisphereLight('#ffffff', '#cfd5d8', 1.9),
-        sun = new DirectionalLight('#ffffff', 1.43),
+        sky = new HemisphereLight(lights.sky, lights.bounce, 1.9),
+        sun = new DirectionalLight(lights.sun, 1.43),
         light = sun.shadow.camera
     scene.background = look.page
     sun.castShadow = true

@@ -10,7 +10,7 @@ It follows a sketch that the owner tried and liked. The look, the movement and t
 3. **Run.** The camera drops down beside a runner who does the workout at 1×, 8× or 30×. A rest is a light jog, or stopped: pacing with the hands on the head.
 4. **Keep.** A workout can be saved under a name and opened again.
 
-It is a page of its own, `#track`, under Course in the navigation. The Course page's menu leads to it, and its own menu leads back. three.js and the scene load only there.
+It is a page of its own, `#track`, under Course in the navigation. A switch at the top of both pages leads from one to the other. three.js and the scene load only there.
 
 ## Where the numbers come from
 

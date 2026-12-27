@@ -77,3 +77,6 @@ export const wornNo = (name: Worn) => wornOf.indexOf(name)
 
 export const colors = { ...ground, ...building, ...crowd }
 export type Tone = keyof typeof colors
+
+/** The light over it, the same light and dark, and the white that a pattern is drawn in before it gets its color. */
+export const lights = { sky: '#ffffff', bounce: '#cfd5d8', sun: '#ffffff', chalk: '#ffffff' } as const

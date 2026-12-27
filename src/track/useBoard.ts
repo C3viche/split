@@ -23,7 +23,8 @@ export const marks = [
 ]
 
 const stillQuery = '(prefers-reduced-motion: reduce)'
-export const isStill = () => matchMedia(stillQuery).matches
+let motion: MediaQueryList | undefined
+const isStill = () => (motion ??= matchMedia(stillQuery)).matches
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 /** A share of the way that is left, the same however long a frame takes. */
 const soon = (rate: number, seconds: number) => 1 - Math.exp(-rate * seconds)

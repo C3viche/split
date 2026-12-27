@@ -15,6 +15,7 @@ import {
     type Material,
     type Scene,
 } from 'three'
+import { lights } from './colors'
 import type { Look } from './look'
 import { bendR, inner, isBend, laneM, outer, spot, straightM, wrap } from './oval'
 import { fieldCode } from './field'
@@ -129,7 +130,7 @@ function numbers({ keep, tint }: Look) {
         pen.font = "600 120px 'Inter Variable',Inter,-apple-system,'Segoe UI',sans-serif"
         pen.textAlign = 'center'
         pen.textBaseline = 'middle'
-        pen.fillStyle = '#fff'
+        pen.fillStyle = lights.chalk
         for (let i = 0; i < 8; i++) pen.fillText(String(i + 1), 64 + i * 128, 86)
     }
     const map = keep(new CanvasTexture(sheet)),
