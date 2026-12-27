@@ -78,17 +78,19 @@ export const goalWords = (goals: PlannedWeek['goals'], unit: Unit) =>
 export const stateName = (state: NonNullable<DayState>, own: boolean) =>
     state === 'missed' && !own ? 'Nothing recorded' : states[state][0]
 
-/** What is left of a day that is not all done: "3 mi short", or "3 mi to go" while it lasts. */
-export function stateWords({ state, plan, done, day }: Day, unit: Unit, today: string, own: boolean): string {
+/** What is left of a day that is not all done: "3 mi short" or "Gym not done", or "3 mi to go" while it lasts. */
+export function stateWords({ state, plan, done, log, day }: Day, unit: Unit, today: string, own: boolean): string {
     if (!state) return ''
+    const lifted = !!log?.gym || done.some(({ strength }) => strength)
     // Begun today and not all of it yet.
-    if (state !== 'short' && !(state === 'ahead' && done.length)) return stateName(state, own)
+    if (state !== 'short' && !(state === 'ahead' && (done.length || lifted))) return stateName(state, own)
     for (const sport of planSports) {
         const range = planned(plan?.sessions ?? [], sport),
             left = range && range.min - (done.find(item => item.sport === sport)?.distanceM ?? 0)
         if (range && left && left > range.min * 0.1)
             return `${length(left, sport, unit, sport === 'swim' ? 0 : 1)} ${day === today ? 'to go' : 'short'}`
     }
+    if (own && !lifted && plan?.sessions.some(({ sport }) => sport === 'gym')) return day === today ? 'Gym to go' : 'Gym not done'
     return stateName(state, own)
 }
 

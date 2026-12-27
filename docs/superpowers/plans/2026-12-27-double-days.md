@@ -39,7 +39,7 @@
 **Interfaces:**
 - Produces: `dayState` and `stateWords` keep their signatures.
 
-- [ ] **Step 1: Write the failing tests.** In `scheduleWeeks.test.ts` replace the expectation that a run without its gym is done:
+- [x] **Step 1: Write the failing tests.** In `scheduleWeeks.test.ts` replace the expectation that a run without its gym is done:
 
 ```ts
 expect(state([run(5), ...gym], ran(5))).toBe('short')
@@ -52,10 +52,10 @@ expect(state([run(6), run(4)], ran(10))).toBe('done')
 ```
 
   Test `stateWords` for the first two: `'Gym not done'` and `'Gym to go'`. With the run short as well, the distance is said instead, such as `'2.0 mi short'`.
-- [ ] **Step 2:** `npx vitest run src/scheduleWeeks.test.ts src/friendPlans.test.ts src/Schedule.test.tsx`. Expected: the new cases fail.
-- [ ] **Step 3: Implement.** In `dayState`, a day with planned distance sports is done when all are met and, if `person.you && planned.gym`, `gym` is true. In the past, any training that day, gym included, makes it `short` rather than `missed`. In `stateWords`, after the loop over sports, name the gym when it is planned on one's own plan and neither recorded nor noted.
-- [ ] **Step 4:** Run the same command. Expected: pass.
-- [ ] **Step 5:** Commit "Count the gym toward a day that has both".
+- [x] **Step 2:** `npx vitest run src/scheduleWeeks.test.ts src/friendPlans.test.ts src/Schedule.test.tsx`. Expected: the new cases fail.
+- [x] **Step 3: Implement.** In `dayState`, a day with planned distance sports is done when all are met and, if `person.you && planned.gym`, `gym` is true. In the past, any training that day, gym included, makes it `short` rather than `missed`. In `stateWords`, after the loop over sports, name the gym when it is planned on one's own plan and neither recorded nor noted.
+- [x] **Step 4:** Run the same command. Expected: pass.
+- [x] **Step 5:** Commit "Count the gym toward a day that has both".
 
 ### Task 2: Small tiles show every activity
 

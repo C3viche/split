@@ -104,14 +104,14 @@ export function dayState(person: Pick<FriendPlan, 'you' | 'trained'>, entry: Fri
         return distanceM ? did.distanceM >= enough * distanceM.min : did.durationSec >= enough * (durationSec ?? 0)
     })
     if (planned.sports.length) {
-        if (met.length === planned.sports.length) return 'done'
+        // Another athlete may have written the gym in their own notes, which nobody else is told, so theirs is not asked for.
+        if (met.length === planned.sports.length && (gym || !planned.gym || !person.you)) return 'done'
         // What is left of today can still be done.
         if (day >= today) return 'ahead'
-        return done.length ? 'short' : 'missed'
+        return some ? 'short' : 'missed'
     }
     if (planned.gym && gym) return 'done'
     if (day >= today) return 'ahead'
-    // Another athlete may have written the gym in their own notes, which nobody else is told.
     return person.you && planned.gym ? 'missed' : null
 }
 

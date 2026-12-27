@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Actual, Plan, Session } from './plan'
 import { WeekLog, type Rights } from './scheduleLog'
+import { stateWords } from './scheduleParts'
 import { Season } from './scheduleSeason'
 import { phasesOf, planWeeks } from './scheduleWeeks'
+import { must } from './testing'
 
 // Fictional athlete and made-up training. Today is a Wednesday.
 const mile = 1609.344
@@ -86,6 +88,31 @@ describe('the weeks of a plan', () => {
         expect(html).toContain('aria-label="Week 1, Jan 7 – 13, Endurance, goal 30 mi, 5 done"')
         expect(html).toContain('aria-label="Week 3, Jan 21 – 27, Peak, goal 44 mi"')
         expect(html.match(/tabindex="0"/gi)).toHaveLength(1)
+    })
+})
+
+describe('a day with a run and the gym', () => {
+    const both = [run(5), { sport: 'gym' as const }]
+    const words = (day: string, distance: number, change: Partial<Plan> = {}) => {
+        const plan = { ...mine, days: [{ day, sessions: both, ...kept }], actual: distance ? [did(day, distance)] : [], logs: [], ...change }
+        const found = planWeeks(plan, block).flatMap(week => week.days)
+        return stateWords(must(found.find(item => item.day === day)), 'mi', plan.today, plan.own)
+    }
+    it('says what is left of it', () => {
+        expect(words('2030-01-14', 5)).toBe('Gym not done')
+        expect(words('2030-01-16', 5)).toBe('Gym to go')
+        expect(words('2030-01-14', 3)).toBe('2 mi short')
+        expect(words('2030-01-14', 0)).toBe('Missed')
+        const logs = [{ day: '2030-01-14', gym: 'Push' }]
+        expect(words('2030-01-14', 5, { logs })).toBe('Done')
+        expect(words('2030-01-14', 0, { logs })).toBe('5 mi short')
+        expect(words('2030-01-16', 0, { logs: [{ day: '2030-01-16', gym: 'Push' }] })).toBe('5 mi to go')
+        const lifted: Actual = { ...did('2030-01-14', 0), sport: 'other', strength: true }
+        expect(words('2030-01-14', 0, { actual: [did('2030-01-14', 5), lifted] })).toBe('Done')
+    })
+    it('is done with the run alone when it is someone else’s', () => {
+        expect(words('2030-01-14', 5, { own: false, logs: null })).toBe('Done')
+        expect(words('2030-01-14', 3, { own: false, logs: null })).toBe('2 mi short')
     })
 })
 
