@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CategorySchema, GoalSchema, type Goal } from '../data'
+import { CategorySchema, GoalSchema, planSports, type Goal } from '../data'
 import { monday, shift } from '../metrics'
 import {
     atReserve,
@@ -44,6 +44,8 @@ export const BlockSchema = z.object({
     name: z.string().min(1).max(40),
     start: z.iso.date(),
     end: z.iso.date(),
+    /** What it is for. One from before that was asked has none. */
+    sport: z.enum(planSports).optional(),
 })
 export type Block = z.infer<typeof BlockSchema>
 

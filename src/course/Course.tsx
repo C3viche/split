@@ -1,6 +1,7 @@
 /** The member's race as a course they move along, week by week, with their friends and their fuel on it. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
+import type { Block } from '../analysis/progress'
 import type { Athlete, CourseId, Goal, RaceSport } from '../data'
 import { targetSeconds } from '../analysis/estimates'
 import { profiles, raceDistance } from '../analysis/sports'
@@ -14,11 +15,12 @@ import { coursesFor, figureLike, figureNames, fileOf, heightsFrom, outlineOf, ru
 import { FuelShelf, FuelSums, PickedFuel, useFuel } from './FuelPlan'
 import { heightAt, Hills } from './Hills'
 import {
-    blockWeeks,
+    blockFor,
     courseNamed,
     friendOn,
     fuelSums,
     isStretch,
+    lengthOf,
     marathonM,
     overDistance,
     pacing,
@@ -29,7 +31,8 @@ import {
     stretchOf,
     weekNumber,
     weeksIn,
-    weekStart,
+    dayAt,
+    type TrainingBlock,
 } from './model'
 import type { Figure, Showing, Stage } from './stage'
 import { useCourseFile, useFrames, useMine, useSaver, type Mine } from './useCourse'
@@ -46,7 +49,8 @@ const runnerOf = (id: string, picked?: number) =>
     picked ?? ([...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % runnerNames.length) + 1
 
 interface Entrant extends Figure {
-    /** Weeks of their block that are over, and their finish over the member's distance. Null when not known. */
+    /** The weeks up to their race, how many are over, and their finish over the member's distance. Null when not known. */
+    block: TrainingBlock | null
     weeks: number | null
     finishSec: number | null
 }
@@ -185,11 +189,13 @@ interface Props {
     loader: Loader
     /** The demo's race, which has no account to come from. */
     sample?: Goal
+    /** Training plans to go with it. */
+    sampleBlocks?: Block[]
     back: ReactNode
 }
 
 export function Course(props: Props) {
-    const { mine, retry } = useMine(props.viewer, props.today, props.sample)
+    const { mine, retry } = useMine(props.viewer, props.today, props.sample, props.sampleBlocks)
     const [shown, setShown] = useState<string>()
     // It stays the same when another race is opened.
     const [speed, setSpeed] = useState(1)
@@ -279,7 +285,8 @@ function Track({
     const spot = (at: number) => spotText(at, raceM, unit, sport)
     const file = useMemo(() => whole && stretchOf(whole, raceM), [whole, raceM])
     const raceDay = race?.date
-    const weeksDone = raceDay ? weeksIn(raceDay, today) : 0
+    const block = useMemo(() => (raceDay ? blockFor(raceDay, sport, mine.blocks) : undefined), [raceDay, sport, mine.blocks]),
+        weeksDone = block ? weeksIn(block, today) : 0
     // What is known is about the main race, and holds for another of the sport by the same rule.
     const mainM = progress?.goal?.raceDistanceM,
         rated = useMemo(
@@ -295,7 +302,7 @@ function Track({
     const predicted = predictionBy(rated, today)
     const target = predicted === null
     const finishSec = predicted ?? (race && progress ? targetSeconds(race.target, raceM, profiles[sport]) : null) ?? null
-    const startSec = raceDay ? predictionAtStart(rated, raceDay) : null
+    const startSec = block ? predictionAtStart(rated, block) : null
 
     const [mode, setMode] = useState<'block' | 'race'>('block')
     const [weeks, setWeeks] = useState(() => Math.max(0, weeksDone))
@@ -305,7 +312,16 @@ function Track({
 
     const entrants = useMemo(() => {
         const list: Entrant[] = [
-            { id: me.id, name: 'You', athlete: athleteOf(me.id, runner, figure), color: color(me), lane: 0, weeks: weeksDone, finishSec },
+            {
+                id: me.id,
+                name: 'You',
+                athlete: athleteOf(me.id, runner, figure),
+                color: color(me),
+                lane: 0,
+                block: block ?? null,
+                weeks: weeksDone,
+                finishSec,
+            },
         ]
         friends.forEach((friend, i) => {
             const entry = entries.get(friend.id)
@@ -330,11 +346,12 @@ function Track({
                 athlete: athleteOf(me.id, runner, figure),
                 color: 'var(--m-elev)',
                 lane: 0.16,
+                block: null,
                 weeks: null,
                 finishSec: startSec,
             })
         return list
-    }, [me, friends, entries, raceM, weeksDone, finishSec, startSec, target, predicted, runner, figure, athleteOf, sport])
+    }, [me, friends, entries, raceM, block, weeksDone, finishSec, startSec, target, predicted, runner, figure, athleteOf, sport])
     const shown = useMemo(
         () => entrants.filter((entrant, i) => i === 0 || (racing ? entrant.finishSec : entrant.weeks) !== null),
         [entrants, racing],
@@ -343,10 +360,10 @@ function Track({
 
     // ---- Where everyone is
     const pace = useMemo(() => (file ? pacing(file) : undefined), [file])
+    /** Weeks of someone's own block at the moment looked at. */
+    const weeksOf = (entrant: Entrant) => (entrant === entrants[0] ? weeks : (entrant.weeks ?? 0) + weeks - Math.max(0, weeksDone))
     const goalOf = (entrant: Entrant) =>
-        racing
-            ? (pace?.placeAt(clock / entrant.finishSec!) ?? 0)
-            : placeOf(entrant === entrants[0] ? weeks : (entrant.weeks ?? 0) + weeks - Math.max(0, weeksDone))
+        racing ? (pace?.placeAt(clock / entrant.finishSec!) ?? 0) : entrant.block ? placeOf(entrant.block, weeksOf(entrant)) : 0
     const goals = new Map(shown.map(entrant => [entrant.id, goalOf(entrant)]))
     const place = goals.get(me.id) ?? 0
 
@@ -479,7 +496,7 @@ function Track({
     function move(to: number) {
         setPlaying(false)
         if (racing && pace) setClock(pace.timeAt(to) * finishSec)
-        else setWeeks(to * blockWeeks)
+        else if (block) setWeeks(to * lengthOf(block))
     }
     function pickCourse(id: CourseId) {
         setPicked(id)
@@ -498,11 +515,11 @@ function Track({
         }
     }
 
-    const then = !target && raceDay && weeks < weeksDone - 0.05 ? predictionBy(rated, weekStart(raceDay, weeks)) : finishSec
+    const then = !target && block && weeks < weeksDone - 0.05 ? predictionBy(rated, dayAt(block, weeks)) : finishSec
     const words = racing
         ? raceWords({ clock, place, raceM, unit, sport, finishSec, target })
         : blockWords({
-              raceDay,
+              block,
               today: weeksDone,
               shown: weeks,
               place,
@@ -526,7 +543,11 @@ function Track({
                       order: entrant.finishSec!,
                       text: clock >= entrant.finishSec! ? clockText(entrant.finishSec!, isShort(finishSec)) : spot(at),
                   }
-                : { entrant, order: -at, text: at > 0 ? 'week ' + weekNumber(at * blockWeeks) : 'at the start' }
+                : {
+                      entrant,
+                      order: -at,
+                      text: at > 0 && entrant.block ? 'week ' + weekNumber(entrant.block, weeksOf(entrant)) : 'at the start',
+                  }
         })
         .sort((a, b) => a.order - b.order)
     const title = race?.event ?? outlineOf(courseId).name

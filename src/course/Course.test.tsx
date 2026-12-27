@@ -5,7 +5,7 @@ import { Course } from './Course'
 
 vi.stubGlobal('matchMedia', () => ({ matches: false }))
 const today = '2026-12-21'
-const render = (sample?: Parameters<typeof Course>[0]['sample']) =>
+const render = (sample?: Parameters<typeof Course>[0]['sample'], blocks?: Parameters<typeof Course>[0]['sampleBlocks']) =>
     renderToStaticMarkup(
         <Course
             viewer="mia"
@@ -14,6 +14,7 @@ const render = (sample?: Parameters<typeof Course>[0]['sample']) =>
             unit="mi"
             loader={async (_, id) => mockProgress(today, id ?? 'mia')}
             sample={sample}
+            sampleBlocks={blocks}
             back={null}
         />,
     )
@@ -23,6 +24,12 @@ it('shows a race on the course its name leads to', () => {
     expect(html).toContain('London Marathon')
     expect(html).not.toContain('On the course of')
     expect(html).toContain('Week 7 of 16')
+})
+it('counts the weeks of the training plan, and 16 for someone without one', () => {
+    const plan = (start: string, end: string) => ({ id: 'b', name: 'Build', start, end })
+    const race = { athleteId: 'mia', event: 'London Marathon', date: '2027-03-01' }
+    expect(render(race, [plan('2026-10-26', '2027-03-01')])).toContain('Week 9 of 19')
+    expect(render(race, [plan('2026-03-01', '2026-07-01')])).toContain('Week 7 of 16')
 })
 it('says when another course stands in, and keeps one that was picked', () => {
     expect(render({ athleteId: 'mia', event: 'Paris Marathon', date: '2027-03-01' })).toContain('On the course of the Boston Marathon')

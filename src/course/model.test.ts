@@ -5,7 +5,8 @@ import { raceDistance } from '../analysis/sports'
 import { must } from '../testing'
 import { athleteFile, courseList, figureNames, fileOf, kits, landmarks, runnerNames } from './catalog'
 import {
-    blockWeeks,
+    blockFor,
+    lengthOf,
     courseNamed,
     friendOn,
     fuelAt,
@@ -21,26 +22,62 @@ import {
     weekNumber,
     weeksIn,
     weekStart,
+    dayAt,
     type CourseFile,
 } from './model'
 
 const read = (id: string) => JSON.parse(readFileSync(`src/course/files/courses/${id}.json`, 'utf8')) as CourseFile
 const flat = pacing({ ele: Array.from({ length: 101 }, () => 10), lengthM: marathonM, sport: 'run' })
+const usual = blockFor('2027-04-19', 'run', [])
 const week = (week: string, predictionSec: number | null) => ({ week, predictionSec }) as Parameters<typeof predictionBy>[0][number]
 
 describe('the training block', () => {
     it('moves the runner with the calendar, from the start to the finish', () => {
-        expect(placeOf(weeksIn('2027-04-19', '2026-12-28'))).toBe(0)
-        expect(placeOf(weeksIn('2027-04-19', '2027-02-22'))).toBe(0.5)
-        expect(placeOf(weeksIn('2027-04-19', '2027-04-19'))).toBe(1)
+        const at = (today: string) => placeOf(usual, weeksIn(usual, today))
+        expect(at('2026-12-28')).toBe(0)
+        expect(at('2027-02-22')).toBe(0.5)
+        expect(at('2027-04-19')).toBe(1)
         // Before the block the runner waits, and after the race they stay at the finish.
-        expect(placeOf(weeksIn('2027-04-19', '2026-06-01'))).toBe(0)
-        expect(placeOf(weeksIn('2027-04-19', '2027-06-01'))).toBe(1)
+        expect(at('2026-06-01')).toBe(0)
+        expect(at('2027-06-01')).toBe(1)
     })
     it('counts its weeks from one', () => {
-        expect([0, 0.9, 1, 15.9, 16].map(weekNumber)).toEqual([1, 1, 2, 16, 16])
-        expect(weekStart('2027-04-19', 0)).toBe('2026-12-28')
-        expect(weekStart('2027-04-19', blockWeeks)).toBe('2027-04-19')
+        expect([0, 0.9, 1, 15.9, 16].map(weeks => weekNumber(usual, weeks))).toEqual([1, 1, 2, 16, 16])
+        expect(weekStart(usual, 1)).toBe('2026-12-28')
+        expect(dayAt(usual, 16)).toBe('2027-04-19')
+    })
+    it('is the training plan that leads up to the race, however long that is', () => {
+        const before = { start: '2026-08-03', end: '2026-10-11' },
+            plan = { start: '2026-12-28', end: '2027-05-02' }
+        const block = blockFor('2027-05-02', 'run', [before, plan])
+        expect(block).toMatchObject({ start: '2026-12-28', count: 18 })
+        expect(placeOf(block, weeksIn(block, '2026-12-28'))).toBe(0)
+        expect(placeOf(block, weeksIn(block, '2027-05-02'))).toBe(1)
+        // As the schedule counts them, from Monday to Sunday.
+        const number = (day: string) => weekNumber(block, weeksIn(block, day))
+        expect(['2026-12-28', '2027-01-03', '2027-01-04', '2027-04-26', '2027-05-02'].map(number)).toEqual([1, 1, 2, 18, 18])
+        expect(weekStart(block, 18)).toBe('2027-04-26')
+    })
+    it('counts the first days of a plan that starts in the middle of a week as its first week', () => {
+        const block = blockFor('2027-05-02', 'run', [{ start: '2027-04-15', end: '2027-05-02' }])
+        expect(block.count).toBe(3)
+        expect(weekNumber(block, weeksIn(block, '2027-04-18'))).toBe(1)
+        expect(weekNumber(block, weeksIn(block, '2027-04-19'))).toBe(2)
+    })
+    it('is 16 weeks without a plan for the race', () => {
+        const sixteen = blockFor('2027-05-02', 'run', [])
+        expect(sixteen).toMatchObject({ start: '2027-01-10', count: 16 })
+        for (const other of [
+            { start: '2026-08-03', end: '2026-10-11' },
+            { start: '2027-05-03', end: '2027-08-01' },
+            { start: '2027-05-02', end: '2027-05-30' },
+            { start: '2026-12-28', end: '2027-05-02', sport: 'ride' as const },
+        ])
+            expect(blockFor('2027-05-02', 'run', [other])).toEqual(sixteen)
+        // One that ends some days early still leads up to it, and so does one that goes on after it.
+        expect(blockFor('2027-05-02', 'run', [{ start: '2026-12-28', end: '2027-04-28', sport: 'run' }]).start).toBe('2026-12-28')
+        expect(blockFor('2027-05-02', 'run', [{ start: '2026-12-28', end: '2027-06-13' }]).start).toBe('2026-12-28')
+        expect(lengthOf(sixteen)).toBe(16)
     })
 })
 
@@ -167,17 +204,22 @@ describe('predictions', () => {
     it('are the latest by a day, and the first in the block', () => {
         expect(predictionBy(weeks, '2027-01-10')).toBe(13800)
         expect(predictionBy(weeks, '2026-12-01')).toBeNull()
-        expect(predictionAtStart(weeks, '2027-04-19')).toBe(13800)
-        expect(predictionAtStart(weeks, '2027-06-30')).toBeNull()
+        expect(predictionAtStart(weeks, usual)).toBe(13800)
+        expect(predictionAtStart(weeks, blockFor('2027-06-30', 'run', []))).toBeNull()
     })
     it('are converted for a friend with another race, and left out for one without', () => {
         const goal = { event: 'Town 10K', date: '2027-03-01', raceDistanceM: 10000, targetSec: null, runner: 4 }
-        const friend = friendOn({ goal, weeks: [week('2027-01-04', 2400)], today: '2027-01-11' }, marathonM, 'run')
+        const friend = friendOn({ goal, weeks: [week('2027-01-04', 2400)], today: '2027-01-11', blocks: [] }, marathonM, 'run')
         expect(friend.runner).toBe(4)
         expect(friend.weeks).toBe(9)
+        // A friend's own plan counts for them.
+        const blocks = [{ id: 'b', name: 'Town 10K', start: '2027-01-04', end: '2027-03-01' }]
+        const planned = friendOn({ goal, weeks: [], today: '2027-01-11', blocks }, marathonM, 'run')
+        expect([planned.weeks, planned.block && lengthOf(planned.block)]).toEqual([1, 8])
         // Slower by the mile than over 10K.
         expect(must(friend.finishSec ?? undefined)).toBeGreaterThan(2400 * 4.2195)
-        expect(friendOn({ goal: null, weeks: [week('2027-01-04', null)], today: '2027-01-11' }, marathonM, 'run')).toEqual({
+        expect(friendOn({ goal: null, weeks: [week('2027-01-04', null)], today: '2027-01-11', blocks: [] }, marathonM, 'run')).toEqual({
+            block: null,
             weeks: null,
             finishSec: null,
             runner: undefined,

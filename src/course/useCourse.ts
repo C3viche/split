@@ -1,6 +1,7 @@
 /** Loading, saving and moving: what the Course page needs beside its looks. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadAccount } from '../account'
+import type { Block } from '../analysis/progress'
 import { update } from '../client'
 import type { CourseId, Goal } from '../data'
 import { ahead, mainRace, type Race } from '../races'
@@ -12,13 +13,20 @@ export interface Mine {
     races: Race[]
     runner?: number
     figure?: number
+    /** Their training plans, which say when the weeks up to a race begin. */
+    blocks: Block[]
 }
 /** The member's races, with what only they may see of it. The demo has no account, so it gives its own. */
-export function useMine(viewer: string, today: string, sample?: Goal) {
+export function useMine(viewer: string, today: string, sample?: Goal, sampleBlocks: Block[] = []) {
     const [mine, setMine] = useState<Mine | 'failed' | undefined>(() => {
         if (!sample) return undefined
         const { event, date, target, raceDistanceM, sport, course, runner, figure } = sample
-        return { runner, figure, races: event ? [{ id: 'sample', event, date, target, raceDistanceM, sport, course }] : [] }
+        return {
+            runner,
+            figure,
+            blocks: sampleBlocks,
+            races: event ? [{ id: 'sample', event, date, target, raceDistanceM, sport, course }] : [],
+        }
     })
     const demo = !!sample
     const [attempt, setAttempt] = useState(0)
@@ -26,9 +34,10 @@ export function useMine(viewer: string, today: string, sample?: Goal) {
         if (demo) return
         let active = true
         loadAccount(viewer).then(
-            ({ goal: { races, runner, figure } }) => {
+            ({ goal: { races, runner, figure }, blocks }) => {
                 const main = mainRace(races, today)
-                if (active) setMine({ races: main ? [main, ...ahead(races, today).filter(race => race !== main)] : [], runner, figure })
+                if (active)
+                    setMine({ races: main ? [main, ...ahead(races, today).filter(race => race !== main)] : [], runner, figure, blocks })
             },
             () => {
                 if (active) setMine('failed')
