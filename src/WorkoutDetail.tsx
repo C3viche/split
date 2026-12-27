@@ -7,8 +7,9 @@ import { metric } from './chartTheme'
 import type { Recording } from './client'
 import type { Athlete, NormalizedActivity } from './data'
 import { MethodLink } from './MethodLink'
-import { distance, duration, localDay, type Unit } from './metrics'
+import { distance, duration, isRun, localDay, type Unit } from './metrics'
 import { RouteMap } from './RouteMap'
+import { ShoeLine } from './ShoeLine'
 import { color, formatDay, lengthText, Segments, sportInfo } from './ui'
 import './workout.css'
 
@@ -404,6 +405,7 @@ export function WorkoutTraces({
     others = [],
     load,
     sameRoute,
+    own,
 }: {
     item: NormalizedActivity
     person: Athlete
@@ -414,6 +416,8 @@ export function WorkoutTraces({
     load: StreamLoader | null
     /** Given only for the viewer's own workouts. Keep it the same function between renders. */
     sameRoute?: SameRouteLoader
+    /** A stored workout of the viewer's own, which has a pair of shoes to choose. */
+    own?: boolean
 }) {
     const titleId = useId()
     const [choice, setChoice] = useState<Alignment>('distance')
@@ -555,6 +559,7 @@ export function WorkoutTraces({
 
     return (
         <>
+            {own && isRun(item.sport) && <ShoeLine viewer={person.id} run={item.id} day={localDay(item)} unit={unit} />}
             {track && (
                 <RouteMap
                     track={track}

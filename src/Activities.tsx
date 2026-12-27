@@ -75,6 +75,7 @@ export function Workout({
     others,
     load,
     sameRoute,
+    own,
 }: {
     item: NormalizedActivity
     person: Athlete
@@ -84,8 +85,10 @@ export function Workout({
     /** Left out, the viewer's own recording is fetched. Null shows no traces. */
     load?: StreamLoader | null
     sameRoute?: SameRouteLoader
+    /** Whether it is a stored workout of the viewer's own. Left out for sample data. */
+    own?: boolean
 }) {
-    const own = useCallback((id: string) => loadRecording(person.id, id), [person.id])
+    const ownStreams = useCallback((id: string) => loadRecording(person.id, id), [person.id])
     const day = formatDay(localDay(item), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
     const time = new Date(Date.parse(item.startTimeUtc) + item.tzOffsetMinutes * 60_000).toISOString().slice(11, 16)
     const fields: [string, string | null][] = [
@@ -128,8 +131,9 @@ export function Workout({
                 person={person}
                 unit={unit}
                 others={others}
-                load={load === undefined ? own : load}
+                load={load === undefined ? ownStreams : load}
                 sameRoute={sameRoute}
+                own={own}
             />
             {item.laps && item.laps.length > 0 && <Splits laps={item.laps} sport={item.sport} unit={unit} />}
         </Modal>
@@ -377,6 +381,7 @@ export function Activities({
                     close={close}
                     load={streamLoader ?? (demo ? null : fetchStreams)}
                     sameRoute={selected.athleteId === viewer && (similarLoader || !demo) ? findSameRoute : undefined}
+                    own={selected.athleteId === viewer && !demo}
                     others={items.flatMap(item => {
                         const person = roster.get(item.athleteId)
                         return person ? [{ item, person }] : []

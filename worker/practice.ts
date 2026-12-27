@@ -1,5 +1,6 @@
 import { categories, defaultCategories, type RoutePoint, type Sport, type StreamSample } from '../src/data'
 import { monday, shift } from '../src/metrics'
+import type { DayLog, PlannedDay, PlannedWeek, Session as Planned } from '../src/plan'
 import { mainRace, readPlan, writePlan } from '../src/races'
 import { save, type Item, type StorageEnv } from './store'
 
@@ -361,6 +362,111 @@ export function practiceMorning(owner: string, day: string, today: string) {
     }
 }
 
+const mile = 1609.344
+const miles = (min: number, max = min) => ({ min: min * mile, max: max * mile })
+
+/** 2,000 yards. */
+const practiceSwim = { min: 1828.8, max: 1828.8 }
+
+/** What the plan says for a kind of training, near what practiceDay() then does. */
+function intended(kind: Kind, week: number): Planned {
+    switch (kind) {
+        case 'easy':
+            return { sport: 'run', distanceM: miles(Math.round(week * 0.15)), type: 'General aerobic' }
+        case 'long':
+            return { sport: 'run', distanceM: miles(Math.round(week * 0.32)), type: 'Long run', detail: 'Last third at a steady effort.' }
+        case 'tempo':
+            return { sport: 'run', distanceM: miles(7), type: 'Lactate threshold', detail: '4 mi at half marathon pace.' }
+        case 'intervals':
+            return { sport: 'run', distanceM: miles(7), type: 'VO2max', detail: '5 × 1000 m at 5K pace.\n400 m jog between.' }
+        case 'trail':
+            return { sport: 'run', distanceM: miles(Math.round(week * 0.3)), type: 'Trail' }
+        case 'ride':
+            return { sport: 'ride', distanceM: miles(25), type: 'Endurance' }
+        case 'hardRide':
+            return { sport: 'ride', distanceM: miles(20), type: 'Sweet spot', detail: '3 × 10 min hard, 4 min easy.' }
+        case 'swim':
+        case 'hardSwim':
+            return { sport: 'swim', distanceM: practiceSwim, type: 'Drills and steady' }
+        case 'strength':
+            return { sport: 'gym', durationSec: 2700, type: 'Upper body' }
+        case 'hike':
+            return { sport: 'other', durationSec: 7200, type: 'Hike' }
+    }
+}
+
+/**
+ * A plan for one block. Every week has a goal, and days are filled in only through next week, the way people do it. Next
+ * week has some of everything: a rest day, two runs in a day, a range, and a day and a week that were cut.
+ */
+export function practicePlan(owner: string, { start, end, build }: { start: string; end: string; build: boolean }, today: string) {
+    const person = people[owner]!,
+        next = shift(monday(today), 7),
+        length = weeksBetween(monday(start), monday(end)) + 1
+    const days: { key: string; data: PlannedDay }[] = [],
+        weeks: { key: string; data: PlannedWeek }[] = []
+    for (let i = 0; i < length; i++) {
+        const week = shift(monday(start), 7 * i),
+            left = length - 1 - i,
+            taper = build && left < 2
+        const down = weekNumber(week) % 4 === 0 && !taper
+        const run = Math.round((person.weekKm / 1.609) * amount(week, today) * (taper ? 0.45 + 0.25 * left : 1))
+        const phase = !build
+            ? 'Base'
+            : taper
+              ? 'Taper'
+              : i < length * 0.4
+                ? 'Endurance'
+                : i < length * 0.7
+                  ? 'Lactate threshold'
+                  : 'Race preparation'
+        const all = person.week.flat()
+        weeks.push({
+            key: week,
+            data: {
+                goals: {
+                    run: miles(run),
+                    ...(build && all.includes('hardRide') && { ride: miles(20, 25) }),
+                    ...(build && all.includes('swim') && { swim: practiceSwim }),
+                },
+                ...(week === next && { was: { run: miles(run + 6) } }),
+                phase,
+                ...(down && { down }),
+                ...(week === next && { note: 'Less than planned, to be fresh for the race after it.' }),
+            },
+        })
+        if (week > next) continue
+        person.week.forEach((kinds, weekday) => {
+            const day = shift(week, weekday)
+            if (day < start || day > end) return
+            const sessions = kinds.map(kind => intended(kind, run))
+            const special: Partial<Record<number, PlannedDay>> = {
+                0: { sessions: [], was: sessions },
+                1: {
+                    sessions: [{ sport: 'run', distanceM: miles(6), type: 'General aerobic' }],
+                    was: [{ sport: 'run', distanceM: miles(9) }],
+                },
+                2: {
+                    sessions: [
+                        { sport: 'run', distanceM: miles(6), type: 'General aerobic' },
+                        { sport: 'run', distanceM: miles(4), type: 'Recovery', detail: 'In the evening.' },
+                    ],
+                },
+                6: { sessions: [{ sport: 'run', distanceM: miles(9, 13), type: 'Long run', detail: 'Go by feel.' }] },
+            }
+            days.push({ key: day, data: (week === next && build && special[weekday]) || { sessions } })
+        })
+    }
+    return { days, weeks }
+}
+
+/** What Mia wrote about some of the last days. */
+const practiceLogs = (today: string): { key: string; data: DayLog }[] => [
+    { key: shift(today, -2), data: { note: 'Legs heavy at first, fine after two miles.\nNew socks: keep.', restingHr: 47 } },
+    { key: shift(today, -4), data: { gym: 'Push', note: 'Gym straight after the run.' } },
+    { key: shift(today, -9), data: { note: 'Windy. Went by effort.', chestStrap: true } },
+]
+
 /** Race and weekly distance. Zoe has no race and shares no health readings, so those pages can be seen as well. */
 function plans(today: string) {
     const race = (event: string, weeks: number, target: string) => ({
@@ -392,9 +498,14 @@ export async function fillPractice(env: Required<StorageEnv>, now = new Date(), 
                 ? []
                 : [
                       DB.prepare(
-                          `UPDATE athlete_settings SET visibility='group',share_routes=1,share_health_metrics=?,categories=?
+                          `UPDATE athlete_settings SET visibility='group',share_routes=1,share_health_metrics=?,categories=?,share_plan=?
                 WHERE athlete_id=?`,
-                      ).bind(owner === 'zoe' ? 0 : 1, JSON.stringify(owner === 'zoe' ? defaultCategories : categories), owner),
+                      ).bind(
+                          owner === 'zoe' ? 0 : 1,
+                          JSON.stringify(owner === 'zoe' ? defaultCategories : categories),
+                          owner === 'zoe' ? 0 : 1,
+                          owner,
+                      ),
                   ]),
         ])
         // The race may be one that was typed in, so the blocks lead up to whatever is stored.
@@ -411,6 +522,28 @@ export async function fillPractice(env: Required<StorageEnv>, now = new Date(), 
                     ).bind(`practice-${name}-${owner}`, owner, name, shift(date, Number(from)), shift(date, Number(to))),
                 ),
             )
+        const { results: blocks } = await DB.prepare(
+            "SELECT start_day start,end_day \"end\",name='Race build' build FROM blocks WHERE owner=? AND id LIKE 'practice-%'",
+        )
+            .bind(owner)
+            .all<{ start: string; end: string; build: number }>()
+        const planned = blocks.map(block => practicePlan(owner, { ...block, build: !!block.build }, today))
+        const rows = (items: { key: string; data: object }[]) =>
+            JSON.stringify(items.map(({ key, data }) => ({ key, data: JSON.stringify(data) })))
+        const given = "SELECT ?1,value->>'key',value->>'data'"
+        await DB.batch([
+            DB.prepare(`INSERT OR IGNORE INTO plan_days(owner,day,data,editor) ${given},?1 FROM json_each(?2)`).bind(
+                owner,
+                rows(planned.flatMap(p => p.days)),
+            ),
+            DB.prepare(`INSERT OR IGNORE INTO plan_weeks(owner,week,data,editor) ${given},?1 FROM json_each(?2)`).bind(
+                owner,
+                rows(planned.flatMap(p => p.weeks)),
+            ),
+            ...(owner === 'mia'
+                ? [DB.prepare(`INSERT OR IGNORE INTO day_logs ${given} FROM json_each(?2)`).bind(owner, rows(practiceLogs(today)))]
+                : []),
+        ])
         const mornings = []
         for (let day = shift(monday(today), -7 * weeks); day <= today; day = shift(day, 1)) {
             const items = practiceDay(owner, day, today).filter(
@@ -431,5 +564,7 @@ export async function fillPractice(env: Required<StorageEnv>, now = new Date(), 
         }
         await DB.batch(mornings)
     }
+    // Dev asked Mia to help, so someone else's plan can be changed too.
+    await DB.prepare("INSERT OR IGNORE INTO plan_helpers VALUES('dev','mia')").run()
     return count
 }
