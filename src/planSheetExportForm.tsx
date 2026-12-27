@@ -1,8 +1,8 @@
 /** Choosing plans and getting them as an Excel file. */
 import { useEffect, useState } from 'react'
-import { loadShoes } from './client'
-import { shift, type Unit } from './metrics'
-import { planSpan, type Plan } from './plan'
+import { loadPlan, loadShoes } from './client'
+import type { Unit } from './metrics'
+import type { Plan } from './plan'
 import type { PlanFilesProps } from './PlanFiles'
 import { spanText } from './planSheet'
 import { planWorkbook } from './planSheetExport'
@@ -37,8 +37,8 @@ export function ExportForm({ viewer, unit: preferred, plan: shown, close }: Plan
     const [message, setMessage] = useState('')
     useEffect(() => {
         let active = true
-        // Four years back and two ahead. Longer ago there was no Split.
-        loadRange(viewer, id, shift(today, -2 * planSpan + 1), shift(today, planSpan))
+        // Any day brings the list of all plans. What is in them is read once they are chosen.
+        loadPlan(viewer, id, today, today)
             .then(result => active && setPlan(result))
             .catch(() => active && setPlan(null))
         return () => {
@@ -57,9 +57,12 @@ export function ExportForm({ viewer, unit: preferred, plan: shown, close }: Plan
         setMessage('')
         try {
             // Shoes are the viewer's own. Without them the rest is still worth having.
-            const rack: ShoeRack | null = own ? await loadShoes(viewer, first.start, last.end).catch(() => null) : null
+            const [filled, rack] = await Promise.all([
+                loadRange(viewer, id, first.start, last.end),
+                own ? loadShoes(viewer, first.start, last.end).catch((): ShoeRack | null => null) : null,
+            ])
             download(
-                planWorkbook(plan, blocks, unit, rack),
+                planWorkbook(filled, blocks, unit, rack),
                 blocks.length === 1 ? first.name : own ? 'Training plans' : name + ' training plans',
             )
             close()

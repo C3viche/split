@@ -79,6 +79,18 @@ describe('a plan of one’s own', () => {
         ])
     })
 
+    it('lists every plan, however long ago, with the days of the stretch asked for', async () => {
+        for (const [name, start, end] of [
+            ['Long ago', '2021-01-04', '2021-04-25'],
+            ['Build', '2030-01-07', '2030-03-31'],
+        ])
+            expect((await post('plan/blocks', { athlete: 'mia', block: { name, start, end } })).status).toBe(201)
+        expect((await post('plan/days', { athlete: 'mia', days: [day('2021-01-05', run(4)), day('2030-01-08', run(6))] })).status).toBe(200)
+        const { blocks, days } = await plan()
+        expect(blocks.map(({ name }) => name)).toEqual(['Long ago', 'Build'])
+        expect(days.map(({ day }) => day)).toEqual(['2030-01-08'])
+    })
+
     it('writes nothing when any of the days has changed since it was read', async () => {
         await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', run(9))] })
         const stale = [day('2030-01-10', run(5)), day('2030-01-08', run(4), null)]
