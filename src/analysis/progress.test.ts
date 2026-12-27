@@ -415,6 +415,60 @@ describe('range', () => {
         expect(progress.building).toBe(false)
     })
 
+    describe('of all years', () => {
+        // Six years, with a higher resting heart rate in the past, and a workout on the last day that the three years' lead-in leaves out.
+        const rows = [2190, 1700, 1461, 1460, 1300, 1100, 900, 500, 200, 100, 30, 9, 2].map((days, i) =>
+            row(days, { hr: [[120 + i, 3600, 9000]], best, peakHr: 188, efficiency: 1.2 + i / 100 }),
+        )
+        const health = [2190, 2100, 1900, 1800, 1700, 1600, 1500, 1461, 900, 400, 3, 2, 1].map(days => ({
+            day: ago(days),
+            restingHr: days > 1460 ? 70 : 48,
+        }))
+        /** What the Worker reads for the three years. */
+        const recent = <T extends { day: string }>(list: T[]) => list.filter(({ day }) => day >= ago(1460))
+
+        test('it starts on the first day with data', () => {
+            const all = build({ rows, health, all: true })
+            expect(all.earliest).toBe(ago(2190))
+            expect(must(all.days[0])).toMatchObject({ day: ago(2190), restingHr: 70 })
+            expect(all.days).toHaveLength(2191)
+            expect(week(all, 1700).distanceM).toBe(10000)
+            expect(day(all, 1700).fitness).toBeGreaterThan(0)
+        })
+
+        test('the last three years have the same numbers as without the older ones', () => {
+            const usual = build({ rows: recent(rows), health: recent(health) }),
+                all = build({ rows, health, all: true })
+            expect(all.days.slice(-usual.days.length)).toEqual(usual.days)
+            expect(all.weeks.slice(-usual.weeks.length)).toEqual(usual.weeks)
+            expect({ ...all, days: [], weeks: [], earliest: null }).toEqual({ ...usual, days: [], weeks: [], earliest: null })
+        })
+
+        test('coming back after years away reads the same too', () => {
+            const back = [row(2100), row(2000), row(20), row(10)].map(item => ({ ...item, avgHr: 140 }))
+            const usual = build({ rows: recent(back), maxHr: 188 }),
+                all = build({ rows: back, maxHr: 188, all: true })
+            expect(usual.building).toBe(true)
+            expect(all.building).toBe(true)
+            expect(all.days.slice(-usual.days.length)).toEqual(usual.days)
+        })
+
+        test('the years before keep their fitness up to where the last three begin', () => {
+            // The same hour every other day for six years.
+            const steady = Array.from({ length: 1095 }, (_, i) => row(2190 - 2 * i, null, { avgHr: 140 }))
+            const { days } = build({ rows: steady, maxHr: 188, all: true })
+            const level = must(days[600]).fitness!
+            expect(level).toBeGreaterThan(20)
+            for (const { fitness } of days.slice(600)) expect(Math.abs(fitness! / level - 1)).toBeLessThan(0.05)
+        })
+
+        test('it adds no empty years', () => {
+            const short = { rows: rows.slice(-4), health: health.slice(-3) }
+            expect(build({ ...short, all: true })).toEqual(build(short))
+            expect(build({ all: true })).toEqual(build())
+        })
+    })
+
     test('a workout already on the next local day is included', () => {
         const progress = build({ rows: [row(-1, null)] })
         expect(progress.today).toBe(shift(today, 1))

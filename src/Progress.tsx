@@ -9,7 +9,7 @@ import type { Unit } from './metrics'
 import { compareLimit, toggleSlot, usePeers } from './peers'
 import { PickedDay, pickedDay } from './pickedDay'
 import { RaceRoad } from './RaceRoad'
-import { useSeries, type Loader } from './series'
+import { useSeries, withOlder, type Loader } from './series'
 import { ProgressWithLab, type LabLoader } from './labCards'
 import type { Peer } from './progressCards'
 import type { Range } from './trends'
@@ -21,6 +21,7 @@ const ranges = [
     ['6M', '6M'],
     ['1Y', '1Y'],
     ['3Y', '3Y'],
+    ['All', 'All'],
 ] as const
 /** Sports with estimates of their own are worth switching to. */
 const estimated = (Object.keys(profiles) as Discipline[]).filter(d => profiles[d].vo2max || profiles[d].thresholdSpeed)
@@ -107,7 +108,7 @@ export function Progress({
 }) {
     const [chosen, setChosen] = useState(viewer)
     const [sport, setSport] = useState<Discipline>('run')
-    const [range, setRange] = useState<Range>('6M')
+    const [{ range, before }, setRange] = useState<{ range: Range; before: Range }>({ range: '6M', before: '6M' })
     const [blocksOn, toggleBlocks] = useRemembered('split.blocks')
     // A group change or withdrawn access falls back to the viewer.
     const athlete = athletes.find(person => person.id === chosen) ?? athletes.find(person => person.id === viewer)
@@ -115,7 +116,14 @@ export function Progress({
     const own = athleteId === viewer
     const load = loader ?? (demo ? undefined : loadProgress)
     const sports = useSports(load, viewer, athleteId, group)
-    const { progress, failed, retry } = useSeries(load, viewer, athleteId, group, sport)
+    // Many years take longer, so they wait until they are asked for, and the usual ones are shown meanwhile.
+    const all = range === 'All'
+    const usual = useSeries(load, viewer, athleteId, group, sport)
+    const past = useSeries(all ? load : undefined, viewer, athleteId, group, sport, true)
+    const { failed, retry } = usual
+    const { progress, older } = withOlder(usual, past, all)
+    // The page is redrawn once, when the older years are in, and not also for what there is of them already.
+    const drawn = older === 'loading' ? before : range
     const firstName = athlete?.name.split(' ')[0]
 
     // The group is compared on the viewer's own page, and asked for once their own trends are in.
@@ -138,7 +146,13 @@ export function Progress({
     const held = (chosen: typeof selection) =>
         (chosen.scope === scope ? chosen.slots : noSlots).map(id => (id && loaded.has(id) ? id : null))
     const slots = held(selection)
-    const peers: Peer[] = slots.flatMap((id, slot) => (id ? [{ ...loaded.get(id)!, slot }] : []))
+    const { entries: pasts } = usePeers(all ? load : undefined, viewer, group, sport, all ? slots.filter(id => id !== null) : [], true)
+    const peers: Peer[] = slots.flatMap((id, slot) => {
+        const peer = id && loaded.get(id)
+        if (!peer) return []
+        const past = pasts.get(id)
+        return [{ ...peer, ...(typeof past === 'object' && { progress: past }), slot }]
+    })
 
     const [picked] = useState(() => pickedDay())
     const title = own ? 'My progress' : firstName + '’s progress'
@@ -156,9 +170,19 @@ export function Progress({
                         <div className="wrap field-row">
                             {back}
                             {progress && (
-                                <p className="date">
-                                    {profiles[sport].label} · through{' '}
-                                    {formatDay(progress.today, { month: 'short', day: 'numeric', year: 'numeric' })}
+                                <p className="date" role="status">
+                                    {older === 'loading' ? (
+                                        'Loading older years…'
+                                    ) : older === 'failed' ? (
+                                        <>
+                                            Older years didn’t load.{' '}
+                                            <button type="button" className="text-btn" onClick={past.retry}>
+                                                Try again
+                                            </button>
+                                        </>
+                                    ) : (
+                                        `${profiles[sport].label} · through ${formatDay(progress.today, { month: 'short', day: 'numeric', year: 'numeric' })}`
+                                    )}
                                 </p>
                             )}
                         </div>
@@ -194,7 +218,12 @@ export function Progress({
                                         select={setSport}
                                     />
                                 )}
-                                <Segments label="Date range" options={ranges} selected={range} select={setRange} />
+                                <Segments
+                                    label="Date range"
+                                    options={ranges}
+                                    selected={range}
+                                    select={next => next !== range && setRange({ range: next, before: range })}
+                                />
                                 {own && progress && progress.earliest !== null && edit}
                             </div>
                         </div>
@@ -205,7 +234,7 @@ export function Progress({
                         failed={failed || !load}
                         unit={unit}
                         own={own}
-                        range={range}
+                        range={drawn}
                         blocks={blocks}
                         roadless={!own && !!athlete?.hidden?.includes('mileage')}
                     />
@@ -250,7 +279,7 @@ export function Progress({
                                     unit={unit}
                                     own={own}
                                     name={athlete?.name ?? 'This athlete'}
-                                    range={range}
+                                    range={drawn}
                                     blocksOn={blocksOn}
                                     toggleBlocks={toggleBlocks}
                                     peers={peers}

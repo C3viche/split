@@ -1,8 +1,8 @@
-/** What the top of Progress says: the race or the fitness, the weeks behind and ahead, and one week in words. */
-import type { Block, Progress } from './analysis/progress'
+/** What the top of Progress says: the race or the fitness, the weeks or months behind and ahead, and one of them in words. */
+import type { Block, Progress, Week } from './analysis/progress'
 import { duration, monday, shift, type Unit } from './metrics'
 import { formatDay } from './ui'
-import { averagedWeeks, change, hoursMinutes, inRange, metersIn, since, type Range } from './trends'
+import { averagedWeeks, bunches, change, hoursMinutes, inRange, metersIn, monthOf, since, type Range } from './trends'
 
 const daysTo = (day: string, today: string) => (Date.parse(day) - Date.parse(today)) / 86_400_000
 const mileage = (meters: number, unit: Unit) => (meters / metersIn[unit]).toFixed(1) + ' ' + unit
@@ -84,8 +84,9 @@ export function facts(progress: Progress, unit: Unit): Fact[] {
     ]
 }
 
-/** One week of the road. Its value is meters or seconds, and null when it is not known or still to come. */
+/** One week of the road, or one month. Its value is meters or seconds a week, and null when it is not known or still to come. */
 export interface Slot {
+    /** The Monday it starts on, which for a month is its first. */
     week: string
     value: number | null
     ahead: boolean
@@ -94,6 +95,8 @@ export interface Slot {
 export interface Road {
     measure: 'distance' | 'time'
     slots: Slot[]
+    /** Whether the slots are months, which they are when there are too many weeks. */
+    months: boolean
     /** Which slot is this week. */
     now: number
     /** The weekly goal in meters. */
@@ -107,33 +110,60 @@ const aheadShare = 0.4
 /** The fewest weeks behind, so that someone's first week is not a wall. */
 const fewest = 5
 
-/** The weeks to draw, or null when there is nothing to draw or it is not shared. */
+/** The first Monday of the month that comes `count` months after the one a week counts for. */
+function mondayOf(week: string, count: number) {
+    const [year = 0, month = 1] = monthOf(week).split('-').map(Number)
+    // The seventh of a month is in the week of its first Monday.
+    return monday(new Date(Date.UTC(year, month - 1 + count, 7)).toISOString().slice(0, 10))
+}
+/** The last day of a week or month of the road. */
+export const slotEnd = (start: string, months: boolean) => (months ? shift(mondayOf(start, 1), -1) : shift(start, 6))
+
+const monthsTo = (week: string, from: string) => {
+    const count = (day: string) => 12 * Number(day.slice(0, 4)) + Number(day.slice(5, 7))
+    return count(week) - count(from)
+}
+
+/** The mean of what is known of some weeks, without the one that is not over unless there is no other. */
+function averageOf(weeks: Week[], value: 'distanceM' | 'durationSec', today: string) {
+    const known = weeks.filter(week => week[value] !== null),
+        over = known.filter(week => shift(week.week, 6) <= today),
+        counted = over.length ? over : known
+    return counted.length ? counted.reduce((sum, week) => sum + week[value]!, 0) / counted.length : null
+}
+
+/** The weeks or months to draw, or null when there is nothing to draw or it is not shared. */
 export function roadOf(progress: Progress, range: Range): Road | null {
     const { weeks, today, goal, hidden } = progress
     if (!weeks.length || hidden.includes('mileage')) return null
     const running = runs(progress),
         value = running ? 'distanceM' : 'durationSec'
-    const behind: Slot[] = inRange(weeks, week => week.week, today, range, 7).map(week => ({
-        week: week.week,
-        value: week[value],
-        ahead: false,
-    }))
+    const shown = inRange(weeks, week => week.week, today, range, 7),
+        groups = bunches(shown.map(week => week.week))?.groups,
+        months = !!groups
+    const behind: Slot[] = groups
+        ? groups.map(([from, to]) => ({
+              week: shown[from]!.week,
+              value: averageOf(shown.slice(from, to), value, today),
+              ahead: false,
+          }))
+        : shown.map(week => ({ week: week.week, value: week[value], ahead: false }))
     while (behind.length < fewest)
         behind.unshift({ week: shift(behind[0]?.week ?? shift(monday(today), 7), -7), value: null, ahead: false })
 
     const date = raceAhead(progress)?.date,
-        thisWeek = behind.at(-1)!.week
-    const left = date ? daysTo(monday(date), thisWeek) / 7 : 0
+        now = behind.at(-1)!.week
+    const left = !date ? 0 : months ? monthsTo(monday(date), now) : daysTo(monday(date), now) / 7
     const room = Math.floor((behind.length * aheadShare) / (1 - aheadShare))
     const broken = left > room
-    const ahead = Array.from({ length: Math.min(left, room) }, (_, i) => i + 1).map((week, i, all) => ({
-        week: shift(thisWeek, 7 * (broken && i === all.length - 1 ? left : week)),
-        value: null,
-        ahead: true,
-    }))
+    const ahead = Array.from({ length: Math.min(left, room) }, (_, i) => i + 1).map((count, i, all) => {
+        const on = broken && i === all.length - 1 ? left : count
+        return { week: months ? mondayOf(now, on) : shift(now, 7 * on), value: null, ahead: true }
+    })
     return {
         measure: running ? 'distance' : 'time',
         slots: [...behind, ...ahead],
+        months,
         now: behind.length - 1,
         goal: running ? (goal?.weeklyDistanceM ?? null) : null,
         flag: date
@@ -142,7 +172,9 @@ export function roadOf(progress: Progress, range: Range): Road | null {
     }
 }
 
-const blockIn = (blocks: Block[], week: string) => blocks.find(block => block.start <= shift(week, 6) && block.end >= week)
+const blockIn = (blocks: Block[], from: string, to: string) => blocks.find(block => block.start <= to && block.end >= from)
+
+const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1) + '.'
 
 /** One week of the road in words. Whatever is not known or not shared is left out. */
 export function weekSentence(progress: Progress, unit: Unit, week: string, blocksOn = false): string {
@@ -150,7 +182,7 @@ export function weekSentence(progress: Progress, unit: Unit, week: string, block
     const race = raceAhead(progress),
         end = shift(week, 6),
         last = end < today ? end : today
-    const block = blocksOn ? blockIn(blocks, week)?.name : undefined
+    const block = blocksOn ? blockIn(blocks, week, end)?.name : undefined
     const left = race?.date ? daysTo(monday(race.date), week) / 7 : 0
     const year = week.slice(0, 4) !== today.slice(0, 4) && week < today
     const name =
@@ -181,5 +213,41 @@ export function weekSentence(progress: Progress, unit: Unit, week: string, block
         ...(fitness && fitness.day >= week && fitness.fitness !== null ? ['fitness ' + Math.round(fitness.fitness)] : []),
         ...(race && row && row.predictionSec !== null ? ['on course for ' + duration(row.predictionSec)] : []),
     ].join(', ')
-    return `${name}. ${said.charAt(0).toUpperCase()}${said.slice(1)}.`
+    return `${name}. ${sentence(said)}`
+}
+
+/** One month of the road in words, by its first Monday: an average week, and where the month ended. */
+export function monthSentence(progress: Progress, unit: Unit, start: string, blocksOn = false): string {
+    const { weeks, days, today, blocks } = progress
+    const race = raceAhead(progress),
+        end = slotEnd(start, true),
+        block = blocksOn ? blockIn(blocks, start, end)?.name : undefined
+    const name = formatDay(start, { month: 'short', year: 'numeric' }) + (block ? ', ' + block : '')
+    if (start > today) {
+        const left = race?.date ? monthsTo(monday(race.date), start) : 0
+        return left
+            ? `${name}. ${left} ${left === 1 ? 'month' : 'months'} to go.`
+            : `Race month. ${race!.event}, ${formatDay(race!.date!)}.`
+    }
+    const running = runs(progress),
+        mine = weeks.filter(({ week }) => week >= start && week <= end)
+    const amount = averageOf(mine, running ? 'distanceM' : 'durationSec', today),
+        fitness = days.findLast(({ day }) => day <= end),
+        predicted = mine.findLast(week => week.predictionSec !== null)
+    const said = [
+        amount === null
+            ? running
+                ? 'no distance recorded'
+                : 'no training recorded'
+            : !amount
+              ? running
+                  ? 'no running'
+                  : 'no training'
+              : running
+                ? mileage(amount, unit) + ' a week'
+                : hoursMinutes(amount) + ' of training a week',
+        ...(fitness && fitness.day >= start && fitness.fitness !== null ? ['fitness ' + Math.round(fitness.fitness)] : []),
+        ...(race && predicted ? ['on course for ' + duration(predicted.predictionSec!)] : []),
+    ].join(', ')
+    return `${name}. ${sentence(said)}`
 }

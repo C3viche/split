@@ -1,7 +1,7 @@
 /** Pure helpers for the Progress page: comparisons, ranges, axes and units. */
 import type { Block, Progress, Week } from './analysis/progress'
 import { profiles, type SportProfile } from './analysis/sports'
-import { duration, shift, type Unit } from './metrics'
+import { duration, monday, shift, type Unit } from './metrics'
 import { pairs } from './pairs'
 
 export interface TrendPoint {
@@ -43,11 +43,15 @@ export function changeSentence(
     return `${o.name} is ${size} ${word} than ${o.weeks} weeks ago`
 }
 
-export type Range = '1M' | '6M' | '1Y' | '3Y'
-export const rangeDays: Record<Range, number> = { '1M': 30, '6M': 182, '1Y': 365, '3Y': 1095 }
+const rangeDays = { '1M': 30, '6M': 182, '1Y': 365, '3Y': 1095 }
+/** `All` goes back to the first day with data. */
+export type Range = keyof typeof rangeDays | 'All'
+/** Whether the same date comes more than once in a range, so that it needs its year. */
+export const needsYear = (range: Range) => range === '1Y' || range === '3Y' || range === 'All'
 
 /** Items that reach into the range. `span` is how many days one item covers. */
 export function inRange<T>(items: T[], day: (item: T) => string, today: string, range: Range, span: number): T[] {
+    if (range === 'All') return items
     const before = shift(today, -rangeDays[range])
     return items.filter(item => shift(day(item), span - 1) > before)
 }
@@ -72,10 +76,10 @@ export function rollingAverage<T extends { week: string }>(
 
 export type Span = Block & { from: string; to: string }
 
-/** The first and last of the given weeks each block touches. */
-export function blockSpans(blocks: Block[], weeks: string[]): Span[] {
+/** The first and last of the given weeks each block touches. `endOf` gives the last day of one, when they are months. */
+export function blockSpans(blocks: Block[], weeks: string[], endOf = (week: string) => shift(week, 6)): Span[] {
     return blocks.flatMap(block => {
-        const covered = weeks.filter(week => week <= block.end && shift(week, 6) >= block.start)
+        const covered = weeks.filter(week => week <= block.end && endOf(week) >= block.start)
         const from = covered[0],
             to = covered.at(-1)
         return from !== undefined && to !== undefined ? [{ ...block, from, to }] : []
@@ -120,11 +124,36 @@ export function niceScale(
 const dateText = (day: string, options: Intl.DateTimeFormatOptions) =>
     new Date(day).toLocaleDateString('en-US', { ...options, timeZone: 'UTC' })
 
-/** Ticks for a sorted list of days: days in a short range, otherwise where each month starts. */
-export function dateTicks(days: string[], max: number): { ticks: string[]; format: (day: string) => string } {
+/** The days from the first to the last of a sorted list. */
+function spanOf(days: string[]) {
     const [first] = days,
         last = days.at(-1)
-    const span = first !== undefined && last !== undefined ? (Date.parse(last) - Date.parse(first)) / 86_400_000 : 0
+    return first !== undefined && last !== undefined ? (Date.parse(last) - Date.parse(first)) / 86_400_000 : 0
+}
+
+/** Four years. In a longer range a week is thinner than a line, and a day even more so. */
+const crowdedDays = 1464
+export const crowded = (days: string[]) => spanOf(days) > crowdedDays
+
+/** The month a week counts for, which is that of its Monday. */
+export const monthOf = (week: string) => week.slice(0, 7)
+
+/**
+ * How a chart puts its rows together when there are too many: weeks into months, and days into weeks. Each group is its first
+ * row and the one after its last. Null while every row has room.
+ */
+export function bunches(days: string[]): { unit: 'week' | 'month'; groups: [from: number, to: number][] } | null {
+    const [first, second] = days
+    if (first === undefined || second === undefined || !crowded(days)) return null
+    const unit = shift(first, 1) === second ? 'week' : 'month',
+        keys = days.map(unit === 'week' ? monday : monthOf)
+    const starts = keys.flatMap((key, i) => (key === keys[i - 1] ? [] : [i]))
+    return { unit, groups: starts.map((from, i) => [from, starts[i + 1] ?? days.length]) }
+}
+
+/** Ticks for a sorted list of days: days in a short range, otherwise where each month starts, or each year in a very long one. */
+export function dateTicks(days: string[], max: number): { ticks: string[]; format: (day: string) => string } {
+    const span = spanOf(days)
     if (span <= 62) {
         const step = Math.max(1, Math.ceil(days.length / max))
         return {
@@ -136,6 +165,11 @@ export function dateTicks(days: string[], max: number): { ticks: string[]; forma
     const starts = pairs(days)
         .filter(([before, day]) => day.slice(0, 7) !== before.slice(0, 7))
         .map(([, day]) => day)
+    if (crowded(days)) {
+        const years = starts.filter(day => day.slice(5, 7) === '01')
+        const each = (step: number) => years.filter(day => Number(day.slice(0, 4)) % step === 0)
+        return { ticks: each([1, 2, 3, 4, 5, 10, 20].find(step => each(step).length <= max) ?? 50), format: day => day.slice(0, 4) }
+    }
     const every = (months: number) => starts.filter(day => (Number(day.slice(5, 7)) - 1) % months === 0)
     const months = [1, 2, 3, 6].find(m => every(m).length <= max) ?? 12
     return {

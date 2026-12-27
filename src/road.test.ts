@@ -4,7 +4,7 @@ import type { Progress } from './analysis/progress'
 import type { Category } from './data'
 import { monday, shift } from './metrics'
 import { mockProgress } from './mock'
-import { facts, headingOf, raceAhead, roadOf, weekSentence } from './road'
+import { facts, headingOf, monthSentence, raceAhead, roadOf, weekSentence } from './road'
 import { must } from './testing'
 
 // A Thursday. The sample athlete is fictional and has a marathon, a weekly goal and every series.
@@ -160,6 +160,67 @@ describe('road', () => {
     it('is not there without workouts, or when mileage is not shared', () => {
         expect(roadOf({ ...sample, weeks: [] }, '6M')).toBeNull()
         expect(roadOf(seen(sample, 'goal', 'fitness', 'predictions'), '6M')).toBeNull()
+    })
+})
+
+describe('the road of many years', () => {
+    /** Eleven years: 50 km a week, 1 km in the week that is not over, and nothing known of the first month. */
+    const first = shift(thisWeek, -7 * 571)
+    const long = (progress: Progress): Progress => ({
+        ...progress,
+        weeks: Array.from({ length: 572 }, (_, i) => ({
+            ...sample.weeks.at(-1)!,
+            week: shift(first, 7 * i),
+            distanceM: i === 571 ? 1000 : i < 4 ? null : 50_000,
+            predictionSec: i < 500 ? null : 12_000,
+        })),
+    })
+
+    it('has a bar for each month, as high as its average full week', () => {
+        const { slots, now, months, flag } = roadOf(long(noRace), 'All')!
+        expect(months).toBe(true)
+        expect(slots).toHaveLength(now + 1)
+        expect(now).toBe(131)
+        expect(slots.map(slot => slot.week.slice(0, 7))).toEqual([...new Set(slots.map(slot => slot.week.slice(0, 7)))])
+        expect(must(slots[0])).toEqual({ week: first, value: null, ahead: false })
+        expect(slots.slice(1).every(slot => slot.value === 50_000)).toBe(true)
+        expect(flag).toBeNull()
+    })
+
+    it('stays in weeks for a shorter past and for every other range', () => {
+        expect(roadOf(long(noRace), '3Y')!.months).toBe(false)
+        expect(roadOf(noRace, 'All')!.months).toBe(false)
+        expect(roadOf(noRace, 'All')!.slots).toHaveLength(sample.weeks.length)
+    })
+
+    it('counts the months to the race', () => {
+        const road = (days: number) => roadOf(long(inDays(days)), 'All')!
+        expect(
+            road(100)
+                .slots.filter(slot => slot.ahead)
+                .map(slot => slot.week),
+        ).toEqual(['2027-01-04', '2027-02-01', '2027-03-01'])
+        expect(road(100).flag).toEqual({ label: 'Apr 3', broken: false })
+        // This month.
+        expect(road(1).slots.at(-1)).toMatchObject({ ahead: false, week: '2026-12-07' })
+        expect(road(365 * 12).flag!.broken).toBe(true)
+        const { slots } = road(365 * 12)
+        expect(slots.filter(slot => slot.ahead).length / slots.length).toBeLessThanOrEqual(0.4)
+        expect(slots.at(-1)!.week).toBe('2038-12-06')
+    })
+
+    it('says what an average week of a month was', () => {
+        const said = (month: string, progress = long(inDays(100))) => monthSentence(progress, 'km', month)
+        expect(said('2020-03-02')).toBe('Mar 2020. 50.0 km a week.')
+        expect(said('2026-12-07')).toMatch(/^Dec 2026\. 50\.0 km a week, fitness \d+, on course for \d:\d\d:\d\d\.$/)
+        expect(said('2016-01-11')).toBe('Jan 2016. No distance recorded.')
+        expect(said('2027-01-04')).toBe('Jan 2027. 2 months to go.')
+        expect(said('2027-02-01')).toBe('Feb 2027. 1 month to go.')
+        expect(said('2027-03-01')).toBe('Race month. City marathon, Apr 3.')
+        expect(monthSentence(long(noRace), 'km', '2026-10-05', true)).toMatch(/^Oct 2026, Marathon build\. /)
+        const rest = long(noRace)
+        rest.weeks = rest.weeks.map(week => (week.week < '2021' && week.week > '2020' ? { ...week, distanceM: 0 } : week))
+        expect(said('2020-03-02', rest)).toBe('Mar 2020. No running.')
     })
 })
 

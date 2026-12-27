@@ -48,6 +48,8 @@ it('asks for progress with only the choices made', async () => {
         expect(fetch).toHaveBeenLastCalledWith('/api/progress', asEli)
         await loadProgress('eli', 'mia', 'club & co', 'ride')
         expect(fetch).toHaveBeenLastCalledWith('/api/progress?athlete=mia&group=club+%26+co&discipline=ride', asEli)
+        await loadProgress('eli', undefined, undefined, 'run', true)
+        expect(fetch).toHaveBeenLastCalledWith('/api/progress?discipline=run&range=all', asEli)
     } finally {
         vi.unstubAllGlobals()
     }

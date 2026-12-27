@@ -47,13 +47,12 @@ export function pickedDay(frame: (run: () => void) => void = run => requestAnima
 /** Null where charts keep to themselves, as on the overview. */
 export const PickedDay = createContext<ReturnType<typeof pickedDay> | null>(null)
 
-/** The row that holds the picked day, of rows that each start on a day. Null leaves a chart at now. */
-export function rowOf(starts: string[], picked: string | null): number | null {
+/** The row that holds the picked day, of rows that each start on a day. `end` is the last day of the last row. Null leaves a chart at now. */
+export function rowOf(starts: string[], picked: string | null, end = starts.at(-1)): number | null {
     if (picked === null) return null
     const row = starts.findLastIndex(start => start <= picked)
     // This week goes on after the last known day. The weeks after it have nothing to show.
-    const start = starts[row]
-    return start === undefined || (row === starts.length - 1 && monday(start) !== monday(picked)) ? null : row
+    return row < 0 || end === undefined || (row === starts.length - 1 && monday(picked) > monday(end)) ? null : row
 }
 
 const none = () => () => {}
@@ -63,7 +62,8 @@ export function usePointed(starts: string[], dayOf: (row: number) => string | un
     const store = useContext(PickedDay),
         id = useId()
     const [own, setOwn] = useState<number | null>(null)
-    const row = useCallback(() => (store ? rowOf(starts, store.day()) : null), [store, starts])
+    const end = dayOf(starts.length - 1)
+    const row = useCallback(() => (store ? rowOf(starts, store.day(), end) : null), [store, starts, end])
     const shared = useSyncExternalStore(store?.subscribe ?? none, row, row)
     return store
         ? {

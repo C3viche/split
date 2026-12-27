@@ -92,3 +92,12 @@ it('picks no row from no weeks, and none before the first', () => {
     expect(rowOf([], '2026-12-24')).toBeNull()
     expect(rowOf(weeks, shift(must(weeks[0]), -1))).toBeNull()
 })
+
+it('finds a day in the last of the months, however long ago it began', () => {
+    const months = ['2026-10-05', '2026-11-02', '2026-12-07'],
+        end = '2026-12-27'
+    expect(rowOf(months, '2026-12-27', end)).toBe(2)
+    expect(rowOf(months, '2026-12-13', end)).toBe(2)
+    expect(rowOf(months, '2026-11-15', end)).toBe(1)
+    expect(rowOf(months, '2027-01-03', end)).toBeNull()
+})

@@ -128,11 +128,12 @@ export function lt1(rows: Row[], asOf: string, heart: Heart, profile: SportProfi
     let seconds = 0
     let meters = 0
     for (const row of outdoor(rows, asOf, profile)) {
-        for (const [bpm, time, distance] of row.analysis?.hr ?? []) {
+        // Every week reads all of these again, so a bin is only taken apart when it counts.
+        for (const bin of row.analysis?.hr ?? []) {
             // A bin without distance is standing or had no speed.
-            if (Math.abs(bpm - hr) > lt1Band.bpm || !distance) continue
-            seconds += time
-            meters += distance
+            if (Math.abs(bin[0] - hr) > lt1Band.bpm || !bin[2]) continue
+            seconds += bin[1]
+            meters += bin[2]
         }
     }
     return seconds >= lt1Band.minSec ? { speed: meters / seconds, hr } : undefined
