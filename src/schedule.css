@@ -1406,6 +1406,98 @@
     display: inline;
     vertical-align: -2px;
 }
+/* A friend's plan under one's own: a strip with an edge in their color, which stands out from every phase. */
+.beside-pick {
+    position: relative;
+    margin-left: auto;
+}
+.beside-pick > span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.beside-pick i,
+.beside-open i {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+.beside-pick select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 1rem;
+}
+.beside-pick:has(select:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+.beside-note:not(:empty) {
+    margin-top: 6px;
+    font-size: 0.875rem;
+    color: var(--muted);
+}
+.beside {
+    display: grid;
+    gap: 3px;
+    margin: 8px -4px 0;
+    padding: 5px 6px 5px 9px;
+    border-radius: 4px;
+    background: linear-gradient(to right, var(--who) 3px, var(--surface) 3px);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    color: var(--muted);
+    overflow-wrap: break-word;
+}
+.beside b {
+    font-weight: 600;
+    color: var(--ink);
+}
+.beside svg {
+    display: inline;
+    margin-right: 2px;
+    vertical-align: -2px;
+}
+.beside-tile {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 18px;
+    margin: 3px 3px 0;
+    border-radius: 4px;
+    background: linear-gradient(to right, var(--who) 3px, var(--surface) 3px);
+    padding-left: 3px;
+    font-size: 0.75rem;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+}
+.beside-tile b {
+    font-weight: 600;
+}
+.beside-tile small {
+    font-size: 0.6875rem;
+    color: var(--muted);
+}
+.beside-open {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+.beside-open h4 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 6px;
+    font-size: 0.9375rem;
+    font-weight: 640;
+}
+.beside-open i {
+    background: var(--who);
+}
 @media (max-width: 759px) {
     .month-bar {
         flex: 1 1 260px;
