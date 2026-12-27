@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type CSSProperties, type PointerEvent, type KeyboardEvent } from 'react'
+import { useContext, useEffect, useId, useMemo, useState, type CSSProperties, type PointerEvent, type KeyboardEvent } from 'react'
 import { align, axisAt, domain, nearest, paceScale, positions, ticks, timeAt, type Alignment, type TracePoint } from './analysis/align'
 import { formChange, type FormChange } from './analysis/form'
 import { layRoute } from './analysis/routeView'
@@ -8,9 +8,11 @@ import type { Recording } from './client'
 import type { Athlete, NormalizedActivity } from './data'
 import { MethodLink } from './MethodLink'
 import { distance, duration, isRun, localDay, type Unit } from './metrics'
+import { kindOf, OwnRaces } from './ownRaces'
+import type { Race } from './races'
 import { RouteMap } from './RouteMap'
 import { ShoeLine } from './ShoeLine'
-import { color, formatDay, lengthText, Segments, sportInfo } from './ui'
+import { color, formatDay, lengthText, Segments } from './ui'
 import './workout.css'
 
 export type StreamLoader = (id: string) => Promise<Recording>
@@ -316,10 +318,10 @@ function axisText(by: Alignment, meters: boolean, unit: Unit) {
     }
 }
 
-function optionText({ item }: Candidate, unit: Unit) {
+function optionText({ item }: Candidate, unit: Unit, races: Race[]) {
     return [
         formatDay(localDay(item)),
-        sportInfo[item.sport][0],
+        kindOf(item, races),
         item.distanceM === undefined ? null : lengthText(item.distanceM, unit),
         duration(item.durationSec),
     ]
@@ -419,7 +421,8 @@ export function WorkoutTraces({
     /** A stored workout of the viewer's own, which has a pair of shoes to choose. */
     own?: boolean
 }) {
-    const titleId = useId()
+    const titleId = useId(),
+        races = useContext(OwnRaces)
     const [choice, setChoice] = useState<Alignment>('distance')
     const [compareId, setCompareId] = useState('')
     const [cursor, setCursor] = useState<number | null>(null)
@@ -606,7 +609,7 @@ export function WorkoutTraces({
                                 <optgroup key={group.key} label={group.label}>
                                     {group.options.map(candidate => (
                                         <option key={candidate.item.id} value={candidate.item.id}>
-                                            {optionText(candidate, unit)}
+                                            {optionText(candidate, unit, races)}
                                         </option>
                                     ))}
                                 </optgroup>
@@ -642,7 +645,7 @@ export function WorkoutTraces({
                                             color={sameAthlete ? (i ? 'var(--muted)' : 'var(--ink)') : color(entry.person)}
                                         />
                                         <b>{sameAthlete ? (i ? 'Compared' : 'This workout') : entry.person.name}</b>
-                                        <span>{optionText(entry, unit)}</span>
+                                        <span>{optionText(entry, unit, races)}</span>
                                     </li>
                                 ))}
                             </ul>

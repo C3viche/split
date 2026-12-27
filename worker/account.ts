@@ -10,7 +10,7 @@ import { cleanJpeg, maxPhoto } from './photo'
 import { guard } from './store'
 import { EmailSchema, GroupNameSchema, PreferencesSchema, ProfileSchema } from '../src/data'
 import type { Plan } from '../src/plan'
-import { readPlan } from '../src/races'
+import { planOf } from './races'
 
 export const photoUrl = (key: string | null) => (key ? '/api/photos/' + key : null)
 /** Membership of the same group, which is what entitles someone to a full name and photo. */
@@ -66,7 +66,7 @@ accountReads.get('/account', async c => {
     return c.json({
         profile: { displayName: me.displayName, fullName: me.fullName, photo: photoUrl(me.photo) },
         preferences: { unit: me.unit, theme: me.theme },
-        goal: readPlan(me.goal),
+        goal: await planOf(db, viewer, me.goal),
         blocks: await blocksOf(db, viewer),
         maxHr: await maxHrOf(db, viewer),
         formulas: await formulasOf(db, viewer),

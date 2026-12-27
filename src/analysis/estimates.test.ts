@@ -96,6 +96,65 @@ describe('the hard-effort rule', () => {
     })
 })
 
+test('without a race the rule is what it was before races could be marked', () => {
+    // The rule as it stood, beside the one that knows of races.
+    const before = (rows: Row[], profile: SportProfile, by: Heart | undefined) => {
+        if (!by) return []
+        const floor = by.rest + 0.77 * (by.max - by.rest)
+        return rows
+            .filter(({ day, treadmill, sport }) => day > '2026-09-21' && day <= today && !treadmill && profile.effortSports.includes(sport))
+            .flatMap(({ analysis }, workout) =>
+                Object.entries(analysis!.best).flatMap(([seconds, speed]) =>
+                    (analysis!.bestHr[Number(seconds) as 300] ?? 0) >= floor ? [{ workout, seconds: Number(seconds), speed }] : [],
+                ),
+            )
+    }
+    const sports = ['road_run', 'track_run', 'trail_run', 'swimming', 'cycling'] as const
+    const rows = Array.from({ length: 400 }, (_, i) =>
+        row(
+            {
+                best: { 300: 3 + (i % 17) / 10, 600: 3, 1200: 2 + (i % 5) / 10 },
+                bestHr: { 300: 130 + (i % 60), 1200: 120 + ((i * 7) % 70) },
+            },
+            {
+                sport: sports[i % 5],
+                treadmill: i % 11 === 0,
+                day: new Date(Date.parse(today) - (i % 130) * 86_400_000).toISOString().slice(0, 10),
+            },
+        ),
+    )
+    for (const profile of [run, profiles.swim, profiles.ride])
+        for (const by of [heart, { max: 175, rest: 60 }, undefined])
+            expect(hardEfforts(rows, today, profile, by)).toEqual(before(rows, profile, by))
+    expect(before(rows, run, heart).length).toBeGreaterThan(50)
+})
+
+describe('a workout marked as a race', () => {
+    const best = { best: { 300: 5, 1200: 4.5 } }
+    const efforts = [
+        { seconds: 300, speed: 5 },
+        { seconds: 1200, speed: 4.5 },
+    ]
+
+    test('counts whatever the heart rate was, and without one', () => {
+        for (const bestHr of [{ 300: 120, 1200: 110 }, {}]) {
+            const rows = [row({ ...best, bestHr }, { race: true })]
+            expect(hardEfforts(rows, today, run, heart)).toMatchObject(efforts)
+            expect(hardEfforts([row({ ...best, bestHr })], today, run, heart)).toEqual([])
+        }
+        // Also when nothing is known of the athlete's heart, or the analysis is from before it kept heart rates.
+        expect(hardEfforts([row(best, { race: true })], today, run, undefined)).toMatchObject(efforts)
+        expect(hardEfforts([row({ ...best, bestHr: undefined }, { race: true })], today, run, heart)).toMatchObject(efforts)
+    })
+
+    test('keeps the other rules: outdoor, recent, and of a sport whose speed counts', () => {
+        for (const fields of [{ treadmill: true }, { day: '2026-09-20' }, { day: '2026-12-21' }, { sport: 'trail_run' }] as Partial<Row>[])
+            expect(hardEfforts([row(best, { race: true, ...fields })], today, run, heart)).toEqual([])
+        expect(predictSeconds([row({ best: { 300: 5 } }, { race: true })], today, 10000, run)).toBeUndefined()
+        expect(hardEfforts([{ day: today, sport: 'road_run', durationSec: 1200, race: true }], today, run, heart)).toEqual([])
+    })
+})
+
 describe('critical speed', () => {
     test('one workout may hold every best when two were hard enough', () => {
         const race = row(onLine(180, 600, 1200))

@@ -314,10 +314,10 @@ const heartRates: Step = {
 
 const hardStretchesOf = (workout: 'run' | 'swim'): Step => ({
     title: 'Find the hard stretches',
-    text: `Split takes the fastest stretch of ${lengths()} in each ${workout}. A stretch counts only if its average heart rate was this high:`,
+    text: `Split takes the fastest stretch of ${lengths()} in each ${workout}. A stretch counts only if its average heart rate was this high, or if the ${workout} was marked as a race:`,
     equations: [[hrAvg, '≥', ...atShare(thresholdReserve.low)]],
     where: [[hrAvg, 'average heart rate over the stretch, bpm'], bpm.rest, bpm.max],
-    ownRule: `The ${percent(thresholdReserve.low)} limit and the ${effortDays} days. The formulas below expect all-out efforts, so an easy ${workout} would make the athlete look slow. ${percent(thresholdReserve.low)} is where Pfitzinger’s lactate threshold range starts.`,
+    ownRule: `The ${percent(thresholdReserve.low)} limit and the ${effortDays} days. The formulas below expect all-out efforts, so an easy ${workout} would make the athlete look slow. ${percent(thresholdReserve.low)} is where Pfitzinger’s lactate threshold range starts. A race is taken to have been all-out.`,
     numbers: ({ hardHr }) => (hardHr === null ? null : `${hardHr} bpm or more`),
 })
 const hardStretches = hardStretchesOf('run')
@@ -333,7 +333,7 @@ const scaleToRace = (exponent: number): Step => ({
     ],
 })
 
-const hardData = `Outdoor road and track runs of the last ${effortDays} days with speed and heart rate. Treadmill runs are left out, because their speed is usually a guess.`
+const hardData = `Outdoor road and track runs of the last ${effortDays} days with speed and heart rate. A run marked as a race needs no heart rate. Treadmill runs are left out, because their speed is usually a guess.`
 
 const firstThreshold: Step = {
     title: 'LT1, the first threshold',
@@ -422,7 +422,7 @@ export const methods = {
         data: hardData + ' The race distance comes from the goal.',
         limits: 'It assumes training for the distance. A long race predicted from a short stretch can come out too fast.',
         differs: [
-            'Riegel worked from race results. Split uses stretches inside training runs, which are rarely all-out, so it can read slow.',
+            'Riegel worked from race results. Split also uses stretches inside training runs, which are rarely all-out, so it can read slow.',
             'Riegel’s formula covers about 3.5 to 230 minutes. Split does not stop at that limit.',
         ],
         sources: [
@@ -444,11 +444,11 @@ export const methods = {
             },
             heartRates,
         ],
-        data: `Swims of the last ${effortDays} days with speed and heart rate. The race distance comes from the goal.`,
+        data: `Swims of the last ${effortDays} days with speed and heart rate. A swim marked as a race needs no heart rate. The race distance comes from the goal.`,
         limits: 'It knows nothing of waves, currents, cold or a wetsuit. Open water is often slower than a pool, and a current can make it much faster.',
         differs: [
             'The records behind the exponent are pool swims of 400 to 1,500 metres. Most open water races are longer.',
-            'Records are all-out. Split uses stretches inside training swims, which rarely are, so it can read slow.',
+            'Records are all-out. Split also uses stretches inside training swims, which rarely are, so it can read slow.',
         ],
         sources: [
             ['riegel1981', 'The formula.'],
@@ -572,7 +572,7 @@ export const methods = {
         ],
         data: 'Device readings, or for the estimate: ' + hardData.charAt(0).toLowerCase() + hardData.slice(1),
         limits: 'The estimate gives everyone the same oxygen cost at a given speed, and ignores hills, wind and heat. Do not compare a DEVICE value with an EST value.',
-        differs: ['The formula expects a race run all-out. Split applies it to stretches of training runs, so it can read low.'],
+        differs: ['The formula expects a race run all-out. Split also applies it to stretches of training runs, so it can read low.'],
         sources: [
             ['daniels1979', 'Both equations.'],
             ['smyth2022', 'Prints them with the same numbers.'],
@@ -856,7 +856,7 @@ export const methods = {
         title: 'How swim threshold pace is calculated',
         summary: 'A line through the best distances over time. Its slope is critical speed, the pace that can be held for long.',
         steps: [
-            { ...hardStretches, text: hardStretches.text!.replace('each run', 'each swim') },
+            hardStretchesOf('swim'),
             {
                 title: 'Critical speed',
                 text: `The line needs at least ${criticalFit.lengths} lengths between ${minutes(criticalFit.fromSec)} and ${minutes(criticalFit.toSec)} minutes, from ${criticalFit.workouts} swims.`,
@@ -870,8 +870,8 @@ export const methods = {
             },
             heartRates,
         ],
-        data: `Swims of the last ${effortDays} days with speed and heart rate.`,
-        limits: `Heart rate runs lower in water and wrist sensors often miss it there, so hard swims can be left out. A rest of more than ${breakSec} seconds at the wall ends a stretch.`,
+        data: `Swims of the last ${effortDays} days with speed and heart rate. A swim marked as a race needs no heart rate.`,
+        limits: `Heart rate runs lower in water and wrist sensors often miss it there, so hard swims that were not marked as a race can be left out. A rest of more than ${breakSec} seconds at the wall ends a stretch.`,
         sources: [
             ['wakayoshi1992', 'Critical speed in swimming, from distance over time.'],
             ['monod1965', 'The line itself.'],

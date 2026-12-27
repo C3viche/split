@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { downscale, loadAccount, uploadPhoto, type Account } from './account'
+import { Workout } from './Activities'
 import { raceDistance } from './analysis/sports'
 import { Blocks } from './Blocks'
-import { SettingsConflict, update } from './client'
+import { SettingsConflict, update, workout } from './client'
 import { Connections } from './Connections'
-import { raceLimit, type Athlete, type Preferences } from './data'
+import { raceLimit, type Athlete, type NormalizedActivity, type Preferences } from './data'
 import { Formulas } from './Formulas'
 import { Goals } from './Goals'
 import { MaxHr } from './MaxHr'
@@ -133,7 +134,20 @@ export function weeklyBody(weekly: string, stored: number | undefined, unit: Uni
     }
 }
 
-export function GoalPanel({ account, run, viewer, today }: { account: Account; run: Run; viewer: string; today: string }) {
+export function GoalPanel({
+    account,
+    run,
+    viewer,
+    today,
+    see = () => {},
+}: {
+    account: Account
+    run: Run
+    viewer: string
+    today: string
+    /** Opens a workout by its id. */
+    see?: (activity: string) => void
+}) {
     const {
         goal,
         preferences: { unit },
@@ -142,7 +156,7 @@ export function GoalPanel({ account, run, viewer, today }: { account: Account; r
         <>
             <section className="race-list" aria-labelledby="races-title">
                 <h3 id="races-title">Races</h3>
-                <Races races={goal.races} run={run} viewer={viewer} unit={unit} today={today} />
+                <Races races={goal.races} run={run} viewer={viewer} unit={unit} today={today} see={activity => see(activity)} />
             </section>
             <form
                 key={goal.weeklyDistanceM + unit}
@@ -168,7 +182,21 @@ export function GoalPanel({ account, run, viewer, today }: { account: Account; r
     )
 }
 
-function Races({ races, run, viewer, unit, today }: { races: Race[]; run: Run; viewer: string; unit: Unit; today: string }) {
+function Races({
+    races,
+    run,
+    viewer,
+    unit,
+    today,
+    see,
+}: {
+    races: Race[]
+    run: Run
+    viewer: string
+    unit: Unit
+    today: string
+    see: (activity: string) => void
+}) {
     const [editing, setEditing] = useState<Race | 'new'>()
     const main = mainRace(races, today),
         coming = ahead(races, today).filter(race => race !== main)
@@ -201,6 +229,11 @@ function Races({ races, run, viewer, unit, today }: { races: Race[]; run: Run; v
                         Make main
                     </button>
                 )}
+                {race.activity && (
+                    <button type="button" aria-label={'See the workout of ' + race.event} onClick={() => see(race.activity!)}>
+                        See workout
+                    </button>
+                )}
                 <button type="button" aria-label={'Edit ' + race.event} onClick={() => setEditing(race)}>
                     Edit
                 </button>
@@ -219,11 +252,7 @@ function Races({ races, run, viewer, unit, today }: { races: Race[]; run: Run; v
     )
     return (
         <>
-            {races.length ? (
-                <ul>{[...(main ? [main] : []), ...coming].map(row)}</ul>
-            ) : (
-                <p>Add the race you are training for, and any others on the way.</p>
-            )}
+            {main ? <ul>{[main, ...coming].map(row)}</ul> : <p>Add the race you are training for, and any others on the way.</p>}
             {past.length > 0 && (
                 <details>
                     <summary>Past races ({past.length})</summary>
@@ -564,8 +593,18 @@ export function Settings({
     const [account, setAccount] = useState<Account>()
     const [message, setMessage] = useState('')
     const [busy, setBusy] = useState(false)
+    /** A race's workout, opened from the list of races. */
+    const [seen, setSeen] = useState<NormalizedActivity>()
     const heading = useRef<HTMLHeadingElement>(null)
     const reload = useCallback(async () => setAccount(await loadAccount(viewer.id)), [viewer.id])
+    // A workout opened here can stop being a race, or become one.
+    const looking = !!seen
+    useEffect(() => {
+        if (!looking) return
+        const again = () => void reload().catch(() => {})
+        window.addEventListener('split-refresh', again)
+        return () => window.removeEventListener('split-refresh', again)
+    }, [looking, reload])
     useEffect(() => {
         reload().catch(() => setMessage('Unable to load settings. Refresh to sign in again.'))
     }, [reload, tab])
@@ -603,6 +642,21 @@ export function Settings({
             await reload()
         }
     }
+    function closeSeen() {
+        setSeen(undefined)
+        // The button that opened it is gone when the race was undone there.
+        requestAnimationFrame(() => {
+            if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true })
+        })
+    }
+    async function see(activity: string) {
+        setMessage('')
+        try {
+            setSeen(await workout(viewer.id, activity))
+        } catch {
+            setMessage('That workout could not be opened. Try again.')
+        }
+    }
     const current = tab === 'manage' && account && !account.admin ? 'profile' : tab
     return (
         <main className="wrap settings">
@@ -613,6 +667,8 @@ export function Settings({
             <h1 ref={heading} tabIndex={-1}>
                 Settings
             </h1>
+            {/* Outside the panel, whose styles are not its own. */}
+            {seen && <Workout item={seen} person={viewer} unit={unit} own close={closeSeen} />}
             <div className="settings-layout">
                 <SettingsTabs tab={current} admin={!!account?.admin} select={open} />
                 <div className="settings-panel">
@@ -640,7 +696,13 @@ export function Settings({
                             )}
                             {current === 'goals' && (
                                 <>
-                                    <GoalPanel account={account} run={run} viewer={viewer.id} today={todayIn(deviceZone())} />
+                                    <GoalPanel
+                                        account={account}
+                                        run={run}
+                                        viewer={viewer.id}
+                                        today={todayIn(deviceZone())}
+                                        see={activity => void see(activity)}
+                                    />
                                     <Goals
                                         viewer={viewer.id}
                                         unit={account.preferences.unit}
