@@ -279,6 +279,8 @@ small { font-size: .8125rem }
 .race-title b { font-weight: 640; letter-spacing: -.018em }
 .race small { display: block; font-size: .875rem }
 .race .main-race { color: var(--ink) }
+.race-course { display: inline-block; padding-block: 3px; color: var(--accent); font-size: .875rem; font-weight: 600 }
+.race-course:hover { text-decoration: underline; text-underline-offset: 3px }
 .countdown { white-space: nowrap }
 .target { margin-top: 13px }
 .target > div:last-child { display: flex; flex-direction: column }
@@ -351,7 +353,7 @@ body:has(dialog[open]) { overflow: hidden }
     .wrap { width: 94% }
     .race { padding-inline: 14px; flex-basis: 210px }
 }
-@media (max-width: 840px) {
+@media (max-width: 990px) {
     .preferences .personal span:last-child { display: none }
 }
 /* The training chart and the weekly table follow the width of the card they are in. */

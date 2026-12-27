@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
     ArrowLeft,
     CalendarDays,
@@ -6,6 +6,7 @@ import {
     ChevronDown,
     FlaskConical,
     LayoutDashboard,
+    Mountain,
     Search,
     Settings as Gear,
     TrendingUp,
@@ -45,6 +46,8 @@ import { NavMenu } from './NavMenu'
 import { Progress } from './Progress'
 import { SharingPrompt } from './Sharing'
 import './overview.css'
+
+const Course = lazy(() => import('./course/Course').then(({ Course }) => ({ default: Course })))
 
 function GroupPicker({ groups, current, choose }: { groups: Group[]; current?: Group; choose: (id: string) => void }) {
     const [open, setOpen] = useState(false)
@@ -174,7 +177,7 @@ function OtherRaces({ goal, today }: { goal?: Goal; today: string }) {
     )
 }
 
-function Race({ row, today, unit }: { row: Week; today: string; unit: Unit }) {
+function Race({ row, today, unit, own }: { row: Week; today: string; unit: Unit; own: boolean }) {
     const { person, goal, now } = row
     const progress = goal?.weeklyDistanceM && now.distanceM != null ? Math.round((100 * now.distanceM) / goal.weeklyDistanceM) : null
     const days = goal?.date ? (Date.parse(goal.date) - Date.parse(today)) / 86400000 : null
@@ -203,6 +206,11 @@ function Race({ row, today, unit }: { row: Week; today: string; unit: Unit }) {
                         )}
                     </small>
                     <OtherRaces goal={goal} today={today} />
+                    {own && goal?.event && (
+                        <a className="race-course" href="#course">
+                            See the course
+                        </a>
+                    )}
                 </div>
             </div>
             {goal && (goal.weeklyDistanceM || goal.target) && (
@@ -335,7 +343,7 @@ function watchScheme(changed: () => void) {
     return () => media.removeEventListener('change', changed)
 }
 
-const places = ['progress', 'lab', 'schedule'] as const
+const places = ['progress', 'lab', 'schedule', 'course'] as const
 type Place = (typeof places)[number]
 
 /** The open page lives in the address, so reload and Back keep their meaning. */
@@ -556,6 +564,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                             },
                             { name: 'Schedule', icon: <CalendarDays size={18} aria-hidden="true" />, ...place('schedule') },
                             { name: 'Progress', icon: <TrendingUp size={18} aria-hidden="true" />, ...place('progress') },
+                            { name: 'Course', icon: <Mountain size={18} aria-hidden="true" />, ...place('course') },
                             { name: 'Lab', icon: <FlaskConical size={18} aria-hidden="true" />, ...place('lab') },
                             {
                                 ...{ name: 'Settings', icon: <Gear size={19} aria-hidden="true" />, wide: 'icon', open: !!tab },
@@ -582,6 +591,21 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
             ) : page === 'lab' ? (
                 <main>
                     <TrainingLab viewer={viewer.id} unit={unit} demo={demo} loader={loaders?.lab} back={back} />
+                </main>
+            ) : page === 'course' ? (
+                <main>
+                    <Suspense>
+                        <Course
+                            viewer={viewer.id}
+                            group={group?.id}
+                            today={today}
+                            athletes={trendAthletes}
+                            unit={unit}
+                            loader={loaders?.progress ?? loadProgress}
+                            sample={demo ? (data.goals.find(goal => goal.athleteId === viewer.id) ?? { athleteId: viewer.id }) : undefined}
+                            back={back}
+                        />
+                    </Suspense>
                 </main>
             ) : page === 'progress' ? (
                 <main>
@@ -631,7 +655,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                         <>
                             <section aria-label="Race and weekly goals" className="races">
                                 {weeks.map(row => (
-                                    <Race key={row.person.id} row={row} today={today} unit={unit} />
+                                    <Race key={row.person.id} row={row} today={today} unit={unit} own={row.person.id === viewer.id} />
                                 ))}
                             </section>
                             {!personal && !!group?.quiet && (

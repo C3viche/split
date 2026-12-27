@@ -13,7 +13,8 @@ const literal =
     /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([^)]*\)|(?<=(?:color|background|border|fill|stroke|shadow)[\w-]*\s*[:=][^;\n]*(?<![-\w]))(?:white|black)(?![-\w])/gi
 
 // account.ts paints white behind a transparent photo before saving it as JPEG. That is image data, not UI.
-const exempt = ['theme.css', 'account.ts']
+// course/palette.ts is the paint of the 3D course, which WebGL needs in light and dark at once. All words and controls over it use the theme.
+const exempt = ['theme.css', 'account.ts', 'course/palette.ts']
 
 it('no color literal outside theme.css', () => {
     const variables = new Map<string, string>()

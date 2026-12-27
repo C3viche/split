@@ -1,0 +1,155 @@
+/** Everything about the race course that can be worked out without drawing it. */
+import type { Progress } from '../analysis/progress'
+import { profiles, raceDistance } from '../analysis/sports'
+import type { CourseId, Fuel } from '../data'
+import { monday, shift } from '../metrics'
+
+/** A course as its file has it. Lengths are metres in a frame turned so that the course runs from left to right. */
+export interface CourseFile {
+    id: CourseId
+    name: string
+    lengthM: number
+    look: 'suburb' | 'city' | 'coast' | 'mountain' | 'forest'
+    /** How many times taller than real the hills are drawn. */
+    tall: number
+    /** The height that is drawn as zero. */
+    base: number
+    /** The grid of the land: its cell, its size, where it starts, and how far it reaches on each side of the road. */
+    cell: number
+    w: number
+    h: number
+    x0: number
+    y0: number
+    half: number
+    /** x and y of evenly spaced points, and the height at each. */
+    road: number[]
+    ele: number[]
+    /** Heights of the grid, -1 outside the course. */
+    land: number[]
+    /** One digit for each cell: open, wood, water, houses, city, rock, snow, sand, park. */
+    kind: string
+    places: [name: string, at: number][]
+    frame: { lon0: number; lat0: number; kx: number; ky: number; cos: number; sin: number }
+}
+
+export const marathonM = 42195
+/** A training block is the weeks before the race, the same number for everyone so that friends can be compared. */
+export const blockWeeks = 16
+
+const dayMs = 86_400_000
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
+
+/** How many weeks of the block have gone by. It is negative before the block and never more than the block. */
+export const weeksIn = (raceDay: string, today: string) =>
+    Math.min(blockWeeks, blockWeeks - (Date.parse(raceDay) - Date.parse(today)) / dayMs / 7)
+/** Where that is on the course, from 0 at the start to 1 at the finish. */
+export const placeOf = (weeks: number) => clamp(weeks / blockWeeks, 0, 1)
+/** The week someone is in, counted from one. */
+export const weekNumber = (weeks: number) => clamp(Math.floor(weeks + 1e-6) + 1, 1, blockWeeks)
+/** The first day of a week of the block. */
+export const weekStart = (raceDay: string, weeks: number) => shift(raceDay, Math.round((weeks - blockWeeks) * 7))
+
+const named: [RegExp, CourseId][] = [
+    [/\bboston\b/i, 'boston'],
+    [/\b(new\s+york|nyc)\b/i, 'newyork'],
+    [/\blondon\b/i, 'london'],
+    [/\bbig\s+sur\b/i, 'bigsur'],
+    [/\bjungfrau/i, 'jungfrau'],
+    [/\brennsteig/i, 'rennsteig'],
+]
+/** The course a race is run on, going by its name. A shorter race in the same city is run somewhere else. */
+export function courseNamed(race: { event?: string; raceDistanceM?: number | null }): CourseId | undefined {
+    const { event = '', raceDistanceM } = race
+    const meters = raceDistanceM ?? raceDistance(event) ?? marathonM
+    if (Math.abs(meters - marathonM) > marathonM * 0.02) return undefined
+    return named.find(([name]) => name.test(event))?.[1]
+}
+
+export interface Pacing {
+    /** The share of the time that has gone by at a share of the course. */
+    timeAt: (place: number) => number
+    /** The share of the course that is done after a share of the time. */
+    placeAt: (time: number) => number
+}
+/** Uphill takes longer and downhill a little less, as much as a runner's effort does. The whole time stays what it was. */
+export function pacing({ ele, lengthM }: Pick<CourseFile, 'ele' | 'lengthM'>): Pacing {
+    const pieces = ele.length - 1,
+        spent = [0]
+    for (let i = 1; i <= pieces; i++) {
+        const from = Math.max(0, i - 4),
+            to = Math.min(pieces, i + 3)
+        const slope = (ele[to]! - ele[from]!) / (((to - from) * lengthM) / pieces)
+        spent.push(spent[i - 1]! + 1 + clamp(slope * (slope > 0 ? 4 : 2), -0.2, 1.2))
+    }
+    const all = spent[pieces]!
+    return {
+        timeAt(place) {
+            const x = clamp(place, 0, 1) * pieces,
+                i = Math.min(pieces - 1, Math.floor(x))
+            return (spent[i]! + (spent[i + 1]! - spent[i]!) * (x - i)) / all
+        },
+        placeAt(time) {
+            const goal = clamp(time, 0, 1) * all
+            let low = 0,
+                high = pieces
+            while (high - low > 1) {
+                const middle = (low + high) >> 1
+                if (spent[middle]! <= goal) low = middle
+                else high = middle
+            }
+            return (low + (goal - spent[low]!) / (spent[high]! - spent[low]!)) / pieces
+        },
+    }
+}
+
+/** The latest finish predicted by a day, or null when there is none yet. */
+export const predictionBy = (weeks: Progress['weeks'], day: string) =>
+    weeks.findLast(week => week.week <= day && week.predictionSec !== null)?.predictionSec ?? null
+/** The first finish predicted in the block, which is what the member was worth when it began. */
+export function predictionAtStart(weeks: Progress['weeks'], raceDay: string): number | null {
+    const start = monday(weekStart(raceDay, 0))
+    return weeks.find(week => week.week >= start && week.predictionSec !== null)?.predictionSec ?? null
+}
+
+/** A finish over another distance, by the same rule that predicts them. */
+export const overDistance = (seconds: number, fromM: number, toM: number) => seconds * (toM / fromM) ** (profiles.run.predictExponent ?? 1)
+
+/** What a friend's training says about them on the course. Null for whatever is not known or not shared. */
+export function friendOn(progress: Pick<Progress, 'goal' | 'weeks' | 'today'>, courseM: number) {
+    const { goal, weeks, today } = progress
+    const seconds = predictionBy(weeks, today)
+    return {
+        weeks: goal?.date && goal.date >= today ? weeksIn(goal.date, today) : null,
+        finishSec: seconds !== null && goal?.raceDistanceM ? overDistance(seconds, goal.raceDistanceM, courseM) : null,
+        runner: goal?.runner,
+    }
+}
+
+/** Grams of carbohydrate in one of each, about what the common ones have. */
+export const fuelKinds = {
+    gel: { name: 'Gel', carbs: 40 },
+    chews: { name: 'Chews', carbs: 25 },
+    drink: { name: 'Drink', carbs: 30 },
+} as const satisfies Record<Fuel['kind'], { name: string; carbs: number }>
+/** Above this many grams an hour the gut needs practice. */
+export const easyCarbs = 60
+
+const rounded = (place: number) => Math.round(clamp(place, 0.005, 0.995) * 10_000) / 10_000
+export const fuelAt = (kind: Fuel['kind'], place: number): Fuel => ({ kind, at: rounded(place) })
+/** One gel every so many minutes, and none in the last ten. */
+export function gelsEvery(minutes: number, finishSec: number, { placeAt }: Pacing): Fuel[] {
+    const fuel: Fuel[] = []
+    for (let at = minutes * 60; at < finishSec - 600; at += minutes * 60) fuel.push(fuelAt('gel', placeAt(at / finishSec)))
+    return fuel
+}
+/** What a plan adds up to. The rate and the gap need a finish time. */
+export function fuelSums(fuel: Fuel[], finishSec: number | null, { timeAt }: Pacing) {
+    const grams = fuel.reduce((sum, { kind }) => sum + fuelKinds[kind].carbs, 0)
+    if (!finishSec) return { grams, perHour: null, gapMin: null }
+    const stops = [0, ...fuel.map(({ at }) => timeAt(at) * finishSec).sort((a, b) => a - b), finishSec]
+    return {
+        grams,
+        perHour: Math.round(grams / (finishSec / 3600)),
+        gapMin: Math.round(Math.max(...stops.slice(1).map((stop, i) => stop - stops[i]!)) / 60),
+    }
+}

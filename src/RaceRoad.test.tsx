@@ -47,7 +47,7 @@ const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' 
 it('shows the race, what it is held against and the way there', () => {
     const html = render(sample)
     expect(html).toMatch(/<h1[^>]*><span class="sr-only">My progress: <\/span>42 days<\/h1>/)
-    expect(words(html)).toMatch(/to the Marathon, Feb 4 Edit goal On course for \d:\d\d:\d\d Target 3:10:00/)
+    expect(words(html)).toMatch(/to the Marathon, Feb 4 Edit goal See the course On course for \d:\d\d:\d\d Target 3:10:00/)
     expect(html).toContain('class="road-flag"')
     expect(html).toContain('Weekly goal 49.7 mi')
     expect(words(html)).toMatch(/Base .*Marathon build/)

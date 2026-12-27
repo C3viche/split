@@ -1,17 +1,25 @@
 import { z } from 'zod'
-import { RaceSchema, type Goal } from './data'
+import { FuelSchema, RaceSchema, RunnerSchema, type Goal } from './data'
 
 /** A race as its owner has it. In a list of races the first is the one marked as main. */
-export const OwnRaceSchema = RaceSchema.extend({ id: z.string() })
+export const OwnRaceSchema = RaceSchema.extend({
+    id: z.string(),
+    /** What they mean to take, in the order of the course. Only its owner is ever sent it. */
+    fuel: z.array(FuelSchema).optional(),
+})
 export type Race = z.infer<typeof OwnRaceSchema>
 export interface Plan {
     weeklyDistanceM?: number
+    /** Who they are on a race course. */
+    runner?: number
     races: Race[]
 }
 
 /** The main race sits where the only race used to, and had no id then. */
 const StoredSchema = RaceSchema.partial().extend({
     weeklyDistanceM: z.number().optional(),
+    runner: RunnerSchema.optional(),
+    fuel: OwnRaceSchema.shape.fuel,
     id: z.string().default('first'),
     others: z.array(OwnRaceSchema).default([]),
 })
@@ -19,14 +27,18 @@ const StoredSchema = RaceSchema.partial().extend({
 /** Reads users.goal. Nothing stored is an empty plan. The main race sits at the top level of the stored text and the others under `others`. */
 export function readPlan(json: string | null): Plan {
     if (!json) return { races: [] }
-    const { weeklyDistanceM, others, event, ...rest } = StoredSchema.parse(JSON.parse(json))
-    return { ...(weeklyDistanceM ? { weeklyDistanceM } : {}), races: [...(event ? [{ ...rest, event }] : []), ...others] }
+    const { weeklyDistanceM, runner, others, event, ...rest } = StoredSchema.parse(JSON.parse(json))
+    return {
+        ...(weeklyDistanceM ? { weeklyDistanceM } : {}),
+        ...(runner ? { runner } : {}),
+        races: [...(event ? [{ ...rest, event }] : []), ...others],
+    }
 }
 
-/** The text to store, or null when no race and no weekly distance is left. The first race becomes the main one. */
-export function writePlan({ weeklyDistanceM, races: [main, ...others] }: Plan): string | null {
-    if (!weeklyDistanceM && !main) return null
-    return JSON.stringify({ weeklyDistanceM, ...main, ...(others.length ? { others } : {}) })
+/** The text to store, or null when there is nothing left to keep. The first race becomes the main one. */
+export function writePlan({ weeklyDistanceM, runner, races: [main, ...others] }: Plan): string | null {
+    if (!weeklyDistanceM && !runner && !main) return null
+    return JSON.stringify({ weeklyDistanceM, runner, ...main, ...(others.length ? { others } : {}) })
 }
 
 /** Dated races by day, then those without a date. */
@@ -49,16 +61,21 @@ export function withoutRace(races: Race[], id: string, today: string): Race[] {
     return next ? withMain(left, next.id) : left
 }
 
-/** Ids stay with the owner. */
+/** Ids and fuel stay with the owner. */
 const shown = (race: Race) => RaceSchema.parse(race)
 
 /** What a page shows of someone's goal on a day: the main race and the others still to come. */
-export function goalOn({ weeklyDistanceM, races }: Plan, today: string): Omit<Goal, 'athleteId'> | null {
+export function goalOn({ weeklyDistanceM, runner, races }: Plan, today: string): Omit<Goal, 'athleteId'> | null {
     const main = mainRace(races, today)
     if (!weeklyDistanceM && !main) return null
     const others = ahead(
         races.filter(race => race.id !== main?.id),
         today,
     ).map(shown)
-    return { ...(weeklyDistanceM ? { weeklyDistanceM } : {}), ...(main ? shown(main) : {}), ...(others.length ? { others } : {}) }
+    return {
+        ...(weeklyDistanceM ? { weeklyDistanceM } : {}),
+        ...(runner ? { runner } : {}),
+        ...(main ? shown(main) : {}),
+        ...(others.length ? { others } : {}),
+    }
 }
