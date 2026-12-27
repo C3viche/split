@@ -457,7 +457,7 @@ export function useBoard(options: Options) {
             into: Math.max(0, at - workout.startM - base),
             left: part.stand ? 0 : Math.max(0, workout.startM + part.fromM + part.lengthM - at),
             stand: part.stand,
-            walk: part.stand && !still ? wander(into, part.seconds, rate) : { along: 0, out: 0, on: false },
+            walk: part.stand && !still ? wander(into, part.seconds, rate, tall ? 3 : 7) : { along: 0, out: 0, on: false },
             pull,
             speed: pull / rate,
             push: (pull - was) / seconds / rate,

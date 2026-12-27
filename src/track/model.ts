@@ -204,9 +204,9 @@ export function placeIn({ parts }: Workout, seconds: number): Place {
 /**
  * Where they are in a stopped rest: slow loops up and down the lane, back on the line a moment before the next rep.
  * It follows from the time alone, so the strip can be dragged. On the page they walk at the pace of a walk, whatever the
- * playback speed (`rate`) is.
+ * playback speed (`rate`) is. `room` is how far from the line they go at most, in metres.
  */
-export function wander(into: number, seconds: number, rate: number): { along: number; out: number; on: boolean } {
+export function wander(into: number, seconds: number, rate: number, room = 7): { along: number; out: number; on: boolean } {
     const all = seconds / rate,
         ready = Math.min(1.5, all * 0.28),
         calm = Math.min(0.7, all * 0.12),
@@ -214,8 +214,8 @@ export function wander(into: number, seconds: number, rate: number): { along: nu
     if (!(walking > 0)) return { along: 0, out: 0, on: false }
     const done = clamp((into / rate - calm) / walking, 0, 1),
         way = 1.15 * walking,
-        loops = Math.max(1, Math.round(way / 13)),
-        wide = Math.min(way / loops / 2, 7),
+        loops = Math.max(1, Math.round(way / (room * 1.86))),
+        wide = Math.min(way / loops / 2, room),
         angle = 2 * Math.PI * loops * done
     return { along: (wide * (1 - Math.cos(angle))) / 2, out: Math.min(0.3, wide * 0.2) * Math.sin(angle), on: done < 1 }
 }

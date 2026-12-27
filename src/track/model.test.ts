@@ -292,15 +292,15 @@ describe('the schema', () => {
 describe('a stopped rest', () => {
     it('is walked up and down at a walk, and ends on the line before the next rep', () => {
         for (const rate of [1, 8, 30])
-            for (const seconds of [1, 15, 60, 90, 300, 900]) {
-                expect(wander(0, seconds, rate)).toMatchObject({ along: 0, on: true })
-                expect(wander(seconds, seconds, rate).along).toBeCloseTo(0, 6)
-                expect(wander(seconds, seconds, rate).on).toBe(false)
+            for (const [seconds, room] of [1, 15, 60, 90, 300, 900].flatMap(seconds => [3, 7].map(room => [seconds, room] as const))) {
+                expect(wander(0, seconds, rate, room)).toMatchObject({ along: 0, on: true })
+                expect(wander(seconds, seconds, rate, room).along).toBeCloseTo(0, 6)
+                expect(wander(seconds, seconds, rate, room).on).toBe(false)
                 const step = seconds / 1000,
-                    way = Array.from({ length: 1001 }, (_, i) => wander(i * step, seconds, rate)),
+                    way = Array.from({ length: 1001 }, (_, i) => wander(i * step, seconds, rate, room)),
                     along = way.map(place => place.along)
                 expect(Math.min(...along)).toBeGreaterThanOrEqual(0)
-                expect(Math.max(...along)).toBeLessThanOrEqual(7)
+                expect(Math.max(...along)).toBeLessThanOrEqual(room)
                 expect(Math.max(...way.map(({ out }) => Math.abs(out)))).toBeLessThanOrEqual(0.3)
                 // Metres a second on the page.
                 expect(Math.max(...along.slice(1).map((now, i) => Math.abs(now - along[i]!))) / (step / rate)).toBeLessThan(2)
