@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { DailyMetricsSchema } from '../src/data'
 import { leaseGuard, type Fence } from './store'
 
+/** History is read back to here, from before any watch kept workouts online. */
+export const firstDay = '2000-01-01'
 export type Connection = {
     id: string
     owner: string

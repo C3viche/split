@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { bounded } from './files'
-import { start, finish, daily, healthRecords, type Connection } from './sync'
+import { type Connection, daily, finish, firstDay, healthRecords, start } from './sync'
 import { fingerprint, save, type StorageEnv, type Fence } from './store'
 import { StreamSampleSchema } from '../src/data'
 
@@ -18,9 +18,8 @@ const complete = z.strictObject({
     retryMs: z.int().nonnegative().max(604800000).optional(),
     history: z.strictObject({ cursor: z.string().max(500), reached: z.iso.date().nullable(), done: z.boolean() }).optional(),
 })
-// History is read three years at a time, newest first, back to a day before any Garmin watch kept workouts online.
+// History is read three years at a time, newest first.
 const historyDays = 1095
-const firstDay = '2000-01-01'
 const daysBefore = (day: string | number, days: number) => new Date(new Date(day).getTime() - days * 86400000).toISOString().slice(0, 10)
 /**
  * Once an importer has read back to its target, this gives it the three years before. It covers imports that finished when
