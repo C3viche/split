@@ -42,7 +42,7 @@ export function remeasured(race: RaceFields, unit: LengthUnit, stored?: number):
 }
 
 export const sportNames: Record<RaceSport, string> = { run: 'Run', ride: 'Bike ride', swim: 'Swim' }
-const lengthUnits = { mi: 'miles', km: 'kilometres', m: 'metres' } as const
+export const lengthUnits = { mi: 'miles', km: 'kilometres', m: 'metres' } as const
 
 /** The race as the server takes it. Saving replaces the whole race, so every part is sent. */
 export function raceBody({ date, target, ...fields }: RaceFields & Record<'date' | 'target', string>, stored?: number) {
@@ -186,7 +186,8 @@ export function RaceForm({
                         </small>
                     </>
                 )}
-                <small>People you share your goals with can see it.</small>
+                {known?.activity && <small>With another date or sport it will no longer be linked to its workout.</small>}
+                {!known?.afterwards && <small>People you share your goals with can see it.</small>}
                 {problem && <p role="alert">{problem}</p>}
                 <button className="primary" disabled={busy}>
                     {known ? 'Save race' : 'Add race'}

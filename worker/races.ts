@@ -169,7 +169,7 @@ raceWrites.post('/activities/:id/race', async c => {
         .bind(owner, day)
         .all<{ id: string }>()
     const stored = new Set(others.results.map(({ id }) => id))
-    const made = { id: crypto.randomUUID() as string, added: false }
+    const made: { id: string; added: boolean } = { id: crypto.randomUUID(), added: false }
     const refused = await change(c, plan => {
         const known = plan.races.find(race => race.activity === activity)
         made.added = !known && !('race' in input)

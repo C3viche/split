@@ -1,0 +1,33 @@
+/* Whether a workout was a race: a line of words under its figures, and a short form in the same place. */
+.race-mark { margin-top: 18px; font-size: .875rem }
+.race-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 36px }
+.race-line > span { color: var(--muted) }
+.race-line > b { font-weight: 600 }
+/* The words line up with the text above them, and the ground reaches out to the side. */
+.race-ask { margin-left: -10px }
+.race-line .soft-button { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere }
+.race-mark .soft-button.quiet { color: var(--muted) }
+.race-mark [aria-disabled=true] { opacity: .6; cursor: default }
+.race-full, .race-note { max-width: 60ch; color: var(--muted) }
+.race-full a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px }
+
+.race-name { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding-block: 2px }
+.race-name label { font-weight: 600 }
+.race-name input {
+    display: block; width: 100%; height: 44px; margin-top: 6px; padding: 10px; font-size: 1rem; font-weight: 400;
+    border: 1px solid var(--line); border-radius: 8px; background-color: var(--surface); color: var(--ink);
+}
+.race-name input[aria-invalid=true] { border-color: var(--danger) }
+.race-far { display: flex; align-items: flex-end; gap: 8px }
+.race-far input { width: 112px }
+.race-far select { height: 44px; font-size: 1rem }
+.race-name > :is(p, .race-end) { grid-column: 1 / -1 }
+.race-problem { color: var(--danger) }
+.race-mark > .race-problem { margin-top: 8px }
+.race-end { display: flex; gap: 8px }
+
+@media (max-width: 640px) {
+    .race-name { grid-template-columns: minmax(0, 1fr) }
+    .race-far label { flex: 1 }
+    .race-far input { width: 100% }
+}

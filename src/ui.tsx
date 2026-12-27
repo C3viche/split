@@ -108,12 +108,13 @@ export const sportInfo = {
     gaming: ['Gaming', Gamepad2],
 } as const satisfies Record<Sport, readonly [string, LucideIcon]>
 
-export function SportLabel({ sport }: { sport: Sport }) {
+/** The icon of a sport with its name, or with another one for the workout. */
+export function SportLabel({ sport, name }: { sport: Sport; name?: string }) {
     const [label, Icon] = sportInfo[sport]
     return (
         <span className="flex items-center gap-2">
-            <Icon size={18} className={sport} />
-            {label}
+            <Icon size={18} className={sport + ' flex-none'} />
+            {name ?? label}
         </span>
     )
 }

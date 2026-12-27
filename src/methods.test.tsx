@@ -244,3 +244,18 @@ describe('dialog', () => {
         expect(html).not.toContain('<dialog')
     })
 })
+
+it('says that a workout marked as a race counts at any heart rate, wherever hard stretches are looked for', () => {
+    for (const [id, workout] of [
+        ['prediction', 'run'],
+        ['threshold', 'run'],
+        ['vo2max', 'run'],
+        ['swimPrediction', 'swim'],
+        ['swimThreshold', 'swim'],
+    ] as const) {
+        const text = words(show(id))
+        expect(text, id).toContain(`or if the ${workout} was marked as a race`)
+        expect(text, id).toContain(`A ${workout} marked as a race needs no heart rate`)
+    }
+    expect(words(show('intensity'))).not.toContain('marked as a race')
+})

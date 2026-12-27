@@ -212,13 +212,14 @@ const hardOnly = ({ progress }: Context) =>
 
 /** Why an estimate is blank and what would fill it. Easy running never does. */
 function needsHardRun({ progress, own }: Context, blank: string, efforts: string) {
+    const workout = progress.discipline === 'swim' ? 'swim' : 'run'
     if (lacksMax(progress))
         return (
             'Needs a max heart rate, to tell hard running from easy.' +
-            (own ? ' Enter yours, or record two hard runs with heart rate.' : '')
+            (own ? ` Enter yours, record two hard runs with heart rate, or mark a ${workout} as a race.` : '')
         )
     const floor = progress.weeks.at(-1)?.thresholdHrLow
-    return `${blank}. Needs ${efforts}${floor ? `, averaging ${floor} bpm or more` : ''}.`
+    return `${blank}. Needs ${efforts}${floor ? `, averaging ${floor} bpm or more, or marked as a race` : ''}.`
 }
 
 /** Zones and load need a max too, but no hard running. */

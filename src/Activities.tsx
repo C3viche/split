@@ -8,6 +8,8 @@ import { distance, duration, isRun, localDay, type Unit } from './metrics'
 import { Avatar, formatDay, gain, lengthText, Modal, sportInfo, SportLabel } from './ui'
 import { paceScale } from './analysis/align'
 import { disciplineOf, profiles } from './analysis/sports'
+import { kindOf, OwnRaces } from './ownRaces'
+import { RaceMark } from './RaceMark'
 import { WorkoutTraces, type Candidate, type SameRouteLoader, type StreamLoader } from './WorkoutDetail'
 
 const pageSize = 10
@@ -89,6 +91,9 @@ export function Workout({
     own?: boolean
 }) {
     const ownStreams = useCallback((id: string) => loadRecording(person.id, id), [person.id])
+    const races = useContext(OwnRaces),
+        kind = kindOf(item, races),
+        sport = sportInfo[item.sport][0]
     const day = formatDay(localDay(item), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
     const time = new Date(Date.parse(item.startTimeUtc) + item.tzOffsetMinutes * 60_000).toISOString().slice(11, 16)
     const fields: [string, string | null][] = [
@@ -102,7 +107,7 @@ export function Workout({
         ['Cadence', item.avgCadence == null || !cadenceUnit(item.sport) ? null : Math.round(item.avgCadence) + cadenceUnit(item.sport)!],
     ]
     return (
-        <Modal title={sportInfo[item.sport][0]} close={close}>
+        <Modal title={kind} close={close}>
             <div className="my-5 flex items-center gap-3">
                 <Avatar person={person} />
                 <div>
@@ -110,6 +115,7 @@ export function Workout({
                         {person.name} · {sources[item.source]}
                     </p>
                     <p className="text-sm text-[var(--muted)]">
+                        {kind !== sport && sport + ' · '}
                         {day} · {time} local
                     </p>
                 </div>
@@ -125,6 +131,7 @@ export function Workout({
                         ),
                 )}
             </dl>
+            {own && <RaceMark viewer={person.id} item={item} unit={unit} />}
             <WorkoutTraces
                 key={item.id}
                 item={item}
@@ -193,6 +200,7 @@ export function Activities({
     items: NormalizedActivity[]
     unit: Unit
 }) {
+    const races = useContext(OwnRaces)
     const [athlete, setAthlete] = useState('')
     const [sport, setSport] = useState('')
     const [selectedId, setSelected] = useState<string | null>(null)
@@ -334,14 +342,14 @@ export function Activities({
                                     <td className="col-span-3 font-medium @[640px]:py-4">
                                         <button
                                             aria-haspopup="dialog"
-                                            aria-label={`${sportInfo[item.sport][0]} · ${person.name} · ${day}`}
+                                            aria-label={`${kindOf(item, races)} · ${person.name} · ${day}`}
                                             className="after:absolute after:inset-0"
                                             onClick={event => {
                                                 opener.current = event.currentTarget
                                                 setSelected(item.id)
                                             }}
                                         >
-                                            <SportLabel sport={item.sport} />
+                                            <SportLabel sport={item.sport} name={kindOf(item, races)} />
                                         </button>
                                         <span className="block pl-[26px] text-[var(--muted)] @[640px]:hidden">{day}</span>
                                     </td>

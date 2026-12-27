@@ -173,6 +173,26 @@ it('puts the main race first, then the others by day, and past ones apart', () =
     expect(order(panel({ races }, '2030-06-02'))).toEqual(['Trail', 'Someday', 'Marathon', 'Tune-up', 'Old'])
 })
 
+it('keeps a race that was named from its workout among the past ones, with a way to the workout', () => {
+    const past: Race = { id: 'p', event: 'Park 5K', date: '2030-03-04', activity: 'w', afterwards: true }
+    const html = panel({ races: [...account.goal.races, past, { id: 'o', event: 'Old', date: '2030-01-01' }] })
+    // Even on its own day, which is not over yet.
+    expect(html).toContain('Past races (2)')
+    expect(html).toContain('aria-label="See the workout of Park 5K"')
+    expect(html).not.toMatch(/Make Park 5K the main race|See the workout of Old/)
+    // Alone it is not something to train for.
+    const alone = panel({ races: [past] })
+    expect(alone).toContain('Add the race you are training for')
+    expect(alone).not.toContain('Main race')
+    expect(alone).toContain('Past races (1)')
+    const edited = (race: Race) =>
+        renderToStaticMarkup(<RaceForm viewer="a" unit="mi" race={race} close={() => {}} saved={() => {}} />).includes(
+            'no longer be linked',
+        )
+    expect(edited(past)).toBe(true)
+    expect(edited(account.goal.races[0]!)).toBe(false)
+})
+
 it('stops offering races at the limit', () => {
     const html = panel({ races: Array.from({ length: 20 }, (_, i) => ({ id: 'r' + i, event: 'Race ' + i })) })
     expect(html).toContain('You have 20 races')

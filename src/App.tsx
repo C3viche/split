@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
     ArrowLeft,
     CalendarDays,
@@ -30,7 +30,7 @@ import {
     type DayTotal,
     type Unit,
 } from './metrics'
-import { Avatar, color, formatDay, gain, lengthText, Modal, sportInfo, unnamed } from './ui'
+import { Avatar, color, formatDay, gain, lengthText, Modal, unnamed } from './ui'
 import { Connections } from './Connections'
 import { Activities } from './Activities'
 import { Comparison, type ChartSettings } from './Chart'
@@ -42,6 +42,8 @@ import { CardGrid } from './CardGrid'
 import { TrainingLab } from './Lab'
 import { cardNames, overviewBoards, progressBoard, type CardId, type Layout } from './layout'
 import { TrendCard, Trends } from './OverviewTrends'
+import { kindOf, OwnRaces } from './ownRaces'
+import type { Race as OwnRace } from './races'
 import { NavMenu } from './NavMenu'
 import { Progress } from './Progress'
 import { SharingPrompt } from './Sharing'
@@ -273,6 +275,7 @@ function Trend({ person, values }: { person: Athlete; values: (number | null)[] 
 }
 
 function SummaryTable({ rows, today, unit }: { rows: Week[]; today: string; unit: Unit }) {
+    const races = useContext(OwnRaces)
     return (
         <section className="weekly" aria-labelledby="week-title">
             <div className="tile-head">
@@ -322,7 +325,7 @@ function SummaryTable({ rows, today, unit }: { rows: Week[]; today: string; unit
                                 </td>
                                 <td data-title="Workouts">{now.count ?? '—'}</td>
                                 <td data-title="Last activity">
-                                    {latest ? sportInfo[latest.sport][0] : '—'}
+                                    {latest ? kindOf(latest, races) : '—'}
                                     {latest && <small>{formatDay(localDay(latest))}</small>}
                                 </td>
                                 <td>{row.trend ? <Trend person={person} values={row.trend} /> : '—'}</td>
@@ -414,14 +417,18 @@ type Page = {
     preferences?: Preferences
 }
 
+const none: OwnRace[] = []
 const overviewCards = { names: cardNames }
 /** The pages, inside what keeps their layouts. */
 export function Dashboard({
     layout = null,
     progressLayout = null,
     watchEditing,
+    races = none,
     ...page
 }: Page & {
+    /** The viewer's own races, past ones included. */
+    races?: OwnRace[]
     /** How the viewer arranged the overview. Null is the standard. */
     layout?: Layout | null
     /** The same for Progress. */
@@ -463,7 +470,9 @@ export function Dashboard({
                 watch={watch}
                 save={demo ? stores.progress.save : next => update(viewerId, 'layout', { page: 'progress', layout: next })}
             >
-                <DashboardPage {...page} />
+                <OwnRaces value={races}>
+                    <DashboardPage {...page} />
+                </OwnRaces>
             </Arranging>
         </Arranging>
     )
