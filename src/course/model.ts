@@ -60,6 +60,11 @@ const named: [RegExp, CourseId][] = [
     [/\bbig\s+sur\b/i, 'bigsur'],
     [/\bjungfrau/i, 'jungfrau'],
     [/\brennsteig/i, 'rennsteig'],
+    [/\btokyo\b/i, 'tokyo'],
+    [/\bsydney\b/i, 'sydney'],
+    [/\bberlin\b/i, 'berlin'],
+    [/\bchicago\b/i, 'chicago'],
+    [/\bcape\s?town\b/i, 'capetown'],
 ]
 /** The course a race is run on, going by its name. A shorter race in the same city is run somewhere else. */
 export function courseNamed(race: { event?: string; raceDistanceM?: number | null }): CourseId | undefined {

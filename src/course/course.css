@@ -38,9 +38,9 @@
         radial-gradient(620px 500px at 0 0, var(--canvas) 52%, transparent),
         linear-gradient(var(--canvas) 20px, transparent 110px);
 }
-.course[data-wide] .course-fade { background: radial-gradient(540px 370px at 0 0, var(--canvas) 60%, transparent) }
-.course[data-open=courses] .course-fade { background: radial-gradient(660px 780px at 0 0, var(--canvas) 60%, transparent) }
-.course[data-open=runners] .course-fade { background: radial-gradient(580px 680px at 0 0, var(--canvas) 60%, transparent) }
+.course[data-wide] .course-fade { background: radial-gradient(540px 370px at 0 0, var(--canvas) 60%, transparent), linear-gradient(var(--canvas) 20px, transparent 110px) }
+.course[data-open=courses] .course-fade { background: radial-gradient(660px 780px at 0 0, var(--canvas) 60%, transparent), linear-gradient(var(--canvas) 20px, transparent 110px) }
+.course[data-open=runners] .course-fade { background: radial-gradient(580px 680px at 0 0, var(--canvas) 60%, transparent), linear-gradient(var(--canvas) 20px, transparent 110px) }
 
 .course-info { position: absolute; left: 24px; top: 12px; width: 300px }
 .course-back { display: flex; align-items: center; gap: 12px; min-height: 30px }

@@ -7,7 +7,7 @@ import type { Unit } from '../metrics'
 import { usePeers } from '../peers'
 import { useSeries, type Loader } from '../series'
 import { color, gain } from '../ui'
-import { courseList, fileOf, outlineOf, runnerNames, type Outline } from './catalog'
+import { courseList, fileOf, heightsFrom, outlineOf, runnerNames, type Outline } from './catalog'
 import { FuelShelf, FuelSums, PickedFuel, useFuel } from './FuelPlan'
 import { heightAt, Hills } from './Hills'
 import {
@@ -547,7 +547,7 @@ function Track({ viewer, group, today, athletes, unit, loader, sample, back, min
                         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
                             OpenStreetMap
                         </a>
-                        , heights from Terrain Tiles.
+                        , heights from {heightsFrom[courseId] ?? 'Terrain Tiles'}.
                     </p>
                 </div>
             </section>

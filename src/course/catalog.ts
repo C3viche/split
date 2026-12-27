@@ -74,4 +74,21 @@ export const kits: Record<CourseId, Kit> = {
     bigsur: { homes: ['house-clapboard'], towers: [], trees: ['tree-umbrella-pine', 'tree-eucalyptus'] },
     jungfrau: { homes: ['chalet'], towers: [], trees: ['tree-spruce'] },
     rennsteig: { homes: ['timber-house'], towers: [], trees: ['tree-spruce', 'tree-spruce', 'tree-street'], roof: walls.slate },
+    tokyo: { homes: ['house-tokyo-midrise'], towers: ['tower-glass'], trees: ['tree-cherry', 'tree-street', 'tree-street'] },
+    sydney: { homes: ['house-sydney-terrace'], towers: ['tower-glass'], trees: ['tree-eucalyptus', 'tree-palm', 'tree-eucalyptus'] },
+    berlin: {
+        homes: ['house-berlin-altbau'],
+        towers: ['tower-glass'],
+        trees: ['tree-plane', 'tree-street'],
+        wall: walls.cream,
+        roof: walls.tile,
+    },
+    chicago: { homes: ['house-brownstone'], towers: ['tower-chicago', 'tower-glass'], trees: ['tree-street'], wall: walls.brick },
+    capetown: { homes: ['house-cape-dutch'], towers: ['tower-glass'], trees: ['tree-umbrella-pine', 'tree-palm'], roof: walls.thatch },
+}
+
+/** Who measured the heights, where it is not Terrain Tiles. Their terms ask for the name to be shown. */
+export const heightsFrom: Partial<Record<CourseId, string>> = {
+    tokyo: 'the Geospatial Information Authority of Japan',
+    sydney: 'Geoscience Australia',
 }
