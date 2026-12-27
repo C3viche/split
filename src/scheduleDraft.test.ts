@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PlannedDay, PlannedWeek, Session } from './plan'
-import { dayDraft, logDraft, namePhase, newLogged, newSession, readDay, readLog, readWeek, weekDraft } from './scheduleDraft'
+import { dayDraft, logDraft, namePhase, newLogged, newSession, newStrides, readDay, readLog, readWeek, weekDraft } from './scheduleDraft'
 
 const mile = 1609.344
 const miles = (min: number, max = min) => ({ min: min * mile, max: max * mile })
@@ -52,6 +52,56 @@ describe('a day', () => {
         expect(typed({ type: 'a\u202eb' })).toHaveProperty('problem')
         // A distance typed before the sport was changed to the gym does not count.
         expect(typed({ sport: 'gym', distance: 'far' })).toEqual({ value: { sessions: [{ sport: 'gym' }] } })
+    })
+})
+
+describe('strides', () => {
+    const having = (strides: Session['strides']): Session => ({ sport: 'run', distanceM: miles(6), type: 'General aerobic', strides })
+    it('come back as they were, whatever their length is given in', () => {
+        for (const strides of [
+            { count: 6, when: 'after', distanceM: 100 },
+            { count: 1, when: 'before', durationSec: 20 },
+            { count: 20, when: 'after' },
+            { count: 4, when: 'before', distanceM: 91.44 },
+        ] as const) {
+            const stored = day({ sessions: [having(strides), { sport: 'gym' }] })
+            for (const unit of ['mi', 'km'] as const)
+                expect(readDay(dayDraft(unit)(stored), unit, stored)).toEqual({ value: { sessions: stored.sessions } })
+        }
+        expect(dayDraft('mi')(day({ sessions: [having({ count: 6, when: 'before', durationSec: 20 })] })).sessions[0]?.strides).toEqual({
+            count: '6',
+            when: 'before',
+            length: '20',
+            by: 's',
+        })
+    })
+    const read = (change: object, sport: Session['sport'] = 'run') =>
+        readDay({ rest: false, keep: true, sessions: [{ ...newSession(sport), strides: { ...newStrides, ...change } }] }, 'mi', undefined)
+    it('begin as six of 100 m after the run', () => {
+        expect(read({})).toEqual({ value: { sessions: [{ sport: 'run', strides: { count: 6, when: 'after', distanceM: 100 } }] } })
+        expect(read({ length: ' ', when: 'before' })).toEqual({
+            value: { sessions: [{ sport: 'run', strides: { count: 6, when: 'before' } }] },
+        })
+        expect(read({ length: '20', by: 's' })).toMatchObject({ value: { sessions: [{ strides: { durationSec: 20 } }] } })
+    })
+    it('say what cannot be read', () => {
+        const problem = 'Enter strides such as 6, each 100 m or 20 s.'
+        for (const wrong of [
+            { count: '0' },
+            { count: '21' },
+            { count: 'six' },
+            { count: '' },
+            { count: '2.5' },
+            { length: '401' },
+            { length: '0' },
+            { length: 'far' },
+            { length: '121', by: 's' },
+        ])
+            expect(read(wrong), JSON.stringify(wrong)).toEqual({ problem })
+    })
+    it('go when the run becomes something else, also when they could not be read', () => {
+        expect(read({}, 'ride')).toEqual({ value: { sessions: [{ sport: 'ride' }] } })
+        expect(read({ count: 'six' }, 'gym')).toEqual({ value: { sessions: [{ sport: 'gym' }] } })
     })
 })
 

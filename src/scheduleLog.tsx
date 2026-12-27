@@ -17,7 +17,7 @@ import {
     TileIcons,
     weekTone,
 } from './scheduleParts'
-import { minutesText, rangeAmount, rangeText, unitOf } from './scheduleUnits'
+import { minutesText, rangeAmount, rangeText, stridesText, unitOf } from './scheduleUnits'
 import { planned, same, type Day, type Phase, type Sport, type Week } from './scheduleWeeks'
 import { formatDay } from './ui'
 
@@ -149,7 +149,7 @@ function Planned({ day, unit }: { day: Day; unit: Unit }) {
                 </p>
             )}
             {plan?.sessions.map((session, i) => {
-                const { sport, distanceM, durationSec, type, detail } = session
+                const { sport, distanceM, durationSec, type, detail, strides } = session
                 const [name, Icon] = sportNames[sport]
                 const size =
                     distanceM && isPlanSport(sport) ? rangeText(distanceM, sport, unit) : durationSec ? minutesText(durationSec) : name
@@ -159,6 +159,7 @@ function Planned({ day, unit }: { day: Day; unit: Unit }) {
                         <p>
                             <b>{size}</b> {type}
                             {distanceM && durationSec && <span className="quiet"> in {minutesText(durationSec)}</span>}
+                            {strides && <span className="session-strides">{'+ ' + stridesText(strides)}</span>}
                             {detail && <span className="session-detail">{detail}</span>}
                         </p>
                     </div>

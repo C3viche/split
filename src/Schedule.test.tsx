@@ -1,11 +1,12 @@
-import { isValidElement, type ReactNode } from 'react'
+import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Actual, Plan, Session } from './plan'
-import { dayDraft, newSession, readDay, type DayDraft } from './scheduleDraft'
-import { QuickDay } from './scheduleForms'
+import { dayDraft, newSession, newStrides, readDay, type DayDraft } from './scheduleDraft'
+import { QuickDay, StridesFields } from './scheduleForms'
 import { brief, WeekLog, type Rights } from './scheduleLog'
-import { stateWords, TileIcons } from './scheduleParts'
+import { sessionWords, stateWords, TileIcons } from './scheduleParts'
+import { MonthView } from './scheduleMonth'
 import { Season } from './scheduleSeason'
 import { phasesOf, planWeeks } from './scheduleWeeks'
 import { must } from './testing'
@@ -173,6 +174,36 @@ describe('the small tile of a day', () => {
     })
 })
 
+describe('strides', () => {
+    const after = { count: 6, when: 'after', distanceM: 100 } as const,
+        quick: Session = { ...run(6, 6, 'Recovery'), strides: after }
+    it('are said wherever the run is spelled out', () => {
+        const said = (strides: Session['strides']) => sessionWords({ ...run(6, 6, 'Recovery'), strides }, 'mi')
+        expect(said(after)).toBe('6 mi Recovery + 6 × 100 m strides after')
+        expect(said({ count: 6, when: 'before', durationSec: 20 })).toBe('6 mi Recovery + 6 × 20 s strides before')
+        expect(said({ count: 6, when: 'after' })).toBe('6 mi Recovery + 6 strides after')
+        const plan = { ...mine, days: [{ day: '2030-01-17', sessions: [quick, run(4)], ...kept }] }
+        expect(page(plan).text).toMatch(/6 mi Recovery \+ 6 × 100 m strides after 4 mi/)
+        // The small tile has no room for them, but a screen reader does.
+        const { html } = page(plan, [])
+        expect(html).toContain('planned 6 mi Recovery + 6 × 100 m strides after and 4 mi')
+        expect(must(html.split('Thursday, Jan 17')[1]?.split('</li>')[0]).split('cell-body')[1]).not.toContain('strides')
+    })
+    it('are in the wide calendar too', () => {
+        const plan = { ...mine, days: [{ day: '2030-01-17', sessions: [quick], ...kept }] }
+        const nothing = () => undefined
+        const html = renderToStaticMarkup(
+            <MonthView
+                {...{ phases: phasesOf(planWeeks(plan, block)), month: '2030-01', today: plan.today }}
+                {...{ rights: { own: true, canEdit: true, shared: true }, edits: { day: nothing, days: nothing, week: nothing } }}
+                main="run"
+                unit="mi"
+            />,
+        )
+        expect(html).toContain('+ 6 × 100 m strides after')
+    })
+})
+
 describe('the plan of someone else', () => {
     it('never says "your", and has nothing to edit without their consent', () => {
         const { html, text } = page(theirs)
@@ -196,13 +227,16 @@ describe('the plan of someone else', () => {
     })
 })
 
-/** Everything with a handler in what a component without state renders, by its accessible name. */
-function controls(node: ReactNode, found = new Map<string, Record<string, unknown>>()) {
-    if (Array.isArray(node)) for (const item of node as ReactNode[]) controls(item, found)
-    if (!isValidElement<Record<string, unknown> & { children?: ReactNode }>(node)) return found
-    if (node.props['aria-label']) found.set(node.props['aria-label'] as string, node.props)
-    return controls(node.props.children, found)
+/** Every element that a component without state renders. */
+function* elements(node: ReactNode): Generator<ReactElement<Record<string, unknown> & { children?: ReactNode }>> {
+    if (Array.isArray(node)) for (const item of node as ReactNode[]) yield* elements(item)
+    if (!isValidElement<Record<string, unknown> & { children?: ReactNode }>(node)) return
+    yield node
+    yield* elements(node.props.children)
 }
+/** The controls among them, by their accessible name. */
+const controls = (node: ReactNode) =>
+    new Map([...elements(node)].flatMap(({ props }) => (props['aria-label'] ? [[props['aria-label'] as string, props] as const] : [])))
 
 describe('a day in the form for a whole week', () => {
     const monday = '2030-01-14',
@@ -217,6 +251,7 @@ describe('a day in the form for a whole week', () => {
         return {
             names: () => [...controls(day()).keys()],
             html: () => renderToStaticMarkup(day()),
+            pressed: (name: string) => at(name)['aria-pressed'],
             press: (name: string) => (at(name).onClick as () => void)(),
             type: (name: string, value: string) => (at(name).onChange as (event: object) => void)({ target: { value } }),
             draft: () => draft,
@@ -227,11 +262,18 @@ describe('a day in the form for a whole week', () => {
         const two = open([easy, push])
         expect(two.names()).toEqual([
             'Add an activity on Monday',
-            ...['Monday, activity 1', 'Monday, activity 1, distance in mi', 'Monday, activity 1, type', 'Remove Monday, activity 1'],
+            ...['Monday, activity 1', 'Monday, activity 1, distance in mi', 'Monday, activity 1, type'],
+            ...['Monday, activity 1, strides', 'Remove Monday, activity 1'],
             ...['Monday, activity 2', 'Monday, activity 2, type', 'Remove Monday, activity 2'],
         ])
         expect(two.html()).not.toMatch(/Change it from the day itself|Nothing yet|Rest day/)
-        expect(open([easy]).names()).toEqual(['Add an activity on Monday', 'Monday', 'Monday, distance in mi', 'Monday, type'])
+        expect(open([easy]).names()).toEqual([
+            'Add an activity on Monday',
+            'Monday',
+            'Monday, distance in mi',
+            'Monday, type',
+            'Monday, strides',
+        ])
         expect(open([easy]).html()).toMatch(/Nothing yet.*Rest day/)
     })
     it('adds up to six, and none to a rest day or an empty one', () => {
@@ -279,4 +321,32 @@ describe('a day in the form for a whole week', () => {
         day.type('Monday', 'swim')
         expect(day.draft().sessions).toEqual([newSession('swim')])
     })
+    it('turns strides on and off, and leaves those set another way until then', () => {
+        const strides = { count: 8, when: 'before', durationSec: 20 } as const
+        const day = open([{ ...easy, strides }, push])
+        expect(day.pressed('Monday, activity 1, strides')).toBe(true)
+        day.type('Monday, activity 1, type', 'Endurance')
+        expect(day.saved()).toMatchObject({ value: { sessions: [{ type: 'Endurance', strides }, push] } })
+        day.press('Monday, activity 1, strides')
+        expect(day.pressed('Monday, activity 1, strides')).toBe(false)
+        expect(day.saved()).toEqual({ value: { sessions: [{ ...easy, type: 'Endurance' }, push] } })
+        day.press('Monday, activity 1, strides')
+        expect(day.draft().sessions[0]?.strides).toEqual(newStrides)
+        // Changed to a ride they go, and the day still saves.
+        day.type('Monday, activity 1', 'ride')
+        expect(day.names()).not.toContain('Monday, activity 1, strides')
+        expect(day.saved()).toHaveProperty('value.sessions.0.sport', 'ride')
+        expect(day.saved()).not.toHaveProperty('value.sessions.0.strides')
+    })
+})
+
+it('has fields for strides, which start from the usual ones', () => {
+    let strides: typeof newStrides | undefined
+    const fields = () => StridesFields({ strides, number: 2, change: next => (strides = next) })
+    expect(renderToStaticMarkup(fields())).toMatch(/^<button.*Add strides<\/button>$/)
+    ;(must([...elements(fields())][0]).props.onClick as () => void)()
+    expect(strides).toEqual({ count: '6', when: 'after', length: '100', by: 'm' })
+    expect(renderToStaticMarkup(fields())).toMatch(/Before the run.*After the run/)
+    ;(must(controls(fields()).get('Remove strides')).onClick as () => void)()
+    expect(strides).toBeUndefined()
 })

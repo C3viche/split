@@ -21,15 +21,30 @@ export const RangeSchema = z
     .refine(({ min, max }) => min <= max)
 export type Range = z.infer<typeof RangeSchema>
 
-export const SessionSchema = z.strictObject({
-    sport: z.enum([...planSports, 'gym', 'other']),
-    distanceM: RangeSchema.optional(),
-    durationSec: z.number().positive().max(604_800).optional(),
-    /** "General aerobic", "Lactate threshold", or for the gym "Push". */
-    type: text(80).min(1).optional(),
-    /** The workout itself, such as "6 mi at half marathon pace". Part of the plan, so whoever sees the plan sees it. */
-    detail: lines(400).min(1).optional(),
-})
+/** Short fast stretches before or after a run. They are part of its distance, never on top of it. */
+export const StridesSchema = z
+    .strictObject({
+        count: z.int().min(1).max(20),
+        when: z.enum(['before', 'after']),
+        /** How long each is, by one of the two or by neither. */
+        distanceM: z.number().positive().max(400).optional(),
+        durationSec: z.number().positive().max(120).optional(),
+    })
+    .refine(({ distanceM, durationSec }) => distanceM === undefined || durationSec === undefined)
+export type Strides = z.infer<typeof StridesSchema>
+
+export const SessionSchema = z
+    .strictObject({
+        sport: z.enum([...planSports, 'gym', 'other']),
+        distanceM: RangeSchema.optional(),
+        durationSec: z.number().positive().max(604_800).optional(),
+        /** "General aerobic", "Lactate threshold", or for the gym "Push". */
+        type: text(80).min(1).optional(),
+        /** The workout itself, such as "6 mi at half marathon pace". Part of the plan, so whoever sees the plan sees it. */
+        detail: lines(400).min(1).optional(),
+        strides: StridesSchema.optional(),
+    })
+    .refine(({ sport, strides }) => !strides || sport === 'run')
 export type Session = z.infer<typeof SessionSchema>
 
 /** No sessions is a rest day. A day nothing is planned for has no record at all. */

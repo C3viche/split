@@ -6,7 +6,7 @@ import { planSports, type PlanSport, type Session } from './plan'
 import { isPlanSport } from './scheduleDraft'
 import { Bar, brief, DayRow, daySaid, stateShown, Total, type Edits, type Rights } from './scheduleLog'
 import { dated, doneText, span, spoken, sportNames, stateName, states, TileIcons, weekTone } from './scheduleParts'
-import { minutesText, rangeText, unitOf } from './scheduleUnits'
+import { minutesText, rangeText, stridesText, unitOf } from './scheduleUnits'
 import { monthBy, planned, weeksOfMonth, type Block, type Day, type Phase, type Week } from './scheduleWeeks'
 import { formatDay } from './ui'
 
@@ -80,6 +80,14 @@ function Entry({ day, sport, unit }: { day: Day; sport: Session['sport']; unit: 
                 </span>
             </p>
             {type && <p className="month-type">{type}</p>}
+            {sessions.map(
+                ({ strides }, i) =>
+                    strides && (
+                        <p key={i} className="month-type">
+                            {'+ ' + stridesText(strides)}
+                        </p>
+                    ),
+            )}
             {far && range && isPlanSport(sport) && (
                 <Bar item={{ sport, goal: range, doneM: did!.distanceM }} top={Math.max(range.max, did!.distanceM)} />
             )}

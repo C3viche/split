@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { shift } from './metrics'
 import type { DayLog, Plan, PlannedDay, PlannedWeek } from './plan'
+import { sessionText } from './planSheet'
 import { planWorkbook } from './planSheetExport'
 import { readGoals, readPlans, type FoundPlan } from './planSheetRead'
 import type { ShoeRack } from './shoeData'
@@ -383,6 +384,23 @@ describe('an exported plan', () => {
         expect(typed[0]).toEqual({ ...logged?.[0], durationSec: 3498, avgHr: 138, shoe: 'Blue pair' })
         expect(must(next).name).toBe('Next')
         expect(back.unsure).toEqual([])
+    })
+
+    it('has strides after the workout, and gives them back as text', () => {
+        const strides = { count: 6, when: 'after', distanceM: 100 } as const
+        expect(sessionText({ sport: 'run', distanceM: mi(6), type: 'Easy', detail: 'Flat', strides })).toBe(
+            'Easy, Flat, 6 × 100 m strides after',
+        )
+        expect(sessionText({ sport: 'run', distanceM: mi(6), durationSec: 2700, strides })).toBe('6 × 100 m strides after, 45 min')
+        const sessions: PlannedDay['sessions'] = [
+            { sport: 'run', distanceM: mi(6), type: 'Easy', strides },
+            { sport: 'run', distanceM: mi(4), type: 'Recovery' },
+        ]
+        const [first] = read(planWorkbook({ ...plan, days: [{ day: '2030-01-10', sessions, ...stamp }] }, plan.blocks, 'mi', null)).plans
+        expect(dayOf(must(first), '2030-01-10').plan?.sessions).toMatchObject([
+            { sport: 'run', type: 'Easy', detail: '6 × 100 m strides after' },
+            { sport: 'run', type: 'Recovery' },
+        ])
     })
 
     it('shows distances as they were set', () => {

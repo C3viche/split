@@ -18,7 +18,7 @@ import { duration, pace, type Unit } from './metrics'
 import type { Actual, PlannedWeek, PlanSport, Session } from './plan'
 import { planSports } from './plan'
 import { isPlanSport } from './scheduleDraft'
-import { amount, length, minutesText, rangeText, unitOf } from './scheduleUnits'
+import { amount, length, minutesText, rangeText, stridesText, unitOf } from './scheduleUnits'
 import { planned, type Block, type Day, type DayState, type Phase, type Week } from './scheduleWeeks'
 import { formatDay } from './ui'
 
@@ -76,11 +76,11 @@ export function toneAt(at: number): CSSProperties {
 export const weekTone = (phases: Phase[], phase: Phase, week: Week) =>
     toneAt(phases.length === 1 && !phase.name ? (week.number - 1) / Math.max(1, phase.weeks.length - 1) : phase.at)
 
-/** "9–13 mi Long run", or the time when there is no distance. */
-export function sessionWords({ sport, distanceM, durationSec, type }: Session, unit: Unit): string {
+/** "9–13 mi Long run", or the time when there is no distance, and "+ 6 × 100 m strides after". */
+export function sessionWords({ sport, distanceM, durationSec, type, strides }: Session, unit: Unit): string {
     const size = distanceM && isPlanSport(sport) ? rangeText(distanceM, sport, unit) : durationSec ? minutesText(durationSec) : ''
     const name = sport === 'run' && size ? '' : sport === 'other' && type ? '' : sportNames[sport][0].toLowerCase()
-    return [size, name, type].filter(Boolean).join(' ')
+    return [size, name, type, strides && '+ ' + stridesText(strides)].filter(Boolean).join(' ')
 }
 export const dayWords = (sessions: Session[] | undefined, unit: Unit) =>
     !sessions ? 'nothing planned' : sessions.length ? sessions.map(item => sessionWords(item, unit)).join(', then ') : 'rest day'

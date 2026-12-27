@@ -102,11 +102,11 @@ expect(state([run(6), run(4)], ran(10))).toBe('done')
   - `SessionDraft.strides?: { count: string; when: Strides['when']; length: string; by: 'm' | 's' }` and `newStrides = { count: '6', when: 'after', length: '100', by: 'm' }`
   - `stridesText(strides: Strides): string` in `src/scheduleUnits.ts`, used by the page and by the export: `'6 × 100 m strides after'`
 
-- [ ] **Step 1: Write the failing tests.** The three wordings in Global Constraints. A run with strides goes through `dayDraft` and `readDay` unchanged. Count `0`, `21` or `six`, and a length of `401` m, are refused with "Enter strides such as 6, each 100 m or 20 s." The API stores strides on a run and answers 400 for them on a ride. A run with strides changed to Ride saves without them. `planned()` gives the same distance with and without strides. `sessionText` has type, detail and then strides.
-- [ ] **Step 2:** `npx vitest run src/scheduleDraft.test.ts src/Schedule.test.tsx src/planSheet.test.ts worker/plan.test.ts`. Expected: the new ones fail.
-- [ ] **Step 3: Implement.** On a run, the day's form has "Add strides", which opens count, length with m or s, "Before the run" or "After the run", and "Remove strides". The week form has one "Strides" button on each run line with `aria-pressed`: on adds `newStrides`, off removes them, and strides already set another way are left alone until it is pressed. `sessionWords` and the open day's row add "+ " and `stridesText`. The small tiles do not show them. Lengths stay in metres for miles users too, as on a track.
-- [ ] **Step 4:** Run the same command. Expected: pass.
-- [ ] **Step 5:** Commit "Plan strides before or after a run".
+- [x] **Step 1: Write the failing tests.** The three wordings in Global Constraints. A run with strides goes through `dayDraft` and `readDay` unchanged. Count `0`, `21` or `six`, and a length of `401` m, are refused with "Enter strides such as 6, each 100 m or 20 s." The API stores strides on a run and answers 400 for them on a ride. A run with strides changed to Ride saves without them. `planned()` gives the same distance with and without strides. `sessionText` has type, detail and then strides.
+- [x] **Step 2:** `npx vitest run src/scheduleDraft.test.ts src/Schedule.test.tsx src/planSheet.test.ts worker/plan.test.ts`. Expected: the new ones fail.
+- [x] **Step 3: Implement.** On a run, the day's form has "Add strides", which opens count, length with m or s, "Before the run" or "After the run", and "Remove strides". The week form has one "Strides" button on each run line with `aria-pressed`: on adds `newStrides`, off removes them, and strides already set another way are left alone until it is pressed. `sessionWords` and the open day's row add "+ " and `stridesText`. The small tiles do not show them. Lengths stay in metres for miles users too, as on a track.
+- [x] **Step 4:** Run the same command. Expected: pass.
+- [x] **Step 5:** Commit "Plan strides before or after a run".
 
 ### Task 5: Check it all
 

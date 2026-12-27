@@ -112,6 +112,24 @@ describe('a plan of one’s own', () => {
         expect(await DB.prepare('SELECT count(*) n FROM guards').first('n')).toBe(0)
     })
 
+    it('keeps strides on a run, and refuses them on anything else', async () => {
+        const strides = { count: 6, when: 'after', distanceM: 100 }
+        const save = (session: object) => post('plan/days', { athlete: 'mia', days: [day('2030-01-08', { sessions: [session] })] })
+        for (const wrong of [
+            { sport: 'ride', strides },
+            { sport: 'gym', strides },
+            { sport: 'run', strides: { ...strides, durationSec: 20 } },
+            { sport: 'run', strides: { ...strides, count: 21 } },
+            { sport: 'run', strides: { ...strides, distanceM: 401 } },
+            { sport: 'run', strides: { ...strides, when: 'during' } },
+            { sport: 'run', strides: { ...strides, pace: 200 } },
+        ])
+            expect((await save(wrong)).status, JSON.stringify(wrong)).toBe(400)
+        expect((await plan()).days).toEqual([])
+        expect((await save({ sport: 'run', strides })).status).toBe(200)
+        expect((await plan()).days).toMatchObject([{ sessions: [{ sport: 'run', strides }] }])
+    })
+
     it('refuses the same day twice, a week that is not a Monday and a backward range', async () => {
         expect((await post('plan/days', { athlete: 'mia', days: [day('2030-01-08', run(4)), day('2030-01-08', run(5))] })).status).toBe(400)
         const weeks = [{ week: '2030-01-08', plan: { goals: {} }, revision: null }]

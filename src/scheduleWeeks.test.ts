@@ -9,6 +9,7 @@ import {
     monthBy,
     percentOf,
     phasesOf,
+    planned,
     planWeeks,
     reread,
     same,
@@ -202,6 +203,12 @@ it('moves a plan by whole weeks and leaves the rest behind', () => {
         days: [{ day: '2030-06-16', plan: { sessions: [run(9)] } }],
         weeks: [{ week: '2030-06-10', plan: { goals: { run: miles(35) }, phase: 'Endurance', down: true } }],
     })
+})
+
+it('counts strides as part of the run', () => {
+    const quick: Session = { ...run(6), strides: { count: 6, when: 'after', distanceM: 100 } }
+    expect(planned([quick, run(4)], 'run')).toEqual(planned([run(6), run(4)], 'run'))
+    expect(cutDay([run(6)], [quick])).toBe(false)
 })
 
 it('sees what is cut', () => {

@@ -1,6 +1,6 @@
 /** Distances and times of a plan, as they are typed and shown. Stored in metres and seconds. */
 import { duration, type Unit } from './metrics'
-import { RangeSchema, type PlanSport, type Range } from './plan'
+import { RangeSchema, type PlanSport, type Range, type Strides } from './plan'
 
 /** Swims are measured in metres, or in yards by those who think in miles. */
 export type LengthUnit = Unit | 'm' | 'yd'
@@ -70,4 +70,14 @@ export function minutesText(seconds: number): string {
     const minutes = Math.round(seconds / 60),
         hours = Math.floor(minutes / 60)
     return [hours && hours + ' h', (minutes % 60 || !hours) && (minutes % 60) + ' min'].filter(Boolean).join(' ')
+}
+
+/** "6 × 100 m strides after". In metres for everyone, as on a track. */
+export function stridesText({ count, when, distanceM, durationSec }: Strides): string {
+    const length = distanceM
+        ? distanceM.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' m'
+        : durationSec
+          ? durationSec + ' s'
+          : ''
+    return [count, length && '× ' + length, count === 1 ? 'stride' : 'strides', when].filter(Boolean).join(' ')
 }

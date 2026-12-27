@@ -12,6 +12,7 @@ import {
     namePhase,
     newLogged,
     newSession,
+    newStrides,
     readDay,
     readGoals,
     readLog,
@@ -22,6 +23,7 @@ import {
     type DayDraft,
     type LogDraft,
     type SessionDraft,
+    type StridesDraft,
     type WeekDraft,
 } from './scheduleDraft'
 import { dayWords, goalWords, span, spoken, sportNames } from './scheduleParts'
@@ -197,6 +199,79 @@ function Names({ id, sport, plan }: { id: string; sport: Session['sport']; plan:
     )
 }
 
+/** The usual length of a stride, by what it is measured in. */
+const usual = { m: '100', s: '20' }
+/** Strides before or after a run: a button to add them, then how many, how long and when. */
+export function StridesFields({
+    strides,
+    number,
+    change,
+}: {
+    strides: StridesDraft | undefined
+    /** Of the session they belong to. */
+    number: number
+    change: (next: StridesDraft | undefined) => void
+}) {
+    if (!strides)
+        return (
+            <button type="button" className="add" onClick={() => change(newStrides)}>
+                <Plus size={16} aria-hidden="true" /> Add strides
+            </button>
+        )
+    const set = (part: Partial<StridesDraft>) => change({ ...strides, ...part })
+    return (
+        <div className="strides" role="group" aria-label={`Strides of session ${number}`}>
+            <div className="strides-size">
+                <label>
+                    Strides
+                    <input
+                        value={strides.count}
+                        onChange={event => set({ count: event.target.value })}
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={2}
+                    />
+                </label>
+                <label>
+                    Length
+                    <input
+                        value={strides.length}
+                        onChange={event => set({ length: event.target.value })}
+                        inputMode="decimal"
+                        autoComplete="off"
+                        maxLength={6}
+                        placeholder="Any"
+                    />
+                </label>
+                <Segments
+                    label="Length in meters or seconds"
+                    options={[
+                        ['m', 'm'],
+                        ['s', 's'],
+                    ]}
+                    selected={strides.by}
+                    // 100 is no length in seconds, so the usual one of each goes along until another is typed.
+                    select={by => set({ by, ...(strides.length === usual[strides.by] && { length: usual[by] }) })}
+                />
+            </div>
+            <div className="session-pick">
+                <Segments
+                    label="When"
+                    options={[
+                        ['before', 'Before the run'],
+                        ['after', 'After the run'],
+                    ]}
+                    selected={strides.when}
+                    select={when => set({ when })}
+                />
+                <button type="button" className="icon" aria-label="Remove strides" onClick={() => change(undefined)}>
+                    <X size={18} aria-hidden="true" />
+                </button>
+            </div>
+        </div>
+    )
+}
+
 function SessionFields({
     session,
     number,
@@ -276,6 +351,7 @@ function SessionFields({
                     placeholder="Optional"
                 />
             </label>
+            {sport === 'run' && <StridesFields strides={session.strides} number={number} change={strides => set({ strides })} />}
         </fieldset>
     )
 }
@@ -600,6 +676,17 @@ export function QuickDay({
                                 maxLength={80}
                                 placeholder={kinds[sport][1]}
                             />
+                        )}
+                        {session && sport === 'run' && (
+                            <button
+                                type="button"
+                                className="quick-strides"
+                                aria-label={name + ', strides'}
+                                aria-pressed={!!session.strides}
+                                onClick={() => put(i, { ...session, strides: session.strides ? undefined : newStrides })}
+                            >
+                                Strides
+                            </button>
                         )}
                         {many && (
                             <button
