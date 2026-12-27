@@ -624,7 +624,7 @@ export function Track({ viewer, group, unit, loader, demo, back }: Props) {
                     </div>
                 </div>
                 <div className="track-foot">
-                    <p role="status">
+                    <p role="status" data-problem={saved.problem ? '' : undefined}>
                         {saved.problem ??
                             (view === 'run' || seconds > 0
                                 ? `${clockText(seconds)} of ${clockText(workout.seconds)}`
@@ -819,7 +819,7 @@ function Menu({
                 <button type="button" onClick={() => change({ field: plan.field === 'soccer' ? 'football' : 'soccer' })}>
                     {plan.field}
                 </button>
-                . <a href="#course">Go to your race course</a>
+                .
             </p>
         </div>
     )

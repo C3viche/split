@@ -339,6 +339,11 @@ export function useBoard(options: Options) {
             x = clamp(knob.x, wide / 2 + 8, width - wide / 2 - 8)
             y = knob.y - 27
         }
+        // On a short phone there is none below it either.
+        if (y + high / 2 > (room.current?.bottom ?? Infinity) - 14) {
+            x = knob.x + (knob.x > width / 2 ? -1 : 1) * (18 + wide / 2)
+            y = knob.y
+        }
         hold.style.transform = `translate(${knob.x.toFixed(1)}px,${knob.y.toFixed(1)}px)`
         label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`
         stem.style.transform = `translate(${from.x.toFixed(1)}px,${from.y.toFixed(1)}px) rotate(${Math.atan2(knob.y - from.y, knob.x - from.x)}rad)`
@@ -437,7 +442,8 @@ export function useBoard(options: Options) {
             },
             seconds,
         )
-        if (view !== 'plan' || look.view > 0.5) return
+        // Hidden names have no width to go by.
+        if (view !== 'plan' || look.view > 0.5 || !board.over.current?.offsetWidth) return
         place('rep', look.start + look.rep, inner + look.pitch * (turnsAt(look.rep) + 0.5), 1, width)
         const far = look.rep + look.rest
         name(workout.reps < 2 ? undefined : place('rest', look.start + far, inner + look.pitch * (turnsAt(far) + 0.5), -1, width))

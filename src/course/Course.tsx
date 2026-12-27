@@ -637,11 +637,6 @@ function Track({
                                     pick={pickAthlete}
                                 />
                             )}
-                            {sport === 'run' && open !== 'runners' && (
-                                <a className="course-track" href="#track">
-                                    Simulate a track workout
-                                </a>
-                            )}
                         </div>
                     </>
                 )}

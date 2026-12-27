@@ -82,7 +82,7 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(90deg, var(--canvas) 330px, transparent 450px), linear-gradient(var(--canvas) 20px, transparent 110px);
+    background: linear-gradient(90deg, var(--canvas) 356px, transparent 456px), linear-gradient(var(--canvas) 20px, transparent 110px);
 }
 .track-page[data-view='run'] .track-fade {
     background: radial-gradient(540px 400px at 0 0, var(--canvas) 48%, transparent), linear-gradient(var(--canvas) 20px, transparent 110px);
@@ -739,4 +739,12 @@
     .track-page {
         --track-fast: Highlight;
     }
+}
+@media (max-width: 389px) {
+    .track-page .track-foot p { font-size: .75rem; white-space: nowrap }
+}
+/* On the smallest phones the estimate matters more than the hint. */
+@media (max-width: 350px) {
+    .track-page[data-view=plan] .track-foot > [role=status]:not([data-problem]) { display: none }
+    .track-foot { justify-content: flex-end }
 }

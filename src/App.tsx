@@ -11,7 +11,6 @@ import {
     Settings as Gear,
     TrendingUp,
     Users,
-    Timer,
 } from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { Schedule } from './Schedule'
@@ -524,12 +523,24 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
     // Drop open details and chart filters when a peer withdraws access.
     const scope = JSON.stringify([personal, group?.id, detailed.map(person => [person.id, person.hidden])])
     const place = (name: NonNullable<typeof page>) => ({ open: page === name, go: () => open(page === name ? null : name) })
+    /** The race course and the track are two pages under one name. */
+    const onCourse = page === 'course' || page === 'track'
     const back = (
         <>
             <button type="button" className="progress-back" onClick={() => open(null)}>
                 <ArrowLeft size={15} aria-hidden="true" />
                 Overview
             </button>
+            {onCourse && (
+                <nav className="page-pair" aria-label="Course and track">
+                    <a href="#course" aria-current={page === 'course' ? 'page' : undefined}>
+                        Course
+                    </a>
+                    <a href="#track" aria-current={page === 'track' ? 'page' : undefined}>
+                        Track
+                    </a>
+                </nav>
+            )}
             {demo && <span className="demo-badge">Demo data</span>}
         </>
     )
@@ -566,8 +577,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                             },
                             { name: 'Schedule', icon: <CalendarDays size={18} aria-hidden="true" />, ...place('schedule') },
                             { name: 'Progress', icon: <TrendingUp size={18} aria-hidden="true" />, ...place('progress') },
-                            { name: 'Course', icon: <Mountain size={18} aria-hidden="true" />, ...place('course') },
-                            { name: 'Track', icon: <Timer size={18} aria-hidden="true" />, ...place('track') },
+                            { name: 'Course', icon: <Mountain size={18} aria-hidden="true" />, ...place('course'), open: onCourse },
                             { name: 'Lab', icon: <FlaskConical size={18} aria-hidden="true" />, ...place('lab') },
                             {
                                 ...{ name: 'Settings', icon: <Gear size={19} aria-hidden="true" />, wide: 'icon', open: !!tab },

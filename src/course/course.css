@@ -64,7 +64,6 @@
 .course-rows b { margin-left: auto; font-weight: 600; white-space: nowrap }
 .course-rows li[data-you] { font-weight: 700 }
 .course-team { margin-top: 4px }
-.course .course-track { display: inline-flex; align-items: center; min-height: 44px }
 
 .course-list {
     --fade: 40px;
