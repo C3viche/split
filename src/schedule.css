@@ -1724,6 +1724,7 @@
     .plan-name svg,
     .week-turn,
     .week,
+    .settings-form .quick .quick-strides,
     .schedule-open {
         transition: none;
     }

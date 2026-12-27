@@ -110,5 +110,5 @@ expect(state([run(6), run(4)], ran(10))).toBe('done')
 
 ### Task 5: Check it all
 
-- [ ] **Step 1:** `npm run format:check && npm run lint && npm test && npm run build`. Expected: all pass.
-- [ ] **Step 2:** In the running app, take one week through gym + run, ride + run, two runs, a run with strides and a rest day, on the week view, the calendar and the group view.
+- [x] **Step 1:** `npm run format:check && npm run lint && npm test && npm run build`. Expected: all pass.
+- [x] **Step 2:** In the running app, take one week through gym + run, ride + run, two runs, a run with strides and a rest day, on the week view, the calendar and the group view.
