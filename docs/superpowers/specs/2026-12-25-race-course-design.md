@@ -15,7 +15,8 @@ A page called **Course**, opened from the menu, from their race on the overview 
 - **Training block.** The runner stands where the block stands: week 9 of 16 is 9/16 of the way. The predicted finish is the one on Progress, with how much it changed since the block began. Friends who share their goal stand at their own week, each as their own runner in their Split color.
 - **Race day.** Everyone starts together and runs at their predicted pace, slower uphill. One more ghost is the member as they were when the block began.
 - **Fuel.** Gels, chews and drinks are placed along the hills, or one gel every 30 or 40 minutes. The page adds up the grams of carbs an hour and the longest gap. Only the member sees their plan.
-- **Course and runner.** Eleven courses: the marathon majors (Tokyo, Boston, London, Sydney, Berlin, Chicago, New York City, and Cape Town, which joins them in 2027), and Big Sur, Jungfrau and Rennsteig for coast, mountains and forest. Eight runners.
+- **Course and runner.** Eleven courses: the marathon majors (Tokyo, Boston, London, Sydney, Berlin, Chicago, New York City, and Cape Town, which joins them in 2027), and Big Sur, Jungfrau and Rennsteig for coast, mountains and forest. Eight runners. Rides have Alpe d'Huez, Kona and Paris-Roubaix; swims have Alcatraz, the Bosphorus and Kona. Two cyclists and two swimmers.
+- **Another race.** The list of courses starts with the member's own races, so a runner who also enters a swim can switch.
 
 ## Rules
 
@@ -28,13 +29,22 @@ A page called **Course**, opened from the menu, from their race on the overview 
 
 - **A race shorter than the course is run on its last stretch,** so a 10K ends at the same finish (my call). The page says which part it is. A longer race keeps the whole course.
 
+## Rides and swims
+
+- **A race has a sport:** run, ride or swim. A race stored before that is a run.
+- **A swim is predicted** from past swims with an exponent of 1.04, from Savaglio and Carbone (Nature 404, 2000), who studied 400 to 1500 m in a pool. Longer swims in open water are beyond what they studied, and currents are left out.
+- **A ride is not predicted** (my call). Wind, drafting and the bike decide too much, so it uses the member's target, and whoever has none is left out of race day.
+- **Fuel is for runs and rides.** Nobody eats on swims of these lengths.
+- Progress shows the race of the sport it is looking at.
+- A swim has no hills, so its line is flat, and waves move unless the member asks for less motion.
+
 ## What stands beside the road
 
 One file of small shapes serves every course. A course names its own kinds of houses, towers and trees (`kits` in `catalog.ts`). Houses stand in rows with their fronts to the road where the map has a town. Further away simple blocks stand in, which nobody can tell from there. Crowds stand at the start, the finish and the named places, and a table with drinks every 5 km, which is not where the real ones are.
 
 ## How it is stored
 
-In `users.goal`, beside the race. **No migration.** A race gains `course` and `fuel`, and the member gains `runner`. The Worker deployed before this ignores them, so it can be rolled back to. If someone changes a race while it is rolled back, these choices are lost and nothing else.
+In `users.goal`, beside the race. **No migration.** A race gains `course`, `fuel` and `sport`, and the member gains `runner` and `figure`, which is the cyclist or swimmer. The Worker deployed before this ignores them, so it can be rolled back to. If someone changes a race while it is rolled back, these choices are lost and nothing else.
 
 ## How it is built
 

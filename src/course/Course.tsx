@@ -512,7 +512,7 @@ function Track({
                         pick={pickCourse}
                         races={mine.races}
                         race={race}
-                        open={openRace}
+                        open={other => (other.id === race?.id ? setOpen(undefined) : openRace(other))}
                     />
                 ) : (
                     <>
