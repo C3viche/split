@@ -603,6 +603,7 @@ describe('sharing categories', () => {
                 // The viewer's own. It takes no athlete, so there is nobody else to ask for.
                 '/lab',
                 '/shoes',
+                '/track/workouts',
                 // The viewer's own, and nothing of another member beyond their name and picture.
                 '/account',
                 '/plan/sharing',

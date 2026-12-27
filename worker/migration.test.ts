@@ -221,3 +221,17 @@ it('adds the sport of a plan beside the plans that are there, and beside the ver
     ])
     expect(() => db.exec("UPDATE blocks SET sport='gym'")).toThrow()
 })
+
+it('adds saved track workouts, which go with their owner', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys=ON')
+    const files = readdirSync('migrations').sort(),
+        last = files.findIndex(file => file.startsWith('0019'))
+    for (const file of files.slice(0, last)) db.exec(read('migrations/' + file))
+    db.exec("INSERT INTO users(athlete_id,email,role) VALUES('mia','mia@example.com','admin'),('eli','eli@example.com','member')")
+    db.exec(read('migrations/' + must(files[last])))
+    db.exec("INSERT INTO track_workouts(id,owner,name,data,changed) VALUES('a','mia','One','{}',1),('b','eli','One','{}',1)")
+    // As the version before deletes an account, without knowing the table.
+    db.exec("DELETE FROM users WHERE athlete_id='mia'")
+    expect(db.prepare('SELECT id FROM track_workouts').all()).toEqual([{ id: 'b' }])
+})

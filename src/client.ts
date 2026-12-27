@@ -16,6 +16,8 @@ import {
 import { LayoutSchema } from './layout'
 import { ShoeRackSchema, type ShoeRack } from './shoeData'
 import { PlannersSchema, PlanSchema, type Plan, type Planners } from './plan'
+import { SavedWorkoutsSchema, type TrackWorkoutInput } from './track/saved'
+import type { SavedWorkout } from './track/types'
 import { GroupPlansSchema, PlanSharingSchema, type GroupPlans, type PlanSharing } from './friendPlans'
 
 export class SettingsConflict extends Error {}
@@ -172,6 +174,21 @@ export const loadPlanSharing = async (viewer: string): Promise<PlanSharing> =>
 /** The viewer's shoes, and which were worn on which day. */
 export const loadShoes = async (viewer: string, from: string, to: string): Promise<ShoeRack> =>
     ShoeRackSchema.parse(await request('shoes?' + new URLSearchParams({ from, to }).toString(), { headers: { 'X-Split-Viewer': viewer } }))
+/** The track workouts the viewer saved, the newest change first. */
+export const loadTrackWorkouts = async (viewer: string): Promise<SavedWorkout[]> =>
+    SavedWorkoutsSchema.parse(await request('track/workouts', { headers: { 'X-Split-Viewer': viewer } }))
+/** Saves a new one. A RequestFailed with status 400 also means that there are `savedLimit` already. */
+export const saveTrackWorkout = async (viewer: string, { name, plan }: TrackWorkoutInput) =>
+    z.object({ id: z.uuid(), changed: z.int() }).parse(await update(viewer, 'track/workouts', { name, plan }))
+/**
+ * Gives a saved one the name and plan in `workout`, whose `changed` is still the one it was read with. Answers the new one,
+ * which the next change needs. A SettingsConflict means that it was changed elsewhere since.
+ */
+export const changeTrackWorkout = async (viewer: string, { id, name, plan, changed }: SavedWorkout) =>
+    z.object({ changed: z.int() }).parse(await update(viewer, 'track/workouts/' + encodeURIComponent(id), { name, plan, was: changed }))
+export async function deleteTrackWorkout(viewer: string, id: string): Promise<void> {
+    await update(viewer, `track/workouts/${encodeURIComponent(id)}/delete`, {})
+}
 /** Every sport of the viewer. The last three years, or `all` of them. */
 export const loadLab = async (viewer: string, all?: boolean): Promise<Lab> =>
     LabSchema.parse(await request('lab' + (all ? '?range=all' : ''), { headers: { 'X-Split-Viewer': viewer } }))
