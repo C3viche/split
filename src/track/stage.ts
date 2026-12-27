@@ -45,7 +45,9 @@ export const openStage = ((canvas, still, number): Stage => {
     light.far = 400
     scene.add(sky, sun, sun.target)
     const maker = new PMREMGenerator(renderer),
-        room = maker.fromScene(new RoomEnvironment(), 0.04)
+        lamps = new RoomEnvironment(),
+        room = maker.fromScene(lamps, 0.04)
+    lamps.dispose()
     maker.dispose()
 
     let disposed = false,
