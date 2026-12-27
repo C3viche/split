@@ -593,12 +593,19 @@ describe('sharing categories', () => {
                 '/group-targets',
                 '/progress',
                 '/targets',
+                // Another member's plan. What it shows and to whom is in plan.test.ts.
+                '/plan',
+                '/planners',
+                // Plans of a group beside each other. Who and what is in plan-friends.test.ts.
+                '/plans',
                 // The viewer's own, refusing anyone else.
                 '/activities/:id/similar',
                 // The viewer's own. It takes no athlete, so there is nobody else to ask for.
                 '/lab',
+                '/shoes',
                 // The viewer's own, and nothing of another member beyond their name and picture.
                 '/account',
+                '/plan/sharing',
                 '/coros/callback',
                 '/connections',
                 '/photos/:key',

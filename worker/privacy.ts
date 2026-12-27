@@ -23,6 +23,7 @@ import {
     type StreamSample,
 } from '../src/data'
 import { localDay, monday, summarize, isRun } from '../src/metrics'
+import type { Actual, Plan } from '../src/plan'
 
 type Point = z.infer<typeof PointSchema>
 type Zone = Point & { radiusM: number }
@@ -300,6 +301,53 @@ export function shareProgress(progress: Progress, access: Access): Progress {
         weeks,
         days,
         hidden: categories.filter(c => !ticked.has(c)),
+    }
+}
+
+const actualRules: Rules<Actual> = {
+    day: 'always',
+    sport: 'always',
+    strength: 'workouts',
+    count: 'workouts',
+    distanceM: 'mileage',
+    durationSec: 'mileage',
+    avgHr: 'heartRate',
+    logged: 'never',
+}
+
+/**
+ * Another athlete's plan. That it may be opened at all is decided before this (`worker/plan-access.ts`). What was done
+ * against it follows what they share of their training, and what they wrote about their days is never sent.
+ */
+export function sharePlan(plan: Plan, access: Access, viewer: string): Plan {
+    if (access.own) return plan
+    // Another helper may be in none of the viewer's groups, so only the athlete and the viewer are named as editors.
+    const named = <T extends { editor: string | null }>(item: T): T => ({
+        ...item,
+        editor: item.editor === viewer || item.editor === plan.athlete.id ? item.editor : null,
+    })
+    // Without totals there is nothing to set against the plan, and a day alone would still say that they trained.
+    const actual = access.shown.has('mileage') ? plan.actual : null
+    return {
+        ...plan,
+        days: plan.days.map(named),
+        weeks: plan.weeks.map(named),
+        logs: null,
+        actual:
+            actual &&
+            actual
+                .filter(({ sport }) => sport !== 'other' || access.shown.has('workouts'))
+                .map(item => {
+                    const shown: Partial<Actual> = only(item, actualRules, access.shown)
+                    const { day, sport, distanceM, durationSec } = item
+                    return {
+                        ...{ day, sport, distanceM, durationSec },
+                        strength: shown.strength ?? false,
+                        count: shown.count ?? 1,
+                        avgHr: shown.avgHr ?? null,
+                        logged: false,
+                    }
+                }),
     }
 }
 
