@@ -293,6 +293,8 @@ export const RaceInputSchema = z.strictObject({
     raceDistanceM: positive.max(500_000).optional(),
     sport: RaceSportSchema.optional(),
 })
+/** A workout becomes a race: one that was planned for its day, or a new one that takes its day and sport from it. */
+export const RacedInputSchema = z.union([z.strictObject({ race: id }), RaceInputSchema.pick({ event: true, raceDistanceM: true }).strict()])
 /** Null goes back to what the race's name says. */
 export const CourseInputSchema = z.strictObject({ course: CourseSchema.nullable() })
 export const FuelInputSchema = z.strictObject({ fuel: z.array(z.strictObject(FuelSchema.shape)).max(fuelLimit) })

@@ -9,6 +9,7 @@ import type { ContextEnv } from './app'
 import { accessOf, chosenCategories, project, shareActivity, shareRoute, shareStreams, type Policy } from './privacy'
 import { photoUrl } from './account'
 import { readLayout } from './layout'
+import { planOf } from './races'
 import { readObject, candidates } from './store'
 
 export const reads = new Hono<ContextEnv>()
@@ -122,6 +123,8 @@ reads.get('/dashboard', async c => {
         preferences: own && { unit: own.unit, theme: own.theme },
         layout: readLayout(own?.layout ?? null),
         progressLayout: readLayout(own?.progress_layout ?? null),
+        // The viewer's own, past ones included, which say what workouts were races. Friends are told in `goals` alone.
+        races: (await planOf(db, viewer, members.find(m => m.id === viewer)?.goal ?? null)).races,
         data: project(
             data,
             viewer,

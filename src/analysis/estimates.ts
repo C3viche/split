@@ -12,6 +12,8 @@ export interface Row {
     elevationGainM?: number
     avgHr?: number
     treadmill?: boolean
+    /** Its owner said that it was a race. */
+    race?: boolean
     analysis?: WorkoutAnalysis
 }
 
@@ -77,18 +79,18 @@ export interface HardEffort {
     [passed]: true
 }
 
-/** The best efforts of the last 90 days whose own heart rate reached the threshold range. */
+/** The best efforts of the last 90 days whose own heart rate reached the threshold range, and all of those in a race. */
 export function hardEfforts(rows: Row[], asOf: string, profile: SportProfile, heart: Heart | undefined): HardEffort[] {
-    if (!heart) return []
-    const floor = atReserve(heart, thresholdReserve.low)
-    return outdoor(rows, asOf, profile).flatMap(({ analysis }, workout) =>
+    // Without a max heart rate nothing but a race is known to have been hard.
+    const floor = heart ? atReserve(heart, thresholdReserve.low) : Infinity
+    return outdoor(rows, asOf, profile).flatMap(({ analysis, race }, workout) =>
         bestWindows.flatMap(seconds => {
             const speed = analysis?.best[seconds]
             // Without a heart rate there is no telling an all-out effort from an easy one.
             // Analyses stored before version 2 have no heart rates, whatever the type of a fresh one says.
             const stored: Partial<Pick<WorkoutAnalysis, 'bestHr'>> | undefined = analysis
             const hr = stored?.bestHr?.[seconds]
-            return speed && hr !== undefined && hr >= floor ? [{ workout, seconds, speed } as HardEffort] : []
+            return speed && (race || (hr !== undefined && hr >= floor)) ? [{ workout, seconds, speed } as HardEffort] : []
         }),
     )
 }

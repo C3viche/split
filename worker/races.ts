@@ -5,13 +5,28 @@ import {
     CourseInputSchema,
     FigureInputSchema,
     FuelInputSchema,
+    RacedInputSchema,
     RaceInputSchema,
     raceLimit,
+    raceSports,
     RunnerInputSchema,
     WeeklyInputSchema,
+    type Sport,
 } from '../src/data'
+import { disciplineOf } from '../src/analysis/sports'
 import { todayIn } from '../src/metrics'
-import { isAhead, readPlan, withMain, withoutRace, writePlan, type Plan } from '../src/races'
+import {
+    fitting,
+    isAhead,
+    linkedOnly,
+    readPlan,
+    withMain,
+    withoutRace,
+    withoutWorkout,
+    writePlan,
+    type Plan,
+    type Race,
+} from '../src/races'
 import type { ContextEnv } from './app'
 
 /** JSON changes, mounted behind the same Origin, viewer and content type checks as account changes. */
@@ -19,6 +34,18 @@ export const raceWrites = new Hono<ContextEnv>()
 const invalid = { error: 'Invalid request' },
     missing = { error: 'Not found' }
 const empty = z.strictObject({})
+
+/** The member's plan. A race whose workout is gone has none. */
+export async function planOf(db: D1Database, owner: string, goal: string | null): Promise<Plan> {
+    const plan = readPlan(goal),
+        linked = plan.races.flatMap(race => race.activity ?? [])
+    if (!linked.length) return plan
+    const { results } = await db
+        .prepare('SELECT id FROM activities WHERE owner=? AND pending=0 AND id IN (SELECT value FROM json_each(?))')
+        .bind(owner, JSON.stringify(linked))
+        .all<{ id: string }>()
+    return { ...plan, races: linkedOnly(plan.races, new Set(results.map(({ id }) => id))) }
+}
 
 /** Changes the plan as it is now. Someone else's change in between is read and built on, never overwritten. */
 async function change(c: Context<ContextEnv>, edit: (plan: Plan) => Plan | Response) {
@@ -84,13 +111,22 @@ const changeRace = async (c: Context<ContextEnv>, edit: (races: Plan['races'], i
 raceWrites.post('/races/:id', async c => {
     const body = z.strictObject({ race: RaceInputSchema }).safeParse(c.var.input)
     if (!body.success) return c.json(invalid, 400)
-    // The form replaces the race itself. What was chosen on its course stays.
+    const next = body.data.race
+    // The form replaces the race itself. What was chosen on its course stays, and so does its workout while it fits.
     return changeRace(c, (races, id) =>
-        races.map(({ course, fuel, ...race }) => ({
-            ...(race.id === id ? { ...body.data.race, id } : race),
-            ...(course ? { course } : {}),
-            ...(fuel ? { fuel } : {}),
-        })),
+        races.map(race => {
+            if (race.id !== id) return race
+            const { course, fuel, activity, afterwards } = race
+            const fits = race.date === next.date && (race.sport ?? 'run') === (next.sport ?? 'run')
+            return {
+                ...next,
+                id,
+                ...(course ? { course } : {}),
+                ...(fuel ? { fuel } : {}),
+                ...(fits && activity ? { activity } : {}),
+                ...(fits && afterwards ? { afterwards } : {}),
+            }
+        }),
     )
 })
 
@@ -113,3 +149,55 @@ raceWrites.post('/races/:id/main', async c => (empty.safeParse(c.var.input).succ
 raceWrites.post('/races/:id/delete', async c =>
     empty.safeParse(c.var.input).success ? changeRace(c, (races, id) => withoutRace(races, id, today(c))) : c.json(invalid, 400),
 )
+
+raceWrites.post('/activities/:id/race', async c => {
+    const body = RacedInputSchema.safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    const activity = c.req.param('id'),
+        owner = c.var.athleteId,
+        db = c.env.DB
+    const workout = await db
+        .prepare('SELECT day,sport FROM activities WHERE id=? AND owner=? AND pending=0')
+        .bind(activity, owner)
+        .first<{ day: string; sport: Sport }>()
+    const sport = workout && raceSports.find(sport => sport === disciplineOf[workout.sport])
+    if (!sport) return c.json(missing, 404)
+    const { day } = workout,
+        input = body.data
+    const others = await db
+        .prepare('SELECT id FROM activities WHERE owner=? AND day=? AND pending=0')
+        .bind(owner, day)
+        .all<{ id: string }>()
+    const stored = new Set(others.results.map(({ id }) => id))
+    const made = { id: crypto.randomUUID() as string, added: false }
+    const refused = await change(c, plan => {
+        const known = plan.races.find(race => race.activity === activity)
+        made.added = !known && !('race' in input)
+        if (known) {
+            made.id = known.id
+            return plan
+        }
+        if ('race' in input) {
+            made.id = input.race
+            // A race whose workout is gone waits for another one.
+            if (!fitting(linkedOnly(plan.races, stored), day, sport).some(race => race.id === made.id)) return c.json(missing, 404)
+            return { ...plan, races: plan.races.map(race => (race.id === made.id ? { ...race, activity } : race)) }
+        }
+        if (plan.races.length >= raceLimit) return c.json({ error: 'Too many races' }, 409)
+        const race: Race = { ...input, id: made.id, date: day, ...(sport === 'run' ? {} : { sport }), activity, afterwards: true }
+        return { ...plan, races: [...plan.races, race] }
+    })
+    return refused ?? c.json({ id: made.id }, made.added ? 201 : 200)
+})
+
+raceWrites.post('/activities/:id/race/undo', async c => {
+    if (!empty.safeParse(c.var.input).success) return c.json(invalid, 400)
+    const activity = c.req.param('id')
+    return (
+        (await change(c, plan =>
+            plan.races.some(race => race.activity === activity)
+                ? { ...plan, races: withoutWorkout(plan.races, activity) }
+                : c.json(missing, 404),
+        )) ?? c.json({ ok: true })
+    )
+})

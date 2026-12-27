@@ -22,16 +22,16 @@ const blockLimit = 50
 const missing = { error: 'Not found' }
 const invalid = { error: 'Invalid request' }
 
-async function workouts(db: D1Database, owner: string, from: string, to: string): Promise<Row[]> {
+async function workouts(db: D1Database, owner: string, from: string, to: string, races: ReadonlySet<string>): Promise<Row[]> {
     const { results } = await db
         .prepare(
-            `SELECT a.day,a.sport,a.summary,n.data analysis FROM activities a
+            `SELECT a.id,a.day,a.sport,a.summary,n.data analysis FROM activities a
         LEFT JOIN analysis n ON n.activity=a.id WHERE a.owner=? AND a.pending=0 AND a.day BETWEEN ? AND ?
         ORDER BY a.start,a.id`,
         )
         .bind(owner, from, to)
-        .all<{ day: string; sport: Sport; summary: string; analysis: string | null }>()
-    return results.map(({ day, sport, summary, analysis }) => {
+        .all<{ id: string; day: string; sport: Sport; summary: string; analysis: string | null }>()
+    return results.map(({ id, day, sport, summary, analysis }) => {
         const { durationSec, distanceM, elevationGainM, avgHr, treadmill } = JSON.parse(summary) as NormalizedActivity
         return {
             day,
@@ -41,6 +41,7 @@ async function workouts(db: D1Database, owner: string, from: string, to: string)
             elevationGainM,
             avgHr,
             treadmill,
+            ...(races.has(id) ? { race: true } : {}),
             ...(analysis ? { analysis: JSON.parse(analysis) as Row['analysis'] } : {}),
         }
     })
@@ -81,7 +82,8 @@ async function recorded(
     // An athlete's local day can be a day ahead.
     const from = all ? firstDay : shift(today, -recentDays),
         to = shift(today, 1)
-    const rows = await workouts(db, athlete, from, to),
+    const races = new Set(readPlan(goal).races.flatMap(race => race.activity ?? []))
+    const rows = await workouts(db, athlete, from, to, races),
         readings = await dailyHealth(db, athlete, from, to)
     const last = seen(to, rows, readings) ? to : today
     const until = <T extends { day: string }>(list: T[]) => list.filter(({ day }) => day <= last)

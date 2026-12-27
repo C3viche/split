@@ -6,6 +6,10 @@ export const OwnRaceSchema = RaceSchema.extend({
     id: z.string(),
     /** What they mean to take, in the order of the course. Only its owner is ever sent it. */
     fuel: z.array(FuelSchema).optional(),
+    /** The workout that was this race. Only its owner is sent it. Whatever cannot be read counts as none. */
+    activity: z.string().min(1).optional().catch(undefined),
+    /** Named from its workout afterwards, so nobody trained for it: it is never the main race or one still to come. */
+    afterwards: z.literal(true).optional().catch(undefined),
 })
 export type Race = z.infer<typeof OwnRaceSchema>
 export interface Plan {
@@ -22,6 +26,8 @@ const StoredSchema = RaceSchema.partial().extend({
     runner: RunnerSchema.optional(),
     figure: FigureSchema.optional(),
     fuel: OwnRaceSchema.shape.fuel,
+    activity: OwnRaceSchema.shape.activity,
+    afterwards: OwnRaceSchema.shape.afterwards,
     id: z.string().default('first'),
     others: z.array(OwnRaceSchema).default([]),
 })
@@ -46,12 +52,12 @@ export function writePlan({ weeklyDistanceM, runner, figure, races: [main, ...ot
 
 /** Dated races by day, then those without a date. */
 const bySoonest = (a: Race, b: Race) => (a.date ?? '9999').localeCompare(b.date ?? '9999')
-export const isAhead = (race: Race, today: string) => !race.date || race.date >= today
+export const isAhead = (race: Race, today: string) => !race.afterwards && (!race.date || race.date >= today)
 export const ahead = (races: Race[], today: string) => races.filter(race => isAhead(race, today)).sort(bySoonest)
 
 /** The race marked as main, or once it has passed the next one on the calendar. */
 export function mainRace(races: Race[], today: string): Race | undefined {
-    const [marked] = races
+    const [marked] = races.filter(race => !race.afterwards)
     return !marked || isAhead(marked, today) ? marked : (ahead(races, today)[0] ?? marked)
 }
 
@@ -71,7 +77,21 @@ export function withoutRace(races: Race[], id: string, today: string): Race[] {
     return next ? withMain(left, next.id) : left
 }
 
-/** Ids and fuel stay with the owner. */
+/** The races a workout may have been: those of its day and discipline that have none yet. */
+export const fitting = (races: Race[], day: string, discipline: string) =>
+    races.filter(race => race.date === day && (race.sport ?? 'run') === discipline && !race.activity)
+
+/** A race that was planned is only parted from the workout. One that was named from it goes. */
+export const withoutWorkout = (races: Race[], activity: string) =>
+    races.flatMap(({ activity: linked, ...race }) =>
+        linked !== activity ? [linked ? { ...race, activity: linked } : race] : race.afterwards ? [] : [race],
+    )
+
+/** The same races, without workouts that are not among `stored`. */
+export const linkedOnly = (races: Race[], stored: ReadonlySet<string>) =>
+    races.map(({ activity, ...race }) => (activity && stored.has(activity) ? { ...race, activity } : race))
+
+/** Ids, workouts and fuel stay with the owner. */
 const shown = (race: Race) => RaceSchema.parse(race)
 
 /** What a page shows of someone's goal on a day: the main race, or the one for a sport, and the others still to come. */
