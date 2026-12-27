@@ -1,6 +1,17 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildProgress } from './analysis/progress'
-import { loadProgress, loadRecording, loadSimilar, update } from './client'
+import {
+    changeTrackWorkout,
+    deleteTrackWorkout,
+    loadProgress,
+    loadRecording,
+    loadSimilar,
+    loadTrackWorkouts,
+    saveTrackWorkout,
+    SettingsConflict,
+    update,
+} from './client'
+import type { SavedWorkout } from './track/types'
 
 it('starts COROS with an explicit origin-only referrer policy under the dashboard no-referrer policy', async () => {
     const fetch = vi.fn(async () => Response.json({ url: 'https://mcpus.coros.com/oauth2/authorize' }))
@@ -88,4 +99,48 @@ it('asks which other workouts took the same route', async () => {
     } finally {
         vi.unstubAllGlobals()
     }
+})
+
+describe('saved track workouts', () => {
+    const id = '00000000-0000-4000-8000-000000000001'
+    const workout: SavedWorkout = {
+        ...{ id, name: 'Tuesday', changed: 1_900_000_000_000 },
+        plan: {
+            ...{ reps: 6, repM: 800, restBy: 'time', restM: 200, restSec: 90, stand: false },
+            ...{ startM: 0, kind: null, lapSec: null, field: 'soccer' },
+        },
+    }
+    const { name, plan, changed } = workout
+    const sent = (body: unknown) => expect.objectContaining({ method: 'POST', body: JSON.stringify(body) }) as unknown
+    afterEach(() => {
+        vi.unstubAllGlobals()
+    })
+
+    it('are loaded for the viewer, and refused when one is malformed', async () => {
+        const fetch = stub([workout])
+        expect(await loadTrackWorkouts('eli')).toEqual([workout])
+        expect(fetch).toHaveBeenLastCalledWith('/api/track/workouts', asEli)
+        stub([{ ...workout, plan: { ...plan, reps: 0 } }])
+        await expect(loadTrackWorkouts('eli')).rejects.toThrow()
+    })
+
+    it('are saved, changed with the time they were read with, and deleted', async () => {
+        let fetch = stub({ id, changed })
+        expect(await saveTrackWorkout('eli', { name, plan })).toEqual({ id, changed })
+        expect(fetch).toHaveBeenLastCalledWith('/api/track/workouts', sent({ name, plan }))
+        fetch = stub({ ok: true, changed: changed + 5 })
+        expect(await changeTrackWorkout('eli', workout)).toEqual({ changed: changed + 5 })
+        expect(fetch).toHaveBeenLastCalledWith('/api/track/workouts/' + id, sent({ name, plan, was: changed }))
+        fetch = stub({ ok: true })
+        await deleteTrackWorkout('eli', id)
+        expect(fetch).toHaveBeenLastCalledWith(`/api/track/workouts/${id}/delete`, sent({}))
+    })
+
+    it('say when another page changed it first', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => Response.json({ error: 'Workout changed' }, { status: 409 })),
+        )
+        await expect(changeTrackWorkout('eli', workout)).rejects.toBeInstanceOf(SettingsConflict)
+    })
 })

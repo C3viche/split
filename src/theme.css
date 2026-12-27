@@ -73,6 +73,9 @@
     --sport-ride: #7a4fd0;
     --sport-swim: #0a8fb8;
     --hike: #64802c;
+    /* The fast parts of a track workout and the rests between them. */
+    --track-fast: #dd5a1f;
+    --track-rest: #4b97b8;
     /* The map under a route: few tones, all of them near the card. */
     --map-land: #f3f4f3;
     --map-green: #dde9d6;
@@ -155,6 +158,8 @@
     --sport-ride: #8f6df0;
     --sport-swim: #1fa3d1;
     --hike: #b4d77c;
+    --track-fast: #ff8d4d;
+    --track-rest: #4f9fbf;
     --map-land: #1b1d1f;
     --map-green: #1d2a20;
     --map-water: #17262f;

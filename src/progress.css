@@ -25,6 +25,13 @@
 .field .demo-badge { border-color: var(--line) }
 .progress-back { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; color: var(--accent); font-weight: 600; font-size: .9rem }
 .progress-back:hover { text-decoration: underline; text-underline-offset: 3px }
+/* Two pages under one name in the header. */
+.dashboard .page-pair { display: flex; gap: 14px; min-height: 0 }
+.dashboard .page-pair a { display: inline-flex; align-items: center; min-height: 30px; color: var(--muted); font-size: .9rem; font-weight: 570; text-decoration: none }
+.dashboard .page-pair a:is(:hover, [aria-current]) { color: var(--ink) }
+@media (pointer: coarse) {
+    .dashboard .page-pair a { min-height: 44px; margin-block: -7px }
+}
 
 /* One row of filters, above everything it scopes. It stays in reach while scrolling. */
 .progress-tools { position: sticky; top: 0; z-index: 5 }

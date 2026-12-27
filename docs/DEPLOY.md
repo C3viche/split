@@ -159,6 +159,10 @@ To roll back, do not roll the dashboard back to stop imports. The older dashboar
 
 `migrations/0018_plan_sport.sql` adds a `sport` column on `blocks`: what a plan is for. Plans that are there go by the sport with the most goals until someone chooses. Apply it **before** merging, and only once the version with `0017_plans_by_group.sql` is live, because an earlier one cannot add plans to a table with another column. Without it the Schedule, Progress and Settings pages fail.
 
+## Track
+
+`migrations/0019_track_workouts.sql` adds the table `track_workouts`, which holds the workouts that members save on the Track page. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it saved workouts cannot be loaded or saved.
+
 ## Apple Watch
 
 `migrations/0015_apple.sql` adds a `source` column to `ingest_tokens`. Apply it **before** merging. It is additive, so the running version keeps working with it. The new version reads the column on every import and in Settings, and fails without it.

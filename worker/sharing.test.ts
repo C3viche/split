@@ -249,7 +249,7 @@ function expected(ticked: ReadonlySet<Category>, { routes = false, confirmed = t
         mileage: ['distanceM', 'elevationM', 'durationSec', 'split[]'],
         lt1: ['lt1', 'lt1Hr'],
         lt2: ['threshold', 'thresholdLow', 'thresholdHigh', 'thresholdHrLow', 'thresholdHrHigh'],
-        vo2max: ['vo2max', 'vo2Source'],
+        vo2max: ['vo2max', 'vo2Source', 'vo2Efforts'],
         predictions: ['predictionSec'],
         fitness: ['load', 'unknownLoad'],
         heartRate: ['zones[]', 'efficiency', 'decoupling', 'cardiacCost'],
@@ -603,6 +603,7 @@ describe('sharing categories', () => {
                 // The viewer's own. It takes no athlete, so there is nobody else to ask for.
                 '/lab',
                 '/shoes',
+                '/track/workouts',
                 // The viewer's own, and nothing of another member beyond their name and picture.
                 '/account',
                 '/plan/sharing',

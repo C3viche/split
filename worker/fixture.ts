@@ -44,6 +44,7 @@ export async function database(live = true) {
                   'migrations/0016_plans.sql',
                   'migrations/0017_plans_by_group.sql',
                   'migrations/0018_plan_sport.sql',
+                  'migrations/0019_track_workouts.sql',
                   'seeds/local.sql',
               ]
             : []),

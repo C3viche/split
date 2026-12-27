@@ -20,6 +20,7 @@ import { maxHrWrites } from './maxHr'
 import { shoeReads, shoeWrites } from './shoes'
 import { targetReads, targetWrites } from './targets'
 import { groupTargetReads, groupTargetWrites, leaveTargets } from './group-targets'
+import { trackReads, trackWrites } from './track'
 import { SettingsSchema } from '../src/data'
 import { chosenCategories, healthSwitch } from './privacy'
 import { bounded, maxFile, parseFile } from './files'
@@ -60,6 +61,7 @@ api.route('/', groupTargetReads)
 api.route('/', planReads)
 api.route('/', planFriendReads)
 api.route('/', shoeReads)
+api.route('/', trackReads)
 
 api.get('/coros/callback', callback)
 api.get('/connections', async c => {
@@ -158,6 +160,7 @@ api.route('/', groupTargetWrites)
 api.route('/', planWrites)
 api.route('/', planFriendWrites)
 api.route('/', shoeWrites)
+api.route('/', trackWrites)
 api.route('/', planImport)
 api.route('/garmin', garmin)
 api.route('/apple', apple)

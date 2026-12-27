@@ -20,7 +20,7 @@ import { depthOnly, landPaint, Paints, roadPaint, toned, type Seen } from './pai
 import { gates, ground, palettes, lane, road as roadColors, tones, type Pair } from './palette'
 import type { Shaped, Shapes } from './shapes'
 import type { Terrain } from './terrain'
-import { thingsOf } from './things'
+import { thingsOf, type Crowd } from './things'
 
 /** A landmark that turns to glass while it is in front of the runner. */
 interface Famous {
@@ -34,6 +34,7 @@ interface Famous {
 export interface Scenery {
     group: Group
     land: Mesh
+    crowds: Crowd[]
     famous: Famous[]
     theme: (dark: boolean) => void
     dispose: () => void
@@ -306,9 +307,9 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
         if (course.look === 'mountain') buildBanks()
         ribbon(0.5, 0.07, roadPaint(paints, roadColors.surface, done))
     }
-    thingsOf(terrain, kit, shapes, paints, palette, group, buildLandmarks())
+    const crowds = thingsOf(terrain, kit, shapes, paints, palette, group, buildLandmarks())
     // Nobody can put an arch where a swim starts. Two buoys mark it.
     if (!afloat) gate(0.0015, gates.start)
     gate(0.9985, gates.finish)
-    return { group, land, famous, theme: dark => paints.theme(dark), dispose: () => paints.dispose() }
+    return { group, land, crowds, famous, theme: dark => paints.theme(dark), dispose: () => paints.dispose() }
 }

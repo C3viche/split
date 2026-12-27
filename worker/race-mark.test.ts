@@ -214,9 +214,11 @@ describe('estimates with a workout marked as a race', () => {
             expect(vo2max).toBeGreaterThan(must(before.weeks.at(-1)).vo2max! + 10)
             const without = ({ weeks, ...rest }: Progress) => ({
                 ...rest,
-                weeks: weeks.map(week => ({ ...week, vo2max: 0, threshold: 0, thresholdLow: 0, thresholdHigh: 0 })),
+                weeks: weeks.map(week => ({ ...week, vo2max: 0, vo2Efforts: 0, threshold: 0, thresholdLow: 0, thresholdHigh: 0 })),
             })
             expect(without(after)).toEqual(without(before))
+            // The paces of the track come from it.
+            expect(after.weeks.at(-1)!.vo2Efforts).toBeGreaterThan(before.weeks.at(-1)!.vo2Efforts!)
             expect((await get<Lab>('lab')).progress.weeks.at(-1)?.vo2max).toBe(vo2max)
             await post(`activities/${run}/race/undo`, {})
             expect(await get<Progress>('progress')).toEqual(before)
