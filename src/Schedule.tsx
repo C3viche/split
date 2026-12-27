@@ -8,13 +8,14 @@ import { monday, shift, type Unit } from './metrics'
 import { planSpan, planSports, type Plan, type Planners, type PlanSport } from './plan'
 import { PlanFiles } from './PlanFiles'
 import { PlanFriends } from './PlanFriends'
+import { besideNote, BesidePicker, useBeside } from './scheduleBeside'
 import { DayForm, DaysForm, WeeksForm } from './scheduleForms'
 import { WeekLog } from './scheduleLog'
 import { MonthBar, MonthView } from './scheduleMonth'
 import { progressWords, dated, sportNames } from './scheduleParts'
 import { EditPlan, NewPlan } from './schedulePlans'
 import { Season } from './scheduleSeason'
-import { currentBlock, phasesOf, planWeeks, sportsOf, type Block, type Week } from './scheduleWeeks'
+import { currentBlock, phasesOf, planWeeks, sportsOf, weeksOfMonth, type Block, type Week } from './scheduleWeeks'
 import { Shoes } from './Shoes'
 import { Segments, useRemembered } from './ui'
 import './schedule.css'
@@ -87,7 +88,11 @@ function OpenPlan({
     show,
     files,
     title,
+    viewer,
+    planners,
 }: {
+    viewer: string
+    planners: Planners
     plan: Plan
     block: Block
     unit: Unit
@@ -107,6 +112,8 @@ function OpenPlan({
     const [target, setTarget] = useState<{ week: string }>()
     const [asWeeks, switchView] = useRemembered('split-schedule-weeks')
     const [month, setMonth] = useState((start ?? weeks.at(-1)!).week.slice(0, 7))
+    const { from, to } = holding(block)
+    const friend = useBeside(viewer, planners, own && !asWeeks, { from, to })
     const main = chosen && sports.includes(chosen) ? chosen : sports[0]
     useEffect(() => {
         if (!target) return
@@ -179,7 +186,10 @@ function OpenPlan({
                     select={view => (view === 'weeks') !== asWeeks && switchView()}
                 />
                 {!asWeeks ? (
-                    <MonthBar {...{ month, block, today }} move={setMonth} />
+                    <>
+                        {own && <BesidePicker {...{ viewer, planners }} chosen={friend.chosen} choose={friend.choose} />}
+                        <MonthBar {...{ month, block, today }} move={setMonth} />
+                    </>
                 ) : (
                     before.length > 0 && (
                         <button type="button" className="soft-button" aria-expanded={earlier} onClick={() => setEarlier(!earlier)}>
@@ -196,7 +206,16 @@ function OpenPlan({
                     toggle={week => setOpen(open.includes(week) ? open.filter(item => item !== week) : [...open, week])}
                 />
             ) : (
-                <MonthView {...{ phases, month, main, unit, today, rights, edits }} />
+                <>
+                    <p role="status" className="beside-note">
+                        {besideNote({
+                            ...friend,
+                            month,
+                            days: weeksOfMonth(weeks, month).flatMap(week => week.days.map(({ day }) => day)),
+                        })}
+                    </p>
+                    <MonthView {...{ phases, month, main, unit, today, rights, edits }} beside={friend.beside} />
+                </>
             )}
         </>
     )
@@ -329,7 +348,8 @@ export function Schedule({
                         {block ? (
                             <OpenPlan
                                 key={plan.athlete.id + block.id}
-                                {...{ plan, block, unit }}
+                                {...{ plan, block, unit, viewer }}
+                                planners={planners ?? []}
                                 show={show}
                                 files={files}
                                 title={<PlanTitle blocks={plan.blocks} today={plan.today} open={block} choose={setChosen} />}

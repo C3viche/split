@@ -139,7 +139,7 @@ export function Bar({ item, top }: { item: Pick<Sport, 'sport' | 'goal' | 'doneM
     )
 }
 
-function Planned({ day, unit }: { day: Day; unit: Unit }) {
+export function Planned({ day, unit }: { day: Day; unit: Unit }) {
     const { plan } = day
     return (
         <div className="day-plan">

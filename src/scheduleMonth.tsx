@@ -4,6 +4,7 @@ import { ArrowDownRight, ChevronLeft, ChevronRight, Moon, NotebookPen } from 'lu
 import type { Unit } from './metrics'
 import { planSports, type PlanSport, type Session } from './plan'
 import { isPlanSport } from './scheduleDraft'
+import { BesideDay, BesideOpen, besideSaid, BesideTile, type Beside } from './scheduleBeside'
 import { Bar, brief, DayRow, daySaid, stateShown, Total, type Edits, type Rights } from './scheduleLog'
 import { dated, doneText, span, spoken, sportNames, stateName, states, TileIcons, weekTone } from './scheduleParts'
 import { minutesText, rangeText, stridesText, unitOf } from './scheduleUnits'
@@ -169,6 +170,7 @@ export function MonthView({
     today,
     rights,
     edits,
+    beside,
 }: {
     phases: Phase[]
     month: string
@@ -177,6 +179,8 @@ export function MonthView({
     today: string
     rights: Rights
     edits: Edits
+    /** Someone whose plan is shown under this one. */
+    beside?: Beside
 }) {
     const wide = useRoomy()
     const [picked, setPicked] = useState(today)
@@ -188,7 +192,10 @@ export function MonthView({
     return (
         <>
             <table className="month">
-                <caption className="sr-only">The plan in {formatDay(month + '-01', { month: 'long', year: 'numeric' })}</caption>
+                <caption className="sr-only">
+                    The plan in {formatDay(month + '-01', { month: 'long', year: 'numeric' })}
+                    {beside && `, with ${beside.name}’s under yours`}
+                </caption>
                 <thead>
                     <tr>
                         {rows[0]?.week.days.map(({ day }) => (
@@ -222,7 +229,7 @@ export function MonthView({
                                                 <button
                                                     type="button"
                                                     aria-pressed={day === open?.day}
-                                                    aria-label={`${spoken(day.day)}: ${daySaid(day, unit, today, rights)}`}
+                                                    aria-label={`${spoken(day.day)}: ${daySaid(day, unit, today, rights)}${beside ? besideSaid(beside, day.day, unit) : ''}`}
                                                     onClick={() => setPicked(day.day)}
                                                 >
                                                     {date}
@@ -239,7 +246,10 @@ export function MonthView({
                                             {wide && <Marks {...{ day, week, rights }} />}
                                         </div>
                                         {wide ? (
-                                            <Words day={day} unit={unit} />
+                                            <>
+                                                <Words day={day} unit={unit} />
+                                                {beside && <BesideDay beside={beside} day={day.day} unit={unit} />}
+                                            </>
                                         ) : (
                                             <div aria-hidden="true">
                                                 <span className="month-brief">
@@ -253,6 +263,7 @@ export function MonthView({
                                                     {all.length > 1 && <TileIcons sports={all} />}
                                                 </span>
                                                 <Marks {...{ day, week, rights }} small />
+                                                {beside && <BesideTile beside={beside} day={day.day} unit={unit} />}
                                             </div>
                                         )}
                                     </td>
@@ -268,9 +279,12 @@ export function MonthView({
                 </tbody>
             </table>
             {!wide && open && (
-                <ol className="month-day" aria-label="The day you picked">
-                    <DayRow {...{ ...open, unit, today, rights }} edit={editing(open.day)} />
-                </ol>
+                <>
+                    <ol className="month-day" aria-label="The day you picked">
+                        <DayRow {...{ ...open, unit, today, rights }} edit={editing(open.day)} />
+                    </ol>
+                    {beside && <BesideOpen beside={beside} day={open.day.day} unit={unit} />}
+                </>
             )}
         </>
     )
