@@ -368,15 +368,29 @@ const pairs: { name: string; pages: [Place, string][] }[] = [
     },
 ]
 
+const placeOf = (hash: string) => places.find(place => hash === '#' + place) ?? null
+
 /** The open page lives in the address, so reload and Back keep their meaning. */
 function useRoute() {
     const read = () => (typeof location === 'undefined' ? '' : location.hash)
     const [hash, setHash] = useState(read)
     useEffect(() => {
-        const changed = () => setHash(location.hash)
+        let followed = false
+        const changed = () => {
+            setHash(location.hash)
+            if (followed) window.scrollTo(0, 0)
+            followed = false
+        }
+        // A page opened by a link starts at its top. Back returns to where one was, which the browser does.
+        const clicked = ({ target }: MouseEvent) => {
+            const link = target instanceof Element ? target.closest<HTMLAnchorElement>('a[href^="#"]') : null
+            followed = !!link && link.hash !== location.hash && !!(placeOf(link.hash) ?? parseTab(link.hash))
+        }
+        document.addEventListener('click', clicked)
         window.addEventListener('popstate', changed)
         window.addEventListener('hashchange', changed)
         return () => {
+            document.removeEventListener('click', clicked)
             window.removeEventListener('popstate', changed)
             window.removeEventListener('hashchange', changed)
         }
@@ -387,7 +401,7 @@ function useRoute() {
         setHash(target)
         window.scrollTo(0, 0)
     }
-    return [parseTab(hash), places.find(place => hash === '#' + place) ?? null, open] as const
+    return [parseTab(hash), placeOf(hash), open] as const
 }
 
 /** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
