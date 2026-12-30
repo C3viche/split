@@ -15,6 +15,7 @@ import { indexOf, isStart, routeSearch, searchOf, startOf, withoutPlace, type At
 import { unpackLine } from './line'
 import type { Route } from './network'
 import { FilterWindow, further, type Opens } from './FilterWindow'
+import { focusOn, pickOf } from './focus'
 import { Picture, type Steering, type View } from './Picture'
 import type { WorkoutList, WorkoutRow } from './rows'
 import { find, loosen, sorted, withKind, type Filter, type Kind, type Measure, type Order, type Search } from './search'
@@ -27,7 +28,6 @@ import { WorkoutItems } from './WorkoutList'
 import './workouts.css'
 
 const pageSize = 40
-const pickOf = (id: string) => `[data-pick="${CSS.escape(id)}"]`
 /** Towns this near are on the same map. */
 const sameMapM = 60_000
 const metersBetween = (a: Position, b: Position) =>
@@ -154,12 +154,6 @@ export function Log({
         setMost(pageSize)
         setPicked(null)
     }
-    /** For a button that is gone once it was pressed. */
-    const focusOn = (...selectors: string[]) =>
-        requestAnimationFrame(() => {
-            const found = selectors.map(selector => page.current?.querySelector<HTMLElement>(selector)).find(Boolean)
-            found?.focus({ preventScroll: true })
-        })
     const travel = (route: string | null) => setTrip({ count: trip.count + 1, route })
     function look(at: At | null) {
         setPicked(null)
@@ -189,12 +183,12 @@ export function Log({
         else if (filter === 'dates') choose.dates({ from: null, to: null }, true)
         else if (filter === 'ids') choose.anyRoute()
         else choose.range(filter, null)
-        focusOn(`[data-opens=${filter}]`, '[data-opens=more]')
+        focusOn(page, `[data-opens=${filter}]`, '[data-opens=more]')
     }
     function startOver() {
         travel(null)
         change(start.search, { place: null, whole: false, at: null })
-        focusOn('[data-opens=more]')
+        focusOn(page, '[data-opens=more]')
     }
     const pick = useCallback(
         (id: string, scroll = false) => {
@@ -222,7 +216,7 @@ export function Log({
         setOpened(undefined)
         if (!was || !back) return
         // A filter that was just added has a word of its own by now, and one that was given up has none any more.
-        focusOn(`[data-opens=${was.what}]`, '[data-opens=more]')
+        focusOn(page, `[data-opens=${was.what}]`, '[data-opens=more]')
     }
     const opener = (what: Opens) => ({
         'data-opens': what,
@@ -281,10 +275,7 @@ export function Log({
         const town = towns[index]
         if (!town) return
         look({ name: town.name, lat: town.lat, lng: town.lng })
-        requestAnimationFrame(() => {
-            const buttons = page.current?.querySelectorAll<HTMLElement>('.wk-places [aria-pressed=true], .wk-globe') ?? []
-            ;[...buttons].find(button => button.offsetParent)?.focus({ preventScroll: true })
-        })
+        focusOn(page, '.wk-places [aria-pressed=true]', '.wk-globe')
     }
     const isHere = (town: At) => at?.name === town.name && metersBetween(town, at) < 5000
     const few = towns.slice(0, 4)
@@ -308,7 +299,7 @@ export function Log({
         const id = asked.current
         asked.current = undefined
         setWorkout(undefined)
-        if (id) focusOn('.wk-do [data-open]', pickOf(id))
+        if (id) focusOn(page, '.wk-do [data-open]', pickOf(id))
     }
     const sameRoute = useCallback(
         async (id: string) => {
@@ -352,7 +343,7 @@ export function Log({
                     onClick={() => {
                         keep(routeSearch(kept, row, others))
                         setMost(pageSize)
-                        focusOn(pickOf(row.id))
+                        focusOn(page, pickOf(row.id))
                     }}
                 >
                     {others.length} more on this route
@@ -556,7 +547,7 @@ export function Log({
                                                     type="button"
                                                     onClick={() => {
                                                         setMost(most + pageSize)
-                                                        focusOn(pickOf(inOrder[most]!.id))
+                                                        focusOn(page, pickOf(inOrder[most]!.id))
                                                     }}
                                                 >
                                                     Show more, {(inOrder.length - most).toLocaleString('en-US')} left
