@@ -1,5 +1,5 @@
 /** Finds any workout by what it was. The search is a sentence, and the map and the days show what it finds. */
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Globe, Minus, Pause, Plus, RotateCw } from 'lucide-react'
 import type { Position } from '../analysis/route'
 import { disciplineOf } from '../analysis/sports'
@@ -23,7 +23,7 @@ import { find, loosen, sorted, withKind, type Filter, type Kind, type Measure, t
 import { sentence } from './sentence'
 import { demoSource, serverSource, type Source } from './source'
 import { Spoken } from './Spoken'
-import { useKept, useList, useMedia, useOthers, useRoom, useRoutes, useStretches } from './useLog'
+import { useEscape, useKept, useList, useMedia, useOthers, useRoom, useRoutes, useStretches } from './useLog'
 import { countText, loose, orders, spokenSums, sums, withoutText } from './words'
 import { Waiting } from './Waiting'
 import { WorkoutItems } from './WorkoutList'
@@ -208,15 +208,7 @@ export function Log({
         onClick: ({ currentTarget: anchor }: { currentTarget: HTMLElement }) =>
             opened?.what === what ? shut(true) : setOpened({ what, anchor }),
     })
-    // Escape gives the picked workout back, unless something that lies over the page takes it.
-    useEffect(() => {
-        if (picked === null) return
-        const key = (event: KeyboardEvent) => {
-            if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open], .wk-pop')) setPicked(null)
-        }
-        document.addEventListener('keydown', key)
-        return () => document.removeEventListener('keydown', key)
-    }, [picked])
+    useEscape(picked !== null, () => setPicked(null))
 
     // ---- The picture
     const towns = useMemo(() => {

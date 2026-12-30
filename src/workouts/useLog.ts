@@ -128,6 +128,22 @@ export function useKept(viewer: string) {
     return [kept, keep] as const
 }
 
+/** Hears the Escape key, unless something that lies over the page takes it. */
+export function useEscape(listens: boolean, act: () => void) {
+    const newest = useRef(act)
+    useEffect(() => {
+        newest.current = act
+    })
+    useEffect(() => {
+        if (!listens) return
+        const key = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open], .wk-pop')) newest.current()
+        }
+        document.addEventListener('keydown', key)
+        return () => document.removeEventListener('keydown', key)
+    }, [listens])
+}
+
 export function useMedia(query: string) {
     const watch = useCallback(
         (changed: () => void) => {
