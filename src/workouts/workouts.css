@@ -41,12 +41,12 @@
 .wk-notes button { color: var(--accent) }
 .wk-words > .wk-list { flex: 1 1 0; min-height: 0; margin: 0 -14px 0 -8px; padding: 0 14px 30px 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-hover) transparent; mask-image: linear-gradient(var(--ink) calc(100% - 34px), transparent) }
 .wk-item { border-bottom: 1px solid var(--line) }
-.wk-item > button { display: grid; grid-template-columns: minmax(0, 1fr) 58px; align-items: center; gap: 0 14px; width: 100%; min-height: 60px; padding: 8px 0; line-height: 1.35; scroll-margin-block: 8px 40px }
+.wk-item > :is(button, a) { display: grid; grid-template-columns: minmax(0, 1fr) 58px; align-items: center; gap: 0 14px; width: 100%; min-height: 60px; padding: 8px 0; line-height: 1.35; scroll-margin-block: 8px 40px }
 .wk-item b { font-weight: 640; font-size: 1rem; letter-spacing: -.015em }
 .wk-item b + span { color: var(--muted); font-weight: 400 }
 .wk-item small { display: block; color: var(--muted); font-size: .8125rem; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .wk-item svg { width: 58px; height: 42px; overflow: visible; fill: none; stroke: var(--c); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round }
-.wk-item > button:hover b { text-decoration: underline; text-decoration-color: var(--line-hover); text-underline-offset: 4px }
+.wk-item > :is(button, a):hover b { text-decoration: underline; text-decoration-color: var(--line-hover); text-underline-offset: 4px }
 .wk-facts { display: flex; justify-content: space-between; gap: 10px 14px; padding: 2px 0 4px }
 .wk-facts dt { color: var(--muted); font-size: .8125rem }
 .wk-facts dd { font-weight: 640 }

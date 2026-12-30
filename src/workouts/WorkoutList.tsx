@@ -1,10 +1,64 @@
 /** What was found, one line each, with the picked one opened. */
-import { memo, useMemo, type ReactNode } from 'react'
-import { disciplineOf } from '../analysis/sports'
+import { memo, useMemo, type ComponentProps, type ReactNode } from 'react'
+import { disciplineOf, type Discipline } from '../analysis/sports'
 import type { Unit } from '../metrics'
 import type { Place, WorkoutRow } from './rows'
 import { thumbOf } from './thumb'
 import { about, facts, lead } from './words'
+
+/** One line of a list: what it was and how much, a line under it, and a drawing of the route. It opens at a press. */
+export function Entry({
+    tone,
+    title,
+    value,
+    about,
+    path,
+    children,
+    ...button
+}: {
+    tone?: Discipline
+    title: string
+    value: string
+    about: string
+    path?: string
+    /** What is under it once it is opened. */
+    children?: ReactNode
+} & Omit<ComponentProps<'button'>, 'value' | 'type'>) {
+    return (
+        <li className="wk-item" data-tone={tone}>
+            <button type="button" {...button}>
+                <EntryText {...{ title, value, about }} />
+                {path && (
+                    <svg viewBox="0 0 58 42" aria-hidden="true">
+                        <path d={path} />
+                    </svg>
+                )}
+            </button>
+            {children}
+        </li>
+    )
+}
+export function EntryText({ title, value, about }: { title: string; value: string; about: string }) {
+    return (
+        <span>
+            <b>{title}</b> <span>{value}</span>
+            <small>{about}</small>
+        </span>
+    )
+}
+
+export function Facts({ row, unit }: { row: WorkoutRow; unit: Unit }) {
+    return (
+        <dl className="wk-facts">
+            {facts(row, unit).map(([name, value]) => (
+                <div key={name}>
+                    <dt>{name}</dt>
+                    <dd>{value}</dd>
+                </div>
+            ))}
+        </dl>
+    )
+}
 
 const Item = memo(function Item({
     row,
@@ -27,35 +81,24 @@ const Item = memo(function Item({
     pick: (id: string) => void
     children?: ReactNode
 }) {
-    const [strong, more] = lead(row, unit),
+    const [title, value] = lead(row, unit),
         path = useMemo(() => line && thumbOf(line), [line])
     return (
-        <li className="wk-item" data-tone={disciplineOf[row.sport]}>
-            <button type="button" data-pick={row.id} aria-expanded={picked} onClick={() => pick(row.id)}>
-                <span>
-                    <b>{strong}</b> <span>{more}</span>
-                    <small>{about(row, places, withYear, race)}</small>
-                </span>
-                {path && (
-                    <svg viewBox="0 0 58 42" aria-hidden="true">
-                        <path d={path} />
-                    </svg>
-                )}
-            </button>
+        <Entry
+            tone={disciplineOf[row.sport]}
+            {...{ title, value, path }}
+            about={about(row, places, withYear, race)}
+            data-pick={row.id}
+            aria-expanded={picked}
+            onClick={() => pick(row.id)}
+        >
             {picked && (
                 <>
-                    <dl className="wk-facts">
-                        {facts(row, unit).map(([name, value]) => (
-                            <div key={name}>
-                                <dt>{name}</dt>
-                                <dd>{value}</dd>
-                            </div>
-                        ))}
-                    </dl>
+                    <Facts row={row} unit={unit} />
                     {children}
                 </>
             )}
-        </li>
+        </Entry>
     )
 })
 
