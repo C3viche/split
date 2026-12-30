@@ -114,6 +114,16 @@ export function barsOf(
     return { paths, picked: pickedBar === null ? null : { x: pickedBar * step, wide: Math.max(wide, 2 * pixel) } }
 }
 
+/** The workout under a bar, or the nearest within two days of it, because a thin bar is easily missed. */
+export function nearestTo(rows: WorkoutRow[], { from, to }: { from: string; to: string }): WorkoutRow | undefined {
+    const wide = from === to ? 2 : 0,
+        middle = numberOf(from),
+        away = (row: WorkoutRow) => Math.abs(numberOf(row.day) - middle)
+    return rows
+        .filter(({ day }) => numberOf(day) >= middle - wide && numberOf(day) <= numberOf(to) + wide)
+        .sort((a, b) => away(a) - away(b))[0]
+}
+
 /** The day under a point of the strip, never after the last one that can be chosen. */
 export function dayUnder(axis: Axis, share: number, today: string): string {
     const first = numberOf(axis.from),

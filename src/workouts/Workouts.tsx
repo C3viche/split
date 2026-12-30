@@ -8,7 +8,7 @@ import type { Athlete, NormalizedActivity } from '../data'
 import type { Unit } from '../metrics'
 import { OwnRaces } from '../ownRaces'
 import type { Theme } from '../world/paint'
-import { axisOf, fullYear, numberOf, yearEnd, yearIn, yearStart } from './days'
+import { axisOf, fullYear, nearestTo, yearEnd, yearIn, yearStart } from './days'
 import type { Dates } from './DatesWindow'
 import { Days, Months, type Span } from './DayStrip'
 import { indexOf, isStart, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
@@ -331,12 +331,7 @@ export function Log({
     /** Back to all the days that the strip shows. */
     const allShown = () => choose.dates(kept.whole ? { from: null, to: null } : { from: axis.from, to: axis.to })
     function pressBar({ from, to }: Span) {
-        const wide = numberOf(to) - numberOf(from) ? 0 : 2,
-            middle = numberOf(from)
-        // A thin bar is easily missed by a day or two.
-        const hit = inOrder
-            .filter(({ day }) => numberOf(day) >= middle - wide && numberOf(day) <= numberOf(to) + wide)
-            .sort((a, b) => Math.abs(numberOf(a.day) - middle) - Math.abs(numberOf(b.day) - middle))[0]
+        const hit = nearestTo(inOrder, { from, to })
         if (hit && hit.id !== picked) pick(hit.id, true)
         else if (!hit && chosen) allShown()
     }
