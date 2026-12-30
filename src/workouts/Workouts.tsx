@@ -1,8 +1,6 @@
 /** Finds any workout by what it was. The search is a sentence, and the map and the days show what it finds. */
 import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Globe, Minus, Pause, Plus, RotateCw } from 'lucide-react'
-import type { Position } from '../analysis/route'
-import { disciplineOf } from '../analysis/sports'
 import type { Athlete } from '../data'
 import type { Unit } from '../metrics'
 import { OwnRaces } from '../ownRaces'
@@ -10,9 +8,7 @@ import type { Theme } from '../world/paint'
 import { axisOf, fullYear, nearestTo, yearEnd, yearIn, yearStart } from './days'
 import type { Dates } from './DatesWindow'
 import { Days, Months, type Span } from './DayStrip'
-import { indexOf, isStart, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
-import { unpackLine } from './line'
-import type { Route } from './network'
+import { isStart, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
 import { FilterWindow, further, type Opens } from './FilterWindow'
 import { focusOn, pickOf } from './focus'
 import { Notes } from './Notes'
@@ -23,17 +19,14 @@ import { find, loosen, sorted, withKind, type Filter, type Kind, type Measure, t
 import { sentence } from './sentence'
 import { demoSource, serverSource, type Source } from './source'
 import { Spoken } from './Spoken'
-import { useEscape, useKept, useList, useMedia, useOthers, useRoom, useRoutes, useStretches } from './useLog'
+import { useEscape, useKept, useList, useMedia, useOthers, useRoom, useRoutes } from './useLog'
+import { isTown, useMap, whereOf } from './useMap'
 import { countText, loose, orders, spokenSums, sums, withoutText } from './words'
 import { Waiting } from './Waiting'
 import { WorkoutItems } from './WorkoutList'
 import './workouts.css'
 
 const pageSize = 40
-/** Towns this near are on the same map. */
-const sameMapM = 60_000
-const metersBetween = (a: Position, b: Position) =>
-    111_320 * Math.hypot(a.lat - b.lat, (((a.lng - b.lng + 540) % 360) - 180) * Math.cos((a.lat * Math.PI) / 180))
 
 export function Workouts({
     viewer,
@@ -109,8 +102,6 @@ export function Log({
     const [listed, setListed] = useState(false)
     const [view, setView] = useState<View>({ open: false, turning: false })
     const [ground, setGround] = useState(true)
-    /** Counts up whenever the map is sent somewhere, also to where it already is. `route` is what it goes there for. */
-    const [trip, setTrip] = useState<{ count: number; route: string | null }>({ count: 0, route: null })
 
     const rows = list?.rows ?? noRows,
         places = useMemo(() => list?.places ?? [], [list]),
@@ -129,6 +120,8 @@ export function Log({
     const { lineOf } = routes
     const row = picked === null ? undefined : found.find(({ id }) => id === picked)
     const others = useOthers(source, row, rows)
+    const map = useMap({ found, places, at: kept.at, picked: row?.id ?? null, lineOf }),
+        { at, towns, few, travel } = map
 
     // ---- Changing what is searched for
     function change(next: Partial<Kept['search']>, more: Partial<Omit<Kept, 'search'>> = {}) {
@@ -137,7 +130,6 @@ export function Log({
         setMost(pageSize)
         setPicked(null)
     }
-    const travel = (route: string | null) => setTrip({ count: trip.count + 1, route })
     function look(at: At | null) {
         setPicked(null)
         travel(null)
@@ -180,17 +172,14 @@ export function Log({
             if (!next) return
             const index = inOrder.indexOf(next)
             if (index >= most) setMost(index + 10)
-            const place = next.place === undefined ? undefined : places[next.place],
-                line = lineOf(id),
-                first = line === undefined ? undefined : unpackLine(line)[0]?.[0]
-            const at = place ?? (first && { name: '', ...first })
-            if (next.route && at) {
-                setTrip(({ count }) => ({ count: count + 1, route: id }))
+            const at = whereOf(next, places, lineOf)
+            if (at) {
+                travel(id)
                 keep({ ...kept, at })
             }
             if (scroll) requestAnimationFrame(() => page.current?.querySelector(pickOf(id))?.scrollIntoView({ block: 'nearest' }))
         },
-        [picked, found, inOrder, most, places, lineOf, kept, keep],
+        [picked, found, inOrder, most, places, lineOf, travel, kept, keep],
     )
 
     // ---- Windows
@@ -211,53 +200,12 @@ export function Log({
     useEscape(picked !== null, () => setPicked(null))
 
     // ---- The picture
-    const towns = useMemo(() => {
-        const counts = new Map<number, number>()
-        for (const { place } of found) if (place !== undefined) counts.set(place, (counts.get(place) ?? 0) + 1)
-        return [...counts].sort(([, a], [, b]) => b - a).map(([index, count]) => ({ index, count, ...places[index]! }))
-    }, [found, places])
-    const at = kept.at
-    const near = useMemo<Route[]>(() => {
-        if (!at) return []
-        const here = new Set(places.flatMap((place, i) => (metersBetween(place, at) < sameMapM ? [i] : [])))
-        return found.flatMap(({ id, sport, route, place }) => {
-            // One without a town yet may be here. The map leaves out what is far away.
-            const line = route && (place === undefined || here.has(place)) ? lineOf(id) : undefined
-            return line ? [{ id, discipline: disciplineOf[sport], line }] : []
-        })
-    }, [found, at, places, lineOf])
-    const stretches = useStretches(near)
-    const pickedLine = row && lineOf(row.id)
-    const pickedRoute = useMemo(() => (pickedLine ? unpackLine(pickedLine) : null), [pickedLine])
-    const aimed = trip.route === null ? near.length > 0 : lineOf(trip.route) !== undefined
-    function fit(): Position[] {
-        const line = trip.route === null ? undefined : lineOf(trip.route)
-        if (line) return unpackLine(line).flat()
-        // Runs say more about a town than one long ride out of it.
-        const runs = near.filter(route => route.discipline === 'run'),
-            shown = runs.length ? runs : near,
-            every = Math.max(1, Math.floor(shown.length / 60))
-        return shown
-            .filter((_, i) => i % every === 0)
-            .flatMap(route => {
-                const points = unpackLine(route.line).flat(),
-                    step = Math.max(1, Math.floor(points.length / 24))
-                return points.filter((_, i) => i % step === 0)
-            })
-    }
     /** The names over the picture go away with the globe, so the focus moves on to the button that stands for the place. */
     function arrive(index: number) {
         const town = towns[index]
         if (!town) return
         look({ name: town.name, lat: town.lat, lng: town.lng })
         focusOn(page, '.wk-places [aria-pressed=true]', '.wk-globe')
-    }
-    const isHere = (town: At) => at?.name === town.name && metersBetween(town, at) < 5000
-    const few = towns.slice(0, 4)
-    // The town that is open keeps its button, also when nothing there fits.
-    if (at?.name && !few.some(isHere)) {
-        const index = indexOf(at, places)
-        few.splice(few.length > 3 ? 3 : few.length, 1, { count: 0, index: index ?? -1, ...at })
     }
 
     const workout = useOpened(source, id => focusOn(page, '.wk-do [data-open]', pickOf(id)))
@@ -314,11 +262,11 @@ export function Log({
                 label="Map of the workouts"
                 theme={theme}
                 steering={steering}
-                goal={at && { at, trip: `${trip.count} ${Number(aimed)}` }}
-                fit={fit}
+                goal={map.goal}
+                fit={map.fit}
                 spots={towns}
-                stretches={stretches}
-                picked={pickedRoute}
+                stretches={map.stretches}
+                picked={map.route}
                 room={room}
                 onSpot={arrive}
                 onView={setView}
@@ -333,7 +281,7 @@ export function Log({
                         <button
                             key={`${town.name} ${town.lat} ${town.lng}`}
                             type="button"
-                            aria-pressed={isHere(town)}
+                            aria-pressed={!!at && isTown(town, at)}
                             onClick={() => look({ name: town.name, lat: town.lat, lng: town.lng })}
                         >
                             {town.name}
