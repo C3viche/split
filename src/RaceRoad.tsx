@@ -286,6 +286,7 @@ export function RaceRoad({
                             {under && <span>{under.replace(/ (\d+(, \d{4})?)$/, '\u00a0$1')} </span>}
                             {own && <a href={goalsLink}>{raceAhead(progress) ? 'Edit goal' : 'Add a race'}</a>}
                             {own && raceAhead(progress) && <a href="#course">See the course</a>}
+                            {own && progress.earliest !== null && <a href="#year">Year in review</a>}
                         </p>
                     </div>
                     {known.length > 0 && (
