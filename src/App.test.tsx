@@ -92,6 +92,19 @@ it('has Workouts in the menu, and Lab beside Progress', async () => {
     )
 })
 
+it('opens a year from the address, beside the workouts', async () => {
+    const today = '2026-12-23'
+    const data = await new MockAdapter().load(today)
+    const at = (hash: string) => {
+        vi.stubGlobal('location', { hash })
+        const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo />)
+        vi.unstubAllGlobals()
+        return html
+    }
+    for (const hash of ['#year', '#year/2025']) expect(at(hash)).toContain('<main></main>')
+    for (const hash of ['#year/', '#year/25', '#year/2025/1']) expect(at(hash)).toBe(at(''))
+})
+
 /** A group dashboard in which Eli, a peer, holds something back. */
 async function withEli(hidden: Category[], change: (data: DashboardData) => void = () => {}) {
     const today = '2026-12-23'
