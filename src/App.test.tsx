@@ -132,6 +132,7 @@ it('keeps the cards in one order, each with a title', async () => {
     const { html } = await withEli([])
     const titles = [...html.matchAll(/<h2[^>]*>([^<]+)/g)].map(match => must(match[1]).trim())
     expect(titles).toEqual([
+        'Today for Mia',
         'Training',
         'Goals',
         'Group goals',
@@ -150,7 +151,7 @@ it('shows the cards as the member arranged them, and says how many are hidden', 
         const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo={false} layout={layout} />)
         return { html, order: [...html.matchAll(/data-card="(\w+)"/g)].map(match => match[1]) }
     }
-    expect(page(null).order).toEqual(['training', 'goals', 'group', 'mileage', 'fitness', 'activities', 'week'])
+    expect(page(null).order).toEqual(['today', 'training', 'goals', 'group', 'mileage', 'fitness', 'activities', 'week'])
     expect(page(null).html).not.toMatch(/\d cards? hidden|tile-grip|edit-bar/)
     const mine = page([
         { id: 'week', w: 6, h: 9 },
@@ -160,7 +161,40 @@ it('shows the cards as the member arranged them, and says how many are hidden', 
         { id: 'training' },
     ])
     // Cards the stored layout does not name follow the one before them in the standard order.
-    expect(mine.order).toEqual(['week', 'activities', 'training', 'goals', 'group'])
+    expect(mine.order).toEqual(['today', 'week', 'activities', 'training', 'goals', 'group'])
     expect(mine.html).toContain('2 cards hidden')
     expect(mine.html).not.toContain('Loading trends')
+})
+
+it('keeps the title short and the readings personal even when another member is first and both charts are hidden', async () => {
+    const today = '2026-12-23',
+        data = await new MockAdapter().load(today)
+    data.athletes.reverse()
+    data.goals = [{ athleteId: 'eli', event: 'Friend race', date: today }]
+    data.dailyMetrics = [
+        { athleteId: 'mia', date: today, restingHr: 48 },
+        { athleteId: 'eli', date: today, restingHr: 71 },
+    ]
+    const render = (hidden: boolean) =>
+        renderToStaticMarkup(
+            <Dashboard
+                name="Split"
+                today={today}
+                data={data}
+                demo={false}
+                layout={[
+                    { id: 'mileage', off: true },
+                    { id: 'fitness', off: true },
+                    ...(hidden ? [{ id: 'today', off: true as const }] : []),
+                ]}
+            />,
+        )
+    const html = render(false).replace(/<\/?small>/g, '')
+    const titles = (html: string) => [...html.matchAll(/<h1[^>]*>(.*?)<\/h1>/g)].map(match => match[1])
+    expect(titles(html)).toEqual(['Morning Miles'])
+    expect(html).toContain('48 bpm')
+    expect(html).not.toContain('71 bpm')
+    expect(render(true)).not.toContain('Your readings')
+    data.groups = []
+    expect(titles(render(false))).toEqual(['My training'])
 })

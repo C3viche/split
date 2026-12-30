@@ -270,13 +270,15 @@ h2 { font-size: 1.125rem }
     font-weight: 620;
     white-space: nowrap;
 }
-.page-title { margin: 33px 0 24px }
 .date, small, .subnote, .inspection { color: var(--muted); font-size: .875rem }
 small { font-size: .8125rem }
-.races { display: flex; gap: 0; overflow: auto; padding: 20px 24px; scroll-snap-type: x proximity; scrollbar-width: thin }
+.races { display: flex; gap: 0; overflow: auto; padding: 20px 24px; scroll-snap-type: x proximity; scroll-padding-inline: 24px; scrollbar-width: thin }
 .race { flex: 1 0 224px; padding: 0 26px; border-left: 1px solid var(--line); scroll-snap-align: start }
 .race:first-child { border-left: 0; padding-left: 0 }
 .race:last-child { padding-right: 0 }
+/* One name can have more lines or a link below it. The rings still stand level. */
+.race:not(:only-child) { display: flex; flex-direction: column; justify-content: space-between }
+.race:not(:only-child) > .race-title { align-items: flex-start }
 .race:only-child { display: flex; align-items: center; gap: 34px }
 .race:only-child .target { margin-top: 0 }
 .race-title, .target { gap: 12px }
@@ -407,9 +409,7 @@ body:has(dialog[open]) { overflow: hidden }
     .icon { width: 32px }
     .personal { padding: 3px }
     .personal .avatar { width: 26px }
-    .page-title { margin: 20px 0; display: block }
-    .races { padding: 16px }
-    .page-title .date { display: block; margin-top: 6px }
+    .races { padding: 16px; scroll-padding-inline: 16px }
     .race { flex-basis: max(50%,170px); padding-inline: 7px }
     .race-title { min-height: 50px; align-items: flex-start }
     .target { margin-top: 4px }
@@ -431,7 +431,8 @@ body:has(dialog[open]) { overflow: hidden }
     button { transition: none }
     .nav-list:popover-open { animation: none }
 }
-.privacy-link { margin: -12px 0 16px }
+.privacy-link { gap: 4px 16px; min-height: 36px; margin: 2px 0 8px }
+.privacy-link button { flex: none }
 .privacy-link button, .privacy a { color: var(--accent); font-weight: 600; font-size: .875rem }
 .privacy { font-size: .94rem; overflow-wrap: anywhere }
 .privacy label, .privacy input:not([type=checkbox]), .privacy select { display: block; margin: 10px 0 }

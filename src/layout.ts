@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 /** The cards of the overview, in their standard order. */
 export const cardNames = {
+    today: 'Today',
     training: 'Training',
     goals: 'Goals',
     group: 'Group goals',
@@ -110,7 +111,7 @@ const overview = {
     names: cardNames,
     charts: ['training', 'mileage', 'fitness'],
     gap: { x: 16, y: 16 },
-    narrow: { training: [6, 7] },
+    narrow: { today: [6, 6], training: [6, 7] },
     widths: { training: [3, 4, 6] },
     list: 'activities',
     warning: { id: 'group', text: 'You are still in any goals you joined. To leave one, show Group goals again.' },
@@ -119,16 +120,43 @@ const overview = {
 export const overviewBoards = {
     group: {
         ...overview,
-        sizes: { training: [4, 10], goals: [2, 5], group: [2, 5], mileage: [2, 7], fitness: [4, 7], activities: [3, 17], week: [3, 14] },
+        sizes: {
+            today: [6, 3],
+            training: [4, 10],
+            goals: [2, 5],
+            group: [2, 5],
+            mileage: [2, 7],
+            fitness: [4, 7],
+            activities: [3, 17],
+            week: [3, 14],
+        },
     },
     own: {
         ...overview,
         narrow: { ...overview.narrow, goals: [6, 5] },
-        sizes: { training: [4, 12], goals: [2, 5], group: [2, 5], mileage: [2, 7], fitness: [6, 7], activities: [4, 12], week: [2, 6] },
+        sizes: {
+            today: [6, 3],
+            training: [4, 12],
+            goals: [2, 5],
+            group: [2, 5],
+            mileage: [2, 7],
+            fitness: [6, 7],
+            activities: [4, 12],
+            week: [2, 6],
+        },
     },
     demo: {
         ...overview,
-        sizes: { training: [6, 7], goals: [2, 5], group: [2, 5], mileage: [2, 7], fitness: [4, 7], activities: [3, 17], week: [3, 14] },
+        sizes: {
+            today: [6, 3],
+            training: [6, 7],
+            goals: [2, 5],
+            group: [2, 5],
+            mileage: [2, 7],
+            fitness: [4, 7],
+            activities: [3, 17],
+            week: [3, 14],
+        },
     },
 } satisfies Record<string, Board>
 export const progressBoard: Board = {

@@ -12,6 +12,8 @@ import {
     type StreamSample,
 } from './data'
 import { isRun, localDay, monday, shift } from './metrics'
+import type { Plan } from './plan'
+import { disciplineOf } from './analysis/sports'
 import type { Row } from './analysis/estimates'
 import { buildProgress, type Progress } from './analysis/progress'
 import { positions } from './analysis/align'
@@ -478,6 +480,42 @@ export function mockSimilar(activityId: string): string[] {
         .map(other => other.id)
 }
 
+/** The demo viewer’s day follows the same schedule as the sample workouts. */
+export function mockPlan(today: string, viewer: string): Plan {
+    const athlete = athletes.find(person => person.id === viewer)
+    if (!athlete) throw Error('Unknown athlete')
+    const sessions = (forAthlete(schedule(3), viewer)[weekdayOf(today)] ?? []).map(([sport, meters]) => ({
+        sport: disciplineOf[sport],
+        distanceM: meters ? { min: meters, max: meters } : undefined,
+        type: isRun(sport) ? (meters && meters >= 16000 ? 'Long run' : 'Easy') : undefined,
+    }))
+    const actual = activities(today)
+        .filter(item => item.athleteId === viewer && localDay(item) === today)
+        .map(item => ({
+            day: today,
+            sport: disciplineOf[item.sport],
+            distanceM: item.distanceM ?? 0,
+            durationSec: item.durationSec,
+            avgHr: item.avgHr ?? null,
+            count: 1,
+            logged: false,
+            strength: item.sport === 'strength',
+        }))
+    return {
+        athlete: { id: viewer, name: athlete.name },
+        own: true,
+        canEdit: false,
+        today,
+        from: today,
+        to: today,
+        blocks: [{ id: 'sample', name: 'Race build', start: today, end: today }],
+        days: [{ day: today, sessions, revision: 1, editor: null }],
+        weeks: [],
+        logs: [],
+        actual,
+    }
+}
+
 /** The mock exercises the same validation boundary as future imported summaries. */
 export class MockAdapter implements ProviderAdapter {
     async load(today: string): Promise<DashboardData> {
@@ -492,6 +530,14 @@ export class MockAdapter implements ProviderAdapter {
             ],
             goals: goals(today),
             activities: activities(today),
+            dailyMetrics: healthDays(today, viewerId)
+                .slice(-34)
+                .map(({ day, ...health }, i) => ({
+                    athleteId: viewerId,
+                    date: day,
+                    ...health,
+                    sleepSec: (425 + ((i * 31) % 70)) * 60,
+                })),
         })
     }
 }

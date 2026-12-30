@@ -1,3 +1,19 @@
+/* The top of the overview: which view it is, the date and the layout on one line. */
+.overview-title { display: flex; align-items: center; gap: 4px 12px; margin-top: 20px }
+/* Level with the first line of a long name. */
+.overview-title .edit-layout { align-self: flex-start }
+.overview-title h1 { min-width: 0; font-size: clamp(1.5rem, 2.1vw, 1.875rem); font-weight: 665; line-height: 1.16; letter-spacing: -.036em; overflow-wrap: anywhere }
+.overview-title :is(.demo-badge, .date) { flex: none }
+.overview-title .date { margin-left: auto }
+@media (max-width: 640px) {
+    .overview-title { flex-wrap: wrap; margin-top: 8px }
+    .overview-title h1 { flex: 1 1 0; min-width: 30% }
+    .overview-title .date { order: 1; width: 100%; margin-left: 0 }
+}
+@media (pointer: coarse) {
+    .overview-title .edit-layout, .privacy-link button { min-height: 44px }
+}
+
 /* The overview: one grid of cards. Each card follows its own width, which may be a third of the page. */
 .overview { container: overview / inline-size; margin: 16px 0 48px }
 /* src/CardGrid.tsx places the cells. */
@@ -126,4 +142,103 @@
 }
 @media (pointer: coarse) {
     .tile-more { min-height: 44px }
+}
+
+/* Today: the plan and the readings, level with each other in a wide card and under each other in a narrow one. */
+.tile-today { padding: 0 }
+.tile-body > .today-card { flex: 1; display: grid; grid-template-rows: auto 1fr }
+.today-plan, .today-health { position: relative; min-width: 0; padding: 16px 24px 22px; border-radius: 11px; transition: background-color .15s }
+.today-health::before { content: ""; position: absolute; inset: 0 24px auto; border-top: 1px solid var(--line) }
+.today-plan { min-height: 156px }
+.today-head { display: flex; align-items: center; gap: 4px; min-height: 32px; margin-bottom: 14px }
+.today-head :is(h2, h3) { min-width: 0; font-size: 1.125rem; line-height: 1.25; overflow-wrap: anywhere }
+.today-head .method-link { margin: 0 }
+/* The link covers its half of the card. What else can be pressed there lies over it. */
+.today-link { display: flex; flex: none; align-items: center; gap: 7px; margin-left: auto; color: var(--accent); font-size: .875rem; font-weight: 570 }
+.today-link::after { content: ""; position: absolute; inset: 0; border-radius: 11px }
+.today-link:hover { text-decoration: underline; text-underline-offset: 3px }
+.today-link:focus-visible { outline: none }
+.today-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -4px }
+:is(.today-plan, .today-health):has(> .today-head > .today-link:hover) { background: color-mix(in srgb, var(--soft) 50%, var(--surface)) }
+.today-card :is(.method-link, .text-btn) { position: relative; z-index: 1 }
+
+.today-session, .today-value { font-size: clamp(1.4375rem, 2.7cqi, 2rem); font-weight: 600; line-height: 1.2; letter-spacing: -.03em }
+.today-session { overflow-wrap: anywhere; text-wrap: balance }
+.today-session::first-letter { text-transform: uppercase }
+.today-session[data-long] { font-size: 1.25rem; letter-spacing: -.02em }
+.today-strides { margin-top: 2px; color: var(--muted); font-size: .875rem }
+.today-sessions[data-multiple] > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 30px }
+.today-sessions[data-multiple] + .today-status { margin-top: 3px }
+.today-sessions[data-multiple] .today-session { flex: 1; min-width: 0; font-size: 1.0625rem; font-weight: 570; letter-spacing: -.01em }
+.today-sessions[data-multiple] .today-strides { order: 1; width: 100%; margin: -2px 0 4px }
+.today-state { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .875rem }
+.today-state[data-state=done] { color: var(--accent); font-weight: 570 }
+.today-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin-top: 8px; color: var(--muted); font-size: .875rem }
+.today-status span::first-letter { text-transform: uppercase }
+.today-status b { color: var(--ink); font-weight: 570 }
+.today-track { height: 6px; margin-top: 10px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--tone) 17%, transparent) }
+.today-track > div { height: 100%; border-radius: 2px; background: var(--tone) }
+.today-failed .text-btn { margin-left: -15px }
+/* As high as one session with its state and its bar. */
+.today-ghost { display: grid; align-content: start; gap: 14px; min-height: calc(1.2 * clamp(1.4375rem, 2.7cqi, 2rem) + 44px); padding-top: 8px }
+.today-ghost i { width: 70%; height: 22px; border-radius: 4px; background: var(--soft) }
+.today-ghost i + i { width: 42%; height: 12px }
+
+/* Labels, figures and comparisons each keep to one line across, also when a label wraps. */
+.today-readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px }
+.today-card[data-four=now] .today-readings { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.today-readings > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-items: end }
+.today-readings dt, .today-usual { color: var(--muted); font-size: .875rem; line-height: 1.35 }
+.today-readings > :only-child { grid-column: 1 / -1 }
+.today-usual { align-self: start }
+.today-value { margin: 4px 0; white-space: nowrap }
+.today-value small { color: var(--muted); font-size: .58em; font-weight: 500; letter-spacing: -.01em; white-space: pre }
+.today-value i { display: inline-block; width: 2.2ch; height: .72em; border-radius: 4px; background: var(--soft) }
+.today-few { margin-top: 8px; color: var(--muted); font-size: .875rem }
+
+@container tile (min-width: 700px) {
+    .tile-body > .today-card:has(> .today-health) { grid-template: 1fr / 36% 1fr }
+    .today-plan, .today-health { padding-block: 20px 22px }
+    .today-health::before { inset: 22px auto 22px 0; border: 0; border-left: 1px solid var(--line) }
+}
+/* Four figures need more room: under the plan for longer, and two by two before three would be. */
+@container tile (min-width: 700px) and (max-width: 849.9px) {
+    .tile-body > .today-card[data-four]:has(> .today-health) { grid-template: auto 1fr / 1fr }
+    .today-card[data-four] > .today-health::before { inset: 0 24px auto; border: 0; border-top: 1px solid var(--line) }
+}
+@container tile (min-width: 850px) and (max-width: 1100px) {
+    .tile-body > .today-card[data-four]:has(> .today-health) { grid-template-columns: 32% 1fr }
+}
+@container tile (min-width: 480.1px) and (max-width: 1000px) {
+    .today-card[data-four] .today-readings :is(dt, .today-usual) { font-size: .8125rem }
+}
+@container tile (max-width: 640px) {
+    .tile-body > .today-card[data-four] .today-readings { grid-template-columns: 1fr 1fr; column-gap: 16px }
+    .today-card[data-four] .today-readings > :nth-child(n + 3) { padding-top: 14px }
+}
+@container tile (max-width: 480px) {
+    .today-plan, .today-health { padding: 12px 16px 18px }
+    .today-plan { min-height: 142px }
+    .today-health::before { inset-inline: 16px }
+    .today-head { margin-bottom: 8px }
+    .today-readings { grid-template-columns: 1.05fr 1fr 1fr; column-gap: 8px }
+    .today-readings :is(dt, .today-usual) { font-size: .75rem }
+    .today-few { font-size: .8125rem }
+}
+/* Too narrow for three figures beside each other: one under the other. Four stay two by two. */
+@container tile (max-width: 330px) {
+    .today-card:not([data-four]) .today-readings { grid-template-columns: 1fr; row-gap: 10px }
+    .today-card:not([data-four]) .today-readings > div { grid-row: auto; grid-template: auto auto / 1fr auto; align-items: baseline; column-gap: 8px }
+    .today-card:not([data-four]) .today-readings .today-usual { grid-column: 1 / -1 }
+    .today-card:not([data-four]) .today-readings .today-value { margin: 0 }
+    .today-card:not([data-four]) .today-readings :is(dt, .today-usual) { font-size: .875rem }
+    .tile-body > .today-card[data-four] .today-readings { grid-template-columns: 1fr 1.1fr; column-gap: 8px }
+    .today-card[data-four] .today-usual { letter-spacing: -.01em }
+}
+@media (pointer: coarse) {
+    .today-head .method-link { margin-block: -6px }
+    .today-failed .text-btn { min-height: 44px }
+}
+@media (prefers-reduced-motion: reduce) {
+    .today-plan, .today-health { transition: none }
 }
