@@ -268,7 +268,12 @@ export function Activities({
             <div className="between mb-4 flex-wrap gap-3">
                 <div>
                     <h2 id="activities-title">Recent activities</h2>
-                    <small>Last 28 days</small>
+                    <p className="flex flex-wrap items-center gap-x-4">
+                        <small>Last 28 days</small>
+                        <a className="card-link" href="#workouts">
+                            Search all workouts
+                        </a>
+                    </p>
                 </div>
                 <div className="flex w-full gap-2 @[460px]:w-auto">
                     {athletes.length > 1 && (

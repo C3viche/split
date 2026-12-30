@@ -60,6 +60,19 @@ it('loads sample trends and recordings in demo mode', async () => {
     expect((await loaders.similar(run.id)).length).toBeGreaterThan(0)
 })
 
+it('leads from the recent activities to all workouts, which are a page of their own', async () => {
+    const today = '2026-12-23'
+    const data = await new MockAdapter().load(today)
+    const render = () => renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo />)
+    expect(render()).toContain('href="#workouts"')
+    vi.stubGlobal('location', { hash: '#workouts' })
+    const html = render()
+    vi.unstubAllGlobals()
+    // The page itself comes in a file of its own.
+    expect(html).toContain('<main></main>')
+    expect(html).not.toContain('Recent activities')
+})
+
 /** A group dashboard in which Eli, a peer, holds something back. */
 async function withEli(hidden: Category[], change: (data: DashboardData) => void = () => {}) {
     const today = '2026-12-23'

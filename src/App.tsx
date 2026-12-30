@@ -51,6 +51,7 @@ import './overview.css'
 
 const Course = lazy(() => import('./course/Course').then(({ Course }) => ({ default: Course })))
 const Track = lazy(() => import('./track/Track').then(({ Track }) => ({ default: Track })))
+const Workouts = lazy(() => import('./workouts/Workouts').then(({ Workouts }) => ({ default: Workouts })))
 
 function GroupPicker({ groups, current, choose }: { groups: Group[]; current?: Group; choose: (id: string) => void }) {
     const [open, setOpen] = useState(false)
@@ -347,8 +348,19 @@ function watchScheme(changed: () => void) {
     return () => media.removeEventListener('change', changed)
 }
 
-const places = ['progress', 'lab', 'schedule', 'course', 'track'] as const
+const places = ['progress', 'lab', 'schedule', 'course', 'track', 'workouts'] as const
 type Place = (typeof places)[number]
+/** Pages that lead to each other at the top. */
+const pairs: { name: string; pages: [Place, string][] }[] = [
+    {
+        name: 'Course and track',
+        pages: [
+            ['course', 'Course'],
+            ['track', 'Track'],
+        ],
+    },
+    { name: 'Workouts', pages: [['workouts', 'Workouts']] },
+]
 
 /** The open page lives in the address, so reload and Back keep their meaning. */
 function useRoute() {
@@ -534,20 +546,20 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
     const place = (name: NonNullable<typeof page>) => ({ open: page === name, go: () => open(page === name ? null : name) })
     /** The race course and the track are two pages under one name. */
     const onCourse = page === 'course' || page === 'track'
+    const pair = pairs.find(({ pages }) => pages.some(([name]) => name === page))
     const back = (
         <>
             <button type="button" className="progress-back" onClick={() => open(null)}>
                 <ArrowLeft size={15} aria-hidden="true" />
                 Overview
             </button>
-            {onCourse && (
-                <nav className="page-pair" aria-label="Course and track">
-                    <a href="#course" aria-current={page === 'course' ? 'page' : undefined}>
-                        Course
-                    </a>
-                    <a href="#track" aria-current={page === 'track' ? 'page' : undefined}>
-                        Track
-                    </a>
+            {pair && (
+                <nav className="page-pair" aria-label={pair.name}>
+                    {pair.pages.map(([name, text]) => (
+                        <a key={name} href={'#' + name} aria-current={page === name ? 'page' : undefined}>
+                            {text}
+                        </a>
+                    ))}
                 </nav>
             )}
             {demo && <span className="demo-badge">Demo data</span>}
@@ -639,6 +651,20 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                             unit={unit}
                             loader={loaders?.progress ?? loadProgress}
                             demo={demo}
+                            back={back}
+                        />
+                    </Suspense>
+                </main>
+            ) : page === 'workouts' ? (
+                <main>
+                    <Suspense>
+                        <Workouts
+                            key={viewer.id}
+                            viewer={viewer}
+                            unit={unit}
+                            theme={dark ? 'dark' : 'light'}
+                            demo={demo}
+                            today={today}
                             back={back}
                         />
                     </Suspense>
