@@ -1,93 +1,32 @@
 /** Finds any workout by what it was. The search is a sentence, and the map and the days show what it finds. */
-import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Athlete } from '../data'
-import type { Unit } from '../metrics'
+import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { OwnRaces } from '../ownRaces'
-import type { Theme } from '../world/paint'
 import { axisOf, fullYear, nearestTo, yearEnd, yearIn, yearStart } from './days'
 import type { Dates } from './DatesWindow'
 import { Days, Months, type Span } from './DayStrip'
-import { isStart, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
 import { FilterWindow, further, type Opens } from './FilterWindow'
 import { focusOn, pickOf } from './focus'
+import { isStart, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
 import { Notes } from './Notes'
 import { OpenedWorkout, useOpened, WorkoutActions } from './Opened'
 import type { Steering } from './Picture'
-import type { WorkoutList, WorkoutRow } from './rows'
+import type { WorkoutRow } from './rows'
 import { find, loosen, sorted, withKind, type Filter, type Kind, type Measure, type Order, type Search } from './search'
 import { sentence } from './sentence'
-import { demoSource, serverSource, type Source } from './source'
+import type { LogProps } from './source'
 import { Spoken } from './Spoken'
 import { offMap, Stage } from './Stage'
-import { useEscape, useKept, useList, useMedia, useOthers, useRoutes } from './useLog'
+import { useEscape, useKept, useMedia, useOthers, useRoutes } from './useLog'
 import { useMap, whereOf } from './useMap'
 import { countText, loose, orders, spokenSums, sums, withoutText } from './words'
 import { Waiting } from './Waiting'
 import { WorkoutItems } from './WorkoutList'
-import './workouts.css'
 
 const pageSize = 40
-
-export function Workouts({
-    viewer,
-    unit,
-    theme,
-    demo = false,
-    today,
-    back,
-}: {
-    viewer: Athlete
-    unit: Unit
-    theme: Theme
-    demo?: boolean
-    today: string
-    back: ReactNode
-}) {
-    const source = useMemo(() => (demo ? demoSource(today) : serverSource(viewer.id)), [demo, today, viewer.id])
-    const { list, failed, retry } = useList(source)
-    return (
-        <Log
-            list={list}
-            failed={failed}
-            retry={retry}
-            source={source}
-            viewer={viewer}
-            unit={unit}
-            theme={theme}
-            demo={demo}
-            day={today}
-            back={back}
-        />
-    )
-}
-
 const noRows: WorkoutRow[] = []
 
 /** The page once its log is known, or while it is not. */
-export function Log({
-    list,
-    failed,
-    retry,
-    source,
-    viewer,
-    unit,
-    theme,
-    demo,
-    day,
-    back,
-}: {
-    list?: WorkoutList
-    failed: boolean
-    retry: () => void
-    source: Source
-    viewer: Athlete
-    unit: Unit
-    theme: Theme
-    demo: boolean
-    /** Stands in for today until the log is here. */
-    day: string
-    back: ReactNode
-}) {
+export function Log({ list, failed, retry, source, viewer, unit, theme, demo, day, back }: LogProps) {
     const narrow = useMedia('(max-width: 760px)')
     const page = useRef<HTMLDivElement>(null),
         steering = useRef<Steering>(null)
@@ -398,7 +337,7 @@ export function Log({
                     </div>
                 </>
             ) : (
-                <Waiting failed={failed} empty={!!list} retry={retry} />
+                <Waiting failed={failed} empty={!!list} retry={retry} then="every workout can be found here." />
             )}
         </Stage>
     )

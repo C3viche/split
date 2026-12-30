@@ -54,7 +54,7 @@ import './overview.css'
 
 const Course = lazy(() => import('./course/Course').then(({ Course }) => ({ default: Course })))
 const Track = lazy(() => import('./track/Track').then(({ Track }) => ({ default: Track })))
-const Workouts = lazy(() => import('./workouts/Workouts').then(({ Workouts }) => ({ default: Workouts })))
+const Pages = lazy(() => import('./workouts/Pages').then(({ Pages }) => ({ default: Pages })))
 
 function GroupPicker({ groups, current, choose }: { groups: Group[]; current?: Group; choose: (id: string) => void }) {
     const [open, setOpen] = useState(false)
@@ -717,7 +717,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
             ) : page === 'workouts' ? (
                 <main>
                     <Suspense>
-                        <Workouts
+                        <Pages
                             key={viewer.id}
                             viewer={viewer}
                             unit={unit}
