@@ -372,7 +372,10 @@ const sampleSec = 5
 /** A made-up recording that matches the summary of a workout the adapter has loaded. */
 export function mockStreams(activityId: string): StreamSample[] {
     const activity = recorded.get(activityId)
-    if (!activity) return []
+    return activity ? streamsOf(activity) : []
+}
+/** The same for any made-up workout. */
+export function streamsOf(activity: NormalizedActivity): StreamSample[] {
     const { sport, durationSec, distanceM, avgHr, maxHr, laps, elevationGainM, avgCadence } = activity
     const running = isRun(sport)
     const hills = 3
@@ -405,6 +408,11 @@ export function mockStreams(activityId: string): StreamSample[] {
 }
 
 const viewerId = 'mia'
+/** Every workout of the demo's viewer that the dashboard and Progress add up, more than a year of them. */
+export const mockWorkouts = (today: string): NormalizedActivity[] => [
+    ...history(today, viewerId),
+    ...activities(today).filter(activity => activity.athleteId === viewerId),
+]
 /** As the default sharing setting: this much around the start and the finish is hidden. */
 const hiddenM = 300
 /** Enough points for the corners of a loop to look round. */
