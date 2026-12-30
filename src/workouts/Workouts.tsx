@@ -1,6 +1,5 @@
 /** Finds any workout by what it was. The search is a sentence, and the map and the days show what it finds. */
 import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Globe, Minus, Pause, Plus, RotateCw } from 'lucide-react'
 import type { Athlete } from '../data'
 import type { Unit } from '../metrics'
 import { OwnRaces } from '../ownRaces'
@@ -13,14 +12,15 @@ import { FilterWindow, further, type Opens } from './FilterWindow'
 import { focusOn, pickOf } from './focus'
 import { Notes } from './Notes'
 import { OpenedWorkout, useOpened, WorkoutActions } from './Opened'
-import { Picture, type Steering, type View } from './Picture'
+import type { Steering } from './Picture'
 import type { WorkoutList, WorkoutRow } from './rows'
 import { find, loosen, sorted, withKind, type Filter, type Kind, type Measure, type Order, type Search } from './search'
 import { sentence } from './sentence'
 import { demoSource, serverSource, type Source } from './source'
 import { Spoken } from './Spoken'
-import { useEscape, useKept, useList, useMedia, useOthers, useRoom, useRoutes } from './useLog'
-import { isTown, useMap, whereOf } from './useMap'
+import { offMap, Stage } from './Stage'
+import { useEscape, useKept, useList, useMedia, useOthers, useRoutes } from './useLog'
+import { useMap, whereOf } from './useMap'
 import { countText, loose, orders, spokenSums, sums, withoutText } from './words'
 import { Waiting } from './Waiting'
 import { WorkoutItems } from './WorkoutList'
@@ -89,7 +89,6 @@ export function Log({
     back: ReactNode
 }) {
     const narrow = useMedia('(max-width: 760px)')
-    const { words, dock, room } = useRoom(narrow)
     const page = useRef<HTMLDivElement>(null),
         steering = useRef<Steering>(null)
     const own = useContext(OwnRaces)
@@ -100,8 +99,6 @@ export function Log({
     const [opened, setOpened] = useState<{ what: Opens; anchor: HTMLElement }>()
     const [most, setMost] = useState(pageSize)
     const [listed, setListed] = useState(false)
-    const [view, setView] = useState<View>({ open: false, turning: false })
-    const [ground, setGround] = useState(true)
 
     const rows = list?.rows ?? noRows,
         places = useMemo(() => list?.places ?? [], [list]),
@@ -121,7 +118,7 @@ export function Log({
     const row = picked === null ? undefined : found.find(({ id }) => id === picked)
     const others = useOthers(source, row, rows)
     const map = useMap({ found, places, at: kept.at, picked: row?.id ?? null, lineOf }),
-        { at, towns, few, travel } = map
+        { travel } = map
 
     // ---- Changing what is searched for
     function change(next: Partial<Kept['search']>, more: Partial<Omit<Kept, 'search'>> = {}) {
@@ -199,22 +196,12 @@ export function Log({
     })
     useEscape(picked !== null, () => setPicked(null))
 
-    // ---- The picture
-    /** The names over the picture go away with the globe, so the focus moves on to the button that stands for the place. */
-    function arrive(index: number) {
-        const town = towns[index]
-        if (!town) return
-        look({ name: town.name, lat: town.lat, lng: town.lng })
-        focusOn(page, '.wk-places [aria-pressed=true]', '.wk-globe')
-    }
-
     const workout = useOpened(source, id => focusOn(page, '.wk-do [data-open]', pickOf(id)))
 
     // ---- What is written
     const { length, hours } = sums(found, unit),
         [count, noun] = countText(found.length, search.kind),
         leftOut = withoutText(without),
-        withoutRoute = found.filter(row => !row.route).length,
         // Dates that are not simply a year stand out on the strip, with a handle at each end.
         chosen: Span | null =
             search.from && search.to && (fullYear(search) === null || kept.whole) ? { from: search.from, to: search.to } : null
@@ -257,76 +244,32 @@ export function Log({
         phoneList = narrow && listed && ready
 
     return (
-        <div ref={page} className="workouts" data-listed={phoneList || undefined}>
-            <Picture
-                label="Map of the workouts"
-                theme={theme}
-                steering={steering}
-                goal={map.goal}
-                fit={map.fit}
-                spots={towns}
-                stretches={map.stretches}
-                picked={map.route}
-                room={room}
-                onSpot={arrive}
-                onView={setView}
-                onGround={setGround}
-            />
-            {ready && (
-                <div className="wk-places" role="group" aria-label="Where to look">
-                    <button type="button" aria-pressed={!at} onClick={() => look(null)}>
-                        World
-                    </button>
-                    {few.map(town => (
-                        <button
-                            key={`${town.name} ${town.lat} ${town.lng}`}
-                            type="button"
-                            aria-pressed={!!at && isTown(town, at)}
-                            onClick={() => look({ name: town.name, lat: town.lat, lng: town.lng })}
-                        >
-                            {town.name}
-                        </button>
-                    ))}
-                </div>
-            )}
-            <div className="wk-dock" ref={dock}>
-                <div className="wk-row">
-                    <Days
-                        off={!ready}
-                        rows={rows}
-                        found={found}
-                        axis={axis}
-                        today={today}
-                        unit={unit}
-                        picked={picked}
-                        chosen={chosen}
-                        choose={pickSpan}
-                        press={pressBar}
-                    />
-                    <div className="wk-end">
-                        <button
-                            type="button"
-                            className="wk-globe"
-                            data-open={view.open || undefined}
-                            aria-label={view.open ? 'Back to the world' : view.turning ? 'Stop turning' : 'Turn the globe'}
-                            onClick={() => (view.open ? look(null) : steering.current?.turn(!view.turning))}
-                        >
-                            {view.open ? (
-                                <Globe aria-hidden="true" />
-                            ) : view.turning ? (
-                                <Pause aria-hidden="true" />
-                            ) : (
-                                <RotateCw aria-hidden="true" />
-                            )}
-                        </button>
-                        <button type="button" aria-label="Zoom out" onClick={() => steering.current?.zoom(-1)}>
-                            <Minus aria-hidden="true" />
-                        </button>
-                        <button type="button" aria-label="Zoom in" onClick={() => steering.current?.zoom(1)}>
-                            <Plus aria-hidden="true" />
-                        </button>
-                    </div>
-                </div>
+        <Stage
+            page={page}
+            steering={steering}
+            label="Map of the workouts"
+            theme={theme}
+            map={map}
+            look={look}
+            ready={ready}
+            narrow={narrow}
+            covered={phoneList}
+            back={back}
+            days={
+                <Days
+                    off={!ready}
+                    rows={rows}
+                    found={found}
+                    axis={axis}
+                    today={today}
+                    unit={unit}
+                    picked={picked}
+                    chosen={chosen}
+                    choose={pickSpan}
+                    press={pressBar}
+                />
+            }
+            months={
                 <Months
                     off={!ready}
                     axis={axis}
@@ -340,135 +283,123 @@ export function Log({
                               : choose.dates({ from, to })
                     }
                 />
-                <div className="wk-foot">
-                    <p>
-                        {at && !ground
-                            ? 'No street map for this place. Routes are drawn on plain ground.'
-                            : ready &&
-                              `Drag across the days to pick dates.${
-                                  withoutRoute && !at
-                                      ? ` ${withoutRoute.toLocaleString('en-US')} had no route and ${withoutRoute === 1 ? 'is' : 'are'} not on the map.`
-                                      : ''
-                              }`}
-                    </p>
-                    <p>
-                        Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, heights from Terrain Tiles.
-                    </p>
-                </div>
-            </div>
-            <div className="wk-words" ref={words}>
-                <div className="wk-back">{back}</div>
-                {ready ? (
-                    <>
-                        <h1 className="wk-say">
-                            <span className="sr-only">Search: </span>
-                            {sentence(search, places, unit, today).map((part, i, all) => {
-                                if (!part.opens) {
-                                    // A comma is written with the word before it, so that no line begins with one.
-                                    const text = i && part.text.startsWith(',') ? part.text.slice(1) : part.text
-                                    return <span key={'words' + i}>{text}</span>
-                                }
-                                return (
-                                    <span key={part.opens} className="wk-word">
-                                        <button type="button" data-set={part.set || undefined} {...opener(part.opens)}>
-                                            {part.text}
-                                        </button>
-                                        {all[i + 1]?.text.startsWith(',') && ','}
-                                    </span>
-                                )
-                            })}
-                        </h1>
-                        <p className="wk-more">
-                            {further.some(measure => !search.ranges[measure]) && (
-                                <button type="button" {...opener('more')}>
-                                    Add a filter
-                                </button>
-                            )}
-                            {!isStart(kept, start) && (
-                                <button type="button" onClick={startOver}>
-                                    Start over
-                                </button>
-                            )}
-                        </p>
-                        <div className="wk-sum">
-                            <span>
-                                <b>{count}</b> {noun}
-                            </span>
-                            {length && <span>{length}</span>}
-                            {found.length > 0 && <span>{hours}</span>}
-                            {(!narrow || listed) && (
-                                <button type="button" className="wk-sort" {...opener('order')}>
-                                    <span className="sr-only">Sort: </span>
-                                    {orders.find(([order]) => order === kept.order)![1]}
-                                </button>
-                            )}
-                            <button type="button" className="wk-switch" onClick={() => setListed(!listed)}>
-                                {listed ? 'Show map' : 'See list'}
+            }
+            hint={ready && `Drag across the days to pick dates.${kept.at ? '' : offMap(found)}`}
+            over={
+                <>
+                    {opened && ready && (
+                        <FilterWindow
+                            key={opened.what}
+                            {...opened}
+                            {...{ rows, search, places, unit, today }}
+                            routes={found.length}
+                            order={kept.order}
+                            choose={choose}
+                            close={shut}
+                            next={what => setOpened({ what, anchor: opened.anchor })}
+                        />
+                    )}
+                    <OpenedWorkout opened={workout} source={source} viewer={viewer} unit={unit} demo={demo} />
+                </>
+            }
+        >
+            {ready ? (
+                <>
+                    <h1 className="wk-say">
+                        <span className="sr-only">Search: </span>
+                        {sentence(search, places, unit, today).map((part, i, all) => {
+                            if (!part.opens) {
+                                // A comma is written with the word before it, so that no line begins with one.
+                                const text = i && part.text.startsWith(',') ? part.text.slice(1) : part.text
+                                return <span key={'words' + i}>{text}</span>
+                            }
+                            return (
+                                <span key={part.opens} className="wk-word">
+                                    <button type="button" data-set={part.set || undefined} {...opener(part.opens)}>
+                                        {part.text}
+                                    </button>
+                                    {all[i + 1]?.text.startsWith(',') && ','}
+                                </span>
+                            )
+                        })}
+                    </h1>
+                    <p className="wk-more">
+                        {further.some(measure => !search.ranges[measure]) && (
+                            <button type="button" {...opener('more')}>
+                                Add a filter
                             </button>
-                        </div>
-                        <Spoken text={spokenSums(found, search.kind, unit)} />
-                        <Notes waiting={list.waiting} routes={routes}>
-                            {leftOut}
-                        </Notes>
-                        <div className="wk-list">
-                            {found.length ? (
-                                narrow && !listed ? (
-                                    row && items([row])
-                                ) : (
-                                    <>
-                                        {items(inOrder.slice(0, most))}
-                                        {inOrder.length > most && (
-                                            <p className="wk-do">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setMost(most + pageSize)
-                                                        focusOn(page, pickOf(inOrder[most]!.id))
-                                                    }}
-                                                >
-                                                    Show more, {(inOrder.length - most).toLocaleString('en-US')} left
-                                                </button>
-                                            </p>
-                                        )}
-                                    </>
-                                )
+                        )}
+                        {!isStart(kept, start) && (
+                            <button type="button" onClick={startOver}>
+                                Start over
+                            </button>
+                        )}
+                    </p>
+                    <div className="wk-sum">
+                        <span>
+                            <b>{count}</b> {noun}
+                        </span>
+                        {length && <span>{length}</span>}
+                        {found.length > 0 && <span>{hours}</span>}
+                        {(!narrow || listed) && (
+                            <button type="button" className="wk-sort" {...opener('order')}>
+                                <span className="sr-only">Sort: </span>
+                                {orders.find(([order]) => order === kept.order)![1]}
+                            </button>
+                        )}
+                        <button type="button" className="wk-switch" onClick={() => setListed(!listed)}>
+                            {listed ? 'Show map' : 'See list'}
+                        </button>
+                    </div>
+                    <Spoken text={spokenSums(found, search.kind, unit)} />
+                    <Notes waiting={list.waiting} routes={routes}>
+                        {leftOut}
+                    </Notes>
+                    <div className="wk-list">
+                        {found.length ? (
+                            narrow && !listed ? (
+                                row && items([row])
                             ) : (
-                                <div className="wk-none">
-                                    <p>
-                                        {loosest
-                                            ? 'Nothing matches all of this. It would with:'
-                                            : 'Nothing matches this, and no single change would help.'}
-                                    </p>
-                                    {loosest ? (
-                                        <button type="button" onClick={() => drop(loosest.drop)}>
-                                            {loose[loosest.drop]}, {loosest.count.toLocaleString('en-US')} found
-                                        </button>
-                                    ) : (
-                                        <button type="button" onClick={startOver}>
-                                            Start over
-                                        </button>
+                                <>
+                                    {items(inOrder.slice(0, most))}
+                                    {inOrder.length > most && (
+                                        <p className="wk-do">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setMost(most + pageSize)
+                                                    focusOn(page, pickOf(inOrder[most]!.id))
+                                                }}
+                                            >
+                                                Show more, {(inOrder.length - most).toLocaleString('en-US')} left
+                                            </button>
+                                        </p>
                                     )}
-                                </div>
-                            )}
-                        </div>
-                    </>
-                ) : (
-                    <Waiting failed={failed} empty={!!list} retry={retry} />
-                )}
-            </div>
-            {opened && ready && (
-                <FilterWindow
-                    key={opened.what}
-                    {...opened}
-                    {...{ rows, search, places, unit, today }}
-                    routes={found.length}
-                    order={kept.order}
-                    choose={choose}
-                    close={shut}
-                    next={what => setOpened({ what, anchor: opened.anchor })}
-                />
+                                </>
+                            )
+                        ) : (
+                            <div className="wk-none">
+                                <p>
+                                    {loosest
+                                        ? 'Nothing matches all of this. It would with:'
+                                        : 'Nothing matches this, and no single change would help.'}
+                                </p>
+                                {loosest ? (
+                                    <button type="button" onClick={() => drop(loosest.drop)}>
+                                        {loose[loosest.drop]}, {loosest.count.toLocaleString('en-US')} found
+                                    </button>
+                                ) : (
+                                    <button type="button" onClick={startOver}>
+                                        Start over
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </>
+            ) : (
+                <Waiting failed={failed} empty={!!list} retry={retry} />
             )}
-            <OpenedWorkout opened={workout} source={source} viewer={viewer} unit={unit} demo={demo} />
-        </div>
+        </Stage>
     )
 }
