@@ -74,6 +74,7 @@
 .wk-strip svg { display: block; width: 100%; height: 100% }
 .wk-strip path { fill: var(--c) }
 .wk-bar-picked { fill: var(--ink) }
+.wk-bar-over { fill: color-mix(in srgb, var(--ink) 14%, transparent) }
 .wk-brush { position: absolute; top: -4px; bottom: -4px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 6%, transparent); pointer-events: none }
 .wk-brush button { position: absolute; top: 0; bottom: 0; width: 24px; pointer-events: auto; cursor: ew-resize; touch-action: none }
 .wk-brush button::before { content: ''; position: absolute; left: 11px; top: 0; bottom: 0; width: 2px; border-radius: 2px; background: var(--ink) }

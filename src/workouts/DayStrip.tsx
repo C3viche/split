@@ -1,5 +1,5 @@
-/** Every day as a bar along the bottom. Dragging across them picks dates, and so do the names under them. */
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+/** Every day as a bar along the bottom. A press picks one, dragging across them picks dates, and so do the names under them. */
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from 'react'
 import type { Unit } from '../metrics'
 import { formatDay } from '../ui'
 import { barsOf, dayAt, daysPerBar, dayUnder, numberOf, partsOf, tones, type Axis, type Part } from './days'
@@ -14,6 +14,27 @@ type Held = { end: 'from' | 'to' } | { start: string; dragged: boolean }
 const keys: Record<string, number> = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -7, PageUp: 7 }
 const longDay = { month: 'long', day: 'numeric', year: 'numeric' } as const
 
+/** What a bar stands for, and what was done on it. */
+export function barText(
+    { from, to }: Span,
+    rows: WorkoutRow[],
+    unit: Unit,
+    names: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' },
+): [days: string, done: string] {
+    if (from === to) return [formatDay(from, names), dayText(rows, unit)]
+    return [
+        `${formatDay(from)} to ${formatDay(to)}`,
+        rows.length ? [countText(rows.length, 'all').join(' '), sums(rows, unit).hours].join(', ') : 'Rest',
+    ]
+}
+function Tip({ ref, words: [days, done] }: { ref: Ref<HTMLParagraphElement>; words: [string, string] }) {
+    return (
+        <p ref={ref} className="wk-tip" aria-hidden="true">
+            <b>{days}</b> {done}
+        </p>
+    )
+}
+
 export function Days({
     off,
     rows,
@@ -22,9 +43,11 @@ export function Days({
     today,
     unit,
     picked,
-    chosen,
+    chosen = null,
     choose,
     press,
+    keyed,
+    until = null,
 }: {
     /** While there is nothing to choose from yet. */
     off: boolean
@@ -36,10 +59,15 @@ export function Days({
     unit: Unit
     picked: string | null
     /** The dates that were picked out of the years shown, if any. */
-    chosen: Span | null
-    choose: (span: Span) => void
+    chosen?: Span | null
+    /** Left out where dates cannot be picked by dragging. */
+    choose?: (span: Span) => void
     /** A press on one bar, with its first and last day. */
-    press: (span: Span) => void
+    press: (span: Span, byKey: boolean) => void
+    /** The name of the strip where the arrow keys go through the days, which is needed when nothing else picks them. */
+    keyed?: string
+    /** A line after this day, for a year that plays. */
+    until?: string | null
 }) {
     const box = useRef<HTMLDivElement>(null),
         tip = useRef<HTMLParagraphElement>(null)
@@ -86,7 +114,7 @@ export function Days({
     function drag(event: PointerEvent) {
         const day = under(event)
         if (event.pointerType !== 'touch' || held) setOver(day)
-        if (!held) return
+        if (!held || !choose) return
         if ('end' in held) {
             if (!chosen) return
             choose(
@@ -101,12 +129,45 @@ export function Days({
         choose(day < held.start ? { from: day, to: held.start } : { from: held.start, to: day })
     }
     const shown = over && barAt(over),
-        inBar = shown && rows.filter(row => row.day >= shown.from && row.day <= shown.to)
+        rowsIn = ({ from, to }: Span) => rows.filter(row => row.day >= from && row.day <= to)
+
+    /** Where the arrow keys go on from: the bar under the words, the picked one, or the last. */
+    const cursor = () => over ?? rows.find(row => row.id === picked)?.day ?? dayAt(last)
+    function move(event: KeyboardEvent) {
+        if (event.key === 'Enter' || event.key === ' ') press(barAt(cursor()), true)
+        else {
+            const by = keys[event.key],
+                now = numberOf(barAt(cursor()).from)
+            const to =
+                event.key === 'Home'
+                    ? first
+                    : event.key === 'End'
+                      ? last
+                      : by && now + (Math.abs(by) === 1 ? by * step : by * Math.max(1, step / 7))
+            if (to === undefined) return
+            setOver(dayAt(Math.max(first, Math.min(last, to))))
+        }
+        event.preventDefault()
+    }
+    const bar = barAt(cursor())
+    const asSlider = keyed !== undefined && {
+        role: 'slider' as const,
+        tabIndex: 0,
+        'aria-label': keyed,
+        'aria-description': 'Enter shows what you did.',
+        'aria-valuemin': first,
+        'aria-valuemax': last,
+        'aria-valuenow': numberOf(bar.from),
+        'aria-valuetext': barText(bar, rowsIn(bar), unit, { weekday: 'long', month: 'long', day: 'numeric' }).join(': '),
+        onKeyDown: move,
+        onBlur: () => setOver(undefined),
+    }
     return (
         <div
             ref={box}
             className="wk-strip"
             inert={off}
+            {...asSlider}
             onPointerDown={event => {
                 if (event.button) return
                 const handle = (event.target as Element).closest<HTMLElement>('[data-end]')
@@ -117,7 +178,7 @@ export function Days({
             }}
             onPointerMove={drag}
             onPointerUp={event => {
-                if (held && 'start' in held && !held.dragged) press(barAt(under(event)))
+                if (held && 'start' in held && !held.dragged) press(barAt(under(event)), false)
                 setHeld(undefined)
             }}
             onPointerCancel={() => setHeld(undefined)}
@@ -127,8 +188,20 @@ export function Days({
                 {tones.map(tone => (
                     <path key={tone} data-tone={tone} d={drawing.paths[tone]} />
                 ))}
+                {asSlider && shown && (
+                    <rect x={numberOf(shown.from) - first} width={step} y={0} height={size.height} className="wk-bar-over" />
+                )}
                 {drawing.picked && (
                     <rect x={drawing.picked.x} width={drawing.picked.wide} y={0} height={size.height} className="wk-bar-picked" />
+                )}
+                {until !== null && (
+                    <rect
+                        x={numberOf(until) - first + 1 - (2 * days) / size.width}
+                        width={(2 * days) / size.width}
+                        y={0}
+                        height={size.height}
+                        className="wk-bar-picked"
+                    />
                 )}
             </svg>
             {chosen && (
@@ -155,7 +228,7 @@ export function Days({
                                 if (!by) return
                                 event.preventDefault()
                                 const to = numberOf(chosen[end]) + by
-                                choose(
+                                choose?.(
                                     end === 'from'
                                         ? { ...chosen, from: dayAt(Math.max(first, Math.min(numberOf(chosen.to), to))) }
                                         : { ...chosen, to: dayAt(Math.min(last, Math.max(numberOf(chosen.from), to))) },
@@ -165,22 +238,7 @@ export function Days({
                     ))}
                 </div>
             )}
-            {shown && inBar && (
-                <p ref={tip} className="wk-tip" aria-hidden="true">
-                    {step === 1 ? (
-                        <>
-                            <b>{formatDay(shown.from, { weekday: 'short', month: 'short', day: 'numeric' })}</b> {dayText(inBar, unit)}
-                        </>
-                    ) : (
-                        <>
-                            <b>
-                                {formatDay(shown.from)} to {formatDay(shown.to)}
-                            </b>{' '}
-                            {inBar.length ? [countText(inBar.length, 'all').join(' '), sums(inBar, unit).hours].join(', ') : 'Rest'}
-                        </>
-                    )}
-                </p>
-            )}
+            {shown && <Tip ref={tip} words={barText(shown, rowsIn(shown), unit)} />}
         </div>
     )
 }
