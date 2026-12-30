@@ -1,0 +1,45 @@
+/* The Year page. What it shares with the Workouts page is in workouts.css. */
+.workouts .yr-year { margin: 8px 0 0; font-size: 1.0625rem; line-height: 1.4; font-weight: 570; letter-spacing: 0; color: var(--muted) }
+.yr-year :is(button, button + span, .sr-only + span) { display: inline-block; min-height: 34px; padding-block: 5px }
+.yr-year button::after { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 9px; border: solid; border-width: 0 1.6px 1.6px 0; rotate: 45deg }
+.yr-year button:is(:hover, [aria-expanded=true]) { color: var(--ink) }
+.workouts .yr-big { margin: 0 0 8px; font-size: 3.25rem; line-height: 1; font-weight: 700; letter-spacing: -.04em }
+.workouts .yr-none { color: var(--muted) }
+.yr-line { padding-bottom: 8px; color: var(--muted); font-size: 1rem }
+.yr-other { display: inline-flex; align-items: center; align-self: flex-start; min-height: 44px; color: var(--accent); font-weight: 570 }
+.yr-other:hover { text-decoration: underline; text-underline-offset: 3px }
+.wk-words > .yr-switch { display: none }
+.yr-rows { display: grid; gap: 7px; padding: 10px 0 8px }
+.yr-rows li { display: grid; grid-template-columns: minmax(82px, auto) 1fr auto; column-gap: 6px; align-items: baseline }
+.yr-rows b { font-weight: 660; font-size: 1.0625rem; letter-spacing: -.015em }
+.yr-rows span { color: var(--muted) }
+.yr-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--c) }
+.workouts h2 { margin: 12px 0 0; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: .9375rem; line-height: 1.4; font-weight: 640; letter-spacing: 0 }
+.workouts .yr-note { padding: 10px 0 4px; color: var(--muted); font-size: .8125rem }
+.yr-days { margin-bottom: 14px }
+.yr-head { display: flex; align-items: baseline; gap: 18px; margin-top: 12px; border-bottom: 1px solid var(--line) }
+.workouts .yr-head h2 { flex: 1; margin: 0; border: 0 }
+.yr-head button { min-height: 32px; margin-block: -6px; color: var(--muted); font-size: .875rem }
+.yr-head button:hover { color: var(--ink) }
+.wk-play { flex: none; display: grid; place-items: center; width: 44px; height: 48px; margin-left: -10px }
+.wk-play:disabled { visibility: hidden }
+.wk-play svg { width: 26px; height: 26px; fill: currentColor; stroke-width: 1 }
+.wk-row:has(.wk-play) + .wk-months { margin-left: 48px }
+.wk-row:has(.wk-play) .wk-strip { cursor: pointer }
+.wk-months b { color: var(--ink); font-weight: 640 }
+
+:is(.yr-year button, .wk-strip, .wk-play):focus-visible { border-radius: 8px }
+
+@media (pointer: coarse) {
+    .yr-year button, .yr-head button { min-height: 44px }
+}
+@media (max-width: 760px) {
+    .workouts .yr-year { margin-top: 0 }
+    .workouts .yr-big { font-size: 2.375rem }
+    .yr-line { font-size: .875rem }
+    .wk-words > .yr-switch { display: block; align-self: flex-start; min-height: 44px; color: var(--accent) }
+    .wk-play { height: 44px }
+    .wk-row:has(.wk-play) + .wk-months { margin-left: 0 }
+    /* The words over a bar would lie on the buttons of the map, and the picked days have their own heading. */
+    .wk-row:has(.wk-play) .wk-tip { display: none }
+}
