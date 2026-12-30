@@ -11,7 +11,7 @@ import type { Theme } from '../world/paint'
 import { axisOf, fullYear, nearestTo, yearEnd, yearIn, yearStart } from './days'
 import type { Dates } from './DatesWindow'
 import { Days, Months, type Span } from './DayStrip'
-import { indexOf, isStart, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
+import { indexOf, isStart, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
 import { unpackLine } from './line'
 import type { Route } from './network'
 import { FilterWindow, further, type Opens } from './FilterWindow'
@@ -350,18 +350,8 @@ export function Log({
                 <button
                     type="button"
                     onClick={() => {
-                        const discipline = disciplineOf[row.sport]
-                        change(
-                            {
-                                kind: discipline === 'other' ? 'all' : discipline,
-                                ranges: {},
-                                from: null,
-                                to: null,
-                                ids: [row.id, ...others],
-                            },
-                            { place: null, whole: true },
-                        )
-                        setPicked(row.id)
+                        keep(routeSearch(kept, row, others))
+                        setMost(pageSize)
                         focusOn(pickOf(row.id))
                     }}
                 >

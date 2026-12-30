@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Sport } from '../data'
-import { indexOf, isStart, readKept, searchOf, startOf, writeKept } from './kept'
+import { indexOf, isStart, readKept, routeSearch, searchOf, startOf, writeKept } from './kept'
 import type { WorkoutRow } from './rows'
 
 const row = (day: string, sport: Sport = 'road_run'): WorkoutRow => ({ id: day + sport, day, minute: 420, sport, durationSec: 3600 })
@@ -64,5 +64,17 @@ describe('what is kept', () => {
         vi.stubGlobal('sessionStorage', { getItem: refuse, setItem: refuse })
         expect(() => writeKept('mia', start)).not.toThrow()
         expect(readKept('mia')).toBeNull()
+    })
+})
+
+describe('the search for one route', () => {
+    it('is every workout over it in all years, and the map stays where it is', () => {
+        const start = { ...startOf({ rows: [row(today)], today }, 'mi'), at: chicago, place: chicago }
+        const found = routeSearch(start, { id: 'a', sport: 'cycling' }, ['b', 'c'])
+        expect(found.search).toEqual({ kind: 'ride', ranges: {}, from: null, to: null, ids: ['a', 'b', 'c'] })
+        expect(found).toMatchObject({ at: chicago, place: null, whole: true })
+    })
+    it('asks for everything when its sport has no name of its own', () => {
+        expect(routeSearch(startOf({ rows: [], today }, 'mi'), { id: 'a', sport: 'unknown' }, []).search.kind).toBe('all')
     })
 })
