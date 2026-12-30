@@ -9,9 +9,11 @@ import {
     type NormalizedActivity,
     type Sport,
 } from '../src/data'
-import { routeCells } from '../src/analysis/route'
+import { routeCells, type Position } from '../src/analysis/route'
 import { analyzeWorkout } from '../src/analysis/workout'
 import { localDay } from '../src/metrics'
+import { lineVersion, packLine } from '../src/workouts/line'
+import type { Place } from '../src/workouts/rows'
 import { segments } from './privacy'
 import { defined, present } from './present'
 
@@ -84,6 +86,29 @@ export function keepAnalysis(db: D1Database, id: string, key: string, version: n
         .bind(id, key, version)
 }
 /**
+ * Keeps the route of a recording for drawing, or that it has none. Writes nothing unless the recording is still the stored
+ * one. Its town is looked up later, because a new route may have begun somewhere else.
+ */
+export function lineUpsert(db: D1Database, id: string, key: string, segments: Position[][]) {
+    return db
+        .prepare(
+            `INSERT INTO route_lines(activity,object_key,version,line) SELECT ?1,?2,?3,?4
+        WHERE EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?2)
+        ON CONFLICT(activity) DO UPDATE SET object_key=excluded.object_key,version=excluded.version,line=excluded.line,
+        map=NULL,place=NULL,lat=NULL,lng=NULL`,
+        )
+        .bind(id, key, lineVersion, packLine(segments))
+}
+/** Keeps the towns that a map file gave for lines, or that it had none, and leaves lines that were made again meanwhile. */
+export function placesUpdate(db: D1Database, map: string, found: { id: string; key: string; place: Place | null }[]) {
+    return db
+        .prepare(
+            `UPDATE route_lines SET map=?1,place=value->>'$.place.name',lat=value->>'$.place.lat',lng=value->>'$.place.lng'
+        FROM json_each(?2) WHERE activity=value->>'$.id' AND object_key=value->>'$.key'`,
+        )
+        .bind(map, JSON.stringify(found))
+}
+/**
  * Stores a corrected copy of a workout's recording. Nothing is written if the workout has
  * changed since it was read. The owner's version rises, so a save that read the old row
  * starts again instead of leaving the new object with nothing pointing at it.
@@ -108,6 +133,7 @@ export async function replaceRecording(
         DB.prepare('DELETE FROM cleanup WHERE key=?').bind(next),
         discard(DB, old.key),
         analysisUpsert(DB, old.id, next, old.sport, summary.treadmill, recording),
+        lineUpsert(DB, old.id, next, recording.segments),
         DB.prepare('UPDATE users SET version=version+1 WHERE athlete_id=(SELECT owner FROM activities WHERE id=?)').bind(old.id),
         DB.prepare('DELETE FROM guards'),
     ])
@@ -323,9 +349,12 @@ async function write(env: StorageEnv, owner: string, source: string, items: Item
                 ),
             )
             ops.push(
-                key
-                    ? analysisUpsert(db, id, key, activity.sport, activity.treadmill, { segments: cleaned, streams })
-                    : sql('DELETE FROM analysis WHERE activity=?', id),
+                ...(key
+                    ? [
+                          analysisUpsert(db, id, key, activity.sport, activity.treadmill, { segments: cleaned, streams }),
+                          lineUpsert(db, id, key, cleaned),
+                      ]
+                    : [sql('DELETE FROM analysis WHERE activity=?', id), sql('DELETE FROM route_lines WHERE activity=?', id)]),
             )
             if (laps.length)
                 ops.push(

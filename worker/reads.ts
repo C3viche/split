@@ -161,7 +161,7 @@ reads.get('/activities', async c => {
 // How many other workouts are compared, and how many of those on the same route are listed.
 const compared = 500,
     listed = 20
-/** The owner's own workouts of the same discipline over the same route. No one else may ask. */
+/** The owner's own workouts of the same discipline over the same route, or with `all=1` every one of those compared. No one else may ask. */
 reads.get('/activities/:id/similar', async c => {
     const { id } = c.req.param(),
         viewer = c.var.athleteId,
@@ -191,7 +191,7 @@ reads.get('/activities/:id/similar', async c => {
     return c.json({
         ids: results
             .filter(x => sameRoute(cells, JSON.parse(x.route) as string[]))
-            .slice(0, listed)
+            .slice(0, c.req.query('all') === '1' ? compared : listed)
             .map(x => x.id),
     })
 })

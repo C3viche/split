@@ -2,10 +2,23 @@ import { disciplineOf } from '../src/analysis/sports'
 import { analysisVersion } from '../src/analysis/workout'
 import { SportSchema, type Sport } from '../src/data'
 import { isRun } from '../src/metrics'
-import { analysisUpsert, keepAnalysis, parseObject, replaceRecording, type StorageEnv } from './store'
+import { lineVersion } from '../src/workouts/line'
+import { analysisUpsert, keepAnalysis, lineUpsert, parseObject, replaceRecording, type StorageEnv } from './store'
 
 type Stored = { id: string; sport: Sport; key: string; summary: string; version: number | null }
 type Recording = ReturnType<typeof parseObject>
+
+/** Undefined for a recording that is missing or damaged, which will not improve. Throws when storage cannot be reached. */
+async function readStored(bucket: Required<StorageEnv>['STREAMS'], key: string): Promise<Recording | undefined> {
+    const bytes = await (await bucket.get(key))?.arrayBuffer()
+    if (!bytes) return undefined
+    try {
+        return parseObject(bytes)
+    } catch {
+        console.count('unreadable recording')
+        return undefined
+    }
+}
 
 /** No runner takes so few steps a minute, so a smaller number counts one leg. */
 const singleLeg = (cadence: unknown): cadence is number => typeof cadence === 'number' && cadence > 0 && cadence < 120
@@ -40,16 +53,9 @@ export async function backfill({ DB, STREAMS }: StorageEnv, limit = 10): Promise
     for (const row of results) {
         const { id, sport, key, summary, version } = row
         try {
-            const bytes = await (await STREAMS.get(key))?.arrayBuffer()
-            // A missing or damaged recording will not improve, so it is recorded as such. It stays
-            // unset rather than blank, because rewriting a blank one would delete the original.
-            let recording: Recording | undefined
-            if (bytes)
-                try {
-                    recording = parseObject(bytes)
-                } catch {
-                    console.count('unreadable recording')
-                }
+            // One that cannot be read is recorded as such. It stays unset rather than blank, because
+            // rewriting a blank one would delete the original.
+            const recording = await readStored(STREAMS, key)
             if (recording && version === null && disciplineOf[sport] === 'run' && (await doubleCadence({ DB, STREAMS }, row, recording))) {
                 count++
                 continue
@@ -73,4 +79,27 @@ export async function backfill({ DB, STREAMS }: StorageEnv, limit = 10): Promise
         }
     }
     return count
+}
+
+/** Makes the lines of stored recordings that have none, or one of an earlier recording. Newest first. Returns how many it wrote. */
+export async function fillLines({ DB, STREAMS }: StorageEnv, limit = 10): Promise<number> {
+    if (!STREAMS || limit <= 0) return 0
+    const { results } = await DB.prepare(
+        `SELECT a.id,a.object_key key FROM activities a LEFT JOIN route_lines l ON l.activity=a.id AND l.object_key=a.object_key
+        WHERE a.object_key IS NOT NULL AND (l.version IS NULL OR l.version<?) ORDER BY a.start DESC LIMIT ?`,
+    )
+        .bind(lineVersion, limit)
+        .all<{ id: string; key: string }>()
+    const found: D1PreparedStatement[] = []
+    for (const { id, key } of results) {
+        try {
+            // Without a line it counts as looked through, so one that cannot be read is not tried forever.
+            found.push(lineUpsert(DB, id, key, (await readStored(STREAMS, key))?.segments ?? []))
+        } catch {
+            // Storage may be back by the next run.
+            console.count('line deferred')
+        }
+    }
+    if (!found.length) return 0
+    return (await DB.batch(found)).reduce((count, { meta }) => count + meta.changes, 0)
 }

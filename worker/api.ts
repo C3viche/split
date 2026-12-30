@@ -21,6 +21,7 @@ import { shoeReads, shoeWrites } from './shoes'
 import { targetReads, targetWrites } from './targets'
 import { groupTargetReads, groupTargetWrites, leaveTargets } from './group-targets'
 import { trackReads, trackWrites } from './track'
+import { workoutReads } from './workouts'
 import { SettingsSchema } from '../src/data'
 import { chosenCategories, healthSwitch } from './privacy'
 import { bounded, maxFile, parseFile } from './files'
@@ -62,6 +63,7 @@ api.route('/', planReads)
 api.route('/', planFriendReads)
 api.route('/', shoeReads)
 api.route('/', trackReads)
+api.route('/', workoutReads)
 
 api.get('/coros/callback', callback)
 api.get('/connections', async c => {

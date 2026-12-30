@@ -33,7 +33,7 @@ class Stored implements Source {
 
 /** One reader for each bucket, so the header and directories are read once while the isolate lives. */
 const readers = new WeakMap<R2Bucket, PMTiles>()
-function reader(bucket: R2Bucket) {
+export function reader(bucket: R2Bucket) {
     let map = readers.get(bucket)
     // Tiles are passed on compressed. Only the directories, which the cache reads, are opened here.
     if (!map) readers.set(bucket, (map = new PMTiles(new Stored(bucket), new ResolvedValueCache(32), async data => data)))

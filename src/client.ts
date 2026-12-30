@@ -19,6 +19,7 @@ import { ShoeRackSchema, type ShoeRack } from './shoeData'
 import { PlannersSchema, PlanSchema, type Plan, type Planners } from './plan'
 import { SavedWorkoutsSchema, type TrackWorkoutInput } from './track/saved'
 import type { SavedWorkout } from './track/types'
+import { LinesSchema, WorkoutListSchema, type WorkoutList } from './workouts/rows'
 import { GroupPlansSchema, PlanSharingSchema, type GroupPlans, type PlanSharing } from './friendPlans'
 
 export class SettingsConflict extends Error {}
@@ -230,9 +231,15 @@ export async function loadRecording(viewer: string, id: string, group?: string):
         }),
     )
 }
-/** Ids of the viewer's own other workouts over the same route, newest first. */
-export async function loadSimilar(viewer: string, id: string): Promise<string[]> {
-    return z
-        .object({ ids: z.array(z.string()) })
-        .parse(await request('activities/' + encodeURIComponent(id) + '/similar', { headers: { 'X-Split-Viewer': viewer } })).ids
+/** Ids of the viewer's own other workouts over the same route, newest first. The 20 newest, or `all` of them. */
+export async function loadSimilar(viewer: string, id: string, all?: boolean): Promise<string[]> {
+    const path = 'activities/' + encodeURIComponent(id) + '/similar' + (all ? '?all=1' : '')
+    return z.object({ ids: z.array(z.string()) }).parse(await request(path, { headers: { 'X-Split-Viewer': viewer } })).ids
 }
+/** Every workout of the viewer as a short row, with the places they were in. */
+export const loadWorkouts = async (viewer: string): Promise<WorkoutList> =>
+    WorkoutListSchema.parse(await request('workouts', { headers: { 'X-Split-Viewer': viewer } }))
+/** The viewer's routes of one year by workout, for `unpackLine`. Workouts without one are left out. */
+export const loadLines = async (viewer: string, year: number): Promise<Record<string, string>> =>
+    LinesSchema.parse(await request('workouts/lines?year=' + String(year).padStart(4, '0'), { headers: { 'X-Split-Viewer': viewer } }))
+        .lines

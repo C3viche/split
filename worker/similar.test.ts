@@ -107,6 +107,16 @@ it('lists at most the 20 newest', async () => {
     expect(await similar(must(ids[0]))).toEqual({ ids: ids.slice(3).reverse() })
 })
 
+it('lists every one that was compared when asked for all, still to the owner alone', async () => {
+    const ids = []
+    for (let day = 1; day <= 23; day++) ids.push(await add(day))
+    const path = `activities/${must(ids[0])}/similar?all=`
+    expect(await (await get(path + '1')).json()).toEqual({ ids: ids.slice(1).reverse() })
+    // Anything else is the usual answer.
+    expect(await (await get(path + '0')).json()).toEqual({ ids: ids.slice(3).reverse() })
+    expect((await get(path + '1', 'eli')).status).toBe(404)
+})
+
 it('fingerprints the trimmed route that is stored, not the whole one', async () => {
     const id = await add(1)
     const cells = JSON.parse((await stored(id))!) as string[]

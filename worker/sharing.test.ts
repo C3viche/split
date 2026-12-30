@@ -604,6 +604,8 @@ describe('sharing categories', () => {
                 '/lab',
                 '/shoes',
                 '/track/workouts',
+                '/workouts',
+                '/workouts/lines',
                 // The viewer's own, and nothing of another member beyond their name and picture.
                 '/account',
                 '/plan/sharing',

@@ -1,0 +1,89 @@
+import { Hono } from 'hono'
+import type { Sport } from '../src/data'
+import { todayIn } from '../src/metrics'
+import type { Place, WorkoutList, WorkoutRow } from '../src/workouts/rows'
+import type { ContextEnv } from './app'
+import { present } from './present'
+
+/**
+ * The viewer's own workouts, with their lines as `l`. A line of an earlier recording does not count: an older Worker
+ * replaces recordings without it. Neither read takes an athlete or a group, so nobody else's can be asked for.
+ */
+const own = `FROM activities a LEFT JOIN route_lines l ON l.activity=a.id AND l.object_key=a.object_key
+    WHERE a.owner=?1 AND a.pending=0`
+/** Whether at least as much was cut from the recording as its owner hides now, as `shareRoute` has it. Not when that is unknown. */
+const cut = 'coalesce(a.radius>=(SELECT privacy_zone_radius_m FROM athlete_settings WHERE athlete_id=?1),0)'
+
+const dayMinutes = 24 * 60
+/** A newer map may have a town a little to the side of where the last one had it. */
+const samePlaceM = 5000
+const near = (a: Place, b: Place) => 111_320 * Math.hypot(a.lat - b.lat, (a.lng - b.lng) * Math.cos((a.lat * Math.PI) / 180)) < samePlaceM
+
+type Measured = Record<'distanceM' | 'avgPaceSecPerKm' | 'elevationGainM' | 'avgHr' | 'lat' | 'lng', number | null>
+interface Stored extends Measured {
+    id: string
+    day: string
+    start: number
+    zone: number
+    sport: Sport
+    treadmill: number | null
+    durationSec: number
+    route: number
+    name: string | null
+    waiting: number
+}
+
+export const workoutReads = new Hono<ContextEnv>()
+
+/** Every workout as a short row, for searching and adding up in the browser. */
+workoutReads.get('/workouts', async c => {
+    // The database picks the few fields out, because a summary holds many more.
+    const { results } = await c.env.DB.prepare(
+        `SELECT a.id,a.day,a.start,a.sport,a.summary->>'$.tzOffsetMinutes' zone,a.summary->>'$.treadmill' treadmill,
+        a.summary->>'$.durationSec' durationSec,a.summary->>'$.distanceM' distanceM,a.summary->>'$.avgPaceSecPerKm' avgPaceSecPerKm,
+        a.summary->>'$.elevationGainM' elevationGainM,a.summary->>'$.avgHr' avgHr,
+        CASE WHEN ${cut} THEN l.place END name,${cut} AND l.line IS NOT NULL route,l.lat,l.lng,a.object_key IS NOT NULL AND l.activity IS NULL waiting
+        ${own} ORDER BY a.start DESC,a.id`,
+    )
+        .bind(c.var.athleteId)
+        .all<Stored>()
+    const places: Place[] = []
+    const placeOf = ({ name, lat, lng }: Stored) => {
+        if (name === null || lat === null || lng === null) return undefined
+        const place = { name, lat, lng }
+        const known = places.findIndex(other => other.name === name && near(other, place))
+        return known < 0 ? places.push(place) - 1 : known
+    }
+    const rows = results.map((row): WorkoutRow => {
+        const minute = Math.floor(row.start / 60_000 + row.zone) % dayMinutes
+        const { distanceM, avgPaceSecPerKm, elevationGainM, avgHr } = row
+        return {
+            id: row.id,
+            day: row.day,
+            minute: (minute + dayMinutes) % dayMinutes,
+            sport: row.sport,
+            ...(row.treadmill ? { treadmill: true } : {}),
+            ...(row.route ? { route: true } : {}),
+            durationSec: row.durationSec,
+            ...Object.fromEntries(
+                Object.entries({ distanceM, avgPaceSecPerKm, elevationGainM, avgHr, place: placeOf(row) }).filter(([, value]) =>
+                    present(value),
+                ),
+            ),
+        }
+    })
+    const waiting = results.filter(row => row.waiting).length
+    return c.json({ today: todayIn(c.req.header('X-Split-Zone')), rows, places, waiting } satisfies WorkoutList)
+})
+
+/** The routes of one year, simplified and packed. */
+workoutReads.get('/workouts/lines', async c => {
+    const year = c.req.query('year') ?? ''
+    if (!/^\d{4}$/.test(year)) return c.json({ error: 'Invalid request' }, 400)
+    const { results } = await c.env.DB.prepare(
+        `SELECT a.id,l.line ${own} AND a.day BETWEEN ?2 AND ?3 AND l.line IS NOT NULL AND ${cut} ORDER BY a.start DESC,a.id`,
+    )
+        .bind(c.var.athleteId, year + '-01-01', year + '-12-31')
+        .all<{ id: string; line: string }>()
+    return c.json({ lines: Object.fromEntries(results.map(({ id, line }) => [id, line])) })
+})

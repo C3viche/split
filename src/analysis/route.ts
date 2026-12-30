@@ -9,7 +9,7 @@ const cellM = 150
 const marginM = 20
 const stepM = 50
 /** A longer jump is a lost signal, not a path. */
-const jumpM = 500
+export const jumpM = 500
 /** Fewer cells are too little to tell one route from another. */
 const minCells = 5
 /** The share of all the cells of both routes that they must have in common. */

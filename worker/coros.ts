@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import type { Bindings } from './app'
 import { accessToken, enabled, issuer, Reconnect } from './oauth'
-import { backfill } from './analyze'
+import { backfill, fillLines } from './analyze'
+import { nameLines } from './places'
 import { recordTargets } from './targets'
 import { recordGroupTargets } from './group-targets'
 import { bounded, decodeFit, fitOffset, maxFile } from './files'
@@ -443,6 +444,8 @@ export async function syncCoros(env: Bindings, id: string) {
     }
     return true
 }
+/** Stored recordings that one run looks through. */
+const recordingsPerRun = 10
 export async function scheduled(env: Bindings) {
     const now = Date.now(),
         db = env.DB
@@ -454,7 +457,10 @@ export async function scheduled(env: Bindings) {
     ])
     await sweep(env)
     // Stored recordings need no provider, and a failure here must not stop the imports.
-    await backfill(env).catch(() => console.count('backfill failed'))
+    const read = await backfill(env, recordingsPerRun).catch(() => console.count('backfill failed'))
+    // Reading a recording is most of the work, so both together read no more than one of them did.
+    await fillLines(env, recordingsPerRun - (read ?? 0)).catch(() => console.count('lines failed'))
+    await nameLines(env).catch(() => console.count('places failed'))
     await recordTargets(db).catch(() => console.count('goals failed'))
     await recordGroupTargets(db).catch(() => console.count('group goals failed'))
     if (!enabled(env)) return
