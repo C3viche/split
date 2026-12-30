@@ -360,6 +360,10 @@ body:has(dialog[open]) { overflow: hidden }
     .wrap { width: 94% }
     .race { padding-inline: 14px; flex-basis: 210px }
 }
+@media (max-width: 1100px) {
+    .preferences { gap: 2px }
+    .preferences .personal { padding-inline: 8px; gap: 8px; white-space: nowrap }
+}
 @media (max-width: 990px) {
     .preferences .personal span:last-child { display: none }
 }
