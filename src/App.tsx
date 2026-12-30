@@ -6,6 +6,7 @@ import {
     ChevronDown,
     LayoutDashboard,
     Mountain,
+    PersonRunning,
     Search,
     Settings as Gear,
     TrendingUp,
@@ -619,7 +620,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                                 },
                             },
                             { name: 'Schedule', icon: <CalendarDays size={18} aria-hidden="true" />, ...place('schedule') },
-                            { name: 'Workouts', icon: <Search size={18} aria-hidden="true" />, ...place('workouts') },
+                            { name: 'Workouts', icon: <PersonRunning size={18} aria-hidden="true" />, ...place('workouts') },
                             { name: 'Progress', icon: <TrendingUp size={18} aria-hidden="true" />, ...place('progress') },
                             { name: 'Course', icon: <Mountain size={18} aria-hidden="true" />, ...place('course') },
                             {
