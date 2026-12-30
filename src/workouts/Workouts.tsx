@@ -23,7 +23,7 @@ import { find, loosen, sorted, withKind, type Filter, type Kind, type Measure, t
 import { sentence } from './sentence'
 import { demoSource, serverSource, type Source } from './source'
 import { Spoken } from './Spoken'
-import { useKept, useList, useMedia, useRoom, useRoutes, useSimilar, useStretches } from './useLog'
+import { useKept, useList, useMedia, useOthers, useRoom, useRoutes, useStretches } from './useLog'
 import { countText, loose, orders, spokenSums, sums, withoutText } from './words'
 import { Waiting } from './Waiting'
 import { WorkoutItems } from './WorkoutList'
@@ -128,11 +128,7 @@ export function Log({
     const routes = useRoutes(source, list, years)
     const { lineOf } = routes
     const row = picked === null ? undefined : found.find(({ id }) => id === picked)
-    const similar = useSimilar(source, row?.route ? row.id : null)
-    const others = useMemo(() => {
-        const known = new Set(rows.map(({ id }) => id))
-        return (similar ?? []).filter(id => known.has(id) && id !== picked)
-    }, [similar, rows, picked])
+    const others = useOthers(source, row, rows)
 
     // ---- Changing what is searched for
     function change(next: Partial<Kept['search']>, more: Partial<Omit<Kept, 'search'>> = {}) {

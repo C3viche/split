@@ -4,7 +4,7 @@ import type { Room } from '../world/world'
 import { readKept, writeKept, type Kept } from './kept'
 import { lineStore } from './lineStore'
 import type { Route } from './network'
-import type { WorkoutList } from './rows'
+import type { WorkoutList, WorkoutRow } from './rows'
 import type { Source } from './source'
 import type { Stretch } from './stretch'
 import { stretcher } from './stretcher'
@@ -88,10 +88,12 @@ export function useStretches(routes: Route[]): Stretch[] {
     return key ? stretches : none
 }
 
-/** The workouts over the same route as one, itself left out. Undefined until they are known. An extra, so a failure only leaves it out. */
-export function useSimilar(source: Source, id: string | null) {
+const nobody: string[] = []
+/** The workouts over the same route as one, itself left out. None until they are known. An extra, so a failure only leaves it out. */
+export function useOthers(source: Source, row: WorkoutRow | undefined, rows: WorkoutRow[]) {
     const [known, setKnown] = useState<ReadonlyMap<string, string[]>>(new Map())
-    const missing = id !== null && !known.has(id)
+    const id = row?.route ? row.id : null,
+        missing = id !== null && !known.has(id)
     useEffect(() => {
         if (!id || !missing) return
         let active = true
@@ -105,7 +107,12 @@ export function useSimilar(source: Source, id: string | null) {
             active = false
         }
     }, [source, id, missing])
-    return id === null ? undefined : known.get(id)
+    const similar = id === null ? undefined : known.get(id)
+    return useMemo(() => {
+        if (!similar) return nobody
+        const all = new Set(rows.map(row => row.id))
+        return similar.filter(other => all.has(other) && other !== id)
+    }, [similar, rows, id])
 }
 
 /** What was searched for. It stays for as long as the tab is open, on its own for each person. */
