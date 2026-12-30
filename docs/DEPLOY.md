@@ -97,7 +97,7 @@ A faint map under the route line is drawn from one file in the existing R2 bucke
 The file is an extract of the [Protomaps basemap](https://docs.protomaps.com/basemaps/downloads), made from OpenStreetMap data. An operator makes and uploads it once, by hand:
 
 1. Install the [`pmtiles` command](https://github.com/protomaps/go-pmtiles/releases) and pick a daily build from [maps.protomaps.com/builds](https://maps.protomaps.com/builds/). Builds are kept for about a week.
-2. Extract the region. For the continental US: `pmtiles extract https://build.protomaps.com/YYYYMMDD.pmtiles basemap.pmtiles --bbox=-125,24,-66.5,49.5 --maxzoom=13`. Add `--dry-run` first to see the size without downloading it.
+2. Extract the region. For the whole world: `pmtiles extract https://build.protomaps.com/YYYYMMDD.pmtiles basemap.pmtiles --maxzoom=13`, which gives 36.4 GB. For the continental US add `--bbox=-125,24,-66.5,49.5`. Add `--dry-run` first to see the size without downloading it.
 3. Check the file with `pmtiles verify basemap.pmtiles`.
 4. Upload it. The dashboard and `cf r2 objects put` take at most 300 MB and [Wrangler 315 MB](https://developers.cloudflare.com/r2/objects/upload-objects/), so use [rclone](https://developers.cloudflare.com/r2/examples/rclone/) with R2's S3 API. In the Cloudflare dashboard create an R2 API token with Object Read & Write for the production bucket only and a short expiry, because it can also change recordings. Set up a remote named `r2` with `type = s3`, `provider = Cloudflare`, the token's keys, `endpoint = https://ACCOUNT_ID.r2.cloudflarestorage.com` and `no_check_bucket = true`. Then run `rclone copyto basemap.pmtiles r2:split-streams-production/map/basemap.pmtiles --s3-upload-cutoff=100M --s3-chunk-size=100M --progress`. Check the destination before running it.
 5. Open a workout with a route. Revoke the token and delete the remote.
@@ -108,6 +108,8 @@ The file is an extract of the [Protomaps basemap](https://docs.protomaps.com/bas
 | World | 18 GB | 36 GB | |
 
 Zoom 13 already holds every street and path. Closer views enlarge it, so zoom 14 adds little. At zoom 12 most paths are missing. Any of them works, because the file says how close it goes. [R2 includes 10 GB](https://developers.cloudflare.com/r2/pricing/) of storage each month, shared with recordings and pictures.
+
+The towns of the Workouts and Year pages come from the same file. Workouts abroad get none from a US map, so upload the world map before `0021_route_lines.sql` is first filled in. It can also follow later: whenever the file changes, workouts without a town are looked up again.
 
 To update the map, upload a newer extract to the same key. The Worker notices the new file on its next read. A browser keeps the tiles it already has for up to 30 days. To remove the map, run `rclone deletefile r2:split-streams-production/map/basemap.pmtiles`. Never add a lifecycle rule that expires objects under `map/`. The cleanup job deletes only keys queued in `cleanup`, which are random ids.
 
@@ -164,6 +166,21 @@ To roll back, do not roll the dashboard back to stop imports. The older dashboar
 ## Track
 
 `migrations/0019_track_workouts.sql` adds the table `track_workouts`, which holds the workouts that members save on the Track page. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it saved workouts cannot be loaded or saved.
+
+## Workouts and Year
+
+`migrations/0021_route_lines.sql` adds the table `route_lines`: each workout's route simplified for drawing, and the town it was in. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it the new version cannot save a workout, and the Workouts and Year pages cannot be loaded.
+
+New workouts get their line when they are saved. The run every 30 minutes makes the lines of earlier ones from the stored recordings, newest first, 10 at a time. That is 480 a day, so 2,000 workouts take about four days. Recordings that wait for their analysis go first and count toward the 10. To see how many are left:
+
+```sql
+SELECT count(*) FROM activities a LEFT JOIN route_lines l ON l.activity=a.id AND l.object_key=a.object_key
+WHERE a.object_key IS NOT NULL AND l.activity IS NULL;
+```
+
+The same run then names the towns, so a new workout has its town within half an hour. Do not select `line`, `place`, `lat` or `lng`: they say where someone trains.
+
+The dashboard can be rolled back. An older version replaces recordings without their lines. Such a line is ignored from then on, and is made again once the newer version is back.
 
 ## Apple Watch
 

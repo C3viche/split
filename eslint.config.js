@@ -3,8 +3,8 @@ import tseslint from 'typescript-eslint'
 import hooks from 'eslint-plugin-react-hooks'
 import globals from 'globals'
 
-// SQL that changes a stored workout. Only store.ts keeps its recording object, analysis and owner version in step.
-const storedWrite = '/(UPDATE|INTO|DELETE FROM) +(activities|analysis)\\b/i'
+// SQL that changes a stored workout. Only store.ts keeps its recording object, analysis, line and owner version in step.
+const storedWrite = '/(UPDATE|INTO|DELETE FROM) +(activities|analysis|route_lines)\\b/i'
 const oneOwner = [`Literal[value=${storedWrite}]`, `TemplateElement[value.raw=${storedWrite}]`].map(selector => ({
     selector,
     message: 'Change stored workouts only in worker/store.ts: use save(), or replaceRecording() for a corrected recording.',

@@ -272,3 +272,40 @@ it('labels the pairs that are there as Training, and the version that knows no l
     db.exec("DELETE FROM users WHERE athlete_id='mia'")
     expect(left()).toEqual([{ owner: 'eli', label: 'racing', shoe: 'theirs' }])
 })
+
+it('adds route lines, and the version that knows none keeps saving, replacing and deleting workouts', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys=ON')
+    const files = readdirSync('migrations').sort(),
+        last = files.findIndex(file => file.startsWith('0021'))
+    for (const file of files.slice(0, last)) db.exec(read('migrations/' + file))
+    db.exec("INSERT INTO users(athlete_id,email,role) VALUES('mia','mia@example.com','admin'),('eli','eli@example.com','member')")
+    // As the version before saves a workout, by position and with nothing for the line.
+    const save = (id: string, key: string, owner = 'mia') => {
+        db.prepare(
+            `INSERT INTO activities VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET day=excluded.day,start=excluded.start,sport=excluded.sport,
+            duration=excluded.duration,summary=excluded.summary,object_key=excluded.object_key,
+            radius=excluded.radius,quality=excluded.quality`,
+        ).run(id, owner, '2030-01-01', 1, 'road_run', 60, '{}', key, 200, 1, 0)
+        db.prepare(
+            `INSERT INTO analysis SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?5)
+            ON CONFLICT(activity) DO UPDATE SET version=excluded.version,data=excluded.data,route=excluded.route`,
+        ).run(id, 2, '{}', null, key)
+    }
+    save('before', 'one')
+    db.exec(read('migrations/' + must(files[last])))
+    save('after', 'two')
+    save('theirs', 'three', 'eli')
+    expect(db.prepare('SELECT count(*) n FROM analysis').get()).toEqual({ n: 3 })
+    expect(db.prepare('SELECT count(*) n FROM route_lines').get()).toEqual({ n: 0 })
+    db.exec(`INSERT INTO route_lines(activity,object_key,version,line) VALUES('before','one',1,'a'),('after','two',1,'b'),
+        ('theirs','three',1,'c')`)
+    // It replaces a recording and leaves the line, which is then told apart by its key.
+    save('after', 'four')
+    expect(
+        db.prepare('SELECT id FROM activities JOIN route_lines l ON l.activity=id AND l.object_key=activities.object_key').all(),
+    ).toEqual([{ id: 'before' }, { id: 'theirs' }])
+    db.exec("DELETE FROM activities WHERE owner='mia' AND id='before'; DELETE FROM users WHERE athlete_id='eli'")
+    expect(db.prepare('SELECT activity FROM route_lines').all()).toEqual([{ activity: 'after' }])
+})

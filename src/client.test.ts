@@ -5,7 +5,9 @@ import {
     deleteTrackWorkout,
     loadProgress,
     loadRecording,
+    loadLines,
     loadSimilar,
+    loadWorkouts,
     loadTrackWorkouts,
     saveTrackWorkout,
     SettingsConflict,
@@ -96,6 +98,27 @@ it('asks which other workouts took the same route', async () => {
     try {
         expect(await loadSimilar('eli', 'a/b')).toEqual(['one', 'two'])
         expect(fetch).toHaveBeenLastCalledWith('/api/activities/a%2Fb/similar', asEli)
+        await loadSimilar('eli', 'a', true)
+        expect(fetch).toHaveBeenLastCalledWith('/api/activities/a/similar?all=1', asEli)
+    } finally {
+        vi.unstubAllGlobals()
+    }
+})
+
+it('loads the viewer’s workouts and the routes of a year, and refuses what it cannot read', async () => {
+    const row = { id: 'one', day: '2026-05-01', minute: 720, sport: 'road_run', durationSec: 900, distanceM: 2000, place: 0 }
+    const list = { today: '2026-12-30', rows: [row], places: [{ name: 'Chicago', lat: 41.88, lng: -87.63 }], waiting: 2 }
+    try {
+        let fetch = stub(list)
+        expect(await loadWorkouts('eli')).toEqual(list)
+        expect(fetch).toHaveBeenLastCalledWith('/api/workouts', asEli)
+        stub({ ...list, rows: [{ ...row, minute: 1440 }] })
+        await expect(loadWorkouts('eli')).rejects.toThrow()
+        fetch = stub({ lines: { one: '_p~iF~ps|UgE?' } })
+        expect(await loadLines('eli', 2026)).toEqual({ one: '_p~iF~ps|UgE?' })
+        expect(fetch).toHaveBeenLastCalledWith('/api/workouts/lines?year=2026', asEli)
+        stub({ lines: null })
+        await expect(loadLines('eli', 2026)).rejects.toThrow()
     } finally {
         vi.unstubAllGlobals()
     }
