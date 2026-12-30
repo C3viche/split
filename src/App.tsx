@@ -4,7 +4,6 @@ import {
     CalendarDays,
     Check,
     ChevronDown,
-    FlaskConical,
     LayoutDashboard,
     Mountain,
     Search,
@@ -360,6 +359,13 @@ const pairs: { name: string; pages: [Place, string][] }[] = [
         ],
     },
     { name: 'Workouts', pages: [['workouts', 'Workouts']] },
+    {
+        name: 'Progress and Lab',
+        pages: [
+            ['progress', 'Progress'],
+            ['lab', 'Lab'],
+        ],
+    },
 ]
 
 /** The open page lives in the address, so reload and Back keep their meaning. */
@@ -543,10 +549,12 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
     const logged = detailed.filter(person => !hides(person, 'workouts'))
     // Drop open details and chart filters when a peer withdraws access.
     const scope = JSON.stringify([personal, group?.id, detailed.map(person => [person.id, person.hidden])])
-    const place = (name: NonNullable<typeof page>) => ({ open: page === name, go: () => open(page === name ? null : name) })
-    /** The race course and the track are two pages under one name. */
-    const onCourse = page === 'course' || page === 'track'
     const pair = pairs.find(({ pages }) => pages.some(([name]) => name === page))
+    /** Pages that lead to each other have one name in the menu, which stays marked on each of them. */
+    const place = (name: NonNullable<typeof page>) => {
+        const beside = page !== name && !!pair?.pages.some(([other]) => other === name)
+        return { open: page === name || beside, beside, go: () => open(page === name ? null : name) }
+    }
     const back = (
         <>
             <button type="button" className="progress-back" onClick={() => open(null)}>
@@ -597,9 +605,9 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                                 },
                             },
                             { name: 'Schedule', icon: <CalendarDays size={18} aria-hidden="true" />, ...place('schedule') },
+                            { name: 'Workouts', icon: <Search size={18} aria-hidden="true" />, ...place('workouts') },
                             { name: 'Progress', icon: <TrendingUp size={18} aria-hidden="true" />, ...place('progress') },
-                            { name: 'Course', icon: <Mountain size={18} aria-hidden="true" />, ...place('course'), open: onCourse },
-                            { name: 'Lab', icon: <FlaskConical size={18} aria-hidden="true" />, ...place('lab') },
+                            { name: 'Course', icon: <Mountain size={18} aria-hidden="true" />, ...place('course') },
                             {
                                 ...{ name: 'Settings', icon: <Gear size={19} aria-hidden="true" />, wide: 'icon', open: !!tab },
                                 go: () => open(tab ? null : 'profile'),
