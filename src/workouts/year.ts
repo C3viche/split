@@ -1,8 +1,8 @@
 /** One year added up from the same rows that the search finds, so that the two cannot disagree. */
 import type { Sport } from '../data'
-import { coversGround, isRun, shift } from '../metrics'
+import { averageSecPerKm, coversGround, distance, isRun, monday, shift } from '../metrics'
 import { disciplineOf } from '../analysis/sports'
-import type { WorkoutRow } from './rows'
+import type { Place, WorkoutRow } from './rows'
 import { older } from './search'
 
 /** Runs, rides and swims are each one row, and every other sport is its own. */
@@ -23,7 +23,28 @@ export interface YearSum {
     months: { month: string; runM: number; durationSec: number }[]
     /** The days with a workout, in order. */
     days: { day: string; kinds: { kind: YearKind; durationSec: number }[]; ids: string[] }[]
+    /** The races in order, then one of each other kind that there is. */
+    moments: Moment[]
 }
+
+/**
+ * `value` is in seconds for a race, in seconds per kilometer for the fastest run, and otherwise in meters.
+ * `name` is that of the race or place. `from` and `to` are the first and last day.
+ */
+export interface Moment {
+    kind: 'race' | 'week' | 'longestRun' | 'mostClimb' | 'fastestRun' | 'longestRide' | 'longestSwim' | 'farthest'
+    ids: string[]
+    name?: string
+    value: number
+    from: string
+    to: string
+}
+
+/** A shorter run is no measure of a year. */
+const fastFromKm = 5
+/** Less climbing than this is no moment. */
+const hillyM = 100
+const awayM = 100_000
 
 const yearIn = (day: string) => Number(day.slice(0, 4))
 const total = (rows: WorkoutRow[], value: (row: WorkoutRow) => number) => rows.reduce((sum, row) => sum + value(row), 0)
@@ -67,8 +88,15 @@ function kindsOf(rows: WorkoutRow[]) {
         .sort((a, b) => place(a.kind) - place(b.kind) || b.durationSec - a.durationSec)
 }
 
-/** The sum of a year up to `until`, or up to today. */
-export function yearOf(rows: WorkoutRow[], year: number, today: string, until?: string): YearSum {
+/** The sum of a year up to `until`, or up to today. `places` are those that the rows point into. */
+export function yearOf(
+    rows: WorkoutRow[],
+    year: number,
+    today: string,
+    races: { activity: string; name: string }[],
+    places: Place[],
+    until?: string,
+): YearSum {
     const first = year + '-01-01',
         last = year + '-12-31'
     const all = rows.filter(row => yearIn(row.day) === year).sort(older)
@@ -108,5 +136,108 @@ export function yearOf(rows: WorkoutRow[], year: number, today: string, until?: 
             kinds: kindsOf(own).map(({ kind, durationSec }) => ({ kind, durationSec })),
             ids: own.map(row => row.id),
         })),
+        moments: momentsOf(done, races, places, homeOf(all), first, last),
     }
+}
+
+/** The place used most in the whole year, so that it stays the same while the year plays. */
+function homeOf(rows: WorkoutRow[]): number | undefined {
+    const [home] = [...groupBy(rows, row => row.place)].filter(([place]) => place !== undefined).sort(([, a], [, b]) => b.length - a.length)
+    return home?.[0]
+}
+
+/** `rows` in order of time, which decides between equals. */
+function momentsOf(
+    rows: WorkoutRow[],
+    races: { activity: string; name: string }[],
+    places: Place[],
+    home: number | undefined,
+    first: string,
+    last: string,
+): Moment[] {
+    const names = new Map(races.map(race => [race.activity, race.name]))
+    const moments: Moment[] = rows.flatMap(row => {
+        const name = names.get(row.id)
+        return name === undefined ? [] : [{ kind: 'race', ids: [row.id], name, value: row.durationSec, from: row.day, to: row.day }]
+    })
+    /** Adds the workout with the highest score. A null score takes no part. */
+    const add = (kind: Moment['kind'], among: WorkoutRow[], value: (row: WorkoutRow) => number | null | undefined, lowest = false) => {
+        let best: { row: WorkoutRow; value: number } | undefined
+        for (const row of among) {
+            const own = value(row)
+            if (own && (!best || (lowest ? own < best.value : own > best.value))) best = { row, value: own }
+        }
+        if (best) moments.push({ kind, ids: [best.row.id], value: best.value, from: best.row.day, to: best.row.day })
+    }
+
+    const runs = rows.filter(row => isRun(row.sport)),
+        // A race has its own moment. Counted here too, it would hide the best of the training.
+        training = runs.filter(row => !names.has(row.id))
+
+    let week: { from: string; meters: number; rows: WorkoutRow[] } | undefined
+    for (const [from, ran] of groupBy(runs, row => monday(row.day))) {
+        const meters = total(ran, row => metersOf(row) ?? 0)
+        if (meters > (week?.meters ?? 0)) week = { from, meters, rows: ran }
+    }
+    if (week) {
+        const to = shift(week.from, 6)
+        moments.push({
+            kind: 'week',
+            ids: week.rows.map(row => row.id),
+            value: week.meters,
+            // Across New Year only the days that were counted.
+            from: week.from < first ? first : week.from,
+            to: to > last ? last : to,
+        })
+    }
+    add('longestRun', training, metersOf)
+    add('mostClimb', runs, row => ((row.elevationGainM ?? 0) >= hillyM ? row.elevationGainM : null))
+    add(
+        'fastestRun',
+        // As it reads, because a watch gives a measured 5 km as 4.98.
+        training.filter(row => Number(distance(metersOf(row) ?? 0, 'km').toFixed(1)) >= fastFromKm),
+        averageSecPerKm,
+        true,
+    )
+    add(
+        'longestRide',
+        rows.filter(row => disciplineOf[row.sport] === 'ride'),
+        metersOf,
+    )
+    add(
+        'longestSwim',
+        rows.filter(row => disciplineOf[row.sport] === 'swim'),
+        metersOf,
+    )
+
+    const base = home === undefined ? undefined : places[home]
+    if (!base) return moments
+    let far: { place: Place; meters: number; rows: WorkoutRow[] } | undefined
+    for (const [index, there] of groupBy(rows, row => row.place)) {
+        const place = index === undefined ? undefined : places[index]
+        if (!place) continue
+        const meters = apart(base, place)
+        if (meters > (far?.meters ?? awayM)) far = { place, meters, rows: there }
+    }
+    const start = far?.rows[0],
+        end = far?.rows.at(-1)
+    if (far && start && end)
+        moments.push({
+            kind: 'farthest',
+            ids: far.rows.map(row => row.id),
+            name: far.place.name,
+            value: far.meters,
+            from: start.day,
+            to: end.day,
+        })
+    return moments
+}
+
+const radians = Math.PI / 180
+/** Meters between two places along the surface. */
+function apart(a: Place, b: Place): number {
+    const north = Math.sin(((b.lat - a.lat) * radians) / 2),
+        east = Math.sin(((b.lng - a.lng) * radians) / 2)
+    const part = north * north + Math.cos(a.lat * radians) * Math.cos(b.lat * radians) * east * east
+    return 2 * 6_371_000 * Math.asin(Math.sqrt(Math.min(1, part)))
 }
