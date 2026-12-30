@@ -1,8 +1,8 @@
-/** Loading and remembering: what the Workouts page needs beside its looks. */
+/** Loading and remembering: what the Workouts and Year pages need beside their looks. */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Room } from '../world/world'
 import { readKept, writeKept, type Kept } from './kept'
-import { lineStore } from './lineStore'
+import { lineStore, type LineStore } from './lineStore'
 import type { Route } from './network'
 import type { WorkoutList, WorkoutRow } from './rows'
 import type { Source } from './source'
@@ -48,9 +48,16 @@ export function useList(source: Source) {
     return { list, failed: failed && !list, retry }
 }
 
+/** The two pages show the same routes, so they are kept for as long as the source of the log is. */
+const stores = new WeakMap<Source, LineStore>()
+function storeOf(source: Source) {
+    let store = stores.get(source)
+    if (!store) stores.set(source, (store = lineStore(source.lines)))
+    return store
+}
 /** The routes of some years. */
 export function useRoutes(source: Source, list: WorkoutList | undefined, years: number[]) {
-    const store = useMemo(() => lineStore(source.lines), [source])
+    const store = storeOf(source)
     const wanted = years.join(' ')
     useEffect(() => {
         if (list && wanted) store.want(wanted.split(' ').map(Number), list)
