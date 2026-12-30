@@ -394,5 +394,10 @@
     .field { transition: none }
 }
 
-.lab-link { padding-top: 44px; font-size: .9rem; color: var(--muted) }
-.lab-link a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px }
+.lab-link { display: flex; justify-content: flex-end; margin: -12px 0 12px }
+.lab-link a { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding-inline: 12px; margin-right: -12px; border-radius: 8px; color: var(--ink); font-size: .9rem; font-weight: 600 }
+.lab-link a:hover { background: var(--soft) }
+.lab-link svg { color: var(--accent) }
+@media (pointer: coarse) {
+    .lab-link a { min-height: 44px }
+}
