@@ -25,6 +25,7 @@ import { thresholdPower } from './analysis/lab'
 import { assumedRestingHr, averaged, baseline, fatigueDays, fitnessDays, median, steadyDays, type Progress } from './analysis/progress'
 import { cost, enduranceExponent, formMinSec, sustained, swimExponent, thresholdShare, type Discipline } from './analysis/sports'
 import { bestWindows, breakSec, decouplingSpan, efficiencySpan, peakSec, steady } from './analysis/workout'
+import { usualReadingCount } from './todayReadings'
 import { averagedWeeks, since } from './trends'
 
 /** A quantity with a letter. Every one used in a step is explained there. */
@@ -779,6 +780,36 @@ export const methods = {
             ['plews2012', 'The 7-day rolling average.'],
             ['kiviniemi2007', 'A personal range of one standard deviation.'],
             ['buchheit2014', 'Advises averaging at least 3 to 4 days.'],
+        ],
+    },
+    today: {
+        title: 'How Today’s readings are calculated',
+        summary: 'Sleep, HRV and resting heart rate use the most recent reading through today. Fitness comes from workouts.',
+        steps: [
+            {
+                title: 'Sleep and resting heart rate',
+                text: `Usual is the median of at least ${usualReadingCount} earlier days with a reading of that measure in the overview’s date window. The median is the middle reading after sorting. With an even number of readings, use the two middle readings as shown below. The displayed day is excluded.`,
+                equations: [[symbol('median'), '=', over([symbol('a'), '+', symbol('b')], [2])]],
+                where: [
+                    [symbol('median'), 'the usual value'],
+                    [symbol('a'), 'the lower middle reading'],
+                    [symbol('b'), 'the upper middle reading'],
+                ],
+            },
+            {
+                title: 'Heart rate variability (HRV)',
+                text: `When Progress has both values for the reading’s date, Today shows its ${averaged.days}-day average and usual range. The range is one standard deviation on either side of the mean of the preceding ${baseline.days} days. Otherwise Today shows the overnight reading.`,
+            },
+            {
+                title: 'Fitness',
+                text: `Fitness says how much training the body is used to. It is an average that moves over ${fitnessDays} days, made from how long and how hard each workout with heart rate was, in any sport. It needs no sleep, HRV or resting heart rate readings, so it also shows without them. The line below it is the change since the same day ${since} weeks earlier. In the first ${fitnessDays} days it still reads low and is left out.`,
+            },
+        ],
+        data: 'Readings from connected sources are combined by local date. The date of sleep is the day it ended. Fitness uses every workout with heart rate.',
+        limits: 'Missing days are left out. A usual range describes past readings and varies by person. Workouts without heart rate add nothing to fitness.',
+        sources: [
+            ['banister1980', 'The model that fitness comes from.'],
+            ['coggan', `Fitness as a simple average over ${fitnessDays} days.`],
         ],
     },
     mileage: {

@@ -34,14 +34,17 @@ import { Avatar, color, formatDay, gain, lengthText, Modal, unnamed } from './ui
 import { Connections } from './Connections'
 import { Activities } from './Activities'
 import { Comparison, type ChartSettings } from './Chart'
-import { Goals } from './Goals'
+import { Goals, useFresh } from './Goals'
 import { GroupGoals } from './GroupGoals'
-import { loadProgress, update } from './client'
+import { loadPlan, loadProgress, update } from './client'
 import { Arranging, demoLayout, useArranged } from './arrangement'
 import { CardGrid } from './CardGrid'
 import { TrainingLab } from './Lab'
 import { cardNames, overviewBoards, progressBoard, type CardId, type Layout } from './layout'
-import { TrendCard, Trends } from './OverviewTrends'
+import { needsSeries, TrendCard, Trends } from './OverviewTrends'
+import { useSeries } from './series'
+import { todayCard } from './Today'
+import { roomForFitness, todayReadings } from './todayReadings'
 import { kindOf, OwnRaces } from './ownRaces'
 import type { Race as OwnRace } from './races'
 import { NavMenu } from './NavMenu'
@@ -382,6 +385,7 @@ export function demoLoaders(today: string) {
     }
     return {
         progress: async (viewer: string, athlete?: string) => (await sample()).mockProgress(today, athlete ?? viewer),
+        plan: async (viewer: string) => (await import('./mock')).mockPlan(today, viewer),
         lab: async (viewer: string) => (await sample()).mockLab(today, viewer),
         streams: async (id: string) => {
             const mock = await sample()
@@ -518,6 +522,38 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
     )
     const detailed = weeks.filter(w => !w.summaryOnly).map(w => w.person)
     const viewer = data.athletes.find(person => person.id === data.viewerId)!
+    const overview = !tab && !page
+    const { cards } = useArranged()
+    const showToday = overview && !cards.some(card => card.id === 'today' && card.off)
+    const trends = useSeries(
+        overview && needsSeries(cards) ? (loaders?.progress ?? loadProgress) : undefined,
+        viewer.id,
+        viewer.id,
+        undefined,
+        'run',
+    )
+    const progress = trends.progress?.athleteId === viewer.id ? trends.progress : undefined
+    const plan = useFresh(
+        useCallback(async () => {
+            if (!showToday) return
+            const result = await (loaders ? loaders.plan(viewer.id) : loadPlan(viewer.id, viewer.id, today, today))
+            if (result.own && result.athlete.id === viewer.id) return result
+        }, [showToday, loaders, viewer.id, today]),
+    )
+    const daily = showToday
+        ? todayCard({
+              today,
+              unit,
+              name: personal || !group ? undefined : viewer.name.split(' ')[0],
+              tone: color(viewer),
+              readings: todayReadings(data.dailyMetrics ?? [], viewer.id, today, progress),
+              room: roomForFitness(data.activities, viewer.id, today, { progress, failed: trends.failed }),
+              plan: plan.data,
+              failed: plan.failed,
+              retry: plan.reload,
+              open,
+          })
+        : undefined
     // Trends are drawn from whole workouts, so summary-only members are not offered.
     const trendAthletes = [
         viewer,
@@ -659,15 +695,13 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                 </main>
             ) : (
                 <main className="wrap">
-                    <div className="between page-title">
-                        <div className="flex items-center gap-3">
-                            <h1>{personal ? 'My training' : 'Training overview'}</h1>
-                            {demo && <span className="demo-badge">Demo data</span>}
-                            {athletes.length > 0 && <EditLayout />}
-                        </div>
+                    <div className="overview-title">
+                        <h1>{personal || !group ? 'My training' : group.name}</h1>
+                        {demo && <span className="demo-badge">Demo data</span>}
                         <span className="date">
                             {formatDay(today, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
                         </span>
+                        {athletes.length > 0 && <EditLayout />}
                     </div>
                     <div className="between privacy-link">
                         <small>
@@ -702,11 +736,13 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                                     </button>
                                 </p>
                             )}
-                            <Trends viewer={viewer.id} load={loaders?.progress ?? loadProgress}>
+                            <Trends series={trends}>
                                 <CardGrid
+                                    waiting={['today']}
                                     board={overviewBoards[demo ? 'demo' : personal || !group ? 'own' : 'group']}
                                     contents={
                                         {
+                                            today: daily,
                                             training: (
                                                 <Comparison
                                                     key={scope}

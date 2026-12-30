@@ -1,17 +1,18 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import { useArranged } from './arrangement'
 import type { Athlete } from './data'
-import { cardNames } from './layout'
+import { cardNames, type Layout } from './layout'
 import type { Unit } from './metrics'
 import { OverviewCard } from './progressCards'
-import { useSeries, type Loader } from './series'
+import type { useSeries } from './series'
 
 const Series = createContext<(ReturnType<typeof useSeries> & { both: boolean }) | null>(null)
-/** One request for both charts, which the rest of the overview does not wait for. Nothing is asked for when both are hidden. */
-export function Trends({ viewer, load, children }: { viewer: string; load: Loader | undefined; children: ReactNode }) {
+/** Whether anything on the overview shows the viewer's Progress. Both charts and Today share one request. */
+export const needsSeries = (cards: Layout) => cards.some(({ id, off }) => !off && (id === 'today' || id === 'mileage' || id === 'fitness'))
+/** Hands the charts the series that Today reads as well. */
+export function Trends({ series, children }: { series: ReturnType<typeof useSeries>; children: ReactNode }) {
     const { cards } = useArranged(),
         shown = cards.filter(card => !card.off && (card.id === 'mileage' || card.id === 'fitness')).length
-    const series = useSeries(shown ? load : undefined, viewer, viewer, undefined, 'run')
     return <Series value={{ ...series, both: shown === 2 }}>{children}</Series>
 }
 

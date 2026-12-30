@@ -252,3 +252,14 @@ describe('mock trends', () => {
         expect(mockSimilar('nobody')).toEqual([])
     })
 })
+
+it('includes a viewer plan, completed distance and health readings consistent with Progress', async () => {
+    const { mockPlan } = await import('./mock')
+    const { viewerId, dailyMetrics } = await adapter.load(sunday)
+    const latest = dailyMetrics?.find(row => row.athleteId === viewerId && row.date === sunday)
+    expect(latest?.sleepSec).toBeGreaterThan(0)
+    expect(latest?.hrvMs).toBe(mockProgress(sunday, viewerId).days.at(-1)?.hrv)
+    const plan = mockPlan(sunday, viewerId)
+    expect(plan.days[0]?.sessions[0]?.distanceM?.min).toBe(24000)
+    expect(plan.actual?.[0]?.distanceM).toBe(24000)
+})

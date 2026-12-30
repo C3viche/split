@@ -48,50 +48,64 @@ const at = (
     )
 /** What the cards need on a laptop with a few goals and four athletes. */
 const real = { training: 432, goals: 335, group: 320, mileage: 475, fitness: 475, activities: 1132, week: 935 }
+const desktopToday = pixels(3) + gap,
+    narrowToday = pixels(6) + gap
 
 it('places the standard layout in level rows', () => {
     expect(at(arranged(null), 'group', 3, real)).toEqual({
-        training: [0, 4, 0, 671],
-        goals: [4, 2, 0, 335],
-        group: [4, 2, 351, 320],
-        mileage: [0, 2, 687, 475],
-        fitness: [2, 4, 687, 475],
-        activities: [0, 3, 1178, 1132],
-        week: [3, 3, 1178, 935],
+        today: [0, 6, 0, pixels(3)],
+        training: [0, 4, desktopToday, 671],
+        goals: [4, 2, desktopToday, 335],
+        group: [4, 2, desktopToday + 351, 320],
+        mileage: [0, 2, desktopToday + 687, 475],
+        fitness: [2, 4, desktopToday + 687, 475],
+        activities: [0, 3, desktopToday + 1178, 1132],
+        week: [3, 3, desktopToday + 1178, 935],
     })
     expect(at(arranged(null), 'own', 3, { ...real, week: 346, activities: 752 }, id => id !== 'group')).toEqual({
-        training: [0, 4, 0, 826],
-        goals: [4, 2, 0, 335],
-        mileage: [4, 2, 351, 475],
-        fitness: [0, 6, 842, 475],
-        activities: [0, 4, 1333, 752],
-        week: [4, 2, 1333, 346],
+        today: [0, 6, 0, pixels(3)],
+        training: [0, 4, desktopToday, 826],
+        goals: [4, 2, desktopToday, 335],
+        mileage: [4, 2, desktopToday + 351, 475],
+        fitness: [0, 6, desktopToday + 842, 475],
+        activities: [0, 4, desktopToday + 1333, 752],
+        week: [4, 2, desktopToday + 1333, 346],
     })
     expect(at(arranged(null), 'group', 2, real)).toMatchObject({
-        training: [0, 6, 0, 432],
-        goals: [0, 3, 448, 335],
-        group: [3, 3, 448, 335],
-        mileage: [0, 3, 799, 475],
-        fitness: [3, 3, 799, 475],
+        today: [0, 6, 0, pixels(6)],
+        training: [0, 6, narrowToday, 432],
+        goals: [0, 3, narrowToday + 448, 335],
+        group: [3, 3, narrowToday + 448, 335],
+        mileage: [0, 3, narrowToday + 799, 475],
+        fitness: [3, 3, narrowToday + 799, 475],
     })
     expect(at(arranged(null), 'group', 1, real)).toMatchObject({
-        training: [0, 6, 0, 432],
-        goals: [0, 6, 448, 335],
-        group: [0, 6, 799, 320],
+        today: [0, 6, 0, pixels(6)],
+        training: [0, 6, narrowToday, 432],
+        goals: [0, 6, narrowToday + 448, 335],
+        group: [0, 6, narrowToday + 799, 320],
     })
 })
 
 it('gives a card the height that was picked, and pushes the others exactly as far', () => {
     const grown = at(change(arranged(null), 'fitness', { h: 11 }), 'group', 3, real)
-    expect(grown.fitness).toEqual([2, 4, 687, pixels(11)])
+    expect(grown.fitness).toEqual([2, 4, desktopToday + 687, pixels(11)])
     const training = at(change(arranged(null), 'training', { h: 12 }), 'group', 3, real)
-    expect(training).toMatchObject({ training: [0, 4, 0, 752], mileage: [0, 2, 768, 475], fitness: [2, 4, 768, 475] })
+    expect(training).toMatchObject({
+        training: [0, 4, desktopToday, 752],
+        mileage: [0, 2, desktopToday + 768, 475],
+        fitness: [2, 4, desktopToday + 768, 475],
+    })
     // A little taller moves nothing to another column. Much taller makes room beside it, which is used.
     const goals = (h: number) => at(change(arranged(null), 'goals', { h }), 'group', 3, real)
-    expect(goals(8)).toMatchObject({ goals: [4, 2, 0, pixels(8)], group: [4, 2, pixels(8) + gap, 320], mileage: [0, 2, 848, 475] })
+    expect(goals(8)).toMatchObject({
+        goals: [4, 2, desktopToday, pixels(8)],
+        group: [4, 2, desktopToday + pixels(8) + gap, 320],
+        mileage: [0, 2, desktopToday + 848, 475],
+    })
     expect(at(change(arranged(null), 'training', { h: 16 }), 'group', 3, real)).toMatchObject({
-        mileage: [4, 2, 687, 475],
-        fitness: [0, 4, 1024, 475],
+        mileage: [4, 2, desktopToday + 687, 475],
+        fitness: [0, 4, desktopToday + 1024, 475],
     })
     // What it holds comes first.
     expect(must(at(change(arranged(null), 'week', { h: 5 }), 'group', 3, real).week)[3]).toBe(935)
@@ -99,8 +113,38 @@ it('gives a card the height that was picked, and pushes the others exactly as fa
 
 it('adds a card from a later release after the one it follows', () => {
     const stored: Layout = [{ id: 'week' }, { id: 'training', w: 6 }, { id: 'mileage', off: true }, { id: 'goals' }, { id: 'activities' }]
-    expect(ids(arranged(stored))).toEqual(['week', 'training', 'mileage', 'fitness', 'goals', 'group', 'activities'])
+    expect(ids(arranged(stored))).toEqual(['today', 'week', 'training', 'mileage', 'fitness', 'goals', 'group', 'activities'])
     expect(ids(arranged([{ id: 'later' }]))).toEqual([...cardIds, 'later'])
+})
+
+it.each(Object.keys(overviewBoards) as Scene[])('adds Today as a full first row on the %s board', scene => {
+    const old: Layout = [{ id: 'week', w: 3, h: 7, tall: 10 }, { id: 'fitness', off: true }, { id: 'later' }]
+    const board = overviewBoards[scene]
+    const cards = arrangedOn(old, board)
+    expect(cards[0]).toEqual({ id: 'today' })
+    expect(cards.filter(card => old.some(saved => saved.id === card.id))).toEqual(old)
+    for (const [across, h] of [
+        [1, 6],
+        [2, 6],
+        [3, 3],
+    ] as const) {
+        expect(sizeOf({ id: 'today' }, scene, across)).toEqual({ w: 6, h, picked: false })
+        expect(at(cards, scene, across, { today: 365 }).today).toEqual([0, 6, 0, 365])
+    }
+})
+
+it('preserves the position, size and hidden state of Today when it is absent', () => {
+    const picked = { id: 'today', w: 3, h: 7, tall: 10 } as const
+    const saved = [{ id: 'training' }, picked, ...arranged(null).filter(card => card.id !== 'training' && card.id !== 'today')]
+    const cards = arranged(saved)
+    expect(cards).toEqual(saved)
+    expect(shownOf(cards, id => id !== 'today').some(card => card.id === 'today')).toBe(false)
+    expect(arranged(tidy(cards))).toEqual(cards)
+    expect(sizeOf(picked, 'group', 3)).toEqual({ w: 3, h: 7, picked: true })
+    expect(sizeOf(picked, 'group', 1)).toEqual({ w: 6, h: 10, picked: true })
+    const hidden = change(cards, 'today', { off: true })
+    expect(shownOf(hidden, all).some(card => card.id === 'today')).toBe(false)
+    expect(arranged(tidy(hidden))).toEqual(hidden)
 })
 
 it('moves among the shown cards, and leaves the others where they are', () => {
@@ -114,9 +158,10 @@ it('moves among the shown cards, and leaves the others where they are', () => {
         { id: 'fitness' },
     ])
     const shown = shownOf(cards, id => id !== 'group')
-    expect(ids(shown)).toEqual(['training', 'goals', 'fitness', 'activities', 'week'])
+    expect(ids(shown)).toEqual(['today', 'training', 'goals', 'fitness', 'activities', 'week'])
     expect(ids(move(cards, shown, 'fitness', 0))).toEqual([
         'fitness',
+        'today',
         'training',
         'later',
         'goals',
@@ -126,6 +171,7 @@ it('moves among the shown cards, and leaves the others where they are', () => {
         'week',
     ])
     expect(ids(move(cards, shown, 'training', 9))).toEqual([
+        'today',
         'later',
         'goals',
         'group',
@@ -264,12 +310,15 @@ describe('Progress', () => {
 
 it('narrows a card by one step to sit beside another, unless its width was picked', () => {
     const wider = change(arranged(null), 'mileage', { w: 3 })
-    expect(at(wider, 'group', 3, real)).toMatchObject({ mileage: [0, 3, 687, 475], fitness: [3, 3, 687, 475] })
-    expect(at(change(arranged(null), 'activities', { w: 4 }), 'group', 3, real)).toMatchObject({
-        activities: [0, 4, 1178, 1132],
-        week: [4, 2, 1178, 935],
+    expect(at(wider, 'group', 3, real)).toMatchObject({
+        mileage: [0, 3, desktopToday + 687, 475],
+        fitness: [3, 3, desktopToday + 687, 475],
     })
-    expect(at(change(wider, 'fitness', { w: 4 }), 'group', 3, real).fitness).toEqual([0, 4, 1178, 475])
+    expect(at(change(arranged(null), 'activities', { w: 4 }), 'group', 3, real)).toMatchObject({
+        activities: [0, 4, desktopToday + 1178, 1132],
+        week: [4, 2, desktopToday + 1178, 935],
+    })
+    expect(at(change(wider, 'fitness', { w: 4 }), 'group', 3, real).fitness).toEqual([0, 4, desktopToday + 1178, 475])
 })
 
 it('accepts cards it does not know, and refuses what it could not have written', () => {
