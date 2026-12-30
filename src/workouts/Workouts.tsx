@@ -1,10 +1,9 @@
 /** Finds any workout by what it was. The search is a sentence, and the map and the days show what it finds. */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Globe, Minus, Pause, Plus, RotateCw } from 'lucide-react'
-import { Workout } from '../Activities'
 import type { Position } from '../analysis/route'
 import { disciplineOf } from '../analysis/sports'
-import type { Athlete, NormalizedActivity } from '../data'
+import type { Athlete } from '../data'
 import type { Unit } from '../metrics'
 import { OwnRaces } from '../ownRaces'
 import type { Theme } from '../world/paint'
@@ -17,6 +16,7 @@ import type { Route } from './network'
 import { FilterWindow, further, type Opens } from './FilterWindow'
 import { focusOn, pickOf } from './focus'
 import { Notes } from './Notes'
+import { OpenedWorkout, useOpened, WorkoutActions } from './Opened'
 import { Picture, type Steering, type View } from './Picture'
 import type { WorkoutList, WorkoutRow } from './rows'
 import { find, loosen, sorted, withKind, type Filter, type Kind, type Measure, type Order, type Search } from './search'
@@ -34,7 +34,6 @@ const pageSize = 40
 const sameMapM = 60_000
 const metersBetween = (a: Position, b: Position) =>
     111_320 * Math.hypot(a.lat - b.lat, (((a.lng - b.lng + 540) % 360) - 180) * Math.cos((a.lat * Math.PI) / 180))
-const sameRouteMost = 12
 
 export function Workouts({
     viewer,
@@ -273,30 +272,7 @@ export function Log({
         few.splice(few.length > 3 ? 3 : few.length, 1, { count: 0, index: index ?? -1, ...at })
     }
 
-    // ---- Opening a workout
-    const [workout, setWorkout] = useState<{ id: string; item?: NormalizedActivity; failed?: boolean }>()
-    const asked = useRef<string>(undefined)
-    async function open(id: string) {
-        asked.current = id
-        setWorkout({ id })
-        const item = await source.workout(id).catch(() => undefined)
-        // Another may have been asked for since.
-        if (asked.current === id) setWorkout(item ? { id, item } : { id, failed: true })
-    }
-    function close() {
-        const id = asked.current
-        asked.current = undefined
-        setWorkout(undefined)
-        if (id) focusOn(page, '.wk-do [data-open]', pickOf(id))
-    }
-    const sameRoute = useCallback(
-        async (id: string) => {
-            const ids = await source.similar(id)
-            const items = await Promise.allSettled(ids.slice(0, sameRouteMost).map(source.workout))
-            return items.flatMap(item => (item.status === 'fulfilled' ? [item.value] : []))
-        },
-        [source],
-    )
+    const workout = useOpened(source, id => focusOn(page, '.wk-do [data-open]', pickOf(id)))
 
     // ---- What is written
     const { length, hours } = sums(found, unit),
@@ -316,29 +292,16 @@ export function Log({
     }
 
     const actions = row && (
-        <p className="wk-do">
-            <button
-                type="button"
-                data-open=""
-                disabled={workout?.id === row.id && !workout.item && !workout.failed}
-                onClick={() => void open(row.id)}
-            >
-                {workout?.id === row.id && !workout.item && !workout.failed ? 'Opening…' : 'Open workout'}
-            </button>
-            {others.length > 0 && search.ids === null && (
-                <button
-                    type="button"
-                    onClick={() => {
-                        keep(routeSearch(kept, row, others))
-                        setMost(pageSize)
-                        focusOn(page, pickOf(row.id))
-                    }}
-                >
-                    {others.length} more on this route
-                </button>
-            )}
-            {workout?.id === row.id && workout.failed && <span role="alert">The workout did not open. Try again.</span>}
-        </p>
+        <WorkoutActions
+            id={row.id}
+            opened={workout}
+            others={search.ids === null ? others.length : 0}
+            follow={() => {
+                keep(routeSearch(kept, row, others))
+                setMost(pageSize)
+                focusOn(page, pickOf(row.id))
+            }}
+        />
     )
     const loosest = list && !found.length && rows.length ? loosen(rows, search, unit) : null
     const items = (rows: WorkoutRow[]) => (
@@ -569,17 +532,7 @@ export function Log({
                     next={what => setOpened({ what, anchor: opened.anchor })}
                 />
             )}
-            {workout?.item && (
-                <Workout
-                    item={workout.item}
-                    person={viewer}
-                    unit={unit}
-                    close={close}
-                    load={source.streams}
-                    sameRoute={sameRoute}
-                    own={!demo}
-                />
-            )}
+            <OpenedWorkout opened={workout} source={source} viewer={viewer} unit={unit} demo={demo} />
         </div>
     )
 }
