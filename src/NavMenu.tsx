@@ -6,6 +6,8 @@ export interface NavItem {
     name: string
     icon: ReactNode
     open: boolean
+    /** Open on another page of the same name, so there is still somewhere to go. */
+    beside?: boolean
     go: () => void
     /** In the row of a wide screen: only its icon, or not there at all. */
     wide?: 'icon' | 'none'
@@ -38,14 +40,14 @@ export function NavMenu({ items }: { items: NavItem[] }) {
             {/* The browser closes it on Escape, on a touch beside it, and with the button that was pressed in it. */}
             <div id={id} popover="auto" className="nav-list">
                 <ul>
-                    {items.map(({ name, icon, open, go }) => (
+                    {items.map(({ name, icon, open, beside, go }) => (
                         <li key={name}>
                             <button
                                 type="button"
                                 popoverTarget={id}
                                 popoverTargetAction="hide"
                                 aria-current={open ? 'page' : undefined}
-                                onClick={() => !open && go()}
+                                onClick={() => (!open || beside) && go()}
                             >
                                 <span aria-hidden="true">{icon}</span>
                                 {name}

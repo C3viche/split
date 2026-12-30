@@ -1,0 +1,68 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Sport } from '../data'
+import { indexOf, isStart, readKept, searchOf, startOf, writeKept } from './kept'
+import type { WorkoutRow } from './rows'
+
+const row = (day: string, sport: Sport = 'road_run'): WorkoutRow => ({ id: day + sport, day, minute: 420, sport, durationSec: 3600 })
+const today = '2026-12-30'
+const chicago = { name: 'Chicago', lat: 41.88, lng: -87.63 }
+afterEach(() => vi.unstubAllGlobals())
+
+describe('the start', () => {
+    it('is the runs of this year for someone who mostly runs, and everything for anyone else', () => {
+        const runner = [row(today), row('2026-05-01'), row('2026-05-02', 'cycling')]
+        expect(startOf({ rows: runner, today }, 'mi').search).toMatchObject({ kind: 'run', from: '2026-01-01', to: '2026-12-31' })
+        expect(startOf({ rows: [row(today), row('2026-05-02', 'cycling'), row(today, 'cycling')], today }, 'mi').search.kind).toBe('all')
+    })
+    it('is the last year with workouts when this one is empty', () => {
+        expect(startOf({ rows: [row('2023-05-01'), row('2021-05-01')], today }, 'mi').search.from).toBe('2023-01-01')
+        expect(startOf({ rows: [], today }, 'mi').search).toMatchObject({ kind: 'all', from: '2026-01-01' })
+    })
+    it('is told from a search that something was changed in', () => {
+        const start = startOf({ rows: [row(today)], today }, 'mi')
+        expect(isStart({ ...start, order: 'longest', at: chicago }, start)).toBe(true)
+        expect(isStart({ ...start, place: chicago }, start)).toBe(false)
+        const near = { least: 5, most: null }
+        expect(isStart({ ...start, search: { ...start.search, ranges: { distance: near } } }, start)).toBe(false)
+        // A range that was given up again is none.
+        expect(isStart({ ...start, search: { ...start.search, ranges: { distance: undefined } } }, start)).toBe(true)
+    })
+})
+
+describe('what is kept', () => {
+    const start = startOf({ rows: [row(today)], today }, 'mi')
+    it('finds its place again wherever it stands in the list, and drops one that is gone', () => {
+        const places = [{ name: 'Chicago', lat: 10, lng: 10 }, chicago]
+        expect(indexOf(chicago, places)).toBe(1)
+        expect(searchOf({ ...start, place: chicago }, places, 'mi').place).toBe(1)
+        expect(searchOf({ ...start, place: chicago }, [], 'mi').place).toBeNull()
+        expect(searchOf({ ...start, place: 'none' }, [], 'mi').place).toBe('none')
+    })
+    it('is read in the unit of now', () => {
+        const kept = { ...start, search: { ...start.search, ranges: { distance: { least: 10, most: null } } } }
+        expect(searchOf(kept, [], 'km').ranges.distance?.least).toBeCloseTo(16.1, 0)
+        expect(searchOf(kept, [], 'mi').ranges.distance?.least).toBe(10)
+    })
+    it('is kept for each person, and not believed when it is not one', () => {
+        const stored = new Map<string, string>()
+        vi.stubGlobal('sessionStorage', {
+            getItem: (key: string) => stored.get(key) ?? null,
+            setItem: (key: string, value: string) => stored.set(key, value),
+        })
+        writeKept('mia', { ...start, place: chicago })
+        expect(readKept('mia')).toEqual({ ...start, place: chicago })
+        expect(readKept('eli')).toBeNull()
+        for (const wrong of ['{', '{"search":{}}', JSON.stringify({ ...start, order: 'best' })]) {
+            stored.set('split-workouts-mia', wrong)
+            expect(readKept('mia')).toBeNull()
+        }
+    })
+    it('does without storage', () => {
+        const refuse = () => {
+            throw Error('denied')
+        }
+        vi.stubGlobal('sessionStorage', { getItem: refuse, setItem: refuse })
+        expect(() => writeKept('mia', start)).not.toThrow()
+        expect(readKept('mia')).toBeNull()
+    })
+})

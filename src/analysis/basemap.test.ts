@@ -307,6 +307,12 @@ describe('reading a tile', () => {
         ).toBe('M0 2l20 0')
     })
 
+    it('writes a name in English where the map has one', () => {
+        const place = (tags: object): Shape => ({ type: 1, lines: [[[5, 5]]], tags: { kind: 'neighbourhood', ...tags } })
+        const places = [place({ name: '赤坂', 'name:en': 'Akasaka' }), place({ name: '麹町' })]
+        expect(readTile(tile({ places })).names.map(name => name.text)).toEqual(['Akasaka', '麹町'])
+    })
+
     it('leaves the name of a place in the margin to the tile it is in, and survives an empty tile', () => {
         const point = (x: number): Shape => ({ type: 1, lines: [[[x, 5]]], tags: { kind: 'park', name: 'Park' + x } })
         expect(readTile(tile({ pois: [point(-3), point(3), point(4096)] })).names.map(name => name.text)).toEqual(['Park3'])

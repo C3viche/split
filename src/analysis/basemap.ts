@@ -241,7 +241,8 @@ export function straights(line: Spot[]) {
 const inTile = ({ x, y }: Spot) => x >= 0 && x < grid && y >= 0 && y < grid
 
 function namesOf(feature: VectorTileFeature, kind: NameKind, lines: Spot[][]): Name[] {
-    const text = feature.properties.name
+    // In English where the map has it, as the rest of Split is.
+    const text = feature.properties['name:en'] ?? feature.properties.name
     if (typeof text !== 'string' || !text.trim()) return []
     return feature.type === 1
         ? (lines[0] ?? []).filter(inTile).map(({ x, y }) => ({ text, kind, x, y, angle: 0, room: Infinity }))

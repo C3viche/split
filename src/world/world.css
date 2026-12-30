@@ -1,0 +1,28 @@
+/* The picture of the world. The page gives `box` its place and size. */
+.world-canvas, .world-fade { position: absolute; inset: 0; width: 100%; height: 100% }
+.world-fade { pointer-events: none }
+.world-canvas, .world-labels { transition: opacity .22s }
+.world-labels { pointer-events: none }
+/* It fades out and in where the globe gives way to the streets. */
+.world-away { opacity: 0 }
+
+.world-spot, .world-name { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; text-shadow: 0 0 3px var(--canvas), 0 0 3px var(--canvas), 0 0 3px var(--canvas), 0 0 7px var(--canvas), 0 0 10px var(--canvas) }
+/* Its middle is at the place it is moved to, and it can be hit well above and below the text. */
+.world-spot { min-width: 44px; height: 44px; margin-top: -22px; padding: 0 6px; pointer-events: auto; cursor: pointer; font-size: .875rem; line-height: 44px; text-align: left }
+.world-spot[hidden] { display: none }
+.world-spot b { font-weight: 660 }
+.world-spot span { color: var(--muted); font-weight: 500 }
+.world-spot:hover b { text-decoration: underline; text-underline-offset: 3px }
+.world-spot:focus-visible { outline: none }
+.world-spot:focus-visible::after { content: ''; position: absolute; inset: 9px 0; border-radius: 8px; outline: 2px solid var(--focus) }
+
+.world-names { position: absolute; inset: 0 }
+.world-name { color: var(--map-name); font-size: .75rem; font-weight: 500; line-height: 1; transition: opacity .2s; animation: world-name .2s }
+.world-name.road { font-size: .6875rem }
+.world-name.green { color: var(--map-name-green) }
+.world-name.water { color: var(--map-name-water); font-style: italic }
+.world-name.out, .world-name[data-gone] { opacity: 0 }
+@keyframes world-name { from { opacity: 0 } }
+@media (prefers-reduced-motion: reduce) {
+    .world-canvas, .world-labels, .world-name { transition: none; animation: none }
+}

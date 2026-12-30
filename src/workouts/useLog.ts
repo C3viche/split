@@ -1,0 +1,162 @@
+/** Loading and remembering: what the Workouts page needs beside its looks. */
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { Room } from '../world/world'
+import { readKept, writeKept, type Kept } from './kept'
+import { lineStore } from './lineStore'
+import type { Route } from './network'
+import type { WorkoutList } from './rows'
+import type { Source } from './source'
+import type { Stretch } from './stretch'
+import { stretcher } from './stretcher'
+
+/** The log, asked for again whenever somebody comes back to the page. One that is already shown stays when that fails. */
+export function useList(source: Source) {
+    const [list, setList] = useState<WorkoutList>()
+    const [failed, setFailed] = useState(false)
+    const [attempt, setAttempt] = useState(0)
+    useEffect(() => {
+        let latest = 0,
+            active = true
+        const refresh = () => {
+            const request = ++latest,
+                counts = () => active && request === latest
+            source.list().then(
+                next => {
+                    if (!counts()) return
+                    // The same answer keeps everything that was worked out from it.
+                    setList(was => (was && JSON.stringify(was) === JSON.stringify(next) ? was : next))
+                    setFailed(false)
+                },
+                () => {
+                    if (counts()) setFailed(true)
+                },
+            )
+        }
+        refresh()
+        window.addEventListener('focus', refresh)
+        window.addEventListener('split-refresh', refresh)
+        return () => {
+            active = false
+            window.removeEventListener('focus', refresh)
+            window.removeEventListener('split-refresh', refresh)
+        }
+    }, [source, attempt])
+    const retry = useCallback(() => {
+        setFailed(false)
+        setAttempt(n => n + 1)
+    }, [])
+    return { list, failed: failed && !list, retry }
+}
+
+/** The routes of some years. */
+export function useRoutes(source: Source, list: WorkoutList | undefined, years: number[]) {
+    const store = useMemo(() => lineStore(source.lines), [source])
+    const wanted = years.join(' ')
+    useEffect(() => {
+        if (list && wanted) store.want(wanted.split(' ').map(Number), list)
+    }, [store, list, wanted])
+    return { ...useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot), retry: () => store.retry() }
+}
+
+/** How long nothing may change before the paths are worked out. A handle that is held changes them many times a second. */
+const settleMs = 160
+const none: Stretch[] = []
+/** The network of paths of some routes. Until a new one is ready the last one stays. */
+export function useStretches(routes: Route[]): Stretch[] {
+    const [stretches, setStretches] = useState(none)
+    const helper = useRef<ReturnType<typeof stretcher>>(undefined)
+    const key = routes.map(route => route.id).join(' ')
+    const newest = useRef(routes)
+    useEffect(() => {
+        newest.current = routes
+    })
+    useEffect(() => {
+        if (!key) return
+        const timer = window.setTimeout(() => {
+            helper.current ??= stretcher(setStretches)
+            helper.current.ask(newest.current)
+        }, settleMs)
+        return () => window.clearTimeout(timer)
+    }, [key])
+    useEffect(
+        () => () => {
+            helper.current?.stop()
+            helper.current = undefined
+        },
+        [],
+    )
+    return key ? stretches : none
+}
+
+/** The workouts over the same route as one, itself left out. Undefined until they are known. An extra, so a failure only leaves it out. */
+export function useSimilar(source: Source, id: string | null) {
+    const [known, setKnown] = useState<ReadonlyMap<string, string[]>>(new Map())
+    const missing = id !== null && !known.has(id)
+    useEffect(() => {
+        if (!id || !missing) return
+        let active = true
+        source.similar(id).then(
+            ids => {
+                if (active) setKnown(was => new Map(was).set(id, ids))
+            },
+            () => undefined,
+        )
+        return () => {
+            active = false
+        }
+    }, [source, id, missing])
+    return id === null ? undefined : known.get(id)
+}
+
+/** What was searched for. It stays for as long as the tab is open, on its own for each person. */
+export function useKept(viewer: string) {
+    const [kept, setKept] = useState(() => readKept(viewer))
+    const keep = useCallback(
+        (next: Kept) => {
+            setKept(next)
+            writeKept(viewer, next)
+        },
+        [viewer],
+    )
+    return [kept, keep] as const
+}
+
+export function useMedia(query: string) {
+    const watch = useCallback(
+        (changed: () => void) => {
+            const media = matchMedia(query)
+            media.addEventListener('change', changed)
+            return () => media.removeEventListener('change', changed)
+        },
+        [query],
+    )
+    return useSyncExternalStore(
+        watch,
+        () => matchMedia(query).matches,
+        () => false,
+    )
+}
+
+/** The part of the page that words and days do not cover. */
+export function useRoom(narrow: boolean) {
+    const words = useRef<HTMLDivElement>(null),
+        dock = useRef<HTMLDivElement>(null)
+    const [room, setRoom] = useState<Room>({ left: 0, top: 0, right: 0, bottom: 0 })
+    useEffect(() => {
+        const measure = () => {
+            const [above, below] = [words.current, dock.current]
+            if (!above || !below) return
+            // The words end with a list that has a small margin of its own.
+            const next = narrow
+                ? { left: 0, top: above.offsetTop + above.offsetHeight, right: 0, bottom: below.offsetHeight - 28 }
+                : { left: above.offsetLeft + above.offsetWidth - 8, top: 34, right: 0, bottom: below.offsetHeight - 34 }
+            setRoom(was => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
+        }
+        measure()
+        const sizes = new ResizeObserver(measure)
+        if (words.current) sizes.observe(words.current)
+        if (dock.current) sizes.observe(dock.current)
+        return () => sizes.disconnect()
+    }, [narrow])
+    return { words, dock, room }
+}

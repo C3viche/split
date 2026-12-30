@@ -1,3 +1,4 @@
+import { ArrowRight, FlaskConical } from 'lucide-react'
 import { useEffect, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
 import { ProgressArranged, useArranged } from './arrangement'
 import { profiles, type Discipline } from './analysis/sports'
@@ -271,6 +272,15 @@ export function Progress({
                                         today={progress.today}
                                     />
                                 )}
+                                {own && progress.earliest !== null && (
+                                    <p className="lab-link">
+                                        <a href="#lab">
+                                            <FlaskConical size={17} aria-hidden="true" />
+                                            See all stats in the Lab
+                                            <ArrowRight size={16} aria-hidden="true" />
+                                        </a>
+                                    </p>
+                                )}
                                 <ProgressWithLab
                                     viewer={viewer}
                                     load={labLoader}
@@ -295,11 +305,6 @@ export function Progress({
                                         )
                                     }
                                 />
-                                {own && (
-                                    <p className="lab-link">
-                                        Every statistic, with cycling and swimming, is in the <a href="#lab">Training lab</a>.
-                                    </p>
-                                )}
                             </>
                         )}
                     </div>

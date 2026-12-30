@@ -60,6 +60,38 @@ it('loads sample trends and recordings in demo mode', async () => {
     expect((await loaders.similar(run.id)).length).toBeGreaterThan(0)
 })
 
+it('leads from the recent activities to all workouts, which are a page of their own', async () => {
+    const today = '2026-12-23'
+    const data = await new MockAdapter().load(today)
+    const render = () => renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo />)
+    expect(render()).toContain('href="#workouts"')
+    vi.stubGlobal('location', { hash: '#workouts' })
+    const html = render()
+    vi.unstubAllGlobals()
+    // The page itself comes in a file of its own.
+    expect(html).toContain('<main></main>')
+    expect(html).not.toContain('Recent activities')
+})
+
+it('has Workouts in the menu, and Lab beside Progress', async () => {
+    const today = '2026-12-23'
+    const data = await new MockAdapter().load(today)
+    vi.stubGlobal('location', { hash: '#lab' })
+    const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo />)
+    vi.unstubAllGlobals()
+    const names = [...html.matchAll(/aria-label="([^"]+)" aria-pressed="(true|false)"/g)].map(([, name, open]) => [name, open])
+    expect(names.slice(0, 4)).toEqual([
+        ['Schedule', 'false'],
+        ['Workouts', 'false'],
+        // Lab is found under this name, so it stays marked there.
+        ['Progress', 'true'],
+        ['Course', 'false'],
+    ])
+    expect(must(html.split('aria-label="Progress and Lab"')[1]).split('</nav>')[0]).toMatch(
+        /href="#progress">Progress<\/a><a href="#lab" aria-current="page">Lab</,
+    )
+})
+
 /** A group dashboard in which Eli, a peer, holds something back. */
 async function withEli(hidden: Category[], change: (data: DashboardData) => void = () => {}) {
     const today = '2026-12-23'

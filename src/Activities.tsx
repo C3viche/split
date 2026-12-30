@@ -3,8 +3,8 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, 
 import { CardRoom } from './cardRoom'
 import { pixels } from './layout'
 import { ChevronRight } from 'lucide-react'
-import { needsDistance, SportSchema, type Athlete, type Lap, type NormalizedActivity, type Sport } from './data'
-import { distance, duration, isRun, localDay, type Unit } from './metrics'
+import { SportSchema, type Athlete, type Lap, type NormalizedActivity, type Sport } from './data'
+import { averageSecPerKm, coversGround, distance, duration, isRun, localDay, type Unit } from './metrics'
 import { Avatar, formatDay, gain, lengthText, Modal, sportInfo, SportLabel } from './ui'
 import { paceScale } from './analysis/align'
 import { disciplineOf, profiles } from './analysis/sports'
@@ -25,14 +25,11 @@ const sources = {
 
 const scaleFor = (sport: Sport, unit: Unit) => paceScale(profiles[disciplineOf[sport]].paceUnit, unit)
 
-/** Many sports are not about covering ground, and their watch records none or next to none. */
-const coversGround = (item: NormalizedActivity) => item.sport !== 'strength' && (needsDistance(item.sport) || !!item.distanceM)
 const cadenceUnit = (sport: Sport) => (isRun(sport) ? ' spm' : sport === 'cycling' ? ' rpm' : null)
 
 /** Pace or speed, as the sport is usually read. */
 function averagePace(item: NormalizedActivity, unit: Unit) {
-    if (!coversGround(item)) return null
-    const seconds = item.avgPaceSecPerKm ?? (item.distanceM ? (item.durationSec * 1000) / item.distanceM : null)
+    const seconds = averageSecPerKm(item)
     const scale = scaleFor(item.sport, unit)
     return seconds == null ? null : scale.format(scale.value(seconds)) + ' ' + scale.suffix
 }
@@ -271,7 +268,12 @@ export function Activities({
             <div className="between mb-4 flex-wrap gap-3">
                 <div>
                     <h2 id="activities-title">Recent activities</h2>
-                    <small>Last 28 days</small>
+                    <p className="flex flex-wrap items-center gap-x-4">
+                        <small>Last 28 days</small>
+                        <a className="card-link" href="#workouts">
+                            Search all workouts
+                        </a>
+                    </p>
                 </div>
                 <div className="flex w-full gap-2 @[460px]:w-auto">
                     {athletes.length > 1 && (

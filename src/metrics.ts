@@ -1,4 +1,4 @@
-import type { DashboardData, NormalizedActivity, Sport } from './data'
+import { needsDistance, type DashboardData, type NormalizedActivity, type Sport } from './data'
 
 export type Unit = 'km' | 'mi'
 export type Metric = 'distance' | 'time'
@@ -22,6 +22,16 @@ export interface Point {
 /** Whether the sport is a kind of run. */
 export function isRun(sport: Sport): boolean {
     return sport === 'road_run' || sport === 'track_run' || sport === 'trail_run' || sport === 'ocr'
+}
+
+/** Many sports are not about covering ground, and their watch records none or next to none. */
+export const coversGround = ({ sport, distanceM }: Pick<NormalizedActivity, 'sport' | 'distanceM'>) =>
+    sport !== 'strength' && (needsDistance(sport) || !!distanceM)
+
+/** The average pace, from distance and time where the watch gave none. Null without a distance. */
+export function averageSecPerKm(item: Pick<NormalizedActivity, 'sport' | 'distanceM' | 'durationSec' | 'avgPaceSecPerKm'>): number | null {
+    if (!coversGround(item)) return null
+    return item.avgPaceSecPerKm ?? (item.distanceM ? (item.durationSec * 1000) / item.distanceM : null)
 }
 
 /** The calendar day (YYYY-MM-DD) the workout began on at the place it was done, from its UTC start and offset. */

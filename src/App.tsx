@@ -4,9 +4,9 @@ import {
     CalendarDays,
     Check,
     ChevronDown,
-    FlaskConical,
     LayoutDashboard,
     Mountain,
+    PersonRunning,
     Search,
     Settings as Gear,
     TrendingUp,
@@ -54,6 +54,7 @@ import './overview.css'
 
 const Course = lazy(() => import('./course/Course').then(({ Course }) => ({ default: Course })))
 const Track = lazy(() => import('./track/Track').then(({ Track }) => ({ default: Track })))
+const Workouts = lazy(() => import('./workouts/Workouts').then(({ Workouts }) => ({ default: Workouts })))
 
 function GroupPicker({ groups, current, choose }: { groups: Group[]; current?: Group; choose: (id: string) => void }) {
     const [open, setOpen] = useState(false)
@@ -350,18 +351,50 @@ function watchScheme(changed: () => void) {
     return () => media.removeEventListener('change', changed)
 }
 
-const places = ['progress', 'lab', 'schedule', 'course', 'track'] as const
+const places = ['progress', 'lab', 'schedule', 'course', 'track', 'workouts'] as const
 type Place = (typeof places)[number]
+/** Pages that lead to each other at the top. */
+const pairs: { name: string; pages: [Place, string][] }[] = [
+    {
+        name: 'Course and track',
+        pages: [
+            ['course', 'Course'],
+            ['track', 'Track'],
+        ],
+    },
+    { name: 'Workouts', pages: [['workouts', 'Workouts']] },
+    {
+        name: 'Progress and Lab',
+        pages: [
+            ['progress', 'Progress'],
+            ['lab', 'Lab'],
+        ],
+    },
+]
+
+const placeOf = (hash: string) => places.find(place => hash === '#' + place) ?? null
 
 /** The open page lives in the address, so reload and Back keep their meaning. */
 function useRoute() {
     const read = () => (typeof location === 'undefined' ? '' : location.hash)
     const [hash, setHash] = useState(read)
     useEffect(() => {
-        const changed = () => setHash(location.hash)
+        let followed = false
+        const changed = () => {
+            setHash(location.hash)
+            if (followed) window.scrollTo(0, 0)
+            followed = false
+        }
+        // A page opened by a link starts at its top. Back returns to where one was, which the browser does.
+        const clicked = ({ target }: MouseEvent) => {
+            const link = target instanceof Element ? target.closest<HTMLAnchorElement>('a[href^="#"]') : null
+            followed = !!link && link.hash !== location.hash && !!(placeOf(link.hash) ?? parseTab(link.hash))
+        }
+        document.addEventListener('click', clicked)
         window.addEventListener('popstate', changed)
         window.addEventListener('hashchange', changed)
         return () => {
+            document.removeEventListener('click', clicked)
             window.removeEventListener('popstate', changed)
             window.removeEventListener('hashchange', changed)
         }
@@ -372,7 +405,7 @@ function useRoute() {
         setHash(target)
         window.scrollTo(0, 0)
     }
-    return [parseTab(hash), places.find(place => hash === '#' + place) ?? null, open] as const
+    return [parseTab(hash), placeOf(hash), open] as const
 }
 
 /** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
@@ -567,23 +600,25 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
     const logged = detailed.filter(person => !hides(person, 'workouts'))
     // Drop open details and chart filters when a peer withdraws access.
     const scope = JSON.stringify([personal, group?.id, detailed.map(person => [person.id, person.hidden])])
-    const place = (name: NonNullable<typeof page>) => ({ open: page === name, go: () => open(page === name ? null : name) })
-    /** The race course and the track are two pages under one name. */
-    const onCourse = page === 'course' || page === 'track'
+    const pair = pairs.find(({ pages }) => pages.some(([name]) => name === page))
+    /** Pages that lead to each other have one name in the menu, which stays marked on each of them. */
+    const place = (name: NonNullable<typeof page>) => {
+        const beside = page !== name && !!pair?.pages.some(([other]) => other === name)
+        return { open: page === name || beside, beside, go: () => open(page === name ? null : name) }
+    }
     const back = (
         <>
             <button type="button" className="progress-back" onClick={() => open(null)}>
                 <ArrowLeft size={15} aria-hidden="true" />
                 Overview
             </button>
-            {onCourse && (
-                <nav className="page-pair" aria-label="Course and track">
-                    <a href="#course" aria-current={page === 'course' ? 'page' : undefined}>
-                        Course
-                    </a>
-                    <a href="#track" aria-current={page === 'track' ? 'page' : undefined}>
-                        Track
-                    </a>
+            {pair && (
+                <nav className="page-pair" aria-label={pair.name}>
+                    {pair.pages.map(([name, text]) => (
+                        <a key={name} href={'#' + name} aria-current={page === name ? 'page' : undefined}>
+                            {text}
+                        </a>
+                    ))}
                 </nav>
             )}
             {demo && <span className="demo-badge">Demo data</span>}
@@ -621,9 +656,9 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                                 },
                             },
                             { name: 'Schedule', icon: <CalendarDays size={18} aria-hidden="true" />, ...place('schedule') },
+                            { name: 'Workouts', icon: <PersonRunning size={18} aria-hidden="true" />, ...place('workouts') },
                             { name: 'Progress', icon: <TrendingUp size={18} aria-hidden="true" />, ...place('progress') },
-                            { name: 'Course', icon: <Mountain size={18} aria-hidden="true" />, ...place('course'), open: onCourse },
-                            { name: 'Lab', icon: <FlaskConical size={18} aria-hidden="true" />, ...place('lab') },
+                            { name: 'Course', icon: <Mountain size={18} aria-hidden="true" />, ...place('course') },
                             {
                                 ...{ name: 'Settings', icon: <Gear size={19} aria-hidden="true" />, wide: 'icon', open: !!tab },
                                 go: () => open(tab ? null : 'profile'),
@@ -675,6 +710,20 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                             unit={unit}
                             loader={loaders?.progress ?? loadProgress}
                             demo={demo}
+                            back={back}
+                        />
+                    </Suspense>
+                </main>
+            ) : page === 'workouts' ? (
+                <main>
+                    <Suspense>
+                        <Workouts
+                            key={viewer.id}
+                            viewer={viewer}
+                            unit={unit}
+                            theme={dark ? 'dark' : 'light'}
+                            demo={demo}
+                            today={today}
                             back={back}
                         />
                     </Suspense>
