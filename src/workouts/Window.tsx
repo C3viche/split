@@ -97,14 +97,16 @@ export interface Choice {
     key: string
     name: string
     count?: number
+    /** Stands in place of a count. */
+    note?: string
     chosen?: boolean
     choose: () => void
 }
 export function Choices({ list }: { list: Choice[] }) {
-    return list.map(({ key, name, count, chosen, choose }) => (
+    return list.map(({ key, name, count, note = count?.toLocaleString('en-US'), chosen, choose }) => (
         <button key={key} type="button" className="wk-choice" aria-pressed={!!chosen} onClick={choose}>
             <span>{name}</span>
-            {count !== undefined && <small>{count.toLocaleString('en-US')}</small>}
+            {note !== undefined && <small>{note}</small>}
         </button>
     ))
 }
