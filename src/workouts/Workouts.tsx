@@ -16,11 +16,13 @@ import { unpackLine } from './line'
 import type { Route } from './network'
 import { FilterWindow, further, type Opens } from './FilterWindow'
 import { focusOn, pickOf } from './focus'
+import { Notes } from './Notes'
 import { Picture, type Steering, type View } from './Picture'
 import type { WorkoutList, WorkoutRow } from './rows'
 import { find, loosen, sorted, withKind, type Filter, type Kind, type Measure, type Order, type Search } from './search'
 import { sentence } from './sentence'
 import { demoSource, serverSource, type Source } from './source'
+import { Spoken } from './Spoken'
 import { useKept, useList, useMedia, useRoom, useRoutes, useSimilar, useStretches } from './useLog'
 import { countText, loose, orders, spokenSums, sums, withoutText } from './words'
 import { Waiting } from './Waiting'
@@ -33,20 +35,6 @@ const sameMapM = 60_000
 const metersBetween = (a: Position, b: Position) =>
     111_320 * Math.hypot(a.lat - b.lat, (((a.lng - b.lng + 540) % 360) - 180) * Math.cos((a.lat * Math.PI) / 180))
 const sameRouteMost = 12
-
-/** Says what was found, a moment after the last change, and not at every step of a handle. */
-function Spoken({ text }: { text: string }) {
-    const [said, setSaid] = useState('')
-    useEffect(() => {
-        const timer = window.setTimeout(() => setSaid(text), 700)
-        return () => window.clearTimeout(timer)
-    }, [text])
-    return (
-        <p role="status" className="sr-only">
-            {said}
-        </p>
-    )
-}
 
 export function Workouts({
     viewer,
@@ -520,20 +508,9 @@ export function Log({
                             </button>
                         </div>
                         <Spoken text={spokenSums(found, search.kind, unit)} />
-                        {(leftOut || list.waiting > 0 || routes.failed) && (
-                            <div className="wk-notes">
-                                {leftOut && <p>{leftOut}</p>}
-                                {list.waiting > 0 && <p>Adding routes: {list.waiting.toLocaleString('en-US')} to go</p>}
-                                {routes.failed && (
-                                    <p>
-                                        Some routes did not load.{' '}
-                                        <button type="button" onClick={routes.retry}>
-                                            Try again
-                                        </button>
-                                    </p>
-                                )}
-                            </div>
-                        )}
+                        <Notes waiting={list.waiting} routes={routes}>
+                            {leftOut}
+                        </Notes>
                         <div className="wk-list">
                             {found.length ? (
                                 narrow && !listed ? (
