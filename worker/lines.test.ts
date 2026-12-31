@@ -228,3 +228,24 @@ it('reads at most ten recordings in one run, whatever they are read for', async 
     await scheduled({ DB, STREAMS } as unknown as Bindings)
     expect(await lines()).toHaveLength(12)
 })
+
+const days = async (count: number) => {
+    for (let day = 0; day < count; day++)
+        await add({ upstream: 'day' + day, startTimeUtc: new Date(Date.UTC(2026, 9, 1 + day, 12)).toISOString() })
+}
+
+it('keeps what a run made before it was cut short, and goes on from there', async () => {
+    await days(40)
+    await forget()
+    let saves = 0
+    const cut = {
+        prepare: DB.prepare.bind(DB),
+        batch: (statements: D1PreparedStatement[]) => {
+            if (++saves > 1) throw Error('Out of time')
+            return DB.batch(statements)
+        },
+    } as unknown as D1Database
+    await expect(fillLines({ DB: cut, STREAMS }, 100)).rejects.toThrow('Out of time')
+    expect(await lines()).toHaveLength(25)
+    expect(await fillLines(env, 100)).toBe(15)
+})
