@@ -1,4 +1,4 @@
-/** A choice for each group: what is stored and what each group then reads. */
+/** A choice for each group: what is stored, what each group then reads, and leaving. */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { categories, type DashboardData, type Sharing } from '../src/data'
 import type { GroupSharing } from '../src/groups/sharing'
@@ -228,5 +228,53 @@ describe('two tabs', () => {
         // There is nothing to pause where nothing is shared.
         expect(await pause('other', false, (await choice('other')).revision)).toBe(409)
         expect((await choice('other')).paused).toBe(false)
+    })
+})
+
+describe('leaving a group', () => {
+    const left = async (group: string, who = 'mia') => (await post(`groups/${group}/leave`, {}, who)).status
+
+    it('ends sharing both ways, and takes the member out of its goals', async () => {
+        await choose('club', everything)
+        await choose('club', everything, 'eli')
+        await sql(
+            `INSERT INTO targets(id,group_id,mode,data,created,creator) VALUES('both','club','together',?1,0,'eli'),('alone','club','together',?1,0,'mia')`,
+            JSON.stringify({ kind: 'milestone', measure: 'distance', amount: 40_000_000, start: ago(4) }),
+        )
+        await sql("INSERT INTO target_members(target,owner,joined) VALUES('both','mia',?1),('both','eli',?1),('alone','mia',?1)", ago(4))
+        expect(await left('club')).toBe(200)
+        expect((await get('dashboard?group=club', 'mia')).status).toBe(404)
+        expect(await (await get('dashboard?group=club', 'eli')).text()).not.toContain('Mia Chen')
+        for (const [who, athlete] of [
+            ['eli', 'mia'],
+            ['mia', 'eli'],
+        ] as const)
+            expect((await get('progress?athlete=' + athlete, who)).status).toBe(404)
+        expect((await DB.prepare('SELECT target,owner FROM target_members').all()).results).toEqual([{ target: 'both', owner: 'eli' }])
+        expect((await DB.prepare('SELECT id FROM targets').all()).results).toEqual([{ id: 'both' }])
+        expect(await DB.prepare("SELECT count(*) n FROM activities WHERE owner='mia'").first('n')).toBe(7)
+        expect(await left('club')).toBe(404)
+        expect((await choice('other')).sharing.visibility).toBe('private')
+    })
+
+    it('needs someone to add them again, and then starts from nothing', async () => {
+        await choose('club', everything)
+        await left('club')
+        expect((await post('admin/groups/club/members', { athleteId: 'mia' }, 'eli')).status).toBe(403)
+        expect((await post('admin/groups/club/members', { athleteId: 'mia' })).status).toBe(200)
+        expect(await choice('club')).toMatchObject({ chosen: false, sees: [], sharing: { visibility: 'private' } })
+    })
+
+    it('works for an admin who is the last one, and leaves the group there', async () => {
+        await left('club', 'eli')
+        expect(await left('club')).toBe(200)
+        const { allGroups } = await read<Account>('account', 'mia')
+        expect(must(allGroups?.find(({ id }) => id === 'club')).members).toEqual([])
+    })
+
+    it('is only ever about the member themself', async () => {
+        expect((await post('groups/club/leave', { athleteId: 'eli' })).status).toBe(400)
+        expect(await left('club', 'zoe')).toBe(404)
+        expect((await read<Account>('account', 'eli')).groups).toHaveLength(2)
     })
 })

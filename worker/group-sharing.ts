@@ -1,10 +1,11 @@
-/** What the viewer shares with each of their own groups: choosing and pausing. */
+/** What the viewer shares with each of their own groups: choosing, pausing and leaving. */
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { SharingSchema, type Sharing } from '../src/data'
 import type { GroupSharing } from '../src/groups/sharing'
 import type { ContextEnv } from './app'
 import { choiceColumns, policyFor, policyNow, policyOf, sharingOf, type ChoiceRow } from './choices'
+import { leaveTargets } from './group-targets'
 import { narrowest, seenKinds } from './privacy'
 import { guard } from './store'
 
@@ -142,3 +143,17 @@ groupSharing.post('/groups/:id/pause', async c => {
     if (change.meta.changes) return c.json({ ok: true })
     return (await memberOf(c)) ? c.json(changed, 409) : c.json(missing, 404)
 })
+
+groupSharing.post('/groups/:id/leave', async c => {
+    if (!z.strictObject({}).safeParse(c.var.input).success) return c.json(invalid, 400)
+    return (await leaveGroup(c, c.req.param('id'), c.var.athleteId)) ? c.json({ ok: true }) : c.json(missing, 404)
+})
+
+/** Takes someone out of a group, and with that ends sharing both ways. Whoever is added again starts by sharing nothing. */
+export async function leaveGroup(c: C, group: string, owner: string): Promise<boolean> {
+    const db = c.env.DB
+    // Someone can always leave. The database takes them out of the group's goals even if this fails.
+    await leaveTargets(db, owner, { group }, undefined, c.req.header('X-Split-Zone')).catch(() => console.count('leaving goals failed'))
+    const change = await db.prepare('DELETE FROM members WHERE group_id=? AND owner=?').bind(group, owner).run()
+    return !!change.meta.changes
+}
