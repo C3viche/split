@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { bounded } from './files'
 import { type Connection, daily, finish, firstDay, healthRecords, start } from './sync'
+import { answerRefill } from './refill'
 import { fingerprint, save, type StorageEnv, type Fence } from './store'
 import { StreamSampleSchema } from '../src/data'
 
@@ -96,6 +97,7 @@ export async function ingest(env: StorageEnv, request: Request, id: string) {
             sports: true,
             reasons: true,
             failures: run.failures,
+            refill: !!env.STREAMS,
         })
     }
     const lease = z.object({ lease: z.uuid() }).safeParse(body).data?.lease
@@ -120,6 +122,11 @@ export async function ingest(env: StorageEnv, request: Request, id: string) {
         }
         const result = await finish(DB, run, data.state, data.cursor, data.retryMs, data.reason)
         return result.meta.changes ? Response.json({ ok: true }) : fail(409)
+    }
+    if (path === 'refill') {
+        if (!env.STREAMS) return fail(503)
+        const answer = await answerRefill({ DB, STREAMS: env.STREAMS }, { ...run, source: 'garmin' }, body)
+        return answer ? Response.json(answer) : fail(400)
     }
     if (path === 'part') {
         const part = chunk.safeParse(body).data

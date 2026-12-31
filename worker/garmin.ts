@@ -5,6 +5,7 @@ import { firstSports, type Sport } from '../src/data'
 import { fingerprint, itemSchema, type Item } from './store'
 import { present } from './present'
 import { requirePersonal } from './env'
+import { refillGarmin } from './garmin-refill'
 
 interface Personal {
     GARMIN_PERSONAL_API_KEY: string
@@ -20,9 +21,11 @@ export interface Import {
     provider?: Fetch
     /** From this time on nothing new is started, and what is left waits for the next run. */
     stopAt?: number
+    /** Downloads left in the scheduled run that this belongs to, for what is not new. Unlimited for the private Worker. */
+    room?: () => number
 }
 // An older Split sends no history, and then none is read. One that does not ask for records or point times gets none.
-// One that does not know the newer sports gets them as unknown.
+// One that does not know the newer sports gets them as unknown. One that cuts routes offers no refill, and gets none.
 const begin = z.object({
     lease: z.uuid(),
     health: z.boolean(),
@@ -34,6 +37,7 @@ const begin = z.object({
     sports: z.boolean().optional(),
     reasons: z.boolean().optional(),
     failures: z.number().optional(),
+    refill: z.boolean().optional(),
 })
 const response = z.object({ results: z.array(z.object({ status: z.string() })) })
 const summary = z.object({
@@ -157,6 +161,11 @@ export function recording(bytes: Uint8Array) {
     }
     return result
 }
+/** Retry-After is seconds or a date. At least a minute, and at most a week. */
+function waitOf(response: Response) {
+    const retry = response.headers.get('retry-after') ?? '60'
+    return Math.min(604800000, Math.max(60000, Number(retry) * 1000 || Date.parse(retry) - Date.now() || 60000))
+}
 const encode = (data: unknown) => new TextEncoder().encode(JSON.stringify(data))
 const date = (time: number) => new Date(time).toISOString().slice(0, 10)
 const page = z.object({
@@ -167,6 +176,16 @@ const page = z.object({
 })
 // Each end is the newest day still to read, or null once that part has reached the target.
 const older = z.object({ end: z.iso.date().nullable(), offset: z.int().nonnegative(), healthEnd: z.iso.date().nullable() })
+/** Whether every workout of the history is listed. Health, which takes weeks more, does not matter for routes. */
+export function listed(history?: { cursor: string | null; done: boolean }) {
+    if (!history) return false
+    if (history.done) return true
+    try {
+        return !!history.cursor && older.parse(JSON.parse(history.cursor)).end === null
+    } catch {
+        return false
+    }
+}
 const host = 'https://personal.connectapi.garmin.com'
 const patience = 15000
 /** Asks Garmin for a day's access token. The key goes in the header alone, never in the address. */
@@ -190,7 +209,7 @@ export function syncGarmin(env: Personal, provider?: Fetch) {
     })
 }
 /** One run for one connection. Rejects only when Split itself cannot be reached. */
-export async function importGarmin({ split, key, provider = fetch, stopAt = Infinity }: Import) {
+export async function importGarmin({ split, key, provider = fetch, stopAt = Infinity, room = () => Infinity }: Import) {
     const late = () => Date.now() >= stopAt
     const send = async (path: string, body: unknown) => {
         const res = await split(
@@ -264,24 +283,21 @@ export async function importGarmin({ split, key, provider = fetch, stopAt = Infi
     const ends = () => failed === 'reconnect' || retryMs > 0 || outage
     // A request already under way when the time is up gets no more than its usual wait from then.
     const timeout = () => Math.min(patience, Math.max(1, stopAt + patience - Date.now()))
-    const get = (path: string) =>
-        checked(
-            provider(host + path, {
-                method: 'GET',
-                headers: { Authorization: 'Bearer ' + token },
-                signal: AbortSignal.timeout(timeout()),
-                redirect: 'manual',
-            }),
-        )
+    const ask = (path: string) =>
+        provider(host + path, {
+            method: 'GET',
+            headers: { Authorization: 'Bearer ' + token },
+            signal: AbortSignal.timeout(timeout()),
+            redirect: 'manual',
+        })
+    const get = (path: string) => checked(ask(path))
+    const recordingPath = (upstream: string) => '/download-service/files/activity/' + upstream
     async function checked(request: Promise<Response>) {
         const res = await request.catch((error: unknown) => {
             throw kindOf(error) === 'timeout' ? error : new Failure('network')
         })
         if (res.status === 401 || res.status === 403) failed = 'reconnect'
-        if (res.status === 429) {
-            const retry = res.headers.get('retry-after') ?? '60'
-            retryMs = Math.min(604800000, Math.max(60000, Number(retry) * 1000 || Date.parse(retry) - Date.now() || 60000))
-        }
+        if (res.status === 429) retryMs = waitOf(res)
         if (!res.ok && res.status !== 404) throw new Failure(replied(res.status))
         return res
     }
@@ -331,7 +347,7 @@ export async function importGarmin({ split, key, provider = fetch, stopAt = Infi
             stage = part + 'download'
             let bytes: Uint8Array
             try {
-                const file = await get('/download-service/files/activity/' + item.upstream)
+                const file = await get(recordingPath(item.upstream))
                 if (file.status === 404) throw new Failure('missing')
                 bytes = await bounded(file, maxFile)
                 inRow = 0
@@ -527,6 +543,22 @@ export async function importGarmin({ split, key, provider = fetch, stopAt = Infi
         // History has a place of its own, so running out of time there does not repeat this check.
         const again = stopped
         if (!more && run.history && !late()) await history(run.history, run.health, now)
+        // Last, and only once all workouts of history are listed, whatever health still has to do: it brings whole routes itself. What fails here says nothing about the check.
+        let pause = 0
+        if (!more && !again && run.refill && listed(progress ?? run.history))
+            pause = await refillGarmin({
+                send: body => send('refill', { lease, ...body }),
+                download: upstream => ask(recordingPath(upstream)),
+                unpack: recording,
+                refused: replied,
+                failed: kindOf,
+                waitOf,
+                late,
+                room,
+            }).catch(() => {
+                console.count('refill stopped')
+                return 0
+            })
         stage = 'finish'
         await send('finish', {
             lease,
@@ -540,6 +572,7 @@ export async function importGarmin({ split, key, provider = fetch, stopAt = Infi
                   ? JSON.stringify({ startDate, endDate, offset: offset + 20, incomplete: missingDetails })
                   : '',
             history: progress,
+            ...(pause ? { retryMs: pause } : {}),
         })
     } catch (error) {
         // What ended the run matters more than what was lost before it.

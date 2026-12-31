@@ -26,11 +26,12 @@ const inProcess = (env: Bindings, id: string) => (request: Request) =>
     ingest(env, request, id).catch(() => Response.json({ error: 'Import unavailable' }, { status: 503 }))
 
 /** One run for one connection. The key is read once the lease is held, so a replaced key is never used. */
-function run(env: Bindings, id: string, stopAt: number, provider?: Fetch) {
+function run(env: Bindings, id: string, stopAt: number, provider?: Fetch, room?: () => number) {
     return importGarmin({
         split: inProcess(env, id),
         provider,
         stopAt,
+        room,
         key: async () => {
             const row = await env.DB.prepare('SELECT owner,credential FROM connections WHERE id=?')
                 .bind(id)
@@ -45,6 +46,8 @@ function run(env: Bindings, id: string, stopAt: number, provider?: Fetch) {
 // of running and 150 ms for three, measured on a laptop. Looked at between members, and one member can bring 39,
 // so a run stays under about 100. Its 17 or so subrequests each are far from the 10,000 allowed.
 export const recordingsPerRun = 60
+// Of those, what asking again for old routes leaves for the members after it: their new workouts come first.
+const keptForNew = 20
 // A lease lasts five minutes and Cloudflare ends a scheduled run after 15, so each member's run
 // stops starting work after four, and no new member is started after ten.
 const memberMs = 240000
@@ -70,9 +73,11 @@ export async function scheduledGarmin(env: Bindings, limits: { recordings?: numb
     for (const { id } of results) {
         if (downloaded >= recordings || Date.now() - began > runMs) break
         // One member's failure must not hold up the others.
-        await run(env, id, Math.min(Date.now() + memberMs, began + runMs), counted).catch(() => {
-            failed++
-        })
+        await run(env, id, Math.min(Date.now() + memberMs, began + runMs), counted, () => recordings - downloaded - keptForNew).catch(
+            () => {
+                failed++
+            },
+        )
     }
     // Rejecting shows the run as failed in Cloudflare's Cron Events. Only counts, never a reason.
     if (failed) throw new Error(`Garmin check could not run for ${failed} of ${results.length}`)
