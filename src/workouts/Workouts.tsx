@@ -461,7 +461,7 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
                             next={what => setOpened({ what, anchor: opened.anchor })}
                         />
                     )}
-                    <OpenedWorkout opened={workout} source={source} viewer={viewer} unit={unit} demo={demo} />
+                    <OpenedWorkout opened={workout} source={source} viewer={viewer} people={others} unit={unit} demo={demo} />
                     {sharing && group && (
                         <SharingWindow
                             anchor={sharing}
