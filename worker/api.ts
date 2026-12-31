@@ -17,6 +17,7 @@ import { planReads, planWrites } from './plan'
 import { planFriendReads, planFriendWrites } from './plan-friends'
 import { planImport } from './plan-import'
 import { maxHrWrites } from './maxHr'
+import { obstacleReads, obstacleWrites } from './obstacles'
 import { shoeReads, shoeWrites } from './shoes'
 import { climbWrites } from './climb-writes'
 import { targetReads, targetWrites } from './targets'
@@ -62,6 +63,7 @@ api.route('/', mapReads)
 api.route('/', targetReads)
 api.route('/', groupTargetReads)
 api.route('/', planReads)
+api.route('/', obstacleReads)
 api.route('/', planFriendReads)
 api.route('/', shoeReads)
 api.route('/', trackReads)
@@ -163,6 +165,7 @@ api.route('/', groupTargetWrites)
 api.route('/', planWrites)
 api.route('/', planFriendWrites)
 api.route('/', shoeWrites)
+api.route('/', obstacleWrites)
 api.route('/', climbWrites)
 api.route('/', trackWrites)
 api.route('/', planImport)

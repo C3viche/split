@@ -70,3 +70,8 @@ it('offers three speeds beside Play, and none when there is nothing to play', ()
     // The block has not begun.
     expect(render({ athleteId: 'mia', event: 'London Marathon', date: '2027-10-01' })).not.toContain('Playback speed')
 })
+it('opens a race with obstacles in a view of its own, not the marathon one', () => {
+    const html = render({ athleteId: 'mia', event: 'SoCal Spartan Super', date: '2027-06-19' })
+    expect(html).toContain('Building your course')
+    expect(html).not.toContain('Week ')
+})

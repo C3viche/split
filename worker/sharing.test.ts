@@ -610,6 +610,7 @@ describe('sharing categories', () => {
                 '/groups/:id/map/:athlete/workouts',
                 // The viewer's own. It takes no athlete, so there is nobody else to ask for.
                 '/lab',
+                '/obstacles',
                 '/shoes',
                 '/track/workouts',
                 '/workouts',

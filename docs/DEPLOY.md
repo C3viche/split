@@ -167,6 +167,10 @@ To roll back, do not roll the dashboard back to stop imports. The older dashboar
 
 `migrations/0019_track_workouts.sql` adds the table `track_workouts`, which holds the workouts that members save on the Track page. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it saved workouts cannot be loaded or saved.
 
+## Obstacle races
+
+`migrations/0025_obstacle_answers.sql` adds the tables `obstacle_answers` and `obstacle_pace`: what a member says they would do at each obstacle of a Spartan race, and the pace and penalty loop they race with. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it the obstacle view cannot load or save anything. Only their owner is ever sent a row, and nothing else in the app reads them.
+
 ## Workouts and Year
 
 `migrations/0021_route_lines.sql` adds the table `route_lines`: each workout's route simplified for drawing, and the town it was in. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it the new version cannot save a workout, and the Workouts and Year pages cannot be loaded.

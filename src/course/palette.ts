@@ -77,7 +77,11 @@ export const walls = {
 /** What each digit of a course's `kind` is drawn as. Water has its own shore, so what is under it is plain land. */
 export const ground: readonly Thing[] = ['land', 'wood', 'land', 'low', 'city', 'rock', 'snow', 'sand', 'park']
 
-export const road = { edge: ['#ffffff', '#4a4f55'], surface: ['#aab1ba', '#34383d'] } as const satisfies Record<string, Pair>
+export const road = {
+    edge: ['#ffffff', '#4a4f55'],
+    surface: ['#aab1ba', '#34383d'],
+    outline: ['#3a4047', '#e6e9ed'],
+} as const satisfies Record<string, Pair>
 export const gates = { start: ['#17181b', '#f0f1f3'], finish: ['#27730f', '#7ed463'] } as const satisfies Record<string, Pair>
 export const fuelColors = { gel: '#2f8a17', chews: '#bb387d', drink: '#0a8fb8', label: '#ffffff', cap: '#17181b' } as const
 export const bikeColors = {

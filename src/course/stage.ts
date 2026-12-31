@@ -1,5 +1,6 @@
 /** The course as a 3D picture. React starts it, tells it what to show, and stops it. It never reads or changes anything else. */
 import {
+    Box3,
     Color,
     DirectionalLight,
     Fog,
@@ -23,7 +24,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { CourseId, Fuel, RaceSport } from '../data'
 import { bikeShape } from './bike'
 import { kits, landmarks } from './catalog'
-import { itemOf, loadAthlete, loadLandmark, personOf, type Model, type Person } from './figures'
+import { itemOf, loadAthlete, loadLandmark, personM, personOf, type Model, type Person } from './figures'
 import type { CourseFile } from './model'
 import { seen as makeSeen, setPage, thinned, wakePaint } from './paint'
 import { lights } from './palette'
@@ -42,6 +43,8 @@ export interface Figure {
     /** How far beside the middle of the road they run. */
     lane: number
 }
+/** How wide the road of an obstacle course is, in meters (its surface). */
+const obstacleRoad = 1
 export interface Placed extends Fuel {
     id: number
 }
@@ -56,6 +59,55 @@ export interface Showing {
     racing: boolean
     /** Someone is on their way, so nobody stands still. */
     playing: boolean
+}
+/**
+ * What a course with more on it than a road puts in the picture: an obstacle race. The stage still moves the camera, the people and the
+ * light, and asks this for the rest. All of it is in meters, because a course that has this is drawn at a scale of one unit to a meter.
+ */
+export interface Extra {
+    /** A course is built: add to the scene what belongs on it, and the words that name it to `tags`. */
+    attach: (scene: Scene, terrain: Terrain, file: CourseFile, tags: HTMLElement) => void
+    /** Another course is coming, or none: take away what `attach` added. */
+    detach: () => void
+    theme: (dark: boolean) => void
+    /** Where the member is when it is not at their place on the road: fills `out` and answers yes. */
+    where: (out: Vector3) => boolean
+    /** What to look at and from where while the member is on an obstacle. Answers no when the camera is to follow them as usual. */
+    shot?: (out: Shot) => boolean
+    /** The member's body is made, or gone. */
+    dress: (person: Person | undefined) => void
+    /**
+     * Sets where the member stands and how, before the clips move their body, when it is not on the road. `scale` is the size the stage gave
+     * their group. Answers how their legs go, or nothing where the road is right.
+     */
+    style: (person: Person, scale: number) => { moving: boolean; speed: number } | undefined
+    /** Answers whether the whole course puts a ring or a name of its own where a place name, `wide` pixels wide, would stand at x and y. */
+    takes?: (camera: PerspectiveCamera, width: number, height: number, x: number, y: number, wide: number) => boolean
+    /** Once a frame: puts the words in place, and answers whether something is still moving. `free` tells whether the words may go there. */
+    frame: (
+        look: {
+            camera: PerspectiveCamera
+            width: number
+            height: number
+            wide: boolean
+            near: number
+            free: (x: number, y: number) => boolean
+        },
+        seconds: number,
+    ) => boolean
+    dispose: () => void
+}
+/** How an obstacle race wants to be seen while the member is on an obstacle: all of these points, from this side. */
+export interface Shot {
+    /** Another one means the camera has to fly there. */
+    key: number
+    points: Vector3[]
+    /** Which way the camera lies from what is looked at: a unit vector. */
+    toward: Vector3
+    /** The picture is taller than it is wide, so the camera looks down more, to keep the ground behind the obstacle. */
+    portrait: boolean
+    /** Where the runner's feet are, when there are feet to show. */
+    feet?: Vector3
 }
 export interface Stage {
     /** Shows another course. Rejects when its files cannot be loaded, and then the one before stays. */
@@ -107,6 +159,9 @@ const views = {
     swim: { head: 0.6, look: 0.35, near: 0.52, apart: 2.4 },
 } as const satisfies Record<RaceSport, unknown>
 
+/** At one unit to a meter the runner is as tall as a person, and the camera comes as close as it did to a runner of a marathon. */
+const obstacleView = { head: 1, look: 1, near: 0.42, apart: 1 }
+
 /**
  * `host` gets the picture and the names over it. `corner` and `dock` are the words that lie over it, top left and at the bottom,
  * and are kept clear. `tap` is told of a place on the road that was tapped, and `wake` when there is something to draw again.
@@ -118,6 +173,7 @@ export function openStage(
     sport: RaceSport,
     still: () => boolean,
     { tap, wake }: { tap: (place: number) => void; wake: () => void },
+    extra?: Extra,
 ): Stage {
     // Throws where there is no WebGL.
     const renderer = new WebGLRenderer({ antialias: true, alpha: true })
@@ -130,7 +186,7 @@ export function openStage(
     renderer.shadowMap.type = PCFShadowMap
 
     const scene = new Scene(),
-        camera = new PerspectiveCamera(30, 1, 0.6, 3200),
+        camera = new PerspectiveCamera(30, 1, extra ? 0.3 : 0.6, extra ? 9000 : 3200),
         sky = new HemisphereLight(lights.sky, lights.ground, 1),
         sun = new DirectionalLight(lights.sun, 2),
         fog = new Fog(lights.sky, 30, 60),
@@ -159,11 +215,11 @@ export function openStage(
     const controls = new OrbitControls(camera, canvas)
     controls.enablePan = false
     controls.enableDamping = true
-    controls.minDistance = 7
-    controls.maxDistance = 1400
+    controls.minDistance = extra ? 2.5 : 7
+    controls.maxDistance = extra ? 30000 : 1400
     controls.maxPolarAngle = 1.45
 
-    const view = views[sport],
+    const view = extra ? obstacleView : views[sport],
         bike = sport === 'ride' ? bikeShape() : undefined,
         waves =
             sport === 'swim'
@@ -221,6 +277,7 @@ export function openStage(
         const mine = runners.get(me() ?? '')
         if (mine) done.copy(mine.color)
         scenery?.theme(dark)
+        extra?.theme(dark)
         stir()
     }
     const swatch = document.createElement('i')
@@ -239,6 +296,8 @@ export function openStage(
         above = 0,
         /** How far the middle of the picture is moved to the right, out of the way of the words. */
         beside = 0,
+        /** How much of the picture's right side is under a card. */
+        cover = 0,
         sheet = { right: 0, bottom: 0 }
     function size() {
         width = host.clientWidth || 1
@@ -247,10 +306,15 @@ export function openStage(
             words = corner.getBoundingClientRect()
         sheet = { right: words.right - box.left, bottom: words.bottom - box.top }
         below = dock.offsetHeight
+        // A card that floats over the right of the picture, in the dock, takes that much of it.
+        const card = dock.querySelector('[data-cover]')?.getBoundingClientRect()
+        cover = card && width >= height ? clamp(box.right - card.left + 12, 0, width * 0.5) : 0
         above = width < height ? sheet.bottom + 8 : 0
-        open = clamp((height - below - above) / height, 0.35, 1)
+        open = clamp((height - below - above) / height, extra ? 0.2 : 0.35, 1)
         camera.aspect = width / height
         aim()
+        // The whole of an obstacle race is fitted to what the words leave free, so it is fitted again when that changes.
+        if (extra && showing.wide) fly(true)
         // A new size empties the picture, and this may run after the last drawing before the screen shows it.
         if (fit() && terrain) renderer.render(scene, camera)
         stir()
@@ -299,7 +363,54 @@ export function openStage(
         camera.setViewOffset(width, height, -beside, (below - above) / 2, width, height)
     }
     /** Up close the land runs under the words and fades there. The whole course has to fit beside them. */
-    const wantedBeside = () => (showing.wide && width >= height ? sheet.right / 2 : 0)
+    const wantedBeside = () => (width >= height ? (showing.wide ? sheet.right / 2 : extra ? (sheet.right - cover) / 2 : -cover / 2) : 0)
+
+    // From the side of an obstacle: far enough that all of it lies in the part of the picture that nothing covers.
+    const shot: Shot = { key: -1, points: [], toward: new Vector3(), portrait: false },
+        shotBox = new Box3(),
+        shotRight = new Vector3(),
+        shotUp = new Vector3(),
+        shotBack = new Vector3(),
+        shotAt = new Vector3(),
+        closeA = new Vector3(),
+        closeB = new Vector3()
+    /** Fills `target` and `offset` and answers yes while there is an obstacle to look at. */
+    function framed(target: Vector3, offset: Vector3) {
+        shot.points.length = 0
+        shot.portrait = width < height
+        if (!extra?.shot?.(shot)) {
+            shot.key = -1
+            return false
+        }
+        shotBox.makeEmpty()
+        const near = closer && shot.feet
+        if (near) {
+            // Close: a standing runner takes about two fifths of the free height, which leaves a crouching one a third and over 110 pixels.
+            const half = 0.95 * Math.min(2.2, (height * open) / 140)
+            shotBox.expandByPoint(closeA.copy(shot.feet!).addScaledVector(up, 0.95 - half))
+            shotBox.expandByPoint(closeB.copy(shot.feet!).addScaledVector(up, 0.95 + half))
+            shot.points.length = 0
+            shot.points.push(closeA, closeB)
+        } else for (const point of shot.points) shotBox.expandByPoint(point)
+        shotBox.getCenter(target)
+        shotBack.copy(shot.toward).negate()
+        shotRight.crossVectors(shotBack, up).normalize()
+        shotUp.crossVectors(shotRight, shotBack)
+        const tanV = Math.tan((camera.fov * Math.PI) / 360),
+            limitV = tanV * open * 0.9,
+            limitH = tanV * ((width - cover - (width >= height ? sheet.right : 0)) / height) * 0.9
+        let far = near ? 3.5 : 7
+        for (const point of shot.points) {
+            shotAt.copy(point).sub(target)
+            far = Math.max(
+                far,
+                Math.abs(shotAt.dot(shotRight)) / limitH - shotAt.dot(shotBack),
+                Math.abs(shotAt.dot(shotUp)) / limitV - shotAt.dot(shotBack),
+            )
+        }
+        offset.copy(shot.toward).multiplyScalar(Math.min(far, 140))
+        return true
+    }
 
     // Where the camera wants to be. The rest of the time it only follows.
     let flight: { done: number; target: Vector3; offset: Vector3 } | undefined,
@@ -316,7 +427,55 @@ export function openStage(
                 z = (box.max.z - box.min.z) / 2 + 10
             // From the south, or from the north where the hills are in the south.
             const front = mean.z < -0.35 ? -1 : 1
-            if (tall) {
+            if (tall && extra) {
+                // An obstacle race is long and thin: turned so that its long side runs up the picture, it fills the free part.
+                let sx = 0,
+                    sz = 0,
+                    xx = 0,
+                    zz = 0,
+                    xz = 0
+                const { road } = terrain,
+                    n = road.length
+                for (const p of road) {
+                    sx += p.x / n
+                    sz += p.z / n
+                }
+                for (const p of road) {
+                    xx += (p.x - sx) ** 2
+                    zz += (p.z - sz) ** 2
+                    xz += (p.x - sx) * (p.z - sz)
+                }
+                const turn = 0.5 * Math.atan2(2 * xz, xx - zz)
+                let dx = Math.cos(turn),
+                    dz = Math.sin(turn)
+                // Along the picture, or across it, whichever the free part is more like.
+                if (width > height * open * 1.3) [dx, dz] = [-dz, dx]
+                if (dz > 0) {
+                    dx = -dx
+                    dz = -dz
+                }
+                target.set(sx, 0, sz)
+                const tilt = 1.0,
+                    back = new Vector3(-dx * Math.cos(tilt), Math.sin(tilt), -dz * Math.cos(tilt)),
+                    across = new Vector3().crossVectors(back, up).normalize(),
+                    high = new Vector3().crossVectors(across, back),
+                    tanV = Math.tan((camera.fov * Math.PI) / 360),
+                    limitV = tanV * open * 0.92,
+                    limitH = tanV * camera.aspect * 0.94
+                let far = 50
+                for (const p of road) {
+                    const dx2 = p.x - sx,
+                        dy2 = p.y,
+                        dz2 = p.z - sz,
+                        along = dx2 * back.x + dy2 * back.y + dz2 * back.z
+                    far = Math.max(
+                        far,
+                        Math.abs(dx2 * across.x + dz2 * across.z) / limitH + along,
+                        Math.abs(dx2 * high.x + dy2 * high.y + dz2 * high.z) / limitV + along,
+                    )
+                }
+                offset.copy(back).multiplyScalar(far * 1.06)
+            } else if (tall) {
                 const far = Math.max((x * 0.72) / (half * open), z / (half * camera.aspect)) * 1.02
                 offset.set(-0.7 * far, 0.7 * far, 0.14 * far)
             } else {
@@ -326,8 +485,9 @@ export function openStage(
                 target.y = far * 0.05
                 offset.set(-far * 0.02, far * 0.62, far * 0.8 * front)
             }
-        } else {
-            terrain.at(place(), target).y += view.look
+        } else if (!framed(target, offset)) {
+            if (!extra?.where(target)) terrain.at(place(), target)
+            target.y += view.look
             const angle = terrain.bearing(place()),
                 reach = (tall ? 17 : 18.4) * view.near
             offset.set(Math.sin(angle) * reach, (tall ? 9 : 7.4) * view.near, Math.cos(angle) * reach)
@@ -371,6 +531,7 @@ export function openStage(
         return tag
     }
     function drop(runner: Runner) {
+        if (runner.figure.id === me()) extra?.dress(undefined)
         runner.tag.remove()
         if (runner.person) scene.remove(runner.person.group)
         runner.person?.dispose()
@@ -398,6 +559,7 @@ export function openStage(
         runner.person?.dispose()
         runner.person = person
         scene.add(person.group)
+        if (id === me()) extra?.dress(person)
         quality.pause()
         stir()
     }
@@ -479,6 +641,7 @@ export function openStage(
         }
         const old = scenery
         if (old) scene.remove(old.group)
+        extra?.detach()
         for (const { tag } of names) tag.remove()
         terrain = next
         scenery = {
@@ -489,6 +652,7 @@ export function openStage(
             },
         }
         scene.add(made.group)
+        extra?.attach(scene, next, file, tags)
         old?.dispose()
         names = file.places.map(([name, at]) => ({ tag: nameTag(name), at: next.at(at), wide: 0 }))
         crowd(seen.thin.value < thinned.all)
@@ -521,11 +685,13 @@ export function openStage(
     }
 
     function drawPeople({ at, side, pieces }: Terrain, seconds: number, tempo: number, grow: number) {
-        const scale = grow * (showing.wide ? 0.72 : 0.6),
+        const usual = grow * (showing.wide ? 0.72 : 0.6),
             labels: { x: number; y: number; wide: number }[] = []
         for (const { id, lane } of showing.figures) {
             const runner = runners.get(id)
             if (!runner) continue
+            // At one unit to a meter a person is as tall as they are.
+            const scale = extra && runner.person ? (grow * personM) / runner.person.height : usual
             const now = places.get(id) ?? 0,
                 step = now - runner.before
             runner.before = now
@@ -540,12 +706,14 @@ export function openStage(
                 group.position.copy(move)
                 group.rotation.y = Math.atan2(right.z, -right.x) + (step < -1e-5 ? Math.PI : 0)
                 group.scale.setScalar(scale)
-                const moving = Math.abs(step) > 1e-6 || (showing.playing && now < 1)
-                runner.person.step(still() ? 0 : seconds * (moving ? tempo : 1), moving)
+                const off = id === me() ? extra?.style(runner.person, scale) : undefined
+                if (off) move.copy(group.position)
+                const moving = off ? off.moving : Math.abs(step) > 1e-6 || (showing.playing && now < 1)
+                runner.person.step(still() ? 0 : seconds * (moving ? tempo * (off?.speed ?? 1) : 1), moving)
             }
             if (id === me()) seen.front.value = now * pieces
             // Names that would cover each other move up, one above the next.
-            const point = onPage(move, view.head * scale)
+            const point = onPage(move, extra ? grow * personM * 1.12 : view.head * scale)
             runner.wide ||= runner.tag.offsetWidth
             let lift = 0
             if (point) {
@@ -573,6 +741,7 @@ export function openStage(
             const free =
                 !!point &&
                 !(point.x < sheet.right + 50 && point.y < sheet.bottom + 24) &&
+                !(showing.wide && extra?.takes?.(camera, width, height, point.x, point.y, name.wide)) &&
                 (!showing.wide ||
                     !labels.some(
                         label => Math.abs(label.x - point.x) < (label.wide + name.wide) / 2 + 4 && Math.abs(label.y - point.y) < 22,
@@ -599,8 +768,33 @@ export function openStage(
         }
     }
 
+    /** The obstacle that the member is on, or -1. The camera flies when it changes. */
+    function onObstacle() {
+        shot.points.length = 0
+        shot.portrait = width < height
+        return extra?.shot?.(shot) ? shot.key : -1
+    }
+    let lastKey = -1,
+        closer = false,
+        touched = false
     function moveCamera(terrain: Terrain, seconds: number) {
         const { at, bearing, groundAt } = terrain
+        const key = onObstacle()
+        if (key !== lastKey) {
+            lastKey = key
+            closer = false
+            touched = false
+            if (!showing.wide && !flight) {
+                fly(false)
+                lively = settling
+            }
+        }
+        // Playing through an obstacle brings the camera closer, unless they have moved it themselves.
+        if (key >= 0 && showing.playing && !touched && !closer && !showing.wide) {
+            closer = true
+            fly(false)
+            lively = settling
+        }
         if (flight) {
             flight.done = Math.min(1, flight.done + seconds / 1.1)
             const t = 1 - (1 - flight.done) ** 3,
@@ -613,12 +807,16 @@ export function openStage(
         } else {
             camera.position.y -= raised
             if (!showing.wide) {
-                at(place(), focus).y += view.look
+                if (framed(focus, move)) {
+                    // On an obstacle the camera stays where it is, and the runner moves in the picture.
+                } else if (!extra?.where(focus)) at(place(), focus)
+                if (shot.key < 0) focus.y += view.look
                 move.copy(focus).sub(controls.target)
                 controls.target.add(move)
                 camera.position.add(move)
                 // It swings after them, or a sharp bend at a high speed would whip the picture round.
-                const turn = (bearing(place()) - faced) * (still() ? 1 : soon(4, seconds))
+                const turn = shot.key >= 0 ? 0 : (bearing(place()) - faced) * (still() ? 1 : soon(4, seconds))
+                if (shot.key >= 0) faced = bearing(place())
                 if (turn) {
                     move.copy(camera.position).sub(controls.target).applyAxisAngle(up, turn)
                     camera.position.copy(controls.target).add(move)
@@ -685,18 +883,34 @@ export function openStage(
         if (!still()) seen.time.value = spin
         const far = camera.position.distanceTo(controls.target),
             grow = clamp(far / 30, 1, 9)
+        // An obstacle course has a road that is a meter wide. Far away that is under a pixel, so it is drawn as wide as a line.
+        const meters = (2 * far * Math.tan((camera.fov * Math.PI) / 360)) / height
+        seen.widen.value = extra ? Math.max(1, ((width < height ? 2.4 : 3.2) * meters) / obstacleRoad) : 1
+        seen.lift.value = seen.widen.value > 1 ? meters * 3 : 0
+        if (extra) {
+            // The whole of a race this long is further away than the camera used to see. Its depth is spread over what is in sight.
+            const farPlane = Math.max(9000, far * 3),
+                nearPlane = clamp(far * 0.003, 0.3, 40)
+            if (camera.far !== farPlane || camera.near !== nearPlane) {
+                camera.far = farPlane
+                camera.near = nearPlane
+                camera.updateProjectionMatrix()
+            }
+        }
         fog.near = far * 1.35
         fog.far = far * 2.9
         const aside = wantedBeside()
         if (beside !== aside) {
             beside = Math.abs(aside - beside) < 0.5 || still() ? aside : beside + (aside - beside) * soon(4, seconds)
             aim()
+            lively = settling
         }
         moveCamera(terrain, seconds)
         drawPeople(terrain, seconds, tempo, grow)
         drawFuel(terrain, grow)
         seen.eye.value.copy(camera.position)
-        terrain.at(place(), seen.goal.value).y += 0.7
+        if (!extra?.where(seen.goal.value)) terrain.at(place(), seen.goal.value)
+        seen.goal.value.y += 0.7
         seen.clear.value += ((showing.wide ? 0 : 1) - seen.clear.value) * soon(5, seconds)
         clearLandmarks(scenery.famous, seconds)
         // The shadows move in whole steps of their picture, or their edges would crawl.
@@ -708,6 +922,8 @@ export function openStage(
         sun.target.position.copy(steady)
         sun.position.copy(steady).add(sunFrom)
         renderer.render(scene, camera)
+        const free = (x: number, y: number) => !(x < sheet.right + 30 && y < sheet.bottom + 20) && y < height - below - 10
+        if (extra?.frame({ camera, width, height, wide: showing.wide, near: far, free }, seconds)) lively = settling
         // People breathe, water flows and fuel turns, but not with reduced motion.
         lively = still() ? lively - seconds : settling
         rested = lively <= 0
@@ -736,6 +952,8 @@ export function openStage(
     canvas.addEventListener('pointerup', release)
     controls.addEventListener('start', () => {
         flight = undefined
+        // Their own view of an obstacle stays until they open another.
+        touched = true
     })
     controls.addEventListener('change', stir)
     const sight = new IntersectionObserver(([entry]) => {
@@ -745,6 +963,9 @@ export function openStage(
     sight.observe(host)
     const sizes = new ResizeObserver(size)
     for (const part of [host, corner, dock]) sizes.observe(part)
+    // A card comes and goes in the dock without changing its size.
+    const cards = new MutationObserver(size)
+    cards.observe(dock, { childList: true, subtree: true })
     const themed = host.closest('[data-theme]'),
         themes = new MutationObserver(theme)
     if (themed) themes.observe(themed, { attributes: true, attributeFilter: ['data-theme'] })
@@ -758,6 +979,7 @@ export function openStage(
         dispose() {
             disposed = true
             sizes.disconnect()
+            cards.disconnect()
             sight.disconnect()
             themes.disconnect()
             controls.dispose()
@@ -773,6 +995,8 @@ export function openStage(
                     },
                     () => {},
                 )
+            extra?.detach()
+            extra?.dispose()
             scenery?.dispose()
             void shapes?.then(all => all.forEach(({ geometry }) => geometry.dispose()))
             for (const shape of Object.values(bike ?? {})) shape.dispose()

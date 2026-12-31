@@ -37,6 +37,12 @@ export interface CourseFile {
     /** What to have in the picture where it is near, as a longitude and a latitude: a skyline across a river. */
     see?: [lon: number, lat: number]
     places: [name: string, at: number][]
+    /** Of an obstacle race: each obstacle, in running order, and how far along the course it is in metres, measured on `lineLengthM`. */
+    obstacles?: { n: number; id: string; name: string; m: number }[]
+    /** How long the drawn line is, which is a little less than the race (`lengthM`) where it cuts a bend. */
+    lineLengthM?: number
+    /** Metres of climbing in the drawn heights, where the organizer's figure (`climbM`) is not the same. */
+    lineClimbM?: number
     frame: { lon0: number; lat0: number; kx: number; ky: number; cos: number; sin: number }
 }
 
@@ -91,6 +97,7 @@ export const dayAt = ({ start }: TrainingBlock, weeks: number) => shift(start, M
 
 const named: Record<RaceSport, [RegExp, CourseId][]> = {
     run: [
+        [/^(?=.*\bspartan\b)(?=.*\bsuper\b)(?=.*\b(?:socal|southern california|lake perris|perris)\b)/i, 'socalsuper'],
         [/\bboston\b/i, 'boston'],
         [/\b(new\s+york|nyc)\b/i, 'newyork'],
         [/\blondon\b/i, 'london'],
@@ -121,6 +128,8 @@ export function courseNamed(race: { event?: string; raceDistanceM?: number | nul
     const { event = '', raceDistanceM, sport = 'run' } = race
     const found = named[sport].find(([name]) => name.test(event))?.[1]
     if (sport !== 'run') return found
+    // An obstacle race is not a marathon and is not measured against one.
+    if (found === 'socalsuper') return found
     const meters = raceDistanceM ?? raceDistance(event) ?? marathonM
     if (Math.abs(meters - marathonM) > marathonM * 0.02) return undefined
     return found

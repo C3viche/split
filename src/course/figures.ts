@@ -1,16 +1,19 @@
 /** The athletes, their bikes, and the fuel that stands on the road. */
 import {
     AnimationMixer,
+    Box3,
     CylinderGeometry,
     Group,
     LatheGeometry,
     Mesh,
     MeshStandardMaterial,
+    Object3D,
     SkinnedMesh,
     SphereGeometry,
     SRGBColorSpace,
     TextureLoader,
     Vector2,
+    Vector3,
     type AnimationClip,
     type BufferGeometry,
     type Color,
@@ -26,6 +29,9 @@ import { athleteFile, fileOf, type Landmark } from './catalog'
 import { depthOnly, washed } from './paint'
 import { fuelColors } from './palette'
 import { shaped, type Shaped } from './shapes'
+
+/** How tall a person of an obstacle race is, in meters: the course is drawn at a scale of one unit to a meter. */
+export const personM = 1.76
 
 export interface Model {
     scene: Group
@@ -56,6 +62,12 @@ export async function loadLandmark({ file, size, zones }: Landmark): Promise<Sha
 
 export interface Person {
     group: Group
+    /** The body inside the group, with its bones, for whatever poses it by hand. */
+    body: Object3D
+    /** How tall it is in the group's own units, before the group is scaled. */
+    height: number
+    /** Called after the clips have moved the body, to put the limbs where something else wants them. */
+    posed?: () => void
     /** Moves arms and legs. Someone who stops comes to rest: standing, on one foot beside the saddle, or swimming slowly. */
     step: (seconds: number, moving: boolean) => void
     dispose: () => void
@@ -113,6 +125,7 @@ export function personOf({ scene, clips, skin }: Model, bike?: Bike, wash?: Colo
         if (depth) mesh.parent?.add(depth)
     }
     group.add(body)
+    const height = new Box3().setFromObject(body, true).getSize(new Vector3()).y
     const metal = bike && paintOf({ vertexColors: true, roughness: 0.6 })
     const ride =
         bike &&
@@ -140,8 +153,10 @@ export function personOf({ scene, clips, skin }: Model, bike?: Bike, wash?: Colo
     let going = 0,
         time = ride ? 0 : Math.random() * long,
         turning = false
-    return {
+    const person: Person = {
         group,
+        body,
+        height,
         step(seconds, moving) {
             const next = time + seconds * (rest ? 1 : 0.45 + 0.55 * going)
             if (moving) turning = true
@@ -153,6 +168,7 @@ export function personOf({ scene, clips, skin }: Model, bike?: Bike, wash?: Colo
             move?.setEffectiveWeight(rest ? going : 1)
             rest?.setEffectiveWeight(1 - going)
             mixer.update(seconds)
+            person.posed?.()
             ride?.(time / long, turning ? seconds * 9 : 0)
         },
         dispose() {
@@ -162,6 +178,7 @@ export function personOf({ scene, clips, skin }: Model, bike?: Bike, wash?: Colo
             hidden.dispose()
         },
     }
+    return person
 }
 
 /** A gel, chews or a bottle, as plain shapes without a brand. `keep` is told of all that has to be thrown away. */

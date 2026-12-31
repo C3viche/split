@@ -1,5 +1,5 @@
 /** The member's race as a course they move along, week by week, with their friends and their fuel on it. */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { Block } from '../analysis/progress'
 import type { Athlete, CourseId, Goal, RaceSport } from '../data'
@@ -39,6 +39,8 @@ import { useCourseFile, useFrames, useMine, useSaver, type Mine } from './useCou
 import { blockWords, clockText, isShort, lengthText, raceWords, spotText, sportWords, stretchText } from './words'
 import './course.css'
 
+/** A race with obstacles has a view of its own, which comes when one is opened. */
+const ObstacleRace = lazy(() => import('./spartan/ObstacleRace'))
 const goalsLink = '#settings/goals'
 const firstCourse = { run: 'boston', ride: 'alpedhuez', swim: 'alcatraz' } as const satisfies Record<RaceSport, CourseId>
 const stillQuery = '(prefers-reduced-motion: reduce)'
@@ -110,10 +112,11 @@ function CoursePicker({
     /** Shows another of the member's races. */
     open: (race: Race) => void
 }) {
-    const about = ({ kind, lengthM, climbM }: Outline) => {
+    const about = ({ kind, lengthM, climbM, obstacles }: Outline) => {
         const climb = `${gain(climbM, unit)} of climbing`,
             long = `${+distance(lengthM, unit).toFixed(1)} ${unit === 'mi' ? 'miles' : 'km'}`
-        return [kind, ...(sport === 'run' ? [climb] : sport === 'ride' ? [long, climb] : [long])].join(', ')
+        const detail = sport === 'run' ? (obstacles ? [long, climb] : [climb]) : sport === 'ride' ? [long, climb] : [long]
+        return [kind, ...detail].join(', ')
     }
     return (
         <div ref={watchList} id={id} className="course-list">
@@ -278,9 +281,12 @@ function Track({
         friends.map(friend => friend.id),
     )
     const raceM =
-        race?.raceDistanceM ?? raceDistance(race?.event ?? '', sport) ?? (sport === 'run' ? marathonM : outlineOf(own ?? courseId).lengthM)
+        race?.raceDistanceM ??
+        raceDistance(race?.event ?? '', sport) ??
+        (sport === 'run' && !outlineOf(courseId).obstacles ? marathonM : outlineOf(own ?? courseId).lengthM)
     const spot = (at: number) => spotText(at, raceM, unit, sport)
-    const file = useMemo(() => whole && stretchOf(whole, raceM), [whole, raceM])
+    const obstacleRace = !!outlineOf(courseId).obstacles
+    const file = useMemo(() => whole && (obstacleRace ? whole : stretchOf(whole, raceM)), [whole, raceM, obstacleRace])
     const raceDay = race?.date
     const block = useMemo(() => (raceDay ? blockFor(raceDay, sport, mine.blocks) : undefined), [raceDay, sport, mine.blocks]),
         weeksDone = block ? weeksIn(block, today) : 0
@@ -380,6 +386,8 @@ function Track({
     const tapped = useRef<(place: number) => void>(undefined),
         woken = useRef<() => void>(undefined)
     useEffect(() => {
+        // A race with obstacles opens its own picture.
+        if (obstacleRace) return
         let started: Stage | undefined,
             gone = false
         import('./stage')
@@ -400,7 +408,7 @@ function Track({
             started?.dispose()
             setStage(undefined)
         }
-    }, [sport])
+    }, [sport, obstacleRace])
     const showing: Showing = {
         figures: shown,
         fuel: plan.items,
@@ -560,6 +568,104 @@ function Track({
     const title = race?.event ?? outlineOf(courseId).name
     const standing = race && courseId !== own
 
+    const heading = (
+        <>
+            <div className="course-back">{back}</div>
+            <h1>
+                <button
+                    ref={menu}
+                    type="button"
+                    className="course-menu"
+                    aria-expanded={open === 'courses'}
+                    aria-controls={ids.courses}
+                    onClick={() => toggle('courses')}
+                >
+                    {title}
+                    <ChevronDown size={16} aria-hidden="true" />
+                </button>
+            </h1>
+        </>
+    )
+    const picker =
+        open === 'courses' ? (
+            <CoursePicker
+                id={ids.courses}
+                sport={sport}
+                unit={unit}
+                current={courseId}
+                pick={pickCourse}
+                races={mine.races}
+                race={race}
+                open={other => (other.id === race?.id ? shut() : openRace(other))}
+            />
+        ) : null
+    const team = (
+        <div className="course-team">
+            <button
+                type="button"
+                className="course-menu"
+                aria-expanded={open === 'runners'}
+                aria-controls={ids.runners}
+                onClick={() => toggle('runners')}
+            >
+                Your {sportWords[sport].athlete}
+                <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            {open === 'runners' && (
+                <AthletePicker id={ids.runners} sport={sport} current={athleteOf(me.id, runner, figure)} pick={pickAthlete} />
+            )}
+        </div>
+    )
+
+    if (obstacleRace) {
+        if (!whole)
+            return (
+                <section className="course" aria-label="Race course">
+                    <div className="course-back">{back}</div>
+                    <p className="course-wait" role="status">
+                        {failed ? (
+                            <>
+                                The course did not load.{' '}
+                                <button type="button" onClick={retry}>
+                                    Try again
+                                </button>
+                            </>
+                        ) : (
+                            'Building your course…'
+                        )}
+                    </p>
+                </section>
+            )
+        return (
+            <Suspense
+                fallback={
+                    <section className="course" aria-label="Race course">
+                        <div className="course-back">{back}</div>
+                        <p className="course-wait" role="status">
+                            Building your course…
+                        </p>
+                    </section>
+                }
+            >
+                <ObstacleRace
+                    viewer={viewer}
+                    demo={!!sample}
+                    file={whole}
+                    me={{ id: me.id, name: 'You', athlete: athleteOf(me.id, runner, figure), color: color(me), lane: 0 }}
+                    unit={unit}
+                    day={raceDay}
+                    targetSec={race?.target ? targetSeconds(race.target, raceM, profiles.run) : null}
+                    expectedSec={progress ? predicted : undefined}
+                    still={isStill}
+                    open={open}
+                    heading={heading}
+                    picker={picker}
+                    team={team}
+                />
+            </Suspense>
+        )
+    }
+
     return (
         <section
             className="course"
@@ -573,32 +679,8 @@ function Track({
             <div ref={scene} className="course-scene" aria-hidden="true" data-away={ready !== courseId || undefined} />
             <div className="course-fade" aria-hidden="true" />
             <div ref={corner} className="course-info">
-                <div className="course-back">{back}</div>
-                <h1>
-                    <button
-                        ref={menu}
-                        type="button"
-                        className="course-menu"
-                        aria-expanded={open === 'courses'}
-                        aria-controls={ids.courses}
-                        onClick={() => toggle('courses')}
-                    >
-                        {title}
-                        <ChevronDown size={16} aria-hidden="true" />
-                    </button>
-                </h1>
-                {open === 'courses' ? (
-                    <CoursePicker
-                        id={ids.courses}
-                        sport={sport}
-                        unit={unit}
-                        current={courseId}
-                        pick={pickCourse}
-                        races={mine.races}
-                        race={race}
-                        open={other => (other.id === race?.id ? shut() : openRace(other))}
-                    />
-                ) : (
+                {heading}
+                {picker ?? (
                     <>
                         {standing && (
                             <p className="course-on">
@@ -629,26 +711,7 @@ function Track({
                                 ))}
                             </ul>
                         )}
-                        <div className="course-team">
-                            <button
-                                type="button"
-                                className="course-menu"
-                                aria-expanded={open === 'runners'}
-                                aria-controls={ids.runners}
-                                onClick={() => toggle('runners')}
-                            >
-                                Your {sportWords[sport].athlete}
-                                <ChevronDown size={14} aria-hidden="true" />
-                            </button>
-                            {open === 'runners' && (
-                                <AthletePicker
-                                    id={ids.runners}
-                                    sport={sport}
-                                    current={athleteOf(me.id, runner, figure)}
-                                    pick={pickAthlete}
-                                />
-                            )}
-                        </div>
+                        {team}
                     </>
                 )}
             </div>

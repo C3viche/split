@@ -93,6 +93,13 @@ describe('the course of a race', () => {
         expect(courseNamed({ event: 'Sanlam Cape Town Marathon' })).toBe('capetown')
         expect(courseNamed({ event: 'Big Sur International Marathon', raceDistanceM: 42195 })).toBe('bigsur')
     })
+    it('leads an obstacle race to the course it is run on, whatever its length', () => {
+        for (const event of ['SoCal Spartan Super', 'Spartan Super, Lake Perris', 'spartan super socal 2027'])
+            expect(courseNamed({ event, raceDistanceM: 10_000 }), event).toBe('socalsuper')
+        // Another race of that weekend is on other ground.
+        for (const event of ['SoCal Spartan Sprint', 'SoCal Super Bowl 10K', 'Spartan Super Utah'])
+            expect(courseNamed({ event, raceDistanceM: 10_000 }), event).toBeUndefined()
+    })
     it('allows for close spellings and a sponsor in front', () => {
         for (const event of [
             'Pittsburgh Marathon',
@@ -245,8 +252,15 @@ describe('the files', () => {
         // Alcatraz is sold as 1.5 miles, but the way from the ferry to the beach is about 1.9 on the map.
         const apart = id === 'alcatraz' ? 0.3 : 0.05
         expect(Math.abs(long / course.lengthM - 1)).toBeLessThan(apart)
-        if (course.sport === 'run') expect(course.lengthM).toBe(marathonM)
+        if (course.sport === 'run' && !course.obstacles) expect(course.lengthM).toBe(marathonM)
         expect(courseList.find(outline => outline.id === id)?.name).toBe(course.name)
+    })
+    it('place the obstacles of an obstacle race in running order, on the line', () => {
+        const { obstacles = [], lineLengthM = 0 } = read('socalsuper')
+        expect(obstacles).toHaveLength(28)
+        expect(obstacles.map(({ m }) => m)).toEqual(obstacles.map(({ m }) => m).toSorted((a, b) => a - b))
+        for (const { m } of obstacles) expect(m).toBeLessThan(lineLengthM)
+        expect(courseList.filter(({ obstacles }) => obstacles).map(({ id }) => id)).toEqual(['socalsuper'])
     })
     it('have every runner and landmark, and all that stands beside a road', () => {
         expect(runnerNames).toHaveLength(runners)
