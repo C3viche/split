@@ -73,7 +73,7 @@ export function monday(day: string): string {
     return shift(day, -sinceMonday)
 }
 
-const metersPerUnit = { km: 1000, mi: 1609.344 }
+export const metersPerUnit = { km: 1000, mi: 1609.344 }
 
 /** Meters in kilometers or miles. */
 export function distance(meters: number, unit: Unit): number {

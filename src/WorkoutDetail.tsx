@@ -7,7 +7,7 @@ import { metric } from './chartTheme'
 import type { Recording } from './client'
 import type { Athlete, NormalizedActivity } from './data'
 import { MethodLink } from './MethodLink'
-import { distance, duration, isRun, localDay, type Unit } from './metrics'
+import { distance, duration, isRun, localDay, metersPerUnit, type Unit } from './metrics'
 import { kindOf, OwnRaces } from './ownRaces'
 import type { Race } from './races'
 import { RouteMap } from './RouteMap'
@@ -572,6 +572,10 @@ export function WorkoutTraces({
                     quantities={list}
                     maxSpeedMps={profile.maxSpeedMps}
                     ends={first.ends ?? 'hidden'}
+                    laps={item.laps}
+                    every={
+                        profile.paceUnit === 'per_100m' ? undefined : { meters: metersPerUnit[unit], name: unit === 'mi' ? 'mile' : 'km' }
+                    }
                     time={at === null ? null : (timeAt(axisOf, at) ?? null)}
                     readout={readout ?? null}
                     inspect={time => setCursor(time === null ? null : axisAt(axisOf, time))}
