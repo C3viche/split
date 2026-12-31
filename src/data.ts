@@ -77,6 +77,8 @@ export const GroupSchema = z.object({
     /** Of the open group: whether the viewer shares with it, and how many of the others do not. */
     sharing: z.boolean().optional(),
     quiet: z.int().nonnegative().optional(),
+    /** Of the open group: whether the viewer has ever chosen what it sees. */
+    chosen: z.boolean().optional(),
 })
 export type Group = z.infer<typeof GroupSchema>
 

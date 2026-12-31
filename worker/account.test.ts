@@ -3,6 +3,7 @@ import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
 import { jpeg, segment } from './jpeg.fixture'
 import { sweep } from './store'
+import type { GroupSharing } from '../src/groups/sharing'
 import { must } from '../src/testing'
 
 const origin = 'https://example.org'
@@ -37,7 +38,7 @@ type Account = {
     profile: { displayName: string; fullName: string | null; photo: string | null }
     preferences: { unit: string; theme: string }
     goal: { weeklyDistanceM?: number; races: object[] }
-    groups: { id: string; name: string; shared: boolean; members: (Person & { you: boolean })[] }[]
+    groups: (GroupSharing & { id: string; name: string; members: (Person & { you: boolean })[] })[]
     people?: Person[]
     allGroups?: { id: string; name: string; members: string[] }[]
 }
@@ -52,11 +53,14 @@ type Dashboard = {
 }
 const dashboard = async (who: string, group = 'club') => (await get('dashboard?group=' + group, who)).json<Dashboard>()
 const visibleTo = async (who: string, group = 'club') => (await dashboard(who, group)).data.athletes.map(a => a.id).sort()
-const settings = { visibility: 'group', shareRoutes: false, categories: ['workouts', 'goal'], privacyZoneRadiusM: 300 }
-const share = async (who: string, visibility = 'group') => {
-    const { revision } = await (await get('settings', who)).json<{ revision: string }>()
-    expect((await post('settings', { ...settings, visibility }, who, { 'x-split-revision': revision })).status).toBe(200)
+const settings = { visibility: 'group', categories: ['workouts', 'goal'], maps: [], plans: false }
+const choice = async (who: string, group: string) => must((await account(who)).groups.find(({ id }) => id === group))
+const share = async (who: string, group: string, visibility = 'group') => {
+    const headers = { 'x-split-revision': (await choice(who, group)).revision }
+    expect((await post('groups/' + group + '/sharing', { ...settings, visibility }, who, headers)).status).toBe(200)
 }
+const pause = async (who: string, group: string, paused: boolean) =>
+    (await post('groups/' + group + '/pause', { paused }, who, { 'x-split-revision': (await choice(who, group)).revision })).status
 const queued = async () => (await DB.prepare('SELECT key FROM cleanup').all<{ key: string }>()).results.map(r => r.key)
 const keyOf = (url: string) => url.split('/').pop()!
 
@@ -269,29 +273,35 @@ describe('groups', () => {
         expect((await get(photo.slice(5))).status).toBe(404)
     })
     it('shares nothing extra until a new member opts in, without changing existing sharing', async () => {
-        await share('eli')
-        await share('zoe')
+        await share('eli', 'club')
+        await share('zoe', 'other')
         expect(await visibleTo('mia')).toEqual(['eli', 'mia'])
         const { id } = await (await post('admin/groups', { name: ' Hill repeats ' })).json<{ id: string }>()
         for (const athleteId of ['mia', 'zoe']) expect((await post('admin/groups/' + id + '/members', { athleteId })).status).toBe(200)
         expect((await post('admin/groups/' + id + '/members', { athleteId: 'zoe' })).status).toBe(200)
-        // zoe already shares with "My groups", but joining a new one exposes nothing yet.
+        // Zoe already shares with another group, but joining a new one exposes nothing yet.
         expect(await visibleTo('mia', id)).toEqual(['mia'])
         // A newly joined group must not replace the one the dashboard opens on.
         const opened = await (await get('dashboard')).json<Dashboard>()
         expect(opened.data.groups.find(g => g.athleteIds.length > 1)?.id).toBe('club')
-        expect((await account('zoe')).groups.find(g => g.id === id)).toMatchObject({ name: 'Hill repeats', shared: false })
+        expect((await account('zoe')).groups.find(g => g.id === id)).toMatchObject({
+            ...{ name: 'Hill repeats', chosen: false, paused: false, sees: [] },
+            sharing: { visibility: 'private', maps: [], plans: false },
+        })
         expect((await get('activities?group=' + id + '&athlete=zoe')).status).toBe(200)
-        expect((await post('groups/' + id + '/sharing', { shared: true }, 'zoe')).status).toBe(200)
+        await share('zoe', id)
         expect(await visibleTo('mia', id)).toEqual(['mia', 'zoe'])
-        // The per-group switch never overrides the privacy level.
-        await share('zoe', 'private')
+        expect(await pause('zoe', id, true)).toBe(200)
         expect(await visibleTo('mia', id)).toEqual(['mia'])
-        await share('zoe')
-        expect((await post('groups/' + id + '/sharing', { shared: false }, 'zoe')).status).toBe(200)
+        expect(await pause('zoe', id, false)).toBe(200)
+        expect(await visibleTo('mia', id)).toEqual(['mia', 'zoe'])
+        await share('zoe', id, 'private')
         expect(await visibleTo('mia', id)).toEqual(['mia'])
-        expect((await post('groups/' + id + '/sharing', { shared: true }, 'dev')).status).toBe(404)
-        expect((await post('groups/other/sharing', { shared: true, athleteId: 'eli' }, 'zoe')).status).toBe(400)
+        // The other group was not touched by any of it.
+        expect(await visibleTo('eli', 'other')).toEqual(['eli', 'zoe'])
+        const revision = { 'x-split-revision': 'new' }
+        expect((await post('groups/' + id + '/sharing', settings, 'dev', revision)).status).toBe(404)
+        expect((await post('groups/other/sharing', { ...settings, athleteId: 'eli' }, 'zoe', revision)).status).toBe(400)
     })
     it('puts the admin in a new group, and counts those who do not share', async () => {
         type Named = { data: { groups: { id: string; sharing?: boolean; quiet?: number }[] } }
@@ -301,7 +311,7 @@ describe('groups', () => {
         }
         const { id } = await (await post('admin/groups', { name: 'Quiet crew' })).json<{ id: string }>()
         const mine = async () => (await account()).groups.find(g => g.id === id)!
-        expect((await mine()).shared).toBe(false)
+        expect((await mine()).chosen).toBe(false)
         expect((await mine()).members.map(m => m.id)).toEqual(['mia'])
         await post('admin/groups/' + id + '/members', { athleteId: 'zoe' })
         expect(await seen('mia', id)).toMatchObject({ sharing: false, quiet: 1 })
@@ -310,16 +320,16 @@ describe('groups', () => {
                 .find(g => g.id === id)!
                 .quiet.sort()
         expect(await listed()).toEqual(['mia', 'zoe'])
-        // Both choices are needed: the switch for the group, and a level other than private.
-        await share('zoe', 'private')
-        await post('groups/' + id + '/sharing', { shared: true }, 'zoe')
+        await share('zoe', id, 'private')
         expect(await seen('mia', id)).toMatchObject({ quiet: 1 })
-        await share('zoe')
-        expect(await seen('mia', id)).toMatchObject({ sharing: false, quiet: 0 })
-        expect(await seen('zoe', id)).toMatchObject({ sharing: true, quiet: 1 })
+        await share('zoe', id)
+        expect(await seen('mia', id)).toMatchObject({ sharing: false, chosen: false, quiet: 0 })
+        expect(await seen('zoe', id)).toMatchObject({ sharing: true, chosen: true, quiet: 1 })
         expect(await listed()).toEqual(['mia'])
+        await pause('zoe', id, true)
+        expect(await seen('mia', id)).toMatchObject({ quiet: 1 })
+        expect(await listed()).toEqual(['mia', 'zoe'])
         expect(await seen('dev', id)).toBe(404)
-        await share('zoe', 'private')
         await post('admin/groups/' + id + '/delete', {})
     })
     it('renames, removes members and deletes', async () => {

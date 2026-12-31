@@ -5,6 +5,7 @@ import { batch3 } from './db'
 import { bounded } from './files'
 import { formulasOf } from './formulas'
 import { leaveTargets } from './group-targets'
+import { sharingByGroup } from './group-sharing'
 import { maxHrOf } from './maxHr'
 import { cleanJpeg, maxPhoto } from './photo'
 import { guard } from './store'
@@ -44,25 +45,26 @@ accountReads.get('/account', async c => {
         .bind(viewer)
         .first<{ displayName: string; fullName: string | null; photo: string | null; goal: string | null; unit: string; theme: string }>()
     if (!me) return c.json({ error: 'Unavailable' }, 503)
-    const settings = await db
-        .prepare('SELECT visibility FROM athlete_settings WHERE athlete_id=?')
+    const hiddenM = await db
+        .prepare('SELECT privacy_zone_radius_m radius FROM athlete_settings WHERE athlete_id=?')
         .bind(viewer)
-        .first<{ visibility: string }>()
+        .first<number>('radius')
     const { results: rows } = await db
         .prepare(
-            `SELECT g.id groupId,g.name,mine.shared,u.athlete_id id,
+            `SELECT g.id groupId,g.name,u.athlete_id id,
         u.display_name displayName,u.full_name fullName,u.photo_key photo
         FROM members mine JOIN training_groups g ON g.id=mine.group_id JOIN members m ON m.group_id=g.id
         JOIN users u ON u.athlete_id=m.owner WHERE mine.owner=? ORDER BY g.name,g.id,u.display_name,u.athlete_id`,
         )
         .bind(viewer)
-        .all<Person & { groupId: string; name: string; shared: number }>()
-    const groups = new Map<string, { id: string; name: string; shared: boolean; members: (Person & { you: boolean })[] }>()
-    for (const { groupId, name, shared, ...person } of rows) {
-        const group = groups.get(groupId) ?? { id: groupId, name, shared: !!shared, members: [] }
+        .all<Person & { groupId: string; name: string }>()
+    const groups = new Map<string, { id: string; name: string; members: (Person & { you: boolean })[] }>()
+    for (const { groupId, name, ...person } of rows) {
+        const group = groups.get(groupId) ?? { id: groupId, name, members: [] }
         group.members.push({ ...person, photo: photoUrl(person.photo), you: person.id === viewer })
         groups.set(groupId, group)
     }
+    const choices = await sharingByGroup(db, viewer)
     return c.json({
         profile: { displayName: me.displayName, fullName: me.fullName, photo: photoUrl(me.photo) },
         preferences: { unit: me.unit, theme: me.theme },
@@ -70,8 +72,11 @@ accountReads.get('/account', async c => {
         blocks: await blocksOf(db, viewer),
         maxHr: await maxHrOf(db, viewer),
         formulas: await formulasOf(db, viewer),
-        visibility: settings?.visibility ?? 'private',
-        groups: [...groups.values()],
+        hiddenM,
+        groups: [...groups.values()].flatMap(group => {
+            const choice = choices.get(group.id)
+            return choice ? [{ ...group, ...choice }] : []
+        }),
         admin: c.var.admin,
         ...(c.var.admin ? await roster(db, viewer) : {}),
     })
@@ -87,8 +92,7 @@ async function roster(db: D1Database, viewer: string) {
             )
             .bind(viewer, viewer),
         db.prepare('SELECT id,name FROM training_groups ORDER BY name,id'),
-        db.prepare(`SELECT group_id groupId,owner,shared=0 OR visibility='private' quiet FROM members
-            JOIN athlete_settings ON athlete_id=owner`),
+        db.prepare(`SELECT group_id groupId,owner,shared=0 OR level='private' quiet FROM members`),
     ])
     return {
         people: people.results.map(p => ({
@@ -173,21 +177,6 @@ accountWrites.post('/preferences', async c => {
         .bind(body.data.unit, body.data.theme, c.var.athleteId)
         .run()
     return c.json({ ok: true })
-})
-
-accountWrites.post('/groups/:id/sharing', async c => {
-    const body = z.strictObject({ shared: z.boolean() }).safeParse(c.var.input)
-    if (!body.success) return c.json(invalid, 400)
-    // The choice of each group is read from the membership, so the account-wide choice is copied to it as it is switched.
-    const change = await c.env.DB.prepare(
-        `UPDATE members SET shared=?3,(level,shows,shows_health,maps)=(
-            SELECT CASE WHEN ?3=1 THEN visibility ELSE 'private' END,categories,share_health_metrics,
-                CASE WHEN share_routes=1 THEN '["routes"]' ELSE '[]' END FROM athlete_settings WHERE athlete_id=?2)
-        WHERE group_id=?1 AND owner=?2`,
-    )
-        .bind(c.req.param('id'), c.var.athleteId, Number(body.data.shared))
-        .run()
-    return change.meta.changes ? c.json({ ok: true }) : c.json(missing, 404)
 })
 
 const admin: MiddlewareHandler<ContextEnv> = async (c, next) => {
@@ -279,6 +268,7 @@ accountWrites.post('/admin/invite/cancel', admin, async c => {
             `DELETE FROM users WHERE athlete_id=? AND role='member' AND joined=0
         AND display_name='Athlete' AND photo_key IS NULL
         AND NOT EXISTS(SELECT 1 FROM athlete_settings s WHERE s.athlete_id=users.athlete_id AND visibility!='private')
+        AND NOT EXISTS(SELECT 1 FROM members WHERE owner=users.athlete_id AND level!='private')
         AND NOT EXISTS(SELECT 1 FROM connections WHERE owner=users.athlete_id)
         AND NOT EXISTS(SELECT 1 FROM activities WHERE owner=users.athlete_id)
         AND NOT EXISTS(SELECT 1 FROM daily WHERE owner=users.athlete_id)`,
