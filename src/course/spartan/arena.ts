@@ -369,6 +369,7 @@ function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
             if (!athlete || !b) return false
             const { length, width, height } = size(b.id)
             out.key = b.index
+            out.feet = feet
             // A long obstacle is too long to see whole and the runner in it: only the stretch around them, which moves along with them.
             const long = length > 9,
                 here = clamp(spot.subVectors(feet, b.at).dot(b.dir), -length / 2, length / 2),
@@ -437,7 +438,9 @@ function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
             if (!file) return false
             const far = wide || near > 300,
                 now = plan?.meters(time) ?? 0,
-                taken: [number, number, number][] = []
+                taken: [number, number, number][] = [],
+                piece = plan?.at(time),
+                opened = piece?.kind === 'stop' ? piece.i : -1
             const order = far
                 ? built.toSorted(
                       (a, b) => urgency.indexOf(a.tag.dataset.outcome as Outcome) - urgency.indexOf(b.tag.dataset.outcome as Outcome),
@@ -449,7 +452,8 @@ function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
                 const x = project(camera, b.at, rise, width, height)
                 const metersAway = (race?.legs[b.index]?.m ?? 0) - now
                 const close = far || (metersAway > -30 && metersAway < 420 && camera.position.distanceTo(b.at) < 480)
-                let ok = !!x && close && free(x.x, x.y),
+                // The obstacle that is open has its name on the card.
+                let ok = !!x && close && free(x.x, x.y) && !(!far && b.index === opened),
                     name = true
                 if (ok && x) {
                     const hits = (w: number, h = 11) => taken.some(t => x.x - 9 < t[1] && x.x + w > t[0] && Math.abs(x.y - t[2]) < h * 1.7)

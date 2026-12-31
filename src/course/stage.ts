@@ -102,6 +102,8 @@ export interface Shot {
     toward: Vector3
     /** The picture is taller than it is wide, so the camera looks down more, to keep the ground behind the obstacle. */
     portrait: boolean
+    /** Where the runner's feet are, when there are feet to show. */
+    feet?: Vector3
 }
 export interface Stage {
     /** Shows another course. Rejects when its files cannot be loaded, and then the one before stays. */
@@ -363,7 +365,9 @@ export function openStage(
         shotRight = new Vector3(),
         shotUp = new Vector3(),
         shotBack = new Vector3(),
-        shotAt = new Vector3()
+        shotAt = new Vector3(),
+        closeA = new Vector3(),
+        closeB = new Vector3()
     /** Fills `target` and `offset` and answers yes while there is an obstacle to look at. */
     function framed(target: Vector3, offset: Vector3) {
         shot.points.length = 0
@@ -373,7 +377,15 @@ export function openStage(
             return false
         }
         shotBox.makeEmpty()
-        for (const point of shot.points) shotBox.expandByPoint(point)
+        const near = closer && shot.feet
+        if (near) {
+            // Close: a standing runner takes about two fifths of the free height, which leaves a crouching one a third and over 110 pixels.
+            const half = 0.95 * Math.min(2.2, (height * open) / 140)
+            shotBox.expandByPoint(closeA.copy(shot.feet!).addScaledVector(up, 0.95 - half))
+            shotBox.expandByPoint(closeB.copy(shot.feet!).addScaledVector(up, 0.95 + half))
+            shot.points.length = 0
+            shot.points.push(closeA, closeB)
+        } else for (const point of shot.points) shotBox.expandByPoint(point)
         shotBox.getCenter(target)
         shotBack.copy(shot.toward).negate()
         shotRight.crossVectors(shotBack, up).normalize()
@@ -381,7 +393,7 @@ export function openStage(
         const tanV = Math.tan((camera.fov * Math.PI) / 360),
             limitV = tanV * open * 0.9,
             limitH = tanV * ((width - cover - (width >= height ? sheet.right : 0)) / height) * 0.9
-        let far = 7
+        let far = near ? 3.5 : 7
         for (const point of shot.points) {
             shotAt.copy(point).sub(target)
             far = Math.max(
@@ -707,16 +719,26 @@ export function openStage(
         shot.portrait = width < height
         return extra?.shot?.(shot) ? shot.key : -1
     }
-    let lastKey = -1
+    let lastKey = -1,
+        closer = false,
+        touched = false
     function moveCamera(terrain: Terrain, seconds: number) {
         const { at, bearing, groundAt } = terrain
         const key = onObstacle()
         if (key !== lastKey) {
             lastKey = key
+            closer = false
+            touched = false
             if (!showing.wide && !flight) {
                 fly(false)
                 lively = settling
             }
+        }
+        // Playing through an obstacle brings the camera closer, unless they have moved it themselves.
+        if (key >= 0 && showing.playing && !touched && !closer && !showing.wide) {
+            closer = true
+            fly(false)
+            lively = settling
         }
         if (flight) {
             flight.done = Math.min(1, flight.done + seconds / 1.1)
@@ -861,6 +883,8 @@ export function openStage(
     canvas.addEventListener('pointerup', release)
     controls.addEventListener('start', () => {
         flight = undefined
+        // Their own view of an obstacle stays until they open another.
+        touched = true
     })
     controls.addEventListener('change', stir)
     const sight = new IntersectionObserver(([entry]) => {
