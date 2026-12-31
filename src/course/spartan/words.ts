@@ -29,3 +29,13 @@ export function speedFrom(text: string, unit: Unit): number | undefined {
 }
 /** The seconds a kilometer takes at a speed. */
 export const flatPaceOf = (speedMps: number) => 1000 / speedMps
+
+/** Where the target lies, when some answers are still not sure and so the finish time is a range. */
+export function targetText(best: number, worst: number, target: number) {
+    if (Math.abs(best - target) < 30 && worst === best) return 'This comes to about the same.'
+    if (worst === best) return `This is ${nearText(Math.abs(best - target))} ${best < target ? 'faster' : 'slower'} than that.`
+    if (target < best) return `It is ${nearText(best - target)} faster than the best case.`
+    if (target > worst) return `It is ${nearText(target - worst)} slower than the worst case.`
+    const at = (target - best) / (worst - best)
+    return `It lies between the best and worst case, ${at < 0.34 ? 'near the best' : at > 0.66 ? 'near the worst' : 'about halfway'}.`
+}
