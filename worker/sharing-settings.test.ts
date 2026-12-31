@@ -10,7 +10,7 @@ type Read = { revision: string; settings: { privacyZoneRadiusM: number } }
 const read = async () => (await mia.request(origin + '/api/settings', { headers: { 'x-split-viewer': 'mia' } }, env)).json<Read>()
 const save = async (body: object) =>
     mia.request(
-        origin + '/api/settings',
+        origin + '/api/route-ends',
         {
             method: 'POST',
             headers: { origin, 'x-split-viewer': 'mia', 'content-type': 'application/json', 'x-split-revision': (await read()).revision },
@@ -29,18 +29,18 @@ describe('what holds for every group', () => {
     it('is saved without touching the choice for any group', async () => {
         await DB.prepare("UPDATE athlete_settings SET visibility='group',share_routes=1 WHERE athlete_id='mia'").run()
         const { results } = await choices()
-        expect((await save({ privacyZoneRadiusM: 500 })).status).toBe(200)
+        expect((await save({ hide: true, radiusM: 500 })).status).toBe(200)
         expect(await read()).toMatchObject({ settings: { privacyZoneRadiusM: 500 } })
         expect((await choices()).results).toEqual(results)
     })
 
     it('refuses what is chosen by group now, and lengths nobody can set', async () => {
         for (const body of [
-            { privacyZoneRadiusM: 500, visibility: 'group' },
-            { visibility: 'group', shareRoutes: true, categories: ['workouts'], privacyZoneRadiusM: 500 },
-            { privacyZoneRadiusM: 99 },
-            { privacyZoneRadiusM: 10_001 },
-            { privacyZoneRadiusM: 300.5 },
+            { hide: true, radiusM: 500, visibility: 'group' },
+            { hide: true, radiusM: 99 },
+            { hide: true, radiusM: 10_001 },
+            { hide: true, radiusM: 300.5 },
+            { radiusM: 300 },
             {},
         ])
             expect((await save(body)).status, JSON.stringify(body)).toBe(400)

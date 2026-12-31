@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, sql } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { except } from 'hono/combine'
@@ -23,9 +23,9 @@ import { targetReads, targetWrites } from './targets'
 import { groupTargetReads, groupTargetWrites, leaveTargets } from './group-targets'
 import { trackReads, trackWrites } from './track'
 import { workoutReads } from './workouts'
-import { SettingsSchema } from '../src/data'
 import { groupSharing } from './group-sharing'
 import { bounded, maxFile, parseFile } from './files'
+import { routeEndsWrites } from './route-ends'
 import { resolveMatch, save } from './store'
 import { connections, pendingAuth, audit, settings, tokens } from './db'
 import type { ContextEnv } from './app'
@@ -105,6 +105,8 @@ api.get('/settings', async c => {
     return c.json({
         athleteId,
         revision: profile.revision,
+        // Beside the settings: a page that is already open refuses fields there that it does not know.
+        hideEnds: profile.hideEnds,
         settings: { privacyZoneRadiusM: profile.privacyZoneRadiusM },
         tokens: list,
     })
@@ -148,6 +150,7 @@ api.use('*', async (c, next) => {
 })
 api.route('/', accountWrites)
 api.route('/', groupSharing)
+api.route('/', routeEndsWrites)
 api.route('/', blockWrites)
 api.route('/', raceWrites)
 api.route('/', maxHrWrites)
@@ -221,35 +224,6 @@ api.post('/review', async c => {
     return (await resolveMatch(c.env.DB, c.var.athleteId, body.data.id, body.data.target))
         ? c.json({ ok: true })
         : c.json({ error: 'Not found' }, 404)
-})
-
-api.post('/settings', async c => {
-    const { db, athleteId, input } = c.var
-    const parsed = SettingsSchema.safeParse(input)
-    if (!parsed.success) return c.json({ error: 'Invalid request' }, 400)
-    const previous = c.req.header('X-Split-Revision')
-    if (!previous) return c.json({ error: 'Missing revision' }, 400)
-    const revision = crypto.randomUUID()
-    // Only a successful compare-and-swap can produce this revision and its audit row.
-    const [changed] = await db.batch([
-        db
-            .update(settings)
-            .set({ ...parsed.data, revision })
-            .where(and(eq(settings.athleteId, athleteId), eq(settings.revision, previous)))
-            .returning({ revision: settings.revision }),
-        db.insert(audit).select(
-            db
-                .select({
-                    actor: settings.athleteId,
-                    action: sql<string>`'settings'`.as('action'),
-                    timestamp: sql<number>`${Date.now()}`.as('timestamp'),
-                })
-                .from(settings)
-                .where(and(eq(settings.athleteId, athleteId), eq(settings.revision, revision))),
-        ),
-    ])
-    if (!changed.length) return c.json({ error: 'Settings changed' }, 409)
-    return c.json({ ok: true })
 })
 
 api.post('/tokens', async c => {

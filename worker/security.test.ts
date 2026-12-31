@@ -38,7 +38,7 @@ it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',
     const dashboard = async (who: string) => (await get('dashboard?athleteId=mia', who)).text()
     expect(await dashboard('eli')).not.toContain('"mia"')
     const sharing = { visibility: 'group', categories: ['workouts'], maps: [], plans: false }
-    const paths = { settings: { privacyZoneRadiusM: 300 }, 'groups/club/sharing': sharing }
+    const paths = { 'route-ends': { hide: true, radiusM: 300 }, 'groups/club/sharing': sharing }
     for (const [path, body] of Object.entries(paths))
         for (const invalid of [
             { origin: '' },
@@ -59,8 +59,8 @@ it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',
     expect((await send('groups/club/sharing', sharing, 'mia', tab)).status).toBe(409)
     const before = await (await get('settings')).json<{ revision: string }>()
     const radius = { 'x-split-revision': before.revision }
-    expect((await send('settings', { privacyZoneRadiusM: 400 }, 'mia', radius)).status).toBe(200)
-    expect((await send('settings', { privacyZoneRadiusM: 500 }, 'mia', radius)).status).toBe(409)
+    expect((await send('route-ends', { hide: true, radiusM: 400 }, 'mia', radius)).status).toBe(200)
+    expect((await send('route-ends', { hide: true, radiusM: 500 }, 'mia', radius)).status).toBe(409)
     const writes = await DB.prepare("SELECT count(*) AS n FROM audit_log WHERE action='settings'").first()
     expect(writes?.n).toBe(3)
     expect(await dashboard('eli')).not.toContain('Mia Chen')

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { loadSettings, SettingsConflict, update, type Profile } from './client'
-import { SettingsSchema } from './data'
-import { hiddenInput, hiddenShown, unitName } from './hidden'
+import { RouteEndsSection } from './HiddenEnds'
 import type { Unit } from './metrics'
 
 export type PrivacySection = 'privacy' | 'tokens' | 'account'
@@ -77,32 +76,31 @@ export function Privacy({
     }, [viewer])
 
     async function save(path: string, body: unknown) {
-        if (busy) return
+        if (busy) return false
         setBusy(true)
         setMessage('')
         try {
-            await update(viewer, path, body, path === 'settings' ? profile?.revision : undefined)
+            await update(viewer, path, body, path === 'route-ends' ? profile?.revision : undefined)
             if (path === 'delete') {
                 location.replace('/cdn-cgi/access/logout')
-                return
+                return true
             }
             setConfirm(undefined)
             setProfile(await loadSettings(viewer))
             window.dispatchEvent(new Event('split-refresh'))
             setMessage(
-                path === 'settings'
-                    ? 'Privacy saved.'
-                    : path === 'tokens/clear-revoked'
-                      ? 'Revoked tokens cleared.'
-                      : 'Token list updated.',
+                // Its section says so itself.
+                path === 'route-ends' ? '' : path === 'tokens/clear-revoked' ? 'Revoked tokens cleared.' : 'Token list updated.',
             )
+            return true
         } catch (error) {
             if (error instanceof SettingsConflict) {
                 setProfile(undefined)
                 setMessage('Privacy changed in another tab. Reopen settings to review the latest choices.')
-                return
+                return false
             }
             setMessage('Could not confirm the change. Reopen settings to check before trying again.')
+            return false
         } finally {
             setBusy(false)
         }
@@ -114,39 +112,9 @@ export function Privacy({
             {!profile && !message && section !== 'tokens' && <p>Loading settings…</p>}
             {profile && (
                 <fieldset disabled={busy}>
-                    {section === 'privacy' && (
-                        <form
-                            key={profile.revision}
-                            onSubmit={e => {
-                                e.preventDefault()
-                                const values = new FormData(e.currentTarget)
-                                const input = SettingsSchema.safeParse({ privacyZoneRadiusM: hiddenInput(values.get('radius'), unit) })
-                                if (input.success) void save('settings', input.data)
-                                else
-                                    setMessage(
-                                        `Enter a distance between ${hiddenShown(100, unit)} and ${hiddenShown(10000, unit)} ${unitName[unit]}.`,
-                                    )
-                            }}
-                        >
-                            <p>
-                                These apply to every group. What each group sees is under <a href="#settings/groups">Groups</a>.
-                            </p>
-                            <label>
-                                Hide the start and finish of routes within ({unitName[unit]})
-                                <input
-                                    type="number"
-                                    name="radius"
-                                    inputMode="decimal"
-                                    step="any"
-                                    required
-                                    defaultValue={hiddenShown(profile.settings.privacyZoneRadiusM, unit)}
-                                />
-                            </label>
-                            <small>In the route maps that others see. Your own maps always show the whole route.</small>
-                            <button className="primary">Save privacy</button>
-                        </form>
+                    {section === 'tokens' && (
+                        <ImporterTokens tokens={profile.tokens} save={(path, body) => save(path, body).then(() => undefined)} />
                     )}
-                    {section === 'tokens' && <ImporterTokens tokens={profile.tokens} save={save} />}
                     {section === 'account' && (
                         <section>
                             {confirm ? (
@@ -190,6 +158,20 @@ export function Privacy({
                         </section>
                     )}
                 </fieldset>
+            )}
+            {profile && section === 'privacy' && (
+                <>
+                    <p>
+                        These apply to every group. What each group sees is under <a href="#settings/groups">Groups</a>.
+                    </p>
+                    <RouteEndsSection
+                        key={unit}
+                        ends={{ hide: profile.hideEnds, radiusM: profile.settings.privacyZoneRadiusM }}
+                        unit={unit}
+                        busy={busy}
+                        save={ends => save('route-ends', ends)}
+                    />
+                </>
             )}
         </div>
     )
