@@ -8,13 +8,13 @@ import type { Dates } from './DatesWindow'
 import { Days, Months, type Span } from './DayStrip'
 import { FilterWindow, further, type Opens } from './FilterWindow'
 import { focusOn, pickOf } from './focus'
-import { checkSearch, isStart, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
+import { checkSearch, isStart, joinPlaces, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
 import { Notes } from './Notes'
 import { PeopleRow, SharingWindow, type Shown } from './People'
 import { stretchesOfHeat } from './heatPaths'
 import { OpenedWorkout, useOpened, WorkoutActions } from './Opened'
 import type { Steering } from './Picture'
-import type { Place, WorkoutRow } from './rows'
+import type { WorkoutRow } from './rows'
 import { find, loosen, sorted, withKind, type Filter, type Kind, type Measure, type Order, type Search } from './search'
 import { sentence } from './sentence'
 import type { LogProps } from './source'
@@ -71,21 +71,22 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
         setMost(pageSize)
     }
     const peers = useMemo(() => {
-        const rows: WorkoutRow[] = [],
-            places: Place[] = []
+        const rows: WorkoutRow[] = []
+        let places = ownPlaces
         for (const person of others) {
             const layer = friends.layers.get(person.id)
             if (off.has(person.id) || person.maps !== 'routes' || layer?.state !== 'ready' || !('list' in layer)) continue
-            const offset = ownPlaces.length + places.length
-            places.push(...layer.list.places)
+            // A town that two of them were in is one town, with one button and one filter.
+            const joined = joinPlaces(places, layer.list.places)
+            places = joined.places
             for (const row of layer.list.rows)
-                rows.push({ ...row, who: person.id, ...(row.place !== undefined && { place: row.place + offset }) })
+                rows.push({ ...row, who: person.id, ...(row.place !== undefined && { place: joined.index[row.place] }) })
         }
         return { rows, places }
     }, [others, friends.layers, off, ownPlaces])
     const meOn = isOn(viewer.id)
     const rows = useMemo(() => (meOn ? [...ownRows, ...peers.rows] : peers.rows), [meOn, ownRows, peers.rows])
-    const places = useMemo(() => [...ownPlaces, ...peers.places], [ownPlaces, peers])
+    const { places } = peers
     /** Whether single workouts are listed, which they are not when only heatmaps are on. */
     const listing = meOn || peers.rows.length > 0 || !others.some(person => isOn(person.id) && person.maps === 'heat')
     const search = useMemo(() => searchOf(kept, places, unit), [kept, places, unit])

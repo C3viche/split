@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Sport } from '../data'
-import { checkSearch, indexOf, isStart, readKept, routeSearch, searchOf, startOf, writeKept } from './kept'
+import { checkSearch, indexOf, isStart, joinPlaces, readKept, routeSearch, searchOf, startOf, writeKept } from './kept'
 import type { WorkoutRow } from './rows'
 
 const row = (day: string, sport: Sport = 'road_run'): WorkoutRow => ({ id: day + sport, day, minute: 420, sport, durationSec: 3600 })
@@ -89,5 +89,19 @@ describe('the runs with a climb that looks wrong', () => {
         expect(
             isStart({ ...kept, search: { ...kept.search, check: undefined, from: start.search.from, to: start.search.to } }, start),
         ).toBe(true)
+    })
+})
+
+describe('the towns of several people', () => {
+    it('are each in the list once, and keep pointing at the right one', () => {
+        const davis = { name: 'Davis', lat: 38.54, lng: -121.74 },
+            near = { ...chicago, lat: 41.9 }
+        const { places, index } = joinPlaces([chicago], [davis, near])
+        expect(places).toEqual([chicago, davis])
+        expect(index).toEqual([1, 0])
+    })
+    it('stay apart when only the name is the same', () => {
+        const other = { name: 'Chicago', lat: 40.0, lng: -95.0 }
+        expect(joinPlaces([chicago], [other])).toEqual({ places: [chicago, other], index: [1] })
     })
 })
