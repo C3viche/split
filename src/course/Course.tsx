@@ -110,10 +110,11 @@ function CoursePicker({
     /** Shows another of the member's races. */
     open: (race: Race) => void
 }) {
-    const about = ({ kind, lengthM, climbM }: Outline) => {
+    const about = ({ kind, lengthM, climbM, obstacles }: Outline) => {
         const climb = `${gain(climbM, unit)} of climbing`,
             long = `${+distance(lengthM, unit).toFixed(1)} ${unit === 'mi' ? 'miles' : 'km'}`
-        return [kind, ...(sport === 'run' ? [climb] : sport === 'ride' ? [long, climb] : [long])].join(', ')
+        const detail = sport === 'run' ? (obstacles ? [long, climb] : [climb]) : sport === 'ride' ? [long, climb] : [long]
+        return [kind, ...detail].join(', ')
     }
     return (
         <div ref={watchList} id={id} className="course-list">
@@ -278,7 +279,9 @@ function Track({
         friends.map(friend => friend.id),
     )
     const raceM =
-        race?.raceDistanceM ?? raceDistance(race?.event ?? '', sport) ?? (sport === 'run' ? marathonM : outlineOf(own ?? courseId).lengthM)
+        race?.raceDistanceM ??
+        raceDistance(race?.event ?? '', sport) ??
+        (sport === 'run' && !outlineOf(courseId).obstacles ? marathonM : outlineOf(own ?? courseId).lengthM)
     const spot = (at: number) => spotText(at, raceM, unit, sport)
     const file = useMemo(() => whole && stretchOf(whole, raceM), [whole, raceM])
     const raceDay = race?.date

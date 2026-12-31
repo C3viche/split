@@ -22,6 +22,8 @@ export interface Outline {
     climbM: number
     /** Heights along the course, for a small line. */
     shape: number[]
+    /** Whether it is an obstacle race, which has a view of its own. */
+    obstacles?: true
 }
 export const courseList = outlines as Outline[]
 export const coursesFor = (sport: RaceSport) => courseList.filter(course => course.sport === sport)
@@ -124,6 +126,7 @@ export const kits: Record<CourseId, Kit> = {
         roof: walls.tile,
     },
     chicago: { homes: ['house-brownstone'], towers: ['tower-chicago', 'tower-glass'], trees: ['tree-street'], wall: walls.brick },
+    socalsuper: { homes: [], towers: [], trees: [] },
     capetown: { homes: ['house-cape-dutch'], towers: ['tower-glass'], trees: ['tree-umbrella-pine', 'tree-palm'], roof: walls.thatch },
 }
 
