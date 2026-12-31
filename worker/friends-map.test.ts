@@ -279,3 +279,25 @@ describe('a heatmap that is kept', () => {
         expect(await DB.prepare("SELECT 1 FROM heatmaps WHERE athlete='zoe'").first()).toBeNull()
     })
 })
+
+describe('what a member sees of their own map as the group does', () => {
+    const preview = async (who: string, group: string, draft: Sharing | null) =>
+        (await post(`groups/${group}/preview`, { draft }, who)).json<{ heat?: unknown; route?: unknown; open: boolean }>()
+    it('is the very heatmap that the group is given, or nothing where the group is given nothing', async () => {
+        await choose('zoe', 'club', heatOnly)
+        const given = await (await heat('club', 'zoe')).json()
+        const stored = await preview('zoe', 'club', null)
+        expect(stored.heat).toEqual(given)
+        expect(stored.open).toBe(true)
+        expect(await preview('zoe', 'club', heatOnly)).toMatchObject({ heat: given })
+        expect((await preview('zoe', 'club', nothing)).heat).toBeUndefined()
+        expect((await preview('zoe', 'other', null)).heat).toBeUndefined()
+    })
+    it('shows the heatmap alongside a route only for the choices that give both', async () => {
+        const seen = await preview('eli', 'club', full)
+        expect(seen.heat).toBeDefined()
+        expect(seen.route).toBeDefined()
+        expect((await preview('eli', 'club', { ...full, maps: ['routes'] })).heat).toBeUndefined()
+        expect((await preview('eli', 'club', { ...heatOnly, visibility: 'summary_only' })).route).toBeUndefined()
+    })
+})

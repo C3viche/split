@@ -64,6 +64,11 @@
 .seen-big { margin: 0; font-size: 1.5rem; font-weight: 640; letter-spacing: -.03em; line-height: 1.15 }
 .seen-big span { font-size: .94rem; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 10px }
 .seen-map { padding: 0 }
+.seen-heat svg { stroke-width: 1.6; stroke: var(--mark) }
+.seen-heat path[data-level='0'] { stroke-opacity: .4 }
+.seen-heat path[data-level='1'] { stroke-opacity: .6 }
+.seen-heat path[data-level='2'] { stroke-opacity: .8 }
+.seen-heat small { display: block; padding: 0 14px 12px; color: var(--muted) }
 .seen-map svg { display: block; width: 100%; max-height: 220px; padding: 14px; fill: none; stroke: var(--mark); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
 .seen-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px }
 .seen-nums b { display: block; font-weight: 640; font-size: 1.05rem }

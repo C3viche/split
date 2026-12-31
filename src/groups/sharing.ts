@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { kinds, SharingSchema, SportSchema } from '../data'
 import { SessionSchema } from '../plan'
+import { HeatSchema } from '../workouts/friends'
 
 /** The viewer's choice for one group, and what comes of it. */
 export const GroupSharingSchema = z.object({
@@ -35,6 +36,8 @@ export const SeenSchema = z.object({
         })
         .optional(),
     route: z.array(z.array(z.object({ lat: z.number(), lng: z.number() }))).optional(),
+    /** Every street of the last 12 months, merged, as it goes to the group. */
+    heat: HeatSchema.optional(),
     week: z.object({ distanceM: amount.nullable(), durationSec: amount }).optional(),
     figures: z.object({
         vo2max: amount.optional(),
