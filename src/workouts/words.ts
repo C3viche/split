@@ -1,4 +1,4 @@
-/** The words of the Workouts page beside its sentence. Pure, no I/O. */
+/** The words that the Workouts and Year pages share, and those of the Workouts page beside its sentence. Pure, no I/O. */
 import { disciplineOf, profiles } from '../analysis/sports'
 import { paceScale } from '../analysis/align'
 import { averageSecPerKm, coversGround, distance, duration, type Unit } from '../metrics'
@@ -30,7 +30,7 @@ export function countText(count: number, kind: Kind) {
 }
 
 /** A sum is read at a glance, so it has a decimal only while it is small. */
-const whole = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: value < 10 ? 1 : 0 })
+export const whole = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: value < 10 ? 1 : 0 })
 /** The distance and hours of what was found. No distance where nothing covered any ground. */
 export function sums(rows: WorkoutRow[], unit: Unit): { length: string | null; hours: string } {
     let meters = 0,

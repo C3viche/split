@@ -1,5 +1,16 @@
-/** What stands in place of the search while there is nothing to search in. */
-export function Waiting({ failed, empty, retry }: { failed: boolean; empty: boolean; retry: () => void }) {
+/** What stands in place of a page's words while there are no workouts to show. */
+export function Waiting({
+    failed,
+    empty,
+    retry,
+    then,
+}: {
+    failed: boolean
+    empty: boolean
+    retry: () => void
+    /** What the page does once there are workouts. */
+    then: string
+}) {
     return (
         <div className="wk-wait">
             {failed ? (
@@ -12,7 +23,7 @@ export function Waiting({ failed, empty, retry }: { failed: boolean; empty: bool
             ) : empty ? (
                 <>
                     <h1>No workouts yet.</h1>
-                    <p>Connect a watch or upload a file, and every workout can be found here.</p>
+                    <p>Connect a watch or upload a file, and {then}</p>
                     <a href="#settings/connections">Connected accounts</a>
                 </>
             ) : (

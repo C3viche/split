@@ -4,7 +4,7 @@ import { SportSchema } from '../data'
 import type { Unit } from '../metrics'
 import { disciplineOf, type Discipline } from '../analysis/sports'
 import { yearIn } from './days'
-import type { Place, WorkoutList } from './rows'
+import type { Place, WorkoutList, WorkoutRow } from './rows'
 import { emptySearch, inUnit, type Order, type Search } from './search'
 
 /** Where the map is. A route whose town has no name yet has a position all the same. */
@@ -83,6 +83,20 @@ export const searchOf = ({ search, place, unit: was }: Kept, places: Place[], un
 export const isStart = ({ search, place }: Kept, start: Kept) =>
     place === null && !search.ids && JSON.stringify(tidy(search)) === JSON.stringify(tidy(start.search))
 const tidy = ({ kind, ranges, from, to }: Kept['search']) => [kind, from, to, Object.values(ranges).some(Boolean)]
+
+/** Every workout over the same route as this one, and the map where it is. */
+export const routeSearch = (kept: Kept, { id, sport }: Pick<WorkoutRow, 'id' | 'sport'>, others: string[]): Kept => ({
+    ...kept,
+    search: {
+        kind: disciplineOf[sport] === 'other' ? 'all' : disciplineOf[sport],
+        ranges: {},
+        from: null,
+        to: null,
+        ids: [id, ...others],
+    },
+    place: null,
+    whole: true,
+})
 
 const keyOf = (viewer: string) => 'split-workouts-' + viewer
 export function readKept(viewer: string): Kept | null {

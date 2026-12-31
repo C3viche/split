@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkoutRow } from './rows'
-import { axisOf, barsOf, dayAt, daysPerBar, dayUnder, fullYear, numberOf, partsOf } from './days'
+import { axisOf, barsOf, dayAt, daysPerBar, dayUnder, fullYear, nearestTo, numberOf, partsOf } from './days'
 
 const row = (id: string, day: string, extra: Partial<WorkoutRow> = {}): WorkoutRow => ({
     ...{ id, day, minute: 420, sport: 'road_run', durationSec: 3600 },
@@ -50,5 +50,19 @@ describe('the strip of days', () => {
         expect(paths.ride).toBe('')
         expect(picked?.x).toBe(59)
         expect(barsOf(all, new Set(), year, { width: 1250, height: 56, picked: 'old' }).picked).toBeNull()
+    })
+})
+
+describe('the workout under a bar', () => {
+    const rows = [row('a', '2026-05-02'), row('b', '2026-05-06'), row('c', '2026-05-20')]
+    const at = (from: string, to = from) => nearestTo(rows, { from, to })?.id
+    it('is that of the day, or of a day close by', () => {
+        expect(at('2026-05-06')).toBe('b')
+        expect(at('2026-05-03')).toBe('a')
+        expect(at('2026-05-09')).toBeUndefined()
+    })
+    it('is only looked for inside a bar of several days', () => {
+        expect(at('2026-05-07', '2026-05-13')).toBeUndefined()
+        expect(at('2026-05-05', '2026-05-11')).toBe('b')
     })
 })

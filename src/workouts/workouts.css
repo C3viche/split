@@ -1,9 +1,9 @@
-/* The page is one screen, as the course is: the world fills it, and the words lie on it where it fades into the page. */
+/* The Workouts and Year pages. Each is one screen, as the course is: the world fills it, and the words lie on it where it fades into the page. */
 .dashboard:has(.workouts) { display: flex; flex-direction: column; height: 100dvh; min-height: 560px }
 .dashboard:has(.workouts) > main { flex: 1; min-height: 0; display: flex }
 .workouts { position: relative; flex: 1; min-width: 0; overflow: hidden; isolation: isolate; font-size: .9375rem; line-height: 1.4 }
 .workouts p, .workouts dl, .workouts dd { margin: 0 }
-.workouts > * button { font-weight: 570; text-align: left }
+.workouts > * button, .wk-months > *, .wk-item > a { font-weight: 570; text-align: left }
 .workouts [data-tone=run] { --c: var(--sport-run) }
 .workouts [data-tone=ride] { --c: var(--sport-ride) }
 .workouts [data-tone=swim] { --c: var(--sport-swim) }
@@ -41,12 +41,12 @@
 .wk-notes button { color: var(--accent) }
 .wk-words > .wk-list { flex: 1 1 0; min-height: 0; margin: 0 -14px 0 -8px; padding: 0 14px 30px 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-hover) transparent; mask-image: linear-gradient(var(--ink) calc(100% - 34px), transparent) }
 .wk-item { border-bottom: 1px solid var(--line) }
-.wk-item > button { display: grid; grid-template-columns: minmax(0, 1fr) 58px; align-items: center; gap: 0 14px; width: 100%; min-height: 60px; padding: 8px 0; line-height: 1.35; scroll-margin-block: 8px 40px }
+.wk-item > :is(button, a) { display: grid; grid-template-columns: minmax(0, 1fr) 58px; align-items: center; gap: 0 14px; width: 100%; min-height: 60px; padding: 8px 0; line-height: 1.35; scroll-margin-block: 8px 40px }
 .wk-item b { font-weight: 640; font-size: 1rem; letter-spacing: -.015em }
 .wk-item b + span { color: var(--muted); font-weight: 400 }
 .wk-item small { display: block; color: var(--muted); font-size: .8125rem; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .wk-item svg { width: 58px; height: 42px; overflow: visible; fill: none; stroke: var(--c); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round }
-.wk-item > button:hover b { text-decoration: underline; text-decoration-color: var(--line-hover); text-underline-offset: 4px }
+.wk-item > :is(button, a):hover b { text-decoration: underline; text-decoration-color: var(--line-hover); text-underline-offset: 4px }
 .wk-facts { display: flex; justify-content: space-between; gap: 10px 14px; padding: 2px 0 4px }
 .wk-facts dt { color: var(--muted); font-size: .8125rem }
 .wk-facts dd { font-weight: 640 }
@@ -74,6 +74,7 @@
 .wk-strip svg { display: block; width: 100%; height: 100% }
 .wk-strip path { fill: var(--c) }
 .wk-bar-picked { fill: var(--ink) }
+.wk-bar-over { fill: color-mix(in srgb, var(--ink) 14%, transparent) }
 .wk-brush { position: absolute; top: -4px; bottom: -4px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 6%, transparent); pointer-events: none }
 .wk-brush button { position: absolute; top: 0; bottom: 0; width: 24px; pointer-events: auto; cursor: ew-resize; touch-action: none }
 .wk-brush button::before { content: ''; position: absolute; left: 11px; top: 0; bottom: 0; width: 2px; border-radius: 2px; background: var(--ink) }
@@ -86,10 +87,10 @@
 .wk-end svg { width: 22px; height: 22px; stroke-width: 1.8 }
 .wk-globe[data-open] { visibility: hidden }
 .wk-months { display: flex; margin: 1px 136px 0 0; border-top: 1px solid var(--line) }
-.wk-months button { flex: 1 1 0; min-width: 0; min-height: 32px; overflow: hidden; color: var(--muted); font-size: .8125rem; white-space: nowrap }
-.wk-months button:is(:hover, [aria-pressed=true]) { color: var(--ink) }
+.wk-months > * { display: inline-flex; align-items: center; flex: 1 1 0; min-width: 0; min-height: 32px; overflow: hidden; color: var(--muted); font-size: .8125rem; white-space: nowrap }
+.wk-months :is(a:hover, button:hover, [aria-pressed=true]) { color: var(--ink) }
 .wk-months button[aria-pressed=true] { font-weight: 680 }
-.wk-months button:focus-visible { outline-offset: -2px }
+.wk-months :focus-visible { outline-offset: -2px }
 .wk-narrow { display: none }
 .wk-foot { display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 34px; color: var(--muted); font-size: .8125rem }
 .wk-foot a { text-decoration: underline; text-underline-offset: 2px }
@@ -165,7 +166,7 @@
     .wk-globe[data-open] { visibility: inherit }
     .wk-strip { order: 3; flex: 1 0 100%; height: 52px }
     .wk-months { margin: 1px 0 0 }
-    .wk-months button { min-height: 44px; font-size: .75rem }
+    .wk-months > * { min-height: 44px; font-size: .75rem }
     .wk-wide { display: none }
     .wk-narrow { display: inline }
     .wk-foot { min-height: 24px; font-size: .6875rem }

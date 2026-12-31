@@ -54,7 +54,7 @@ import './overview.css'
 
 const Course = lazy(() => import('./course/Course').then(({ Course }) => ({ default: Course })))
 const Track = lazy(() => import('./track/Track').then(({ Track }) => ({ default: Track })))
-const Workouts = lazy(() => import('./workouts/Workouts').then(({ Workouts }) => ({ default: Workouts })))
+const Pages = lazy(() => import('./workouts/Pages').then(({ Pages }) => ({ default: Pages })))
 
 function GroupPicker({ groups, current, choose }: { groups: Group[]; current?: Group; choose: (id: string) => void }) {
     const [open, setOpen] = useState(false)
@@ -351,7 +351,7 @@ function watchScheme(changed: () => void) {
     return () => media.removeEventListener('change', changed)
 }
 
-const places = ['progress', 'lab', 'schedule', 'course', 'track', 'workouts'] as const
+const places = ['progress', 'lab', 'schedule', 'course', 'track', 'workouts', 'year'] as const
 type Place = (typeof places)[number]
 /** Pages that lead to each other at the top. */
 const pairs: { name: string; pages: [Place, string][] }[] = [
@@ -362,7 +362,13 @@ const pairs: { name: string; pages: [Place, string][] }[] = [
             ['track', 'Track'],
         ],
     },
-    { name: 'Workouts', pages: [['workouts', 'Workouts']] },
+    {
+        name: 'Workouts and year',
+        pages: [
+            ['workouts', 'Workouts'],
+            ['year', 'Year'],
+        ],
+    },
     {
         name: 'Progress and Lab',
         pages: [
@@ -372,7 +378,9 @@ const pairs: { name: string; pages: [Place, string][] }[] = [
     },
 ]
 
-const placeOf = (hash: string) => places.find(place => hash === '#' + place) ?? null
+/** The year in an address like "#year/2025". */
+const yearOf = (hash: string) => Number(/^#year\/(\d{4})$/.exec(hash)?.[1]) || null
+const placeOf = (hash: string) => (yearOf(hash) ? 'year' : (places.find(place => hash === '#' + place) ?? null))
 
 /** The open page lives in the address, so reload and Back keep their meaning. */
 function useRoute() {
@@ -405,7 +413,7 @@ function useRoute() {
         setHash(target)
         window.scrollTo(0, 0)
     }
-    return [parseTab(hash), placeOf(hash), open] as const
+    return [parseTab(hash), placeOf(hash), open, yearOf(hash)] as const
 }
 
 /** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
@@ -528,7 +536,10 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
         () => false,
     )
     const dark = theme === 'dark' || (theme === 'system' && systemDark)
-    const [tab, page, open] = useRoute()
+    const [tab, page, open, year] = useRoute()
+    /** The year that was looked at last, to which the way back from the workouts leads. */
+    const [lastYear, setLastYear] = useState(year)
+    if (page === 'year' && year !== lastYear) setLastYear(year)
     const [asking, setAsking] = useState(false)
     const loaders = useMemo(() => (demo ? demoLoaders(today) : undefined), [demo, today])
     const [chart, setChart] = useState<ChartSettings>({ days: 14, metric: 'distance', mode: 'weekly' })
@@ -615,7 +626,11 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
             {pair && (
                 <nav className="page-pair" aria-label={pair.name}>
                     {pair.pages.map(([name, text]) => (
-                        <a key={name} href={'#' + name} aria-current={page === name ? 'page' : undefined}>
+                        <a
+                            key={name}
+                            href={'#' + name + (name === 'year' && lastYear ? '/' + lastYear : '')}
+                            aria-current={page === name ? 'page' : undefined}
+                        >
                             {text}
                         </a>
                     ))}
@@ -714,10 +729,10 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                         />
                     </Suspense>
                 </main>
-            ) : page === 'workouts' ? (
+            ) : page === 'workouts' || page === 'year' ? (
                 <main>
                     <Suspense>
-                        <Workouts
+                        <Pages
                             key={viewer.id}
                             viewer={viewer}
                             unit={unit}
@@ -725,6 +740,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                             demo={demo}
                             today={today}
                             back={back}
+                            year={page === 'year' ? year : undefined}
                         />
                     </Suspense>
                 </main>

@@ -1,10 +1,10 @@
-/** Loading and remembering: what the Workouts page needs beside its looks. */
+/** Loading and remembering: what the Workouts and Year pages need beside their looks. */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Room } from '../world/world'
 import { readKept, writeKept, type Kept } from './kept'
-import { lineStore } from './lineStore'
+import { lineStore, type LineStore } from './lineStore'
 import type { Route } from './network'
-import type { WorkoutList } from './rows'
+import type { WorkoutList, WorkoutRow } from './rows'
 import type { Source } from './source'
 import type { Stretch } from './stretch'
 import { stretcher } from './stretcher'
@@ -48,9 +48,16 @@ export function useList(source: Source) {
     return { list, failed: failed && !list, retry }
 }
 
+/** The two pages show the same routes, so they are kept for as long as the source of the log is. */
+const stores = new WeakMap<Source, LineStore>()
+function storeOf(source: Source) {
+    let store = stores.get(source)
+    if (!store) stores.set(source, (store = lineStore(source.lines)))
+    return store
+}
 /** The routes of some years. */
 export function useRoutes(source: Source, list: WorkoutList | undefined, years: number[]) {
-    const store = useMemo(() => lineStore(source.lines), [source])
+    const store = storeOf(source)
     const wanted = years.join(' ')
     useEffect(() => {
         if (list && wanted) store.want(wanted.split(' ').map(Number), list)
@@ -88,10 +95,12 @@ export function useStretches(routes: Route[]): Stretch[] {
     return key ? stretches : none
 }
 
-/** The workouts over the same route as one, itself left out. Undefined until they are known. An extra, so a failure only leaves it out. */
-export function useSimilar(source: Source, id: string | null) {
+const nobody: string[] = []
+/** The workouts over the same route as one, itself left out. None until they are known. An extra, so a failure only leaves it out. */
+export function useOthers(source: Source, row: WorkoutRow | undefined, rows: WorkoutRow[]) {
     const [known, setKnown] = useState<ReadonlyMap<string, string[]>>(new Map())
-    const missing = id !== null && !known.has(id)
+    const id = row?.route ? row.id : null,
+        missing = id !== null && !known.has(id)
     useEffect(() => {
         if (!id || !missing) return
         let active = true
@@ -105,7 +114,12 @@ export function useSimilar(source: Source, id: string | null) {
             active = false
         }
     }, [source, id, missing])
-    return id === null ? undefined : known.get(id)
+    const similar = id === null ? undefined : known.get(id)
+    return useMemo(() => {
+        if (!similar) return nobody
+        const all = new Set(rows.map(row => row.id))
+        return similar.filter(other => all.has(other) && other !== id)
+    }, [similar, rows, id])
 }
 
 /** What was searched for. It stays for as long as the tab is open, on its own for each person. */
@@ -119,6 +133,22 @@ export function useKept(viewer: string) {
         [viewer],
     )
     return [kept, keep] as const
+}
+
+/** Hears the Escape key, unless something that lies over the page takes it. */
+export function useEscape(listens: boolean, act: () => void) {
+    const newest = useRef(act)
+    useEffect(() => {
+        newest.current = act
+    })
+    useEffect(() => {
+        if (!listens) return
+        const key = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open], .wk-pop')) newest.current()
+        }
+        document.addEventListener('keydown', key)
+        return () => document.removeEventListener('keydown', key)
+    }, [listens])
 }
 
 export function useMedia(query: string) {

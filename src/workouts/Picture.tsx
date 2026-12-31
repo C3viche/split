@@ -17,6 +17,8 @@ export interface View {
 export interface Steering {
     zoom: (step: 1 | -1) => void
     turn: (on: boolean) => void
+    /** Turns the globe to a place without opening it. */
+    face: (at: Position) => void
 }
 /** Where to go. The same `trip` never goes there twice, so a map that was moved by hand stays. */
 export interface Goal {
@@ -152,7 +154,11 @@ export function Picture({
     }, [shown, trip, lat, lng])
     // After the way there is known, because it then keeps the picked route in view.
     useEffect(() => shown?.pick(picked), [shown, picked])
-    useImperativeHandle(steering, () => ({ zoom: step => shown?.zoom(step), turn: on => shown?.turning(on) }), [shown])
+    useImperativeHandle(
+        steering,
+        () => ({ zoom: step => shown?.zoom(step), turn: on => shown?.turning(on), face: at => shown?.turnTo(at) }),
+        [shown],
+    )
 
     return (
         <>
