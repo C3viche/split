@@ -182,6 +182,14 @@ The same run then names the towns, so a new workout has its town within half an 
 
 The dashboard can be rolled back. An older version replaces recordings without their lines. Such a line is ignored from then on, and is made again once the newer version is back.
 
+## Fixing a climb
+
+`migrations/0024_activity_climbs.sql` adds the table `activity_climbs`: the climb a member typed for one of their workouts, and the recorded climb they said is right. Apply it **before** merging, the same way as the migrations above. It is additive, so the running version keeps working with it, and it never reads or writes the table. Without it the new version cannot load workouts, the Progress page or goals, so the migration comes before the deploy.
+
+Importing a workout again leaves the typed climb alone, because it is not part of the workout's summary. It goes when the workout or the account goes. A confirmation stops counting if a later import records another climb. Nothing is analysed again: the recordings, and what was worked out from them, still show the heights as the watch recorded them.
+
+The dashboard can be rolled back. The older version shows the recorded climbs again, and the typed ones are kept for when the newer version is back.
+
 ## Apple Watch
 
 `migrations/0015_apple.sql` adds a `source` column to `ingest_tokens`. Apply it **before** merging. It is additive, so the running version keeps working with it. The new version reads the column on every import and in Settings, and fails without it.

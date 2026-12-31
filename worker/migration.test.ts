@@ -309,3 +309,29 @@ it('adds route lines, and the version that knows none keeps saving, replacing an
     db.exec("DELETE FROM activities WHERE owner='mia' AND id='before'; DELETE FROM users WHERE athlete_id='eli'")
     expect(db.prepare('SELECT activity FROM route_lines').all()).toEqual([{ activity: 'after' }])
 })
+
+it('adds typed climbs, which go with their workout and account, and the version that knows none keeps working', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec('PRAGMA foreign_keys=ON')
+    const files = readdirSync('migrations').sort(),
+        last = files.findIndex(file => file.startsWith('0024'))
+    for (const file of files.slice(0, last)) db.exec(read('migrations/' + file))
+    db.exec("INSERT INTO users(athlete_id,email,role) VALUES('mia','mia@example.com','admin'),('eli','eli@example.com','member')")
+    const save = (id: string, owner: string) =>
+        db
+            .prepare(`INSERT INTO activities VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+            .run(id, owner, '2030-01-01', 1, 'road_run', 60, '{"elevationGainM":2020}', null, 200, 1, 0)
+    save('before', 'mia')
+    db.exec(read('migrations/' + must(files[last])))
+    save('after', 'mia')
+    save('theirs', 'eli')
+    db.exec("INSERT INTO activity_climbs VALUES('before',43,NULL),('after',NULL,2020),('theirs',10,NULL)")
+    expect(() => db.exec("INSERT INTO activity_climbs VALUES('after',-1,NULL)")).toThrow(/CHECK|UNIQUE/)
+    expect(() => db.exec("UPDATE activity_climbs SET typed_m=9145 WHERE activity='after'")).toThrow(/CHECK/)
+    // As the version before replaces a workout, and deletes one and an account, without knowing the table.
+    db.exec(`UPDATE activities SET summary='{"elevationGainM":5}' WHERE id='before'`)
+    expect(db.prepare("SELECT typed_m FROM activity_climbs WHERE activity='before'").get()).toEqual({ typed_m: 43 })
+    db.exec("DELETE FROM activities WHERE id='after'")
+    db.exec("DELETE FROM users WHERE athlete_id='mia'")
+    expect(db.prepare('SELECT activity FROM activity_climbs').all()).toEqual([{ activity: 'theirs' }])
+})

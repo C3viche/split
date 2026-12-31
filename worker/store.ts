@@ -442,6 +442,8 @@ export async function resolveMatch(db: D1Database, owner: string, id: string, ta
             db.prepare('UPDATE aliases SET activity=? WHERE owner=? AND activity=?').bind(keep.id, owner, drop.id),
             // The shoes chosen for the run go along with it, unless the recording that stays has a choice of its own.
             db.prepare('UPDATE OR IGNORE run_shoes SET activity=? WHERE owner=? AND activity=?').bind(keep.id, owner, drop.id),
+            // And what the member said about its climb.
+            db.prepare('UPDATE OR IGNORE activity_climbs SET activity=? WHERE activity=?').bind(keep.id, drop.id),
             // So does the race that it was.
             db
                 .prepare('UPDATE users SET goal=replace(goal,?,?) WHERE athlete_id=?')
