@@ -147,6 +147,61 @@ export async function replaceRecording(
         DB.prepare('DELETE FROM guards'),
     ])
 }
+/** Whether a route goes through every position of another one, in the same order. To about ten centimetres. */
+function contains(whole: RoutePoint[], part: RoutePoint[]) {
+    let next = 0
+    for (const { lat, lng, t } of whole) {
+        const wanted = part[next]
+        if (!wanted) break
+        const same = Math.abs(wanted.lat - lat) < 1e-6 && Math.abs(wanted.lng - lng) < 1e-6
+        if (same && (wanted.t === undefined || t !== undefined)) next++
+    }
+    return next === part.length
+}
+/** `different` and `unreadable` will not change by asking the source again. */
+export type Restored = 'restored' | 'none' | 'different' | 'unreadable' | 'gone'
+/**
+ * Puts the whole route in place of one that an earlier version cut the ends off. The route has to come from the recording that
+ * the stored one was made from, and to hold all that is stored of it. Nothing else of the workout changes, and a recording that
+ * cannot be read stays as it is. `none` means that there was no route to cut.
+ */
+export async function restoreRoute(
+    env: Required<StorageEnv>,
+    owner: string,
+    fence: Fence,
+    from: { source: string; upstream: string; session: number },
+    points: RoutePoint[],
+): Promise<Restored> {
+    const { DB, STREAMS } = env
+    const old = await DB.prepare(
+        `SELECT a.id,a.object_key key,a.sport,a.summary FROM aliases x JOIN activities a ON a.owner=x.owner AND a.id=x.activity
+        WHERE x.owner=?1 AND x.source=?2 AND x.upstream=?3 AND x.session=?4 AND a.object_key IS NOT NULL AND a.radius>0
+        AND a.summary->>'$.source'=?2`,
+    )
+        .bind(owner, from.source, from.upstream, from.session)
+        .first<{ id: string; key: string; sport: Sport; summary: string }>()
+    if (!old) return 'gone'
+    // Storage that cannot be reached throws, so this is tried again.
+    const bytes = await (await STREAMS.get(old.key))?.arrayBuffer()
+    let recording: Recording | undefined
+    try {
+        recording = bytes && parseObject(bytes)
+    } catch {
+        recording = undefined
+    }
+    if (!recording) return 'unreadable'
+    const route = StoredRoute.whole(points)
+    if (!contains(points, recording.route.forServer().flat())) return 'different'
+    const mark = DB.prepare('UPDATE activities SET radius=0 WHERE id=?').bind(old.id)
+    if (route.empty) {
+        const unchanged = guard(DB, 'EXISTS(SELECT 1 FROM activities WHERE id=? AND object_key=?)', old.id, old.key)
+        await DB.batch([unchanged, leaseGuard(DB, owner, fence), mark, DB.prepare('DELETE FROM guards')])
+        return 'none'
+    }
+    const summary = JSON.parse(old.summary) as { treadmill?: boolean }
+    await replaceRecording(env, old, summary, { route, streams: recording.streams }, [leaseGuard(DB, owner, fence), mark])
+    return 'restored'
+}
 /** Hex SHA-256 of the bytes. */
 export async function fingerprint(bytes: Uint8Array<ArrayBuffer>) {
     const hash = await crypto.subtle.digest('SHA-256', bytes)

@@ -40,10 +40,12 @@ export async function finish(db: D1Database, run: Connection, state: string, cur
     // keep the partial badge without exponentially backing off a healthy feed.
     const progressed = state === 'partial' && cursor !== undefined
     const good = state === 'current' || state === 'empty' || (progressed && cursor === '')
-    // A healthy or progressing run comes back in 30 s. Otherwise wait for the larger of retryMs and a backoff that doubles
+    // A healthy or progressing run comes back in 30 s, or when the provider allows. Otherwise wait for the larger of retryMs and a backoff that doubles
     // from 60 s up to a day, with up to the same again added at random.
     const delay =
-        good || progressed ? 30000 : Math.max(retryMs, Math.min(86400000, 60000 * 2 ** Math.min(run.failures, 10)) * (1 + Math.random()))
+        good || progressed
+            ? Math.max(retryMs, 30000)
+            : Math.max(retryMs, Math.min(86400000, 60000 * 2 ** Math.min(run.failures, 10)) * (1 + Math.random()))
     return db
         .prepare(
             `UPDATE connections SET lease=NULL,expires=NULL,state=?,checked=?,cursor=?,retry=?,failures=?
