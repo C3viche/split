@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { layRoute } from './analysis/routeView'
-import type { NormalizedActivity, RouteEndsShown, StreamSample } from './data'
+import type { Lap, NormalizedActivity, RouteEndsShown, StreamSample } from './data'
 import { RouteMap } from './RouteMap'
 import { quantities } from './WorkoutDetail'
 
@@ -19,7 +19,14 @@ const points = Array.from({ length: 601 }, (_, t) => ({ lat: 40 + t * 3e-5, lng:
 const streams: StreamSample[] = points.map(({ t }) => ({ elapsedSec: t, speedMps: 2 + t / 300, hr: 130 + t / 20 }))
 const draw = (
     segments: Parameters<typeof layRoute>[0],
-    props: { time?: number; readout?: string; streams?: StreamSample[]; ends?: RouteEndsShown } = {},
+    props: {
+        time?: number
+        readout?: string
+        streams?: StreamSample[]
+        ends?: RouteEndsShown
+        laps?: Lap[]
+        every?: { meters: number; name: 'mile' | 'km' }
+    } = {},
 ) =>
     renderToStaticMarkup(
         <RouteMap
@@ -28,6 +35,8 @@ const draw = (
             quantities={quantities(item, 'km')}
             maxSpeedMps={12}
             ends={props.ends ?? 'hidden'}
+            laps={props.laps}
+            every={props.every}
             time={props.time ?? null}
             readout={props.readout ?? null}
             inspect={() => {}}
@@ -67,6 +76,24 @@ describe('RouteMap', () => {
         expect(read).toContain('0.75 km · 5:33 /km')
         expect(read).not.toContain('are hidden')
         expect(draw([points], { time: 900 })).not.toContain('rt-dot')
+    })
+
+    it('offers markers for each mile and each lap, with the miles on, and only those the workout has', () => {
+        const laps = [300, 300].map((durationSec, i) => ({ distanceM: 900, durationSec, offsetSec: i * 300 }))
+        const mile = { meters: 1609.344, name: 'mile' } as const
+        const both = draw([points], { laps, every: mile })
+        expect(both).toMatch(/aria-pressed="true" title="Hide mile markers">Miles</)
+        expect(both).toMatch(/aria-pressed="false" title="Show lap markers">Laps</)
+        expect(draw([points], { every: { meters: 1000, name: 'km' } })).toMatch(/title="Hide km markers">Km</)
+        // One lap is the whole workout, and a pool has no miles.
+        expect(draw([points], { laps: laps.slice(1) })).not.toContain('Markers on the route')
+    })
+
+    it('offers no markers on a line without times whose start is hidden', () => {
+        const bare = [points.map(({ lat, lng }) => ({ lat, lng }))]
+        const every = { meters: 1000, name: 'km' } as const
+        expect(draw(bare, { every })).not.toContain('Markers on the route')
+        expect(draw(bare, { every, ends: 'shown' })).toContain('Markers on the route')
     })
 
     it('says that the ends are hidden or missing only when they are', () => {

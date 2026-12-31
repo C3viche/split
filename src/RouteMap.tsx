@@ -25,10 +25,12 @@ import {
     type Camera,
     type Track,
 } from './analysis/routeView'
+import { positions } from './analysis/align'
+import { legible, marksOf, type Mark, type Marking } from './analysis/marks'
 import type { Basemap, View } from './Basemap'
 import { metric } from './chartTheme'
-import type { RouteEndsShown, StreamSample } from './data'
-import { Segments, useRemembered } from './ui'
+import type { Lap, RouteEndsShown, StreamSample } from './data'
+import { Segments, useRemembered, useRememberedChoice } from './ui'
 import type { Quantity } from './WorkoutDetail'
 
 /** How near the line, in pixels, a pointer has to be to read it. */
@@ -79,6 +81,25 @@ const Casing = memo(function Casing({ lines }: { lines: { d: string }[] }) {
     return lines.map(({ d }) => <path key="casing" className="rt-line casing" d={d} />)
 })
 
+const noLaps: Lap[] = []
+/** How far apart, in pixels, two numbers on the route have to be. */
+const markGapPx = 24
+
+/** The numbers of miles or laps. Their size is in pixels, whatever the zoom. */
+const Marks = memo(function Marks({ marks, scale }: { marks: Mark[]; scale: number }) {
+    return marks.map(({ n, x, y }) => {
+        const wide = n < 10 ? 18 : n < 100 ? 22 : 28
+        return (
+            <g key={n} transform={`translate(${x} ${y})`}>
+                <g className="rt-mark" style={{ transform: `scale(${1 / scale})` }}>
+                    <rect x={-wide / 2} y={-9} width={wide} height={18} rx={9} />
+                    <text>{n}</text>
+                </g>
+            </g>
+        )
+    })
+})
+
 /** The background is fetched only when it is wanted. Without it the route is drawn as ever. */
 function useBasemap(on: boolean) {
     const [Layer, setLayer] = useState<typeof Basemap>()
@@ -106,6 +127,8 @@ export function RouteMap({
     quantities,
     maxSpeedMps,
     ends,
+    laps = noLaps,
+    every,
     time,
     readout,
     inspect,
@@ -116,6 +139,9 @@ export function RouteMap({
     maxSpeedMps: number
     /** Whether the line has its start and finish, or why it does not. */
     ends: RouteEndsShown
+    laps?: Lap[]
+    /** What distance is counted in along the route. Left out where a lap says more, as in a pool. */
+    every?: { meters: number; name: 'mile' | 'km' }
     /** The elapsed time that is being read, here or on the traces. */
     time: number | null
     /** What was recorded at that time, as text. */
@@ -147,6 +173,31 @@ export function RouteMap({
     )
     const plain = useMemo(() => [...strokes(track).values()].map(d => ({ d, color: metric.pace })), [track])
     const over = mapOn && !!mapped
+
+    // By default the miles, because that is what most runs are read in.
+    const [marking, setMarking] = useRememberedChoice<Marking | 'off'>('split.marks', ['distance', 'laps', 'off'])
+    const axis = useMemo(() => positions(streams, 'distance', maxSpeedMps), [streams, maxSpeedMps])
+    const everyM = every?.meters
+    const marks = useMemo(() => {
+        const whole = ends === 'shown'
+        return {
+            distance: everyM ? marksOf(track, axis, whole, { kind: 'distance', everyM }) : [],
+            laps: marksOf(track, axis, whole, { kind: 'laps', laps }),
+        }
+    }, [track, axis, ends, everyM, laps])
+    const markings = [
+        { kind: 'distance', text: every?.name === 'km' ? 'Km' : 'Miles', title: `${every?.name} markers` },
+        { kind: 'laps', text: 'Laps', title: 'lap markers' },
+    ] as const
+    const markable = markings.filter(({ kind }) => marks[kind].length)
+    const markScale = (card?.scale ?? 0) * camera.zoom
+    const numbered = useMemo(
+        () =>
+            marking === 'off' || !markScale
+                ? []
+                : legible(track, marks[marking], markScale, markGapPx, marking === 'distance' ? everyM : undefined),
+        [track, marks, marking, markScale, everyM],
+    )
     const dot = time === null ? undefined : pointAt(track, time)
 
     const offset = (clientX: number, clientY: number) => offsetIn(drawing.current!, track, clientX, clientY)
@@ -328,6 +379,7 @@ export function RouteMap({
                         <g {...placed}>
                             {over && <Casing lines={plain} />}
                             <Lines lines={drawn?.lines ?? plain} />
+                            <Marks marks={numbered} scale={markScale} />
                             {dot && (
                                 <>
                                     <path className="rt-dot ring" d={`M${dot.x} ${dot.y}h0`} />
@@ -337,6 +389,24 @@ export function RouteMap({
                         </g>
                     </svg>
                 </div>
+                {markable.length > 0 && (
+                    <div role="group" aria-label="Markers on the route" className="rt-tools rt-marks glass">
+                        {markable.map(({ kind, text, title }) => {
+                            const on = marking === kind
+                            return (
+                                <button
+                                    key={kind}
+                                    className="rt-toggle"
+                                    aria-pressed={on}
+                                    title={(on ? 'Hide ' : 'Show ') + title}
+                                    onClick={() => setMarking(on ? 'off' : kind)}
+                                >
+                                    {text}
+                                </button>
+                            )
+                        })}
+                    </div>
+                )}
                 <div role="group" aria-label="Map view" className="rt-tools glass">
                     {(!mapOn || (mapped ?? wasOff)) && (
                         <button className="rt-toggle" aria-pressed={mapOn} title={mapOn ? 'Hide map' : 'Show map'} onClick={toggleMap}>

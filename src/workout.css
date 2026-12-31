@@ -103,6 +103,8 @@ dialog:has(.wd) { width: min(94vw, 880px) }
 .rt-line.casing { stroke: var(--surface); stroke-width: 6.5px }
 .rt-dot { stroke: var(--ink); stroke-width: 10px }
 .rt-dot.ring { stroke: var(--surface); stroke-width: 15px }
+.rt-mark rect { fill: var(--surface); stroke: var(--ink); stroke-width: 1.5px }
+.rt-mark text { fill: var(--ink); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; text-anchor: middle; dominant-baseline: central }
 
 /* Paint is solid and the group is not, so shapes that meet or cross never show darker. */
 .map-shapes { opacity: .88 }
@@ -138,6 +140,7 @@ dialog:has(.wd) { width: min(94vw, 880px) }
 .rt-tools button[aria-disabled=true] { background: none; opacity: .4; cursor: default }
 .rt-tools .rt-toggle { padding-inline: 11px; font-size: .8125rem; font-weight: 570 }
 .rt-tools .rt-toggle[aria-pressed=true] { background: var(--glass-line) }
+.rt-marks { right: auto; left: 10px }
 .rt-legend, .rt-credit { position: absolute; bottom: 10px; display: flex; align-items: center; height: 26px; border-radius: 9px; white-space: nowrap }
 .rt-legend { left: 10px; gap: 8px; padding-inline: 10px; font-size: .75rem; pointer-events: none }
 .rt-ramp { display: flex; gap: 2px }
@@ -150,6 +153,7 @@ dialog:has(.wd) { width: min(94vw, 880px) }
 @media (prefers-reduced-motion: no-preference) {
     .rt-map g.eased { transition: transform .18s ease-out }
     .rt-map g.eased .map-name { transition: transform .18s ease-out, opacity .15s }
+    .rt-map g.eased .rt-mark { transition: transform .18s ease-out }
     .map-name { transition: opacity .15s }
     .map { animation: map-in .35s ease-out }
 }
@@ -187,4 +191,9 @@ dialog:has(.wd) { width: min(94vw, 880px) }
 }
 @media (pointer: coarse) and (max-width: 640px) {
     .rt-stage { height: 356px }
+}
+/* The narrowest phones: both groups fit on one row. Zooming out still gets to the whole route. */
+@media (max-width: 350px) {
+    .rt-tools .rt-toggle { padding-inline: 7px }
+    .rt-tools [aria-label='Show whole route'] { display: none }
 }

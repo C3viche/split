@@ -206,20 +206,28 @@ export function Modal({ title, children, close }: { title: string; children: Rea
 
 /** A choice between on and off, on at first, remembered in this browser. */
 export function useRemembered(key: string) {
-    const [on, setOn] = useState(() => {
+    const [value, choose] = useRememberedChoice(key, ['on', 'off'])
+    const on = value === 'on'
+    return [on, () => choose(on ? 'off' : 'on')] as const
+}
+
+/** One of a few values, kept in this browser. The first until another is chosen. */
+export function useRememberedChoice<T extends string>(key: string, values: readonly [T, ...T[]]) {
+    const [value, setValue] = useState<T>(() => {
         try {
-            return localStorage.getItem(key) !== 'off'
+            const stored = localStorage.getItem(key)
+            return values.find(one => one === stored) ?? values[0]
         } catch {
-            return true
+            return values[0]
         }
     })
-    const toggle = () => {
-        setOn(!on)
+    const choose = (next: T) => {
+        setValue(next)
         try {
-            localStorage.setItem(key, on ? 'off' : 'on')
+            localStorage.setItem(key, next)
         } catch {
             /* Private browsing: this visit only. */
         }
     }
-    return [on, toggle] as const
+    return [value, choose] as const
 }
