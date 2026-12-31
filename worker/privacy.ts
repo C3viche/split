@@ -40,9 +40,8 @@ export type Policy = Pick<Settings, 'privacyZoneRadiusM'> & {
     sharePlans?: boolean
 }
 
-/** The stored choice, or what the list starts with for someone who has not made one. */
-export function chosenCategories(stored: string | null, sharedHealth: boolean): Category[] {
-    if (stored === null) return sharedHealth ? [...categories] : defaultCategories
+/** The stored choice. */
+export function chosenCategories(stored: string, sharedHealth: boolean): Category[] {
     const list = JSON.parse(stored) as string[]
     const ticked = categories.filter(c => list.includes(c))
     // Every save sets the two together. A switch that is off beside a full list was turned off by the

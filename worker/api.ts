@@ -223,7 +223,7 @@ api.post('/review', async c => {
 
 api.post('/settings', async c => {
     const { db, athleteId, input } = c.var
-    const parsed = SettingsSchema.pick({ privacyZoneRadiusM: true }).safeParse(input)
+    const parsed = SettingsSchema.safeParse(input)
     if (!parsed.success) return c.json({ error: 'Invalid request' }, 400)
     const previous = c.req.header('X-Split-Revision')
     if (!previous) return c.json({ error: 'Missing revision' }, 400)

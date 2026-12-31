@@ -280,15 +280,8 @@ export const SharingSchema = z.strictObject({
     plans: z.boolean(),
 })
 export type Sharing = z.infer<typeof SharingSchema>
-export const SettingsSchema = z.strictObject({
-    visibility: z.enum(['private', 'summary_only', 'group']),
-    shareRoutes: z.boolean(),
-    categories: z
-        .array(CategorySchema)
-        .max(50)
-        .transform(ticked => categories.filter(c => ticked.includes(c))),
-    privacyZoneRadiusM: z.int().min(100).max(10000),
-})
+/** What holds for all of a member's groups. */
+export const SettingsSchema = z.strictObject({ privacyZoneRadiusM: z.int().min(100).max(10000) })
 export type Settings = z.infer<typeof SettingsSchema>
 
 // Control and text-direction characters could disguise a name.

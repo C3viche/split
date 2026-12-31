@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { FormulaSetSchema } from './analysis/formulas'
 import { BlockSchema } from './analysis/progress'
-import { PreferencesSchema, FigureSchema, RunnerSchema, SettingsSchema } from './data'
+import { PreferencesSchema, FigureSchema, RunnerSchema } from './data'
+import { GroupSharingSchema } from './groups/sharing'
 import { OwnRaceSchema } from './races'
 
 const photo = z.string().startsWith('/api/photos/').nullable()
@@ -19,8 +20,9 @@ const account = z.object({
     blocks: z.array(BlockSchema),
     maxHr: z.object({ set: z.number().nullable(), estimate: z.number().nullable() }),
     formulas: FormulaSetSchema.nullable(),
-    visibility: SettingsSchema.shape.visibility,
-    groups: z.array(z.object({ id: z.string(), name: z.string(), shared: z.boolean(), members: z.array(member) })),
+    /** How much of the start and end of every route is hidden, for all groups alike. */
+    hiddenM: z.number().nullable(),
+    groups: z.array(GroupSharingSchema.extend({ id: z.string(), name: z.string(), members: z.array(member) })),
     admin: z.boolean(),
     people: z
         .array(
@@ -47,6 +49,7 @@ const account = z.object({
         .optional(),
 })
 export type Account = z.infer<typeof account>
+export type OwnGroup = Account['groups'][number]
 
 const options = { cache: 'no-store', credentials: 'same-origin', mode: 'same-origin', redirect: 'error' } as const
 

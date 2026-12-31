@@ -407,8 +407,12 @@ function useRoute() {
             window.removeEventListener('hashchange', changed)
         }
     }, [])
-    function open(next: Tab | Place | null) {
-        const target = !next ? '' : places.some(place => place === next) ? '#' + next : '#settings/' + next
+    function open(next: Tab | Place | null, inside?: string) {
+        const target = !next
+            ? ''
+            : places.some(place => place === next)
+              ? '#' + next
+              : '#settings/' + next + (inside ? '/' + encodeURIComponent(inside) : '')
         history.pushState(null, '', target || location.pathname)
         setHash(target)
         window.scrollTo(0, 0)
@@ -540,7 +544,6 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
     /** The year that was looked at last, to which the way back from the workouts leads. */
     const [lastYear, setLastYear] = useState(year)
     if (page === 'year' && year !== lastYear) setLastYear(year)
-    const [asking, setAsking] = useState(false)
     const loaders = useMemo(() => (demo ? demoLoaders(today) : undefined), [demo, today])
     const [chart, setChart] = useState<ChartSettings>({ days: 14, metric: 'distance', mode: 'weekly' })
     // A group can be deleted or left while the page is open.
@@ -689,7 +692,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                     />
                 </nav>
             </header>
-            {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)} />}
+            {!demo && !tab && <SharingPrompt viewer={viewer.id} choose={id => open('groups', id)} />}
             {tab ? (
                 <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)} unit={unit} saved={setChosen} />
             ) : page === 'schedule' ? (
@@ -772,12 +775,12 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                         <small>
                             {viewer.name} · {zoneName()}
                         </small>
-                        <button onClick={() => open('privacy')}>Privacy settings</button>
+                        <button onClick={() => open('groups')}>Sharing settings</button>
                     </div>
                     {!personal && group?.sharing === false && (
                         <p className="profile-prompt">
                             You are not sharing with {group.name}, so its members cannot see your training.{' '}
-                            <button onClick={() => setAsking(true)}>Share my training</button>
+                            <button onClick={() => open('groups', group.id)}>Share my training</button>
                         </p>
                     )}
                     {!demo && viewer.name === unnamed && (

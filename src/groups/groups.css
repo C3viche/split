@@ -1,0 +1,79 @@
+/* Settings, Groups: what each group sees of the member. Colors come from theme.css. */
+.grp { max-width: 720px }
+.grp-editor { max-width: none }
+.grp-lead { color: var(--muted); max-width: 60ch }
+.grp-group { border-top: 1px solid var(--line); padding: 20px 0 12px; margin: 0 }
+.grp-head { display: flex; gap: 14px; align-items: center; justify-content: space-between }
+.grp .grp-group h3 { margin: 0 }
+.grp-who { display: flex; align-items: center; gap: 10px; margin-top: 3px; color: var(--muted); font-size: .875rem }
+.grp-faces { display: flex; flex: none }
+.grp-faces .avatar { width: 24px; height: 24px; font-size: .7rem; border: 2px solid var(--canvas); margin-left: -6px }
+.grp-faces .avatar:first-child { margin-left: 0 }
+.grp-sees { margin: 12px 0 4px; max-width: 62ch }
+.grp-sees b { font-weight: 640 }
+.grp-group.off .grp-sees { color: var(--muted) }
+.grp-new { color: var(--accent); font-weight: 620 }
+.grp-also { display: block; color: var(--muted); margin-top: 4px }
+.grp-acts { display: flex; flex-wrap: wrap; gap: 0 20px }
+.privacy .grp-act, .grp-act {
+    border: 0; padding: 0; min-height: 44px; color: var(--accent); font-weight: 620; background: none; border-radius: 0; margin: 0;
+}
+.grp-act:hover { text-decoration: underline; text-underline-offset: 3px }
+.privacy .grp-quiet { color: var(--muted) }
+.grp-crumb { display: flex; align-items: center; margin-bottom: 4px }
+/* The switch that pauses sharing */
+.privacy .grp-switch { display: inline-flex; align-items: center; gap: 10px; border: 0; padding: 0; min-height: 44px; color: var(--muted); font-weight: 570; flex: none; margin: 0 }
+.grp-switch i { width: 40px; height: 24px; border-radius: 12px; background: var(--line-hover); position: relative; transition: background-color .18s }
+.grp-switch i::after { content: ''; position: absolute; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); top: 3px; left: 3px; transition: translate .18s cubic-bezier(.2, .8, .2, 1) }
+.grp-switch[aria-checked=true] { color: var(--ink) }
+.grp-switch[aria-checked=true] i { background: var(--mark) }
+.grp-switch[aria-checked=true] i::after { translate: 16px }
+/* One group */
+.grp-two { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 44px; align-items: start }
+.grp-level { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; background: var(--soft); border-radius: 9px; padding: 3px; margin: 20px 0 0; max-width: 460px; border: 0 }
+.grp .grp-level label { position: relative; display: grid; place-items: center; min-height: 44px; margin: 0; padding: 0 6px; border: 1px solid transparent; border-radius: 7px; font-weight: 600; color: var(--muted); cursor: pointer; text-align: center }
+.grp .grp-level label.on { background: var(--raised); border-color: var(--line); color: var(--ink) }
+.grp .grp-level input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer }
+.grp-level label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px }
+.grp-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin: 12px 0 0 }
+.grp-note:not(:empty) { margin: 4px 0 0; color: var(--accent); font-weight: 600 }
+.grp-kinds { border: 0; padding: 0; margin: 22px 0 0 }
+.grp-kinds legend { font-weight: 650; font-size: 1.02rem; padding: 0 0 4px }
+.grp .grp-kinds .choice { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 11px 0; min-height: 44px; border-bottom: 1px solid var(--line); cursor: pointer }
+.grp .grp-kinds .choice.dim { opacity: .55; cursor: default }
+.grp .grp-kinds .choice input { flex: none; margin: 3px 0 0; width: 18px; height: 18px }
+.grp-kinds small, .grp-kinds .choice b { display: block }
+.grp-kinds small { color: var(--muted); font-size: .875rem; font-weight: 400 }
+.grp-under { margin: 0; padding: 10px 0 11px 30px; border-bottom: 1px solid var(--line); font-size: .875rem; color: var(--muted) }
+.grp-under a { color: var(--accent); font-weight: 600 }
+.grp-save { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 0; margin-top: 20px; background: var(--canvas); border-top: 1px solid var(--line); z-index: 1 }
+.privacy .grp-save button:not(.grp-act) { margin: 0; min-height: 44px }
+.grp-save span { color: var(--muted); font-size: .875rem; margin-left: auto }
+.grp-peek { display: none }
+.grp-ends { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px }
+.privacy .grp-ends button { margin: 0; min-height: 44px }
+/* What they see */
+.grp-aside { position: sticky; top: 20px }
+.seen { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
+.seen > * { padding: 14px 18px }
+.seen > * + * { border-top: 1px solid var(--line) }
+.seen small { display: block; color: var(--muted); font-size: .875rem }
+.seen .seen-title { margin: 0; color: var(--muted); font-size: .875rem; font-weight: 570 }
+.seen-me b { display: block; font-weight: 640 }
+.seen-big { margin: 0; font-size: 1.5rem; font-weight: 640; letter-spacing: -.03em; line-height: 1.15 }
+.seen-big span { font-size: .94rem; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 10px }
+.seen-map { padding: 0 }
+.seen-map svg { display: block; width: 100%; max-height: 220px; padding: 14px; fill: none; stroke: var(--mark); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
+.seen-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px }
+.seen-nums b { display: block; font-weight: 640; font-size: 1.05rem }
+.seen-nums small { font-size: .8125rem }
+.seen-empty { margin: 0; color: var(--muted) }
+dialog .seen { margin-top: 14px }
+@media (max-width: 1080px) {
+    .grp-two { grid-template-columns: minmax(0, 1fr) }
+    .grp-two > .grp-aside { display: none }
+    .grp-peek { display: inline-block }
+}
+@media (prefers-reduced-motion: reduce) {
+    .grp-switch i, .grp-switch i::after { transition: none }
+}

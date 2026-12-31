@@ -21,10 +21,10 @@ import { formText } from './formText'
 const tabs = {
     profile: 'Profile',
     goals: 'Goals',
+    groups: 'Groups',
     privacy: 'Privacy',
     connections: 'Connected accounts',
     preferences: 'Preferences',
-    groups: 'Groups',
     manage: 'Manage members',
     account: 'Account',
 } as const
@@ -323,54 +323,6 @@ export function PreferencesPanel({ account, run, saved }: { account: Account; ru
     )
 }
 
-export function GroupSharing({ account, run }: { account: Account; run: Run }) {
-    // Sharing takes both choices. With only one made, say which is missing.
-    const some = account.groups.some(group => group.shared),
-        hidden = account.visibility === 'private'
-    const half =
-        some && hidden
-            ? '“Who can see my training?” is still “Only me”, so these groups see nothing. Change it above and save.'
-            : !some && !hidden
-              ? 'No group is switched on, so nobody else can see your training yet.'
-              : ''
-    // The level says it all for a single group, unless the two ever disagree.
-    if (account.groups.length === 1 && (hidden || some)) return null
-    return (
-        <section aria-label="Group sharing">
-            <h3>Groups you share with</h3>
-            {account.groups.length === 0 ? (
-                <p>You are not in a group yet, so nobody else can see your training.</p>
-            ) : (
-                <>
-                    <small>
-                        Being added to a group shares nothing until you switch it on here. “Who can see my training” above decides what
-                        these groups see.
-                    </small>
-                    {account.groups.map(group => (
-                        <label className="row" key={group.id}>
-                            <input
-                                type="checkbox"
-                                checked={group.shared}
-                                onChange={event =>
-                                    void run(
-                                        'groups/' + group.id + '/sharing',
-                                        { shared: event.target.checked },
-                                        event.target.checked
-                                            ? 'Sharing with ' + group.name + '.'
-                                            : 'Stopped sharing with ' + group.name + '.',
-                                    )
-                                }
-                            />
-                            Share with {group.name}
-                        </label>
-                    ))}
-                    {half && <p className="profile-prompt">{half}</p>}
-                </>
-            )}
-        </section>
-    )
-}
-
 export function GroupsPanel({ account }: { account: Account }) {
     if (!account.groups.length) return <p>You are not in a group yet. Ask your Split administrator to add you.</p>
     return (
@@ -585,7 +537,7 @@ export function Settings({
 }: {
     viewer: Athlete
     tab: Tab
-    select: (tab: Tab) => void
+    select: (tab: Tab, group?: string) => void
     close: () => void
     unit: Unit
     saved: (next: Preferences) => void
@@ -611,9 +563,10 @@ export function Settings({
     useEffect(() => {
         heading.current?.focus({ preventScroll: true })
     }, [])
-    function open(next: Tab) {
-        setMessage('')
-        select(next)
+    function open(next: Tab, inside?: string) {
+        // Opening a group's choices from the list, or returning to the list, is not leaving what was just said.
+        if (next !== tab) setMessage('')
+        select(next, inside)
     }
     const run: Run = async (change, body, done = 'Saved.', failed = 'Could not save that change. Try again.') => {
         setBusy(true)
@@ -631,16 +584,6 @@ export function Settings({
         window.dispatchEvent(new Event('split-refresh'))
         setBusy(false)
         return ok
-    }
-    /** With one group, choosing who can see the training is choosing that group, so there is no second switch. */
-    async function levelSaved(visibility?: Account['visibility']) {
-        const only = account?.groups.length === 1 ? account.groups[0] : undefined
-        try {
-            if (only && !only.shared && visibility && visibility !== 'private')
-                await update(viewer.id, 'groups/' + only.id + '/sharing', { shared: true })
-        } finally {
-            await reload()
-        }
     }
     function closeSeen() {
         setSeen(undefined)
@@ -672,18 +615,20 @@ export function Settings({
             <div className="settings-layout">
                 <SettingsTabs tab={current} admin={!!account?.admin} select={open} />
                 <div className="settings-panel">
-                    <h2>{tabs[current]}</h2>
+                    <h2 id="settings-title" tabIndex={-1}>
+                        {tabs[current]}
+                    </h2>
                     <p role="status">{message}</p>
                     {!account && !message && <p>Loading settings…</p>}
                     {current === 'connections' && (
                         <>
                             <p>Connect a watch or upload recordings.</p>
                             <Connections viewer={viewer} unit={unit} first={false} />
-                            <Privacy viewer={viewer.id} section="tokens" />
+                            <Privacy viewer={viewer.id} section="tokens" unit={unit} />
                         </>
                     )}
-                    {current === 'account' && <Privacy viewer={viewer.id} section="account" />}
-                    {current === 'privacy' && <Privacy viewer={viewer.id} section="privacy" saved={levelSaved} />}
+                    {current === 'account' && <Privacy viewer={viewer.id} section="account" unit={unit} />}
+                    {current === 'privacy' && <Privacy viewer={viewer.id} section="privacy" unit={unit} />}
                     {account && (
                         <fieldset className="settings-form" disabled={busy}>
                             {current === 'profile' && (
@@ -715,9 +660,8 @@ export function Settings({
                                     <Blocks account={account} run={run} />
                                 </>
                             )}
-                            {current === 'privacy' && <GroupSharing account={account} run={run} />}
-                            {current === 'preferences' && <PreferencesPanel account={account} run={run} saved={saved} />}
                             {current === 'groups' && <GroupsPanel account={account} />}
+                            {current === 'preferences' && <PreferencesPanel account={account} run={run} saved={saved} />}
                             {current === 'manage' && <ManagePanel account={account} run={run} />}
                         </fieldset>
                     )}
