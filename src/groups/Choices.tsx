@@ -76,7 +76,7 @@ export function Choices({
     others: OwnGroup[]
     unit: Unit
     name: string
-    /** How far from the start and finish of every route is hidden, in meters. */
+    /** How far from the start and finish of every route is hidden, in meters. 0 when they are shown whole. Null when not known. */
     hidden: number | null
     save: (sharing: Sharing) => void
     cancel: () => void
@@ -159,10 +159,13 @@ export function Choices({
                                                 <small>{blocked ? 'Needs Workouts.' : kindText[kind].detail}</small>
                                             </span>
                                         </label>
-                                        {kind === 'routes' && !blocked && kinds.includes('routes') && hidden !== null && (
+                                        {kind === 'routes' && !blocked && kinds.includes('routes') && (
                                             <p className="grp-under">
-                                                The first and last {distance(hidden, unit).toFixed(2)}{' '}
-                                                {unit === 'mi' ? 'miles' : 'kilometers'} of each route are hidden.{' '}
+                                                {hidden === 0
+                                                    ? 'The start and finish of each route are shown whole. '
+                                                    : hidden === null
+                                                      ? 'The start and finish of each route are hidden. '
+                                                      : `The first and last ${distance(hidden, unit).toFixed(2)} ${unit === 'mi' ? 'miles' : 'kilometers'} of each route are hidden. `}
                                                 <a href="#settings/privacy">Change in Privacy</a>
                                             </p>
                                         )}

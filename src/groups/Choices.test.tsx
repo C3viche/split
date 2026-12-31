@@ -22,9 +22,9 @@ const sunday = (extra: Partial<OwnGroup> = {}) => club({ id: 'sunday', name: 'Su
 const text = (html: string) => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ')
 
 describe('the choices of one group', () => {
-    const choices = (group: OwnGroup, others: OwnGroup[] = []) =>
+    const choices = (group: OwnGroup, others: OwnGroup[] = [], hidden: number | null = 402) =>
         renderToStaticMarkup(
-            <Choices viewer="mia" group={group} others={others} unit="mi" name="Mia" hidden={402} save={() => {}} cancel={() => {}} />,
+            <Choices viewer="mia" group={group} others={others} unit="mi" name="Mia" hidden={hidden} save={() => {}} cancel={() => {}} />,
         )
     it('shows the three levels and no ticks while the level is below full workouts', () => {
         const html = choices(club())
@@ -47,6 +47,11 @@ describe('the choices of one group', () => {
     it('says how far the start and finish are hidden, in the member’s unit', () => {
         const full: Sharing = { ...nothing, visibility: 'group', categories: ['workouts'], maps: ['routes'] }
         expect(text(choices(club({ sharing: full })))).toContain('The first and last 0.25 miles of each route are hidden.')
+    })
+    it('says when the start and finish are shown whole, and hides them when it is not known', () => {
+        const full: Sharing = { ...nothing, visibility: 'group', categories: ['workouts'], maps: ['routes'] }
+        expect(text(choices(club({ sharing: full }), [], 0))).toContain('The start and finish of each route are shown whole.')
+        expect(text(choices(club({ sharing: full }), [], null))).toContain('The start and finish of each route are hidden.')
     })
     it('offers to copy only from a group that shares something', () => {
         const html = choices(club(), [sunday({ sharing: { ...nothing, visibility: 'summary_only' } })])
