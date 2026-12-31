@@ -50,12 +50,15 @@ export function OpenedWorkout({
     opened,
     source,
     viewer,
+    people = [],
     unit,
     demo,
 }: {
     opened: Opened
     source: Source
     viewer: Athlete
+    /** The others whose workouts may be opened here. */
+    people?: Athlete[]
     unit: Unit
     demo: boolean
 }) {
@@ -67,16 +70,20 @@ export function OpenedWorkout({
         },
         [source],
     )
-    if (!opened.item) return null
+    const { item } = opened,
+        own = item?.athleteId === viewer.id,
+        person = own ? viewer : people.find(({ id }) => id === item?.athleteId)
+    // Nobody's workout is shown under another name.
+    if (!item || !person) return null
     return (
         <Workout
-            item={opened.item}
-            person={viewer}
+            item={item}
+            person={person}
             unit={unit}
             close={opened.close}
             load={source.streams}
-            sameRoute={sameRoute}
-            own={!demo}
+            sameRoute={own ? sameRoute : undefined}
+            own={own && !demo}
         />
     )
 }
