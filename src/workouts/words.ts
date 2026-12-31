@@ -79,6 +79,7 @@ export const loose: Record<Filter, string> = {
     place: 'Anywhere',
     dates: 'All years',
     ids: 'Any route',
+    check: 'Any climb',
 }
 
 /** Minutes under an hour, and hours and minutes from there. */

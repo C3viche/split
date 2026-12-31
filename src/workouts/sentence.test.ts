@@ -92,3 +92,13 @@ describe('a range', () => {
         expect(endText(3725, 'time', 'km', 'run')).toBe('1:02:05')
     })
 })
+
+describe('climbs that look wrong', () => {
+    it('are said, and can be given up', () => {
+        expect(text({ check: true, from: null, to: null })).toBe(
+            'Runs of any distance at any pace, with a climb that looks wrong, anywhere, in all years',
+        )
+        const part = sentence({ ...emptySearch(2026), check: true }, places, 'mi', today).find(part => part.opens === 'check')
+        expect(part).toEqual({ text: 'a climb that looks wrong', opens: 'check', set: true })
+    })
+})

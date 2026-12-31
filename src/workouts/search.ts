@@ -1,4 +1,5 @@
 /** Finds workouts by what they were. Pure: the page holds every row, and each change of the search asks here again. */
+import { looksTooHigh } from '../climb'
 import { needsDistance, type Sport } from '../data'
 import { averageSecPerKm, coversGround, distance, type Unit } from '../metrics'
 import { paceScale } from '../analysis/align'
@@ -27,8 +28,10 @@ export interface Search {
     to: string | null
     /** Only these workouts, for "more on this route". */
     ids: string[] | null
+    /** Only runs whose climb looks too high, and that nobody has looked at. */
+    check?: true
 }
-export type Filter = Measure | 'kind' | 'place' | 'dates' | 'ids'
+export type Filter = Measure | 'kind' | 'place' | 'dates' | 'ids' | 'check'
 
 /** Every run of a year, or of all years. */
 export const emptySearch = (year: number | null): Search => ({
@@ -138,6 +141,7 @@ function filtersOf(search: Search, unit: Unit): [Filter, (row: WorkoutRow) => bo
         ])
     if (place !== null) filters.push(['place', row => (place === 'none' ? !row.route : row.place === place)])
     if (from !== null || to !== null) filters.push(['dates', row => (from === null || row.day >= from) && (to === null || row.day <= to)])
+    if (search.check) filters.push(['check', looksTooHigh])
     if (search.ids) {
         const ids = new Set(search.ids)
         filters.push(['ids', row => ids.has(row.id)])

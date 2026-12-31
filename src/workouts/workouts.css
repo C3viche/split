@@ -28,7 +28,7 @@
 .wk-say button:is(:hover, [aria-expanded=true]) { color: var(--ink); text-decoration-color: var(--ink) }
 .workouts .wk-say button[data-set] { color: var(--ink); font-weight: 680; text-decoration: underline solid 2px var(--mark) }
 .wk-say button:focus-visible { border-radius: 4px }
-.wk-more { display: flex; align-items: center; gap: 18px; min-height: 40px; color: var(--accent); font-size: .875rem }
+.wk-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; min-height: 40px; color: var(--accent); font-size: .875rem }
 .wk-more button { min-height: 40px }
 .wk-more button:hover, .wk-do button:hover, .wk-quick button:hover, .wk-notes button:hover { text-decoration: underline; text-underline-offset: 3px }
 .wk-sum { display: flex; align-items: baseline; gap: 12px; padding: 6px 0 8px; border-bottom: 1px solid var(--line); color: var(--muted); white-space: nowrap }
@@ -184,4 +184,8 @@
 @media (forced-colors: active) {
     .wk-hist button::before, .wk-brush button::before, .wk-rail i { background: ButtonText }
     .wk-hist rect[data-in], .wk-strip path:not([data-tone=idle]) { fill: Highlight }
+}
+
+@media (max-width: 760px) {
+    .wk-more button { min-height: 44px }
 }

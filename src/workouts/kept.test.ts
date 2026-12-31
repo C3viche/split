@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Sport } from '../data'
-import { indexOf, isStart, readKept, routeSearch, searchOf, startOf, writeKept } from './kept'
+import { checkSearch, indexOf, isStart, readKept, routeSearch, searchOf, startOf, writeKept } from './kept'
 import type { WorkoutRow } from './rows'
 
 const row = (day: string, sport: Sport = 'road_run'): WorkoutRow => ({ id: day + sport, day, minute: 420, sport, durationSec: 3600 })
@@ -76,5 +76,18 @@ describe('the search for one route', () => {
     })
     it('asks for everything when its sport has no name of its own', () => {
         expect(routeSearch(startOf({ rows: [], today }, 'mi'), { id: 'a', sport: 'unknown' }, []).search.kind).toBe('all')
+    })
+})
+
+describe('the runs with a climb that looks wrong', () => {
+    it('are every one of them, in every year, and are a change from the start', () => {
+        const start = startOf({ rows: [row(today)], today }, 'mi')
+        const kept = checkSearch(start)
+        expect(kept.search).toMatchObject({ kind: 'run', from: null, to: null, ids: null, check: true })
+        expect(kept.whole).toBe(true)
+        expect(isStart(kept, start)).toBe(false)
+        expect(
+            isStart({ ...kept, search: { ...kept.search, check: undefined, from: start.search.from, to: start.search.to } }, start),
+        ).toBe(true)
     })
 })

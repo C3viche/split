@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Athlete } from '../data'
 import type { Unit } from '../metrics'
 import { demoLog } from './demo'
-import { startOf, writeKept, type Kept } from './kept'
+import { checkSearch, startOf, writeKept, type Kept } from './kept'
 import type { WorkoutList } from './rows'
 import { demoSource } from './source'
 import { kindsIn, placesIn } from './choices'
@@ -106,5 +106,38 @@ describe('the choices', () => {
         expect(list.places[towns[0]!.index]!.name).toBe('Chicago')
         expect(towns.reduce((sum, { count }) => sum + count, none)).toBe(all)
         expect(none).toBeGreaterThan(0)
+    })
+})
+
+describe('runs whose climb looks wrong', () => {
+    const run = (id: string, elevationGainM: number, more: object = {}) => ({
+        id,
+        day: '2026-10-11',
+        minute: 480,
+        sport: 'road_run' as const,
+        durationSec: 12_000,
+        distanceM: 42_195,
+        elevationGainM,
+        ...more,
+    })
+    const own = (rows: WorkoutList['rows'], demo = false) =>
+        read(renderToStaticMarkup(<Log {...props} demo={demo} list={{ ...list, rows }} failed={false} unit="mi" />))
+    it('are counted in one plain line, for the viewer’s own log', () => {
+        expect(own([run('a', 2020), run('b', 2020), run('c', 100)])).toContain('2 runs have a climb that looks wrong')
+        expect(own([run('a', 2020), run('b', 100)])).toContain('1 run has a climb that looks wrong')
+    })
+    it('are left out of the count once fixed or confirmed, and the line goes away with the last', () => {
+        const rows = [run('a', 40, { climbAdjusted: true }), run('b', 2020, { climbChecked: true }), run('c', 100)]
+        expect(own(rows)).not.toContain('looks wrong')
+    })
+    it('are not offered in the demo, where nothing can be fixed', () => {
+        expect(own([run('a', 2020)], true)).not.toContain('looks wrong')
+    })
+    it('are shown alone with a way back once asked for', () => {
+        keep(start => checkSearch(start))
+        const text = own([run('a', 2020), run('b', 100)])
+        expect(text).toContain('with a climb that looks wrong')
+        expect(text).toContain('Start over')
+        expect(text).toContain('1 run')
     })
 })

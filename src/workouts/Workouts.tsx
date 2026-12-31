@@ -1,12 +1,13 @@
 /** Finds any workout by what it was. The search is a sentence, and the map and the days show what it finds. */
 import { useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { looksTooHigh } from '../climb'
 import { OwnRaces } from '../ownRaces'
 import { axisOf, fullYear, nearestTo, yearEnd, yearIn, yearStart } from './days'
 import type { Dates } from './DatesWindow'
 import { Days, Months, type Span } from './DayStrip'
 import { FilterWindow, further, type Opens } from './FilterWindow'
 import { focusOn, pickOf } from './focus'
-import { isStart, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
+import { checkSearch, isStart, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
 import { Notes } from './Notes'
 import { OpenedWorkout, useOpened, WorkoutActions } from './Opened'
 import type { Steering } from './Picture'
@@ -83,6 +84,7 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
         dates: (dates: Dates, whole = kept.whole) => change(dates, { whole }),
         place: choosePlace,
         anyRoute: () => change({ ids: null }),
+        anyClimb: () => change({ check: undefined }),
         order: (order: Order) => {
             keep({ ...kept, order })
             setMost(pageSize)
@@ -93,6 +95,7 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
         else if (filter === 'place') choosePlace(null)
         else if (filter === 'dates') choose.dates({ from: null, to: null }, true)
         else if (filter === 'ids') choose.anyRoute()
+        else if (filter === 'check') choose.anyClimb()
         else choose.range(filter, null)
         focusOn(page, `[data-opens=${filter}]`, '[data-opens=more]')
     }
@@ -165,6 +168,8 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
             }}
         />
     )
+    // Only the viewer's own runs are listed here, and only where the climb can be fixed.
+    const wrong = useMemo(() => (demo ? 0 : rows.filter(looksTooHigh).length), [demo, rows])
     const loosest = list && !found.length && rows.length ? loosen(rows, search, unit) : null
     const items = (rows: WorkoutRow[]) => (
         <WorkoutItems
@@ -266,6 +271,20 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
                         {further.some(measure => !search.ranges[measure]) && (
                             <button type="button" {...opener('more')}>
                                 Add a filter
+                            </button>
+                        )}
+                        {wrong > 0 && !search.check && (
+                            <button
+                                type="button"
+                                data-check=""
+                                onClick={() => {
+                                    keep(checkSearch(kept))
+                                    setMost(pageSize)
+                                    setPicked(null)
+                                    focusOn(page, '[data-opens=check]', '[data-opens=more]')
+                                }}
+                            >
+                                {wrong.toLocaleString('en-US')} {wrong === 1 ? 'run has' : 'runs have'} a climb that looks wrong
                             </button>
                         )}
                         {!isStart(kept, start) && (

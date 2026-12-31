@@ -27,6 +27,7 @@ const KeptSchema = z.object({
         from: day,
         to: day,
         ids: z.array(z.string()).nullable(),
+        check: z.literal(true).optional(),
     }),
     /** By name and position, because the places are counted anew whenever workouts are added. */
     place: z.union([SpotSchema, z.literal('none')]).nullable(),
@@ -47,7 +48,10 @@ export interface Kept {
 }
 
 /** The place is kept beside the rest. */
-export const withoutPlace = ({ kind, ranges, from, to, ids }: Search): Kept['search'] => ({ kind, ranges, from, to, ids })
+export const withoutPlace = ({ kind, ranges, from, to, ids, check }: Search): Kept['search'] => ({
+    ...{ kind, ranges, from, to, ids },
+    ...(check && { check }),
+})
 
 /** Everything of this year, or of the last one with workouts. Only the runs for someone who mostly runs. */
 export function startOf({ rows, today }: Pick<WorkoutList, 'rows' | 'today'>, unit: Unit): Kept {
@@ -81,7 +85,7 @@ export const searchOf = ({ search, place, unit: was }: Kept, places: Place[], un
 
 /** Whether nothing was changed that "Start over" would undo. */
 export const isStart = ({ search, place }: Kept, start: Kept) =>
-    place === null && !search.ids && JSON.stringify(tidy(search)) === JSON.stringify(tidy(start.search))
+    place === null && !search.ids && !search.check && JSON.stringify(tidy(search)) === JSON.stringify(tidy(start.search))
 const tidy = ({ kind, ranges, from, to }: Kept['search']) => [kind, from, to, Object.values(ranges).some(Boolean)]
 
 /** Every workout over the same route as this one, and the map where it is. */
@@ -94,6 +98,14 @@ export const routeSearch = (kept: Kept, { id, sport }: Pick<WorkoutRow, 'id' | '
         to: null,
         ids: [id, ...others],
     },
+    place: null,
+    whole: true,
+})
+
+/** Every run in every year whose climb looks too high, and the map where it is. */
+export const checkSearch = (kept: Kept): Kept => ({
+    ...kept,
+    search: { kind: 'run', ranges: {}, from: null, to: null, ids: null, check: true },
     place: null,
     whole: true,
 })
