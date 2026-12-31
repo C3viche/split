@@ -675,6 +675,32 @@ export default function ObstacleRace({
                 </p>
             </Sheet>
             <Sheet open={sheet === 'pace'} close={() => setSheet(undefined)} title="Pace and penalty loop">
+                <div className="spartan-summary">
+                    {(day || targetSec) && (
+                        <p className="course-line">
+                            {day && formatDay(day, { month: 'short', day: 'numeric', year: 'numeric' })}
+                            {day && targetSec ? '. ' : ''}
+                            {targetSec && `Your target is ${timeText(targetSec)}. ${targetText(total, race.worst, targetSec)}`}
+                        </p>
+                    )}
+                    <dl className="spartan-parts">
+                        <div>
+                            <dt>Running</dt>
+                            <dd>{timeText(race.runSeconds)}</dd>
+                        </div>
+                        <div>
+                            <dt>{stops.length} obstacles</dt>
+                            <dd>{timeText(race.obstacleSeconds)}</dd>
+                        </div>
+                        <div>
+                            <dt>
+                                {race.loops} penalty loop{race.loops === 1 ? '' : 's'}
+                            </dt>
+                            <dd>{timeText(race.loops * race.loopSeconds)}</dd>
+                        </div>
+                    </dl>
+                    <p className="course-line spartan-how">{paceLine}</p>
+                </div>
                 <form onSubmit={submitPace}>
                     <div className="spartan-pacing">
                         <label className="spartan-field">

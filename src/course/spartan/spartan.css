@@ -41,6 +41,16 @@
     padding: 2px 6px 2px 0;
     font-size: 0.8125rem;
 }
+.course-end {
+    font-weight: 700;
+}
+.course-end::before {
+    content: '';
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    background: currentColor;
+}
 .course-spartan .mk {
     vertical-align: 0;
 }
@@ -50,6 +60,9 @@
 }
 .spartan .course-line + .course-line {
     margin-top: 4px;
+}
+.spartan .spartan-how {
+    margin-top: 12px;
 }
 .spartan-parts {
     display: grid;
@@ -371,6 +384,9 @@
 .spartan[data-card] .course-line ~ .course-line {
     display: none;
 }
+.spartan-summary {
+    display: none;
+}
 .spartan[data-card] .course-fade {
     background:
         radial-gradient(560px 400px at 0 0, var(--canvas) 72%, transparent),
@@ -394,6 +410,20 @@
         font-size: 2.375rem;
         margin: 0;
     }
+    /* The picture needs the room: the race, the time, one line and two links stay. The rest is in the sheet of "Pace and penalty loop". */
+    .spartan .course-info .spartan-parts,
+    .spartan .course-info .spartan-how,
+    .spartan .course-info .course-team,
+    .spartan .course-info .course-line ~ .course-line {
+        display: none;
+    }
+    .spartan-summary {
+        display: block;
+        margin-bottom: 14px;
+    }
+    .spartan-summary .spartan-parts {
+        margin-top: 8px;
+    }
     /* With a card open the picture needs the room: the time stays, and the rest is behind "Whole course". */
     .spartan[data-card] .spartan-parts,
     .spartan[data-card] .spartan-actions,
@@ -403,28 +433,31 @@
     .spartan[data-card] .course-line:not(:first-of-type) {
         display: none;
     }
+    .spartan .course-fade {
+        background: linear-gradient(var(--canvas) 170px, transparent 230px);
+    }
     .spartan[data-card] .course-fade {
         background: linear-gradient(var(--canvas) 100px, transparent 150px);
     }
-    .spartan[data-card] .course-top {
+    .spartan .course-top {
         top: 4px;
         justify-content: flex-end;
         font-size: 0.8125rem;
     }
-    .spartan[data-card] .course-info > .course-back {
+    .spartan .course-info > .course-back {
         margin-bottom: 0;
     }
-    .spartan[data-card] .course-info h1 {
+    .spartan .course-info h1 {
         grid-column: 1;
         grid-row: 2;
         align-self: center;
     }
-    .spartan[data-card] .course-info .course-big {
+    .spartan .course-info .course-big {
         grid-column: 2;
         grid-row: 2;
         font-size: 1.75rem;
     }
-    .spartan[data-card] .course-info .course-line:first-of-type {
+    .spartan .course-info .course-line:first-of-type {
         grid-row: 3;
     }
     .spartan-parts {
@@ -502,12 +535,12 @@
 
 /* The narrowest phones: the way back and "Whole course" share a line, so both are a little smaller. */
 @media (max-width: 360px) {
-    .spartan[data-card] .course-info > .course-back,
-    .spartan[data-card] .course-top {
-        font-size: 0.75rem;
-        gap: 10px;
+    .spartan .course-info > .course-back,
+    .spartan .course-top {
+        font-size: 0.6875rem;
+        gap: 8px;
     }
-    .spartan[data-card] .course-info > .course-back * {
+    .spartan .course-info > .course-back * {
         font-size: inherit;
     }
 }
