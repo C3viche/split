@@ -21,6 +21,10 @@ interface BasemapProps {
     view: View
     /** Says whether there is a map here, once that is known. */
     found: (any: boolean) => void
+    /** For a route maker: steps are drawn, and peaks and trails are named. */
+    trails?: boolean
+    /** Say heights in feet. */
+    feet?: boolean
 }
 interface Drawn {
     id: TileId
@@ -32,7 +36,7 @@ const settleMs = 120
 const nameOfPlace = ({ z, x, y }: TileId) => [z, x, y].join('/')
 
 /** Keeps what is drawn until the tiles that replace it are there, and gives up on those no longer wanted. */
-function useTiles(wanted: TileId[], found: BasemapProps['found']) {
+function useTiles(wanted: TileId[], found: BasemapProps['found'], trails: boolean) {
     const [drawn, setDrawn] = useState<Drawn[]>([])
     const latest = useRef(wanted)
     const pending = useRef(new Map<string, AbortController>())
@@ -58,10 +62,10 @@ function useTiles(wanted: TileId[], found: BasemapProps['found']) {
         function settle() {
             if (!active) return
             const ready = wanted.flatMap(id => {
-                const tile = known(id)
+                const tile = known(id, trails)
                 return tile ? [{ id, tile }] : []
             })
-            const done = wanted.every(id => known(id) !== undefined || failed.has(nameOfPlace(id)))
+            const done = wanted.every(id => known(id, trails) !== undefined || failed.has(nameOfPlace(id)))
             const zoom = wanted[0]?.z
             setDrawn(old =>
                 done
@@ -77,10 +81,10 @@ function useTiles(wanted: TileId[], found: BasemapProps['found']) {
             settle()
             for (const id of wanted) {
                 const name = nameOfPlace(id)
-                if (known(id) !== undefined) continue
+                if (known(id, trails) !== undefined) continue
                 const control = loading.get(name) ?? new AbortController()
                 loading.set(name, control)
-                loadTile(id, control.signal)
+                loadTile(id, control.signal, trails)
                     .catch(() => {
                         failed.add(name)
                     })
@@ -95,7 +99,7 @@ function useTiles(wanted: TileId[], found: BasemapProps['found']) {
             active = false
             clearTimeout(timer)
         }
-    }, [key])
+    }, [key, trails])
     useEffect(() => {
         const loading = pending.current
         return () => {
@@ -124,8 +128,8 @@ const Shapes = memo(function Shapes({ drawn, track }: { drawn: Drawn[]; track: T
 
 /** Pixels from the edge of the card where the map begins to fade. */
 const margin = 14
-function Names({ names, scale, camera, view }: { names: PlacedName[]; scale: number; camera: Camera; view: View }) {
-    return names.map(({ key, text, kind, x, y, angle, reachX, reachY }) => {
+function Names({ names, scale, camera, view, feet }: { names: PlacedName[]; scale: number; camera: Camera; view: View; feet: boolean }) {
+    return names.map(({ key, text, kind, x, y, angle, reachX, reachY, meters }) => {
         const [left, top] = [view.x + (x - camera.x) * scale, view.y + (y - camera.y) * scale]
         const whole =
             left - reachX > margin &&
@@ -141,7 +145,9 @@ function Names({ names, scale, camera, view }: { names: PlacedName[]; scale: num
             <g key={key} transform={`translate(${x} ${y}) rotate(${angle})`}>
                 {/* The size of a name is in pixels, whatever the zoom. */}
                 <text className={`map-name ${kind}${whole ? '' : ' cut'}`} style={{ transform: `scale(${1 / scale})` }}>
-                    {text}
+                    {meters === undefined
+                        ? text
+                        : `▲ ${text} ${feet ? Math.round(meters * 3.28084).toLocaleString('en-US') + ' ft' : Math.round(meters).toLocaleString('en-US') + ' m'}`}
                 </text>
             </g>
         )
@@ -151,7 +157,7 @@ function Names({ names, scale, camera, view }: { names: PlacedName[]; scale: num
 const between = (least: number, most: number, value: number) => Math.max(least, Math.min(most, value))
 
 /** The background under a route: water, green space, roads and a few names. It is placed as the route is. */
-export const Basemap = memo(function Basemap({ track, camera, view, found }: BasemapProps) {
+export const Basemap = memo(function Basemap({ track, camera, view, found, trails = false, feet = false }: BasemapProps) {
     const scale = view.scale * camera.zoom
     const wanted = tilesFor(
         track,
@@ -164,7 +170,7 @@ export const Basemap = memo(function Basemap({ track, camera, view, found }: Bas
         scale,
         closestZoom(),
     )
-    const drawn = useTiles(wanted, found)
+    const drawn = useTiles(wanted, found, trails)
     const step = view.scale * nameStep(camera.zoom)
     const names = useMemo(
         () =>
@@ -196,7 +202,7 @@ export const Basemap = memo(function Basemap({ track, camera, view, found }: Bas
             <g className="map-shapes">
                 <Shapes drawn={drawn} track={track} />
             </g>
-            <Names names={names} scale={scale} camera={camera} view={view} />
+            <Names names={names} scale={scale} camera={camera} view={view} feet={feet} />
         </g>
     )
 })

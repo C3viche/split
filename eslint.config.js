@@ -31,6 +31,8 @@ const cardHeight = {
 const tests = ['**/*.test.{ts,tsx}']
 
 export default [
+    // The athlete's motion is kept as it came, so that a newer one can be put in with a small difference. Its types are in athlete.d.ts.
+    { ignores: ['src/course/spartan/athlete.js'] },
     js.configs.recommended,
     // Type-aware rules read each file's own tsconfig. Worker .tsx tests are not part of one, so they get the default project.
     ...tseslint.configs.recommendedTypeChecked,

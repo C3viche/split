@@ -103,6 +103,7 @@ export const courses = [
     'alcatraz',
     'bosphorus',
     'konaswim',
+    'socalsuper',
 ] as const
 export const CourseSchema = z.enum(courses)
 export type CourseId = z.infer<typeof CourseSchema>

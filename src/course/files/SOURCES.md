@@ -1,6 +1,6 @@
 # Where the files of the race course come from
 
-- **courses/** Nineteen real courses. Routes, water, woods and towns are from [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL), heights from the [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS, which list their own sources. Heights in Tokyo are from the [Geospatial Information Authority of Japan](https://maps.gsi.go.jp/development/ichiran.html), and in Sydney from [Geoscience Australia](https://www.ga.gov.au), because Terrain Tiles counts the buildings there. The page keeps its visible "© OpenStreetMap" link.
+- **courses/** Twenty real courses. Routes, water, woods and towns are from [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL), heights from the [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS, which list their own sources. Heights in Tokyo are from the [Geospatial Information Authority of Japan](https://maps.gsi.go.jp/development/ichiran.html), and in Sydney from [Geoscience Australia](https://www.ga.gov.au), because Terrain Tiles counts the buildings there. The page keeps its visible "© OpenStreetMap" link.
 - **athletes/** The cyclists and swimmers, made with Meshy like the runners, from pictures chosen by the owner of Split. The bikes are drawn by `bike.ts`.
 - **landmarks/** and **runners/** Made with [Meshy](https://www.meshy.ai) or, for some landmarks, by a script, the runners from pictures chosen by the owner of Split. `runners/N.jpg` is the paint of `runners/N.glb`. The two are separate files because the security policy lets no picture be read from inside another file.
 - **objects.glb** What stands beside every course: trees, houses, towers, boats and whatever a race puts up. Some were made with Meshy, most by a script. Each is one unit tall, and its parts are runs of triangles that the page gives a color.
@@ -23,7 +23,11 @@ What is not exact:
 - The two Bosphorus bridges share one model.
 - New York is pieced together from streets through chosen points and was not checked against the official map.
 - Jungfrau ends at Eigergletscher.
+- The SoCal Spartan Super at Lake Perris follows the blue line of the organizer's map of January 2026, fitted to the roads of OpenStreetMap to about 5 to 15 m. The course of January 2027 may differ. Its 28 obstacles are the dots of that map; where they stand along the line is good to tens of metres. Heights come from Terrain Tiles and climb about 210 ft along this line, where the organizer's map says 477 ft (`climbM`, which is the organizer's), because its profile is jagged and ours is smooth. The line is 3 % shorter than the race, as a drawn line is (`lineLengthM`).
 - Hills are drawn taller than they are, each course by its own `tall`. On Big Sur, land above 300 m is flattened.
 - Heights on bridges are set by hand, and so are some of the town and city areas. Single trees, houses, boats and crowds are made up. The houses are of the kind a place is known for.
 
 After changing a course run `node scripts/course-outlines.mjs`, which remakes the small lines in the list of courses.
+
+## athlete/clips.glb
+Thirteen motion clips (rotations only, 30 fps, one Mixamo skeleton, so they play on every runner) made with Meshy's animation library and text-to-motion, and baked together. The clips and what each is used for are listed in the athlete's notes in the sketch folder, `athlete/NOTES.md`.

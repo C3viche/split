@@ -50,7 +50,9 @@ export async function database(live = true) {
                   'migrations/0022_sharing_by_group.sql',
                   'migrations/0023_route_ends.sql',
                   'migrations/0024_activity_climbs.sql',
+                  'migrations/0025_obstacle_answers.sql',
                   'migrations/0026_heatmaps.sql',
+                  'migrations/0027_routes.sql',
                   'seeds/local.sql',
               ]
             : []),

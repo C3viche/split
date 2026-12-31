@@ -610,6 +610,7 @@ describe('sharing categories', () => {
                 '/groups/:id/map/:athlete/workouts',
                 // The viewer's own. It takes no athlete, so there is nobody else to ask for.
                 '/lab',
+                '/obstacles',
                 '/shoes',
                 '/track/workouts',
                 '/workouts',
@@ -621,6 +622,10 @@ describe('sharing categories', () => {
                 '/connections',
                 '/photos/:key',
                 '/review',
+                // Private to their owner: no group choice reaches them. See docs/sharing-by-group.md.
+                '/routes',
+                '/routes/:id',
+                '/routes/uses',
                 '/settings',
                 // The same public map for every member, and nothing of anyone's.
                 '/map/:z/:x/:y',

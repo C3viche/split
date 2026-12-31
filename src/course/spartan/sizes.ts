@@ -1,0 +1,33 @@
+/** How large each obstacle is: length along x, width along z, height, and how far its middle was from where it is built (x, z). Meters, measured from the built shapes by a test. */
+import type { ObstacleId } from './obstacles'
+
+export const sizes: Record<ObstacleId, [length: number, width: number, height: number, offX: number, offZ: number]> = {
+    hurdles: [10.08, 4.2, 0.94, 0, 0],
+    overwalls: [9.11, 4.1, 1.3, 0.46, 0],
+    helix: [8.76, 2.45, 3.27, -0.12, -0.28],
+    bender: [4.8, 2.8, 3.11, 0.05, 0],
+    stairway: [3.24, 3.7, 2.52, 0.37, 0],
+    beater: [8.46, 2.79, 3.1, -0.07, 0.05],
+    multirig: [11.01, 3.89, 3.6, -0.14, 0],
+    barbedwire: [16, 4.6, 0.75, 0, 0],
+    bucket: [13.96, 5, 1.3, -0.62, -0.07],
+    rollingmud: [14, 5.2, 1.12, 0, 0],
+    dunkwall: [10.8, 6, 2.09, 0, 0],
+    netcrawl: [14, 4.6, 0.67, 0, 0],
+    zwall: [9.01, 4, 2.94, -0.1, 0],
+    ropeclimb: [4.2, 7, 6.07, 0, 0],
+    invertedwall: [2.49, 3.6, 2.63, 0.19, 0],
+    spear: [7.91, 6.43, 1.55, -0.96, 0],
+    sandbag: [12.65, 5.06, 1.6, 0.03, 0],
+    verticalcargo: [2.02, 4.7, 3.6, 0.34, 0],
+    chain: [12.56, 4.66, 1.5, 0.08, 0],
+    twister: [8.66, 2.79, 3.35, -0.07, 0.05],
+    wall7: [2.44, 3.7, 2.65, 0.52, 0],
+    olympus: [9.6, 6.64, 2.96, 0, -0.18],
+    platedrag: [11.96, 5.8, 1.2, 0.08, 0],
+    atlas: [9.59, 5.4, 1.7, 0.06, 0],
+    hoist: [2.8, 6.4, 6.47, 0.7, 0],
+    aframe: [10.7, 4.65, 5.77, 0, 0],
+    slipwall: [6.55, 5, 3.29, -1.63, 0],
+    monkeybars: [8.46, 2.79, 3, -0.07, 0.05],
+}

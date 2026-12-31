@@ -15,10 +15,10 @@ export interface TileId {
     y: number
 }
 /** Bottom to top. */
-export const layers = ['green', 'water', 'stream', 'path', 'minor', 'major'] as const
+export const layers = ['green', 'water', 'stream', 'path', 'steps', 'minor', 'major'] as const
 export type Layer = (typeof layers)[number]
 /** Most important first: water, parks and beaches, parts of a town, then main roads. */
-export const nameKinds = ['water', 'green', 'place', 'road'] as const
+export const nameKinds = ['water', 'green', 'place', 'peak', 'road', 'trail'] as const
 export type NameKind = (typeof nameKinds)[number]
 export interface Name {
     text: string
@@ -29,6 +29,8 @@ export interface Name {
     angle: number
     /** How much of a road is straight here. Infinity where there is nothing to follow. */
     room: number
+    /** For a peak: how high it is, in meters. */
+    meters?: number
 }
 export interface MapTile {
     shapes: Record<Layer, string>
@@ -101,16 +103,27 @@ const clutter = new Set(['service', 'alley', 'driveway', 'parking_aisle', 'pier'
 
 type Properties = Record<string, unknown>
 /** 2 is a line and 3 an area, as the format has them. Undefined for whatever is left out. */
-export function layerOf(source: string, type: number, { kind, kind_detail: detail }: Properties): Layer | undefined {
+export function layerOf(source: string, type: number, { kind, kind_detail: detail }: Properties, trails = false): Layer | undefined {
     if (source === 'water' && kind !== 'swimming_pool' && kind !== 'fountain' && kind !== 'reef')
         return type === 3 ? 'water' : type === 2 ? 'stream' : undefined
     if (source === 'landuse' && type === 3 && greens.has(String(kind))) return 'green'
-    if (source !== 'roads' || type !== 2 || clutter.has(String(detail))) return undefined
+    if (source !== 'roads' || type !== 2) return undefined
+    // Steps are for a route maker, where a runner needs to know of them.
+    if (trails && kind === 'path' && detail === 'steps') return 'steps'
+    if (clutter.has(String(detail))) return undefined
     return kind === 'highway' || kind === 'major_road' ? 'major' : kind === 'minor_road' ? 'minor' : kind === 'path' ? 'path' : undefined
 }
 
-export function nameKindOf(source: string, type: number, { kind, kind_detail: detail }: Properties): NameKind | undefined {
+export function nameKindOf(source: string, type: number, { kind, kind_detail: detail }: Properties, trails = false): NameKind | undefined {
     if (type === 3) return undefined
+    if (trails) {
+        if (source === 'pois' && type === 1 && kind === 'peak') return 'peak'
+        // Where the file has them, side streets and trails are named too.
+        if (source === 'roads' && type === 2 && !clutter.has(String(detail))) {
+            if (kind === 'path') return 'trail'
+            if (kind === 'minor_road') return 'road'
+        }
+    }
     if (source === 'water' || (source === 'pois' && type === 1 && kind === 'water')) return 'water'
     if (source === 'pois' && greenNames.has(String(kind))) return 'green'
     if (source === 'places' && ['locality', 'macrohood', 'neighbourhood'].includes(String(kind))) return 'place'
@@ -241,22 +254,24 @@ export function straights(line: Spot[]) {
 const inTile = ({ x, y }: Spot) => x >= 0 && x < grid && y >= 0 && y < grid
 
 function namesOf(feature: VectorTileFeature, kind: NameKind, lines: Spot[][]): Name[] {
+    const height = kind === 'peak' && typeof feature.properties.elevation === 'number' ? { meters: feature.properties.elevation } : {}
     // In English where the map has it, as the rest of Split is.
     const text = feature.properties['name:en'] ?? feature.properties.name
     if (typeof text !== 'string' || !text.trim()) return []
     return feature.type === 1
-        ? (lines[0] ?? []).filter(inTile).map(({ x, y }) => ({ text, kind, x, y, angle: 0, room: Infinity }))
+        ? (lines[0] ?? []).filter(inTile).map(({ x, y }) => ({ text, kind, x, y, angle: 0, room: Infinity, ...height }))
         : lines.flatMap(straights).map(stretch => ({ text, kind, ...stretch }))
 }
 
-export function readTile(bytes: Uint8Array): MapTile {
+/** `trails` is for a route maker: steps are drawn, peaks are named, and so are side streets and trails when the file has their names. */
+export function readTile(bytes: Uint8Array, trails = false): MapTile {
     const shapes = Object.fromEntries(layers.map(layer => [layer, ''])) as Record<Layer, string>
     const names: Name[] = []
     for (const [source, layer] of Object.entries(new VectorTile(new PbfReader(bytes)).layers)) {
         for (let i = 0; i < layer.length; i++) {
             const feature = layer.feature(i)
-            const shape = layerOf(source, feature.type, feature.properties)
-            const kind = feature.properties.name ? nameKindOf(source, feature.type, feature.properties) : undefined
+            const shape = layerOf(source, feature.type, feature.properties, trails)
+            const kind = feature.properties.name ? nameKindOf(source, feature.type, feature.properties, trails) : undefined
             if (!shape && !kind) continue
             const lines: Spot[][] = feature.loadGeometry()
             if (layer.extent !== grid)
@@ -285,9 +300,9 @@ export function readTile(bytes: Uint8Array): MapTile {
 }
 
 /** Pixels, by kind of name. The style sheet has the same sizes. */
-export const nameSize: Record<NameKind, number> = { water: 11, green: 11, place: 11, road: 10 }
+export const nameSize: Record<NameKind, number> = { water: 11, green: 11, place: 11, peak: 10, road: 10, trail: 10 }
 /** A letter with its spacing, as a share of the size. Rather too wide, so that names keep apart. */
-const letter: Record<NameKind, number> = { water: 0.58, green: 0.58, place: 0.68, road: 0.56 }
+const letter: Record<NameKind, number> = { water: 0.58, green: 0.58, place: 0.68, peak: 0.6, road: 0.56, trail: 0.56 }
 /** Pixels kept free around a name. */
 const clearance = { name: 26, route: 9 }
 /** Pixels along a road before its name comes again: about the card's own height or width, so that a part of it is named too. */
@@ -330,7 +345,7 @@ export function chooseNames(names: Name[], track: Track, scale: number): PlacedN
         .flatMap(name => {
             const turn = (name.angle * Math.PI) / 180
             const every = repeat.upright + (repeat.level - repeat.upright) * Math.cos(turn)
-            const count = name.kind === 'road' ? Math.max(1, Math.floor((name.room * scale) / every)) : 1
+            const count = name.kind === 'road' || name.kind === 'trail' ? Math.max(1, Math.floor((name.room * scale) / every)) : 1
             return Array.from({ length: count }, (_, i) => {
                 const along = ((i + 0.5) / count - 0.5) * name.room
                 return {
