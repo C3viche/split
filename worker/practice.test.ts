@@ -129,3 +129,14 @@ test('one run of Mia’s has a climb that looks too high, so that fixing it can 
     expect(wrong('mia')).toHaveLength(1)
     expect(wrong('eli')).toHaveLength(0)
 })
+
+test('the friends share different maps with the club', async () => {
+    const env = { DB: await database(), STREAMS: await bucket() }
+    await fillPractice(env, new Date('2026-12-24T20:00:00Z'), 2)
+    const { results } = await env.DB.prepare("SELECT owner,maps FROM members WHERE group_id='club'").all<{ owner: string; maps: string }>()
+    expect(Object.fromEntries(results.map(row => [row.owner, row.maps]))).toMatchObject({
+        eli: '["heatmap","routes"]',
+        zoe: '["heatmap"]',
+        mia: '[]',
+    })
+})
