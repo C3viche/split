@@ -243,8 +243,17 @@ export const categories = [
 ] as const
 export const CategorySchema = z.enum(categories)
 export type Category = z.infer<typeof CategorySchema>
-/** Health readings stay private until ticked. */
+/** Everything but the daily health readings. */
 export const defaultCategories: Category[] = categories.filter(c => c !== 'restingHr' && c !== 'hrvSleep')
+/**
+ * The kinds of maps, each with its own tick beside the categories. A new kind needs its words in src/groups/kinds.ts, and
+ * a gate in worker/privacy.ts.
+ */
+export const sharedMaps = ['routes'] as const
+export type SharedMap = (typeof sharedMaps)[number]
+/** Everything that can be ticked for a group. */
+export const kinds = [...categories, ...sharedMaps, 'plan'] as const
+export type Kind = (typeof kinds)[number]
 
 const DisplayAthleteSchema = AthleteSchema.pick({ id: true, name: true, colorIndex: true })
     .extend({
@@ -255,6 +264,20 @@ const DisplayAthleteSchema = AthleteSchema.pick({ id: true, name: true, colorInd
     .strict()
 export type Athlete = z.infer<typeof DisplayAthleteSchema>
 
+/** What a member shares with one of their groups. The ticks count only at the level `group`, and are kept at the others. */
+export const SharingSchema = z.strictObject({
+    visibility: z.enum(['private', 'summary_only', 'group']),
+    categories: z
+        .array(CategorySchema)
+        .max(50)
+        .transform(ticked => categories.filter(c => ticked.includes(c))),
+    maps: z
+        .array(z.enum(sharedMaps))
+        .max(50)
+        .transform(ticked => sharedMaps.filter(map => ticked.includes(map))),
+    plans: z.boolean(),
+})
+export type Sharing = z.infer<typeof SharingSchema>
 export const SettingsSchema = z.strictObject({
     visibility: z.enum(['private', 'summary_only', 'group']),
     shareRoutes: z.boolean(),
