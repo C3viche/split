@@ -205,6 +205,9 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
         [picked, found, inOrder, most, places, lineOf, travel, around, kept, keep],
     )
 
+    /** Shows a route on the map while the pointer is on its workout. */
+    const point = (id: string | null) => steering.current?.point(id === null ? undefined : lineOf(id))
+
     // ---- Windows
     function shut(back: boolean) {
         const was = opened
@@ -395,6 +398,7 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
             races={races}
             lineOf={lineOf}
             pick={pick}
+            point={point}
             actions={actions}
         />
     )

@@ -200,6 +200,7 @@ export function Year({
                 races={new Map(races.map(({ activity, name }) => [activity, name]))}
                 lineOf={lineOf}
                 pick={id => pick(id, inDays)}
+                point={id => steering.current?.point(id === null ? undefined : lineOf(id))}
                 actions={actions}
             />
         </section>
