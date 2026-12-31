@@ -40,6 +40,7 @@ import {
     type StoredWeek,
     type Week,
 } from './scheduleWeeks'
+import { RouteUsesFields, useRouteUses } from './routes/RouteUses'
 import { formatDay, Modal, Segments } from './ui'
 
 /** What a form needs to know about where it writes. It keeps this while it is open, whatever the page does behind it. */
@@ -533,13 +534,15 @@ export function DayForm({ day, ...place }: Place & { day: string }) {
         const base: Log | undefined = plan.logs?.find(item => item.day === day)
         return { base, draft: logDraft(base, unit) }
     })
-    const [tab, setTab] = useState<'plan' | 'log'>(editable && (day >= plan.today || !plan.own) ? 'plan' : 'log')
+    const uses = useRouteUses(viewer, day, plan.own)
+    const [tab, setTab] = useState<'plan' | 'log' | 'routes'>(editable && (day >= plan.today || !plan.own) ? 'plan' : 'log')
     const [problem, setProblem] = useState('')
     const [busy, setBusy] = useState(false)
 
     // The first session that is offered counts once something is typed in it.
     const blank = !row.base && same(row.draft, { ...dayDraft(unit)(undefined), sessions: [newSession(main)] })
-    const typed = (!blank && !same(row.draft, dayDraft(unit)(row.base))) || !same(log.draft, logDraft(log.base, unit))
+    const typed = (!blank && !same(row.draft, dayDraft(unit)(row.base))) || !same(log.draft, logDraft(log.base, unit)) || uses.dirty
+    const planned = readSessions(row.draft, unit, row.base)
 
     async function submit() {
         const read = blank ? { value: null } : readDay(row.draft, unit, row.base),
@@ -556,6 +559,12 @@ export function DayForm({ day, ...place }: Place & { day: string }) {
                 setLog({ base: written.value ? { ...written.value, day } : undefined, draft: log.draft })
             }
             const clash = editable && (await saveDays(place, [row], [read.value], unit))
+            if (!clash && plan.own && uses.dirty) {
+                // Routes are kept apart from the plan, so that nobody who reads the plan can see them.
+                await uses.save(blank ? 0 : row.draft.sessions.length).catch(() => {
+                    throw new RequestFailed(0)
+                })
+            }
             if (!clash) return saved(formatDay(day) + ' saved.')
             setRow(clash.rows[0]!)
             setTab('plan')
@@ -573,13 +582,38 @@ export function DayForm({ day, ...place }: Place & { day: string }) {
                     options={[
                         ['plan', 'Plan'],
                         ['log', 'My notes'],
+                        ['routes', 'Routes'],
                     ]}
                     selected={tab}
                     select={setTab}
                 />
             )}
             {tab === 'plan' ? (
-                <DayFields {...{ row, unit, plan, main }} change={draft => setRow({ ...row, draft })} />
+                <DayFields
+                    {...{ row, unit, plan, main }}
+                    change={draft => {
+                        const before = row.draft.sessions
+                        if (draft.sessions.length < before.length) {
+                            const gone = before.findIndex((item, i) => item !== draft.sessions[i])
+                            uses.dropped(gone < 0 ? before.length - 1 : gone)
+                        }
+                        setRow({ ...row, draft })
+                    }}
+                />
+            ) : tab === 'routes' ? (
+                <RouteUsesFields
+                    {...{ uses, unit }}
+                    sessions={'value' in planned ? (planned.value ?? undefined) : undefined}
+                    setDistance={(slot, text) =>
+                        setRow({
+                            ...row,
+                            draft: {
+                                ...row.draft,
+                                sessions: row.draft.sessions.map((item, i) => (i === slot ? { ...item, distance: text } : item)),
+                            },
+                        })
+                    }
+                />
             ) : (
                 <LogFields draft={log.draft} {...{ unit, main }} change={draft => setLog({ ...log, draft })} />
             )}
