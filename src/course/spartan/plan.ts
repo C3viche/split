@@ -68,3 +68,18 @@ export function planOf(race: Race, lengthM: number): Plan {
         },
     }
 }
+
+/** Where the same moment is in a race that was made again, after an answer or the pace changed: the same piece, as far through it. */
+export function rebuilt(before: Plan, time: number, after: Plan): number {
+    if (time <= 0) return 0
+    const was = before.at(time),
+        same = (piece: Piece) =>
+            piece.kind === was.kind &&
+            (piece.kind === 'run' ? was.kind === 'run' && piece.next === was.next : 'i' in was && piece.i === was.i)
+    const now = after.pieces.find(same)
+    // A loop that is gone is where the obstacle ends.
+    const end = !now && was.kind === 'loop' ? after.pieces.find(piece => piece.kind === 'stop' && piece.i === was.i) : undefined
+    if (end) return end.t1
+    if (!now) return Math.min(time, after.total)
+    return now.t0 + ((time - was.t0) / Math.max(0.01, was.t1 - was.t0)) * (now.t1 - now.t0)
+}

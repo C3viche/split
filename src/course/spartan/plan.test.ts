@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planOf } from './plan'
+import { planOf, rebuilt } from './plan'
 import { simulate, type Input } from './sim'
 
 const input: Input = {
@@ -53,5 +53,27 @@ describe('the race as pieces of time', () => {
             only = planOf(none, 10_000)
         expect(only.pieces).toHaveLength(1)
         expect(only.meters(1500)).toBeCloseTo(5000)
+    })
+})
+
+describe('keeping the place in the race when an answer changes', () => {
+    const mixed = (answers: Input['answers']) => {
+        const next = simulate({ ...input, answers })
+        return { next, again: planOf(next, input.lengthM) }
+    }
+    it('stays at the same obstacle, as far through it', () => {
+        const stop = plan.pieces[4]!
+        const time = (stop.t0 + stop.t1) / 2,
+            { again } = mixed({ spear: 'clears', helix: 'misses' })
+        const to = rebuilt(plan, time, again)
+        expect(again.at(to).kind).toBe('stop')
+        expect(again.at(to)).toMatchObject({ i: 1 })
+        expect(rebuilt(plan, 0, again)).toBe(0)
+    })
+    it('goes to the end of an obstacle when the penalty loop it was on is gone', () => {
+        const loop = plan.pieces[2]!,
+            { again } = mixed({ spear: 'clears', helix: 'clears' })
+        const to = rebuilt(plan, (loop.t0 + loop.t1) / 2, again)
+        expect(to).toBeCloseTo(again.pieces[1]!.t1)
     })
 })
