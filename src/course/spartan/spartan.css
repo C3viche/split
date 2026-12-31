@@ -364,6 +364,19 @@
     white-space: nowrap;
 }
 
+/* With an obstacle open the column keeps the race, the time and one line, and the ground fades out behind them. The rest is back with "Whole course". */
+.spartan[data-card] .spartan-parts,
+.spartan[data-card] .spartan-actions,
+.spartan[data-card] .course-team,
+.spartan[data-card] .course-line ~ .course-line {
+    display: none;
+}
+.spartan[data-card] .course-fade {
+    background:
+        radial-gradient(560px 400px at 0 0, var(--canvas) 72%, transparent),
+        linear-gradient(var(--canvas) 20px, transparent 110px);
+}
+
 @media (max-width: 760px) {
     .spartan-card {
         position: relative;
