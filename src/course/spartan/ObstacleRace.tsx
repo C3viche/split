@@ -11,6 +11,7 @@ import type { Arena } from './arena'
 import { loopLengths } from './data'
 import { markPaths, outcomeOf, outcomeText, type Outcome } from './marks'
 import { isObstacle, obstacleFacts, inSentence, type ObstacleId } from './obstacles'
+import { obstacleFactor, racePace, raceFactor, roadPace } from './pace'
 import { planOf, rebuilt } from './plan'
 import { simulate, type Answer, type Answers, type Input } from './sim'
 import { useObstacles, withAnswer } from './useObstacles'
@@ -19,6 +20,16 @@ import './spartan.css'
 
 /** What a flat kilometer takes when nothing is known of the member. It is said to be a guess. */
 const guessSecPerKm = 330
+
+/** Where the target lies, when some answers are still not sure and so the finish time is a range. */
+function targetText(best: number, worst: number, target: number) {
+    if (Math.abs(best - target) < 30 && worst === best) return 'This comes to about the same.'
+    if (worst === best) return `This is ${nearText(Math.abs(best - target))} ${best < target ? 'faster' : 'slower'} than that.`
+    if (target < best) return `It is ${nearText(best - target)} faster than the best case.`
+    if (target > worst) return `It is ${nearText(target - worst)} slower than the worst case.`
+    const at = (target - best) / (worst - best)
+    return `It lies between the best and worst case, ${at < 0.34 ? 'near the best' : at > 0.66 ? 'near the worst' : 'about halfway'}.`
+}
 const speeds = [1, 2, 4] as const
 const none: Answers = {}
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
@@ -162,7 +173,8 @@ export default function ObstacleRace({
     const answers = mine?.answers ?? none
     const typed = mine?.speedMps ?? null
     const source = typed ? 'typed' : expectedSec ? 'split' : 'guess'
-    const secPerKm = typed ? flatPaceOf(typed) : expectedSec ? expectedSec / (L / 1000) : guessSecPerKm
+    // What a member types is their pace on this course, and is used as it is. What Split works out is a road pace, turned into one for the course.
+    const secPerKm = typed ? flatPaceOf(typed) : racePace(expectedSec ? expectedSec / (L / 1000) : guessSecPerKm)
     const loopM = mine?.loopM ?? 200
     const make = useCallback(
         (next: Answers, flat: number, loop: number) => {
@@ -182,6 +194,7 @@ export default function ObstacleRace({
                 stops,
                 flatPace: flat,
                 answers: next,
+                factor: obstacleFactor(flat),
                 loopSeconds: (loop * flat) / 1000,
             }
             const made = simulate(input)
@@ -359,6 +372,10 @@ export default function ObstacleRace({
         : unsure
           ? `Best case, if you clear the ${unsure === 1 ? 'one' : unsure} you are not sure of. Up to ${timeText(race.worst)} if you miss ${unsure === 1 ? 'it' : 'them'}.`
           : 'Estimated finish time'
+    const paceLine =
+        source === 'typed'
+            ? `Pace: ${pace(secPerKm, unit)} a ${unitWord} on flat ground, as you typed it.`
+            : `Pace: ${pace(secPerKm, unit)} a ${unitWord} on flat ground here, from ${source === 'split' ? 'your road pace' : 'a road pace we guessed'} of ${pace(roadPace(secPerKm), unit)}, slower on dirt with obstacles.`
     const missed = race.legs.filter(leg => leg.outcome === 'misses').length
 
     // ---- The strip of hills along the time of the race
@@ -419,12 +436,7 @@ export default function ObstacleRace({
                                     <p className="course-line">
                                         {day && formatDay(day, { month: 'short', day: 'numeric', year: 'numeric' })}
                                         {day && targetSec ? '. ' : ''}
-                                        {targetSec &&
-                                            `Your target is ${timeText(targetSec)}. ${
-                                                Math.abs(total - targetSec) < 30
-                                                    ? 'This comes to about the same.'
-                                                    : `This is ${nearText(Math.abs(total - targetSec))} ${total < targetSec ? 'faster' : 'slower'} than that.`
-                                            }`}
+                                        {targetSec && `Your target is ${timeText(targetSec)}. ${targetText(total, race.worst, targetSec)}`}
                                     </p>
                                 )}
                                 <dl className="spartan-parts">
@@ -443,6 +455,7 @@ export default function ObstacleRace({
                                         <dd>{timeText(race.loops * race.loopSeconds)}</dd>
                                     </div>
                                 </dl>
+                                <p className="course-line spartan-how">{paceLine}</p>
                                 {source === 'guess' && (
                                     <p className="course-line">
                                         Split has no runs to work out your pace from, so this uses a guess.{' '}
@@ -680,9 +693,9 @@ export default function ObstacleRace({
                     </div>
                     <p id="spartan-pace-help" className="spartan-hint">
                         {source === 'typed'
-                            ? 'You typed this.'
+                            ? 'You typed this. It is taken as your pace on this course, and nothing is added for dirt or tired arms.'
                             : source === 'split'
-                              ? `Split works this out from your recent runs, as the pace you could hold for ${distance(L, unit).toFixed(1)} ${unit === 'mi' ? 'miles' : 'km'} without obstacles.`
+                              ? `Split works this out from your recent runs, as the pace you could hold on the road for ${distance(L, unit).toFixed(1)} ${unit === 'mi' ? 'miles' : 'km'}, then ${Math.round((raceFactor - 1) * 100)} percent slower for dirt, stopping at obstacles and tired arms. The box shows the result.`
                               : 'A guess, because Split has no recent runs to work it out from.'}{' '}
                         Hills are added from the course. Our map’s heights are smooth and give about{' '}
                         {gain(file.lineClimbM ?? file.climbM, unit)} of climbing, and the organizer says {gain(file.climbM, unit)}.
@@ -727,7 +740,10 @@ export default function ObstacleRace({
                         A missed obstacle counts a penalty loop, as in the elite heat. Your heat may ask for 30 burpees instead, which is
                         about as long.
                     </li>
-                    <li>Not counted: soft sand, heat, other runners in the way and tired arms. A real race is likely to be slower.</li>
+                    <li>
+                        Dirt, tired arms and stopping at each obstacle are in the pace ({Math.round((raceFactor - 1) * 100)} percent slower
+                        than on the road, fitted to published finish times). Not counted: heat, deep mud and a long wait at an obstacle.
+                    </li>
                     <li>
                         Our map gives about {gain(file.lineClimbM ?? file.climbM, unit)} of climbing, and the organizer says{' '}
                         {gain(file.climbM, unit)}.
