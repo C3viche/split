@@ -381,9 +381,38 @@
         font-size: 2.375rem;
         margin: 0;
     }
+    /* With a card open the picture needs the room: the time stays, and the rest is behind "Whole course". */
     .spartan[data-card] .spartan-parts,
+    .spartan[data-card] .spartan-actions,
+    .spartan[data-card] .course-team,
+    .spartan[data-card] .spartan-now,
+    .spartan[data-card] .spartan-strip,
     .spartan[data-card] .course-line:not(:first-of-type) {
         display: none;
+    }
+    .spartan[data-card] .course-fade {
+        background: linear-gradient(var(--canvas) 100px, transparent 150px);
+    }
+    .spartan[data-card] .course-top {
+        top: 4px;
+        justify-content: flex-end;
+        font-size: 0.8125rem;
+    }
+    .spartan[data-card] .course-info > .course-back {
+        margin-bottom: 0;
+    }
+    .spartan[data-card] .course-info h1 {
+        grid-column: 1;
+        grid-row: 2;
+        align-self: center;
+    }
+    .spartan[data-card] .course-info .course-big {
+        grid-column: 2;
+        grid-row: 2;
+        font-size: 1.75rem;
+    }
+    .spartan[data-card] .course-info .course-line:first-of-type {
+        grid-row: 3;
     }
     .spartan-parts {
         grid-template-columns: repeat(3, auto);
@@ -434,5 +463,26 @@
     .spartan-dot,
     .spartan-seg label {
         transition: none;
+    }
+}
+
+/* A short phone: the card keeps its name, the way in to what it is, and the three answers, so that the obstacle has room. */
+@media (max-width: 760px) and (max-height: 720px) {
+    .spartan[data-card] .spartan-private,
+    .spartan[data-card] .spartan-n,
+    .spartan[data-card] .course-speeds {
+        display: none;
+    }
+    .spartan[data-card] .spartan-ask {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+    .spartan-card {
+        gap: 4px;
+        margin-bottom: 4px;
     }
 }
