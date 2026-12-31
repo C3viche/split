@@ -32,7 +32,7 @@ export class RequestFailed extends Error {
 }
 
 /** A same-origin JSON call. A 409 is raised as SettingsConflict, whatever it was about, and any other failure as RequestFailed. */
-async function request(path: string, init: RequestInit = {}): Promise<unknown> {
+export async function request(path: string, init: RequestInit = {}): Promise<unknown> {
     // The server works out which day it is where the viewer is. The zone is used for the answer and not stored.
     const headers = { ...(init.headers as Record<string, string>), 'X-Split-Zone': deviceZone() }
     const res = await fetch('/api/' + path, {
