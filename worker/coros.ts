@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Bindings } from './app'
 import { accessToken, enabled, issuer, Reconnect } from './oauth'
 import { backfill, fillLines } from './analyze'
+import { refillCoros, type Judged } from './coros-refill'
 import { nameLines } from './places'
 import { recordTargets } from './targets'
 import { recordGroupTargets } from './group-targets'
@@ -221,8 +222,8 @@ const perRun = 4,
 // COROS allows each user 50 files in 24 hours (coroslab/coros-mcp, docs/en/tools.md), so these cannot go
 // higher. A long history arrives sooner as a COROS bulk export, uploaded in Connected accounts.
 // Requests allowed in the last 24 hours before one more: [first attempt, retry].
-// History stops first, which leaves the rest for new workouts.
-const budgets = { recent: [48, 44], history: [40, 36] }
+// History stops first, which leaves the rest for new workouts. The start and finish of old routes come after both.
+const budgets = { recent: [48, 44], history: [40, 36], refill: 36 }
 // Every queue write in a run must still hold the lease.
 async function guarded(db: D1Database, run: { id: string; owner: string; lease: string }, statements: D1PreparedStatement[]) {
     await db.batch([leaseGuard(db, run.owner, run), ...statements, db.prepare('DELETE FROM guards')])
@@ -245,6 +246,27 @@ async function remember(db: D1Database, run: { id: string; owner: string; lease:
     const { from, until, hold, health, older } = plan
     const cursor = from != null || health || older || results.length ? JSON.stringify({ from, until, hold, health, older, why }) : ''
     return { cursor, recent: results.some(x => !x.history) }
+}
+/** An answer about the whole account, whatever recording was asked for. */
+const refusal = (e: unknown) => e instanceof Unsupported && /:(anomaly|identity|limit)\b/.test(e.shape)
+function judge(e: unknown): Judged {
+    if (e instanceof Throttled) return { why: 'limit', waitMs: e.wait }
+    if (refusal(e)) return { why: 'limit' }
+    if (e instanceof Reconnect) return { why: 'refused' }
+    return e instanceof Unsupported && e.shape !== 'http' ? { why: 'damaged', onlyThis: true } : { why: 'other' }
+}
+/** Whether old routes may have a turn: all history is listed, none of it waits now, and there are downloads left for today. */
+async function ready(db: D1Database, run: { id: string; owner: string }) {
+    const now = Date.now()
+    const open = await db
+        .prepare(
+            `SELECT EXISTS(SELECT 1 FROM history WHERE connection=?1 AND done=1)
+            AND NOT EXISTS(SELECT 1 FROM waiting WHERE connection=?1 AND due<=?2)
+            AND (SELECT count(*) FROM fit_requests WHERE owner=?3 AND requested>?4)<?5 AS open`,
+        )
+        .bind(run.id, now, run.owner, now - day, budgets.refill)
+        .first<number>('open')
+    return !!open
 }
 const word = (e: unknown, stage: string) => stage + (e instanceof Unsupported ? '_' + e.shape : '')
 export async function syncCoros(env: Bindings, id: string) {
@@ -349,6 +371,10 @@ export async function syncCoros(env: Bindings, id: string) {
                           .bind(id, began, perRun)
                           .all<Waiting>()
                   ).results
+        const room = (limit: number | undefined, now: number) => ({
+            sql: `(SELECT count(*) FROM fit_requests WHERE owner=? AND requested>?)<? AND ${held}`,
+            values: [run.owner, now - day, limit, id, run.lease, now],
+        })
         const held = 'EXISTS(SELECT 1 FROM connections WHERE id=? AND lease=? AND expires>?)'
         const update = (item: Waiting, why: string) =>
             db
@@ -357,14 +383,13 @@ export async function syncCoros(env: Bindings, id: string) {
         for (const item of due) {
             if (Date.now() - began > 15000) break
             const now = Date.now()
-            const room = `(SELECT count(*) FROM fit_requests WHERE owner=? AND requested>?)<? AND ${held}`
-            const values = [run.owner, now - day, budgets[item.history ? 'history' : 'recent'][item.tries ? 1 : 0], id, run.lease, now]
+            const { sql, values } = room(budgets[item.history ? 'history' : 'recent'][item.tries ? 1 : 0], now)
             // Count the attempt first. If this run is killed, the next one moves on to another recording.
             const [, reserved] = await batch2(db, [
                 db
-                    .prepare(`UPDATE waiting SET tries=tries+1,due=?,why='fit_interrupted' WHERE connection=? AND upstream=? AND ${room}`)
+                    .prepare(`UPDATE waiting SET tries=tries+1,due=?,why='fit_interrupted' WHERE connection=? AND upstream=? AND ${sql}`)
                     .bind(now + (retryHours[Math.min(item.tries, retryHours.length - 1)] ?? longestRetry) * hour, id, item.id, ...values),
-                db.prepare(`INSERT INTO fit_requests SELECT ?,? WHERE ${room}`).bind(run.owner, now, ...values),
+                db.prepare(`INSERT INTO fit_requests SELECT ?,? WHERE ${sql}`).bind(run.owner, now, ...values),
             ])
             if (!reserved.meta.changes) {
                 await update(item, 'fit_budget').run()
@@ -378,7 +403,7 @@ export async function syncCoros(env: Bindings, id: string) {
                 await update(item, word(e, stage)).run()
                 if (e instanceof Reconnect || e instanceof Throttled) throw e
                 // A refusal concerns the whole account, so do not repeat it for every workout.
-                if (e instanceof Unsupported && /:(anomaly|identity|limit)\b/.test(e.shape)) {
+                if (refusal(e)) {
                     plan.hold = Date.now() + 6 * hour
                     break
                 }
@@ -428,10 +453,30 @@ export async function syncCoros(env: Bindings, id: string) {
                     plan.older = word(e, stage)
                 }
         }
+        // Last, with what is left of the day's downloads, and once nothing older waits to be imported. A run that was busy with
+        // imports has no room for it under the query limit of Workers Free.
+        const { STREAMS } = env
+        let pause = 0
+        if (STREAMS && !continued && !more && due.length < perRun && plan.hold <= began && (await ready(db, run)))
+            pause = await refillCoros({ DB: db, STREAMS }, run, perRun, {
+                list: async (first, last) => (await list(first, last, 'newest')).rows,
+                download: async row => recording(await call('downloadActivityFitFiles', { labelId: row.id, sportType: row.sport }), row),
+                reserve: async () => {
+                    const now = Date.now(),
+                        { sql, values } = room(budgets.refill, now)
+                    const reserved = db.prepare(`INSERT INTO fit_requests SELECT ?,? WHERE ${sql}`).bind(run.owner, now, ...values)
+                    return (await reserved.run()).meta.changes > 0
+                },
+                late: () => Date.now() - began > 15000,
+                judge,
+            }).catch(() => {
+                console.count('refill stopped')
+                return 0
+            })
         const { cursor, recent } = await remember(db, run, plan)
         // Neither waiting history nor the health probe makes the check for new workouts incomplete.
         const partial = recent || plan.from != null
-        await finish(db, run, partial ? 'partial' : page.rows.length || (run.cursor && !recheck) ? 'current' : 'empty', cursor)
+        await finish(db, run, partial ? 'partial' : page.rows.length || (run.cursor && !recheck) ? 'current' : 'empty', cursor, pause)
     } catch (e) {
         const reason = e instanceof Throttled ? 'rate_limit' : word(e, stage)
         await finish(
