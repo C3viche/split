@@ -8,6 +8,7 @@ import { decodeFit, parseFile } from './files'
 import { syncGarmin } from './garmin'
 import { segments, shareRoute, accessOf } from './privacy'
 import { parseObject, readObject, save } from './store'
+import { StoredRoute } from './stored-route'
 import { firsts, must } from '../src/testing'
 
 const DB = await database(),
@@ -46,7 +47,11 @@ const row = (id: string) =>
         .bind(id)
         .first<{ object_key: string; summary: string; quality: number }>()
 const recording = async (id: string) => readObject(STREAMS, (await row(id))!.object_key)
-const timed = async (id: string) => (await recording(id)).segments.flat().every(p => p.t !== undefined)
+const timed = async (id: string) =>
+    (await recording(id)).route
+        .forServer()
+        .flat()
+        .every(p => p.t !== undefined)
 
 describe('decoding', () => {
     it('gives each FIT position its seconds since the start, on the clock of the samples', () => {
@@ -91,14 +96,12 @@ const workout = (upstream: string, extra: object = {}) => ({
 })
 
 describe('storing', () => {
-    it('keeps the times of the points that are left after trimming', async () => {
+    it('keeps every point with its time', async () => {
         hour += 2
         const [{ id }] = firsts(await save(env, 'mia', 'fit_upload', [workout('timed', { route: line(true) })]), 1)
-        const { segments, ...rest } = await recording(id!)
-        const part = must(segments[0])
-        expect(part[0]).toEqual({ lat: 0.003, lng: 0, t: 45 })
-        expect(part.at(-1)!.t).toBe(36 * 15)
-        expect(rest.streams).toHaveLength(40)
+        const { route, streams } = await recording(id!)
+        expect(route.forServer()).toEqual([line(true)])
+        expect(streams).toHaveLength(40)
     })
     it('still reads a recording stored without times, and one with', () => {
         const store = (value: object) => {
@@ -109,7 +112,7 @@ describe('storing', () => {
             { lat: 1, lng: 2 },
             { lat: 1, lng: 2, t: 3 },
         ])
-            expect(store({ segments: [[point, point]], streams: [] }).segments).toEqual([[point, point]])
+            expect(store({ segments: [[point, point]], streams: [] }).route.forServer()).toEqual([[point, point]])
     })
     it('splits at the hidden ends whether or not there are times', () => {
         const bare = segments(line(false), 300)
@@ -292,8 +295,13 @@ describe('the Garmin Worker', () => {
         const first = await sync(false)
         expect(await timed(first)).toBe(false)
         expect(await sync(true)).toBe(first)
-        const { segments: parts, streams } = await recording(first)
-        expect(parts.flat().every(p => p.t !== undefined)).toBe(true)
+        const { route, streams } = await recording(first)
+        expect(
+            route
+                .forServer()
+                .flat()
+                .every(p => p.t !== undefined),
+        ).toBe(true)
         expect(streams).toHaveLength(20)
     })
 })
@@ -305,20 +313,22 @@ describe('sharing', () => {
         shareRoutes: true,
         shareHealthMetrics: false,
         privacyZoneRadiusM: 300,
+        hideEnds: true,
         categories: ['workouts' as const],
     }
-    const parts = [line(true)]
+    const parts = [line(true)],
+        route = new StoredRoute(parts)
     it('gives the times to their owner only', () => {
-        expect(shareRoute(parts, accessOf(policy, 'mia'), 300)).toEqual(parts)
-        expect(shareRoute(parts, accessOf(policy, 'eli'), 300)).toEqual([line(false)])
+        expect(shareRoute(route, accessOf(policy, 'mia'), 300)).toEqual(parts)
+        expect(shareRoute(route, accessOf(policy, 'eli'), 300)).toEqual([line(false)])
     })
-    it('gives a group nothing without both switches, or when the hidden radius has grown since', () => {
+    it('gives a group nothing without both switches, or when more is hidden than was cut from an older one', () => {
         for (const change of [
             { shareRoutes: false },
             { categories: [] },
             { visibility: 'summary_only' as const },
             { privacyZoneRadiusM: 400 },
         ])
-            expect(shareRoute(parts, accessOf({ ...policy, ...change }, 'eli'), 300), JSON.stringify(change)).toBeUndefined()
+            expect(shareRoute(route, accessOf({ ...policy, ...change }, 'eli'), 300), JSON.stringify(change)).toBeUndefined()
     })
 })

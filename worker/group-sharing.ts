@@ -76,8 +76,8 @@ async function choose(db: D1Database, owner: string, group: string, edition: str
         const row = rows.find(item => item.group === group)
         if (!row) return missing
         if (row.edition !== edition) return changed
-        const all = narrowest(rows.map(item => (item === row ? policyFor(sharing, owner, row.radius) : policyOf(item))))
-        const { shareHealthMetrics: health } = policyFor(sharing, owner, row.radius),
+        const all = narrowest(rows.map(item => (item === row ? policyFor(sharing, owner, row.radius, !!row.ends) : policyOf(item))))
+        const { shareHealthMetrics: health } = policyFor(sharing, owner, row.radius, !!row.ends),
             next = crypto.randomUUID()
         try {
             await db.batch([
@@ -154,7 +154,7 @@ groupSharing.post('/groups/:id/preview', async c => {
     const row = (await own(c.env.DB, viewer).all<Membership>()).results.find(({ group }) => group === c.req.param('id'))
     if (!row) return c.json(missing, 404)
     const { draft } = body.data
-    const policy = draft ? policyFor(draft, viewer, row.radius) : policyNow(row)
+    const policy = draft ? policyFor(draft, viewer, row.radius, !!row.ends) : policyNow(row)
     const seen = await seenBy(c.env, policy, todayIn(c.req.header('X-Split-Zone')))
     return seen ? c.json(seen) : c.json({ error: 'Window too large' }, 413)
 })

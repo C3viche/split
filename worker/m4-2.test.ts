@@ -45,9 +45,9 @@ it('replaces a parent with its sessions without double counting', async () => {
     await save(env, 'zoe', 'garmin', [a])
     expect(await DB.prepare("SELECT count(*) AS n FROM activities WHERE owner='zoe'").first('n')).toBe(2)
 })
-it('stores only safe route segments', async () => {
+it('stores the whole route', async () => {
     const route = [0, 0.01, 0.02, 0, 0.03, 0].map(lat => ({ lat, lng: 0 }))
     const [r] = firsts(await save({ DB, STREAMS }, 'dev', 'garmin', [{ ...a, route }]), 1)
     const key = await DB.prepare('SELECT object_key FROM activities WHERE id=?').bind(r.id).first<string>('object_key')
-    expect((await readObject(STREAMS, key!)).segments).toEqual([route.slice(1, 3)])
+    expect((await readObject(STREAMS, key!)).route.forServer()).toEqual([route])
 })

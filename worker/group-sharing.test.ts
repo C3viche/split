@@ -317,6 +317,14 @@ describe('seeing what they see', () => {
         expect(must(must(seen.route![0])[0]).lng).toBeGreaterThan(0.001)
     })
 
+    it('cuts the route as the real read does: hidden, or whole when its owner shows the ends', async () => {
+        const first = (seen: Seen) => must(must(seen.route?.[0])[0]).lng
+        await sql("UPDATE athlete_settings SET hide_ends=0 WHERE athlete_id='mia'")
+        expect(first(await preview('club', everything))).toBe(0)
+        await sql("UPDATE athlete_settings SET hide_ends=1 WHERE athlete_id='mia'")
+        expect(first(await preview('club', everything))).toBeGreaterThan(0.001)
+    })
+
     it('is empty while sharing is paused, and shows a draft all the same', async () => {
         await choose('club', everything)
         await pause('club', true)

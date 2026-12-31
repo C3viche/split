@@ -3,7 +3,7 @@ import { categories, type Category } from '../src/data'
 import { accessAcross, accessOf, narrowest, seenKinds, type Policy } from './privacy'
 
 const policy = (over: Partial<Policy> = {}): Policy => ({
-    ...{ athleteId: 'mia', visibility: 'group', shareRoutes: false, shareHealthMetrics: false, privacyZoneRadiusM: 300 },
+    ...{ athleteId: 'mia', visibility: 'group', shareRoutes: false, shareHealthMetrics: false, privacyZoneRadiusM: 300, hideEnds: true },
     ...{ categories: [], sharePlans: false },
     ...over,
 })
@@ -49,12 +49,22 @@ describe('what an older version may show', () => {
 })
 
 describe('what someone may see where no group is named', () => {
-    const across = (...given: Policy[]) => accessAcross({ athleteId: 'mia', privacyZoneRadiusM: 300 }, given, 'eli')
+    it('hides the start and finish when the member says so or when there is doubt, and shows them whole only when told to', () => {
+        const hiding = policy({ hideEnds: true, shareRoutes: true, categories: ['workouts'] })
+        const showing = { ...hiding, hideEnds: false }
+        const athlete = { athleteId: 'mia', privacyZoneRadiusM: 300, hideEnds: false }
+        expect(accessAcross(athlete, [showing], 'eli').hiddenM).toBe(0)
+        expect(accessAcross(athlete, [hiding], 'eli').hiddenM).toBe(300)
+        expect(accessAcross(athlete, [showing, hiding], 'eli').hiddenM).toBe(300)
+        expect(accessAcross(athlete, [], 'eli').hiddenM).toBe(300)
+        expect(accessAcross(athlete, [], 'mia').hiddenM).toBe(0)
+    })
+    const across = (...given: Policy[]) => accessAcross({ athleteId: 'mia', privacyZoneRadiusM: 300, hideEnds: true }, given, 'eli')
 
     it('is nothing without a group that shares, and everything of one’s own', () => {
         expect(across()).toMatchObject({ own: false, full: false, routes: false, plans: false, shown: new Set(), trends: new Set() })
         expect(across(policy({ athleteId: 'zoe', categories: [...categories] })).shown.size).toBe(0)
-        expect(accessAcross({ athleteId: 'mia', privacyZoneRadiusM: 300 }, [], 'mia')).toMatchObject({
+        expect(accessAcross({ athleteId: 'mia', privacyZoneRadiusM: 300, hideEnds: true }, [], 'mia')).toMatchObject({
             own: true,
             routes: true,
             plans: true,

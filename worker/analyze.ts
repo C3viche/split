@@ -3,10 +3,10 @@ import { analysisVersion } from '../src/analysis/workout'
 import { SportSchema, type Sport } from '../src/data'
 import { isRun } from '../src/metrics'
 import { lineVersion } from '../src/workouts/line'
-import { analysisUpsert, keepAnalysis, lineUpsert, parseObject, replaceRecording, type StorageEnv } from './store'
+import { analysisUpsert, keepAnalysis, lineUpsert, parseObject, replaceRecording, type Recording, type StorageEnv } from './store'
+import { StoredRoute } from './stored-route'
 
 type Stored = { id: string; sport: Sport; key: string; summary: string; version: number | null }
-type Recording = ReturnType<typeof parseObject>
 
 /** Undefined for a recording that is missing or damaged, which will not improve. Throws when storage cannot be reached. */
 async function readStored(bucket: Required<StorageEnv>['STREAMS'], key: string): Promise<Recording | undefined> {
@@ -30,7 +30,7 @@ async function doubleCadence(env: Required<StorageEnv>, { id, sport, key, summar
     const streams = recording.streams.map(x => (singleLeg(x.cadence) ? { ...x, cadence: x.cadence * 2 } : x))
     if (singleLeg(activity.avgCadence)) activity.avgCadence *= 2
     // The analysis row is written in the same batch: once it exists the cadence is never doubled again.
-    await replaceRecording(env, { id, key, sport }, activity, { segments: recording.segments, streams }, [
+    await replaceRecording(env, { id, key, sport }, activity, { route: recording.route, streams }, [
         env.DB.prepare(
             `UPDATE laps SET data=json_set(data,'$.avgCadence',2*json_extract(data,'$.avgCadence'))
             WHERE activity=? AND json_extract(data,'$.avgCadence')<120`,
@@ -70,7 +70,7 @@ export async function backfill({ DB, STREAMS }: StorageEnv, limit = 10): Promise
                           key,
                           sport,
                           (JSON.parse(summary) as { treadmill?: boolean }).treadmill,
-                          recording ?? { segments: [], streams: [] },
+                          recording ?? { route: new StoredRoute([]), streams: [] },
                       ).run()
             count += written.meta.changes
         } catch {
@@ -99,7 +99,7 @@ export async function fillLines({ DB, STREAMS }: StorageEnv, limit = 10): Promis
         for (const { id, key } of results.slice(from, from + linesAtOnce)) {
             try {
                 // Without a line it counts as looked through, so one that cannot be read is not tried forever.
-                found.push(lineUpsert(DB, id, key, (await readStored(STREAMS, key))?.segments ?? []))
+                found.push(lineUpsert(DB, id, key, (await readStored(STREAMS, key))?.route ?? new StoredRoute([])))
             } catch {
                 // Storage may be back by the next run.
                 console.count('line deferred')

@@ -7,15 +7,17 @@ import {
     RoutePointSchema,
     StreamSampleSchema,
     type NormalizedActivity,
+    type RoutePoint,
     type Sport,
+    type StreamSample,
 } from '../src/data'
-import { routeCells, type Position } from '../src/analysis/route'
+import { routeCells } from '../src/analysis/route'
 import { analyzeWorkout } from '../src/analysis/workout'
 import { localDay } from '../src/metrics'
 import { lineVersion, packLine } from '../src/workouts/line'
 import type { Place } from '../src/workouts/rows'
-import { segments } from './privacy'
 import { defined, present } from './present'
+import { StoredRoute } from './stored-route'
 
 export interface StorageEnv {
     DB: D1Database
@@ -50,9 +52,16 @@ export const itemSchema = z
     )
 export type Item = z.infer<typeof itemSchema>
 const detail = z.object({ segments: z.array(z.array(RoutePointSchema)), streams: z.array(StreamSampleSchema) })
-export function parseObject(bytes: ArrayBuffer) {
-    return detail.parse(JSON.parse(strFromU8(gunzipSync(new Uint8Array(bytes)))))
+export interface Recording {
+    route: StoredRoute
+    streams: StreamSample[]
 }
+export function parseObject(bytes: ArrayBuffer): Recording {
+    const { segments, streams } = detail.parse(JSON.parse(strFromU8(gunzipSync(new Uint8Array(bytes)))))
+    return { route: new StoredRoute(segments), streams }
+}
+/** As every version has stored it, so that the one before this can read it too. */
+const pack = ({ route, streams }: Recording) => gzipSync(strToU8(JSON.stringify({ segments: route.forServer(), streams })))
 export async function readObject(bucket: ObjectBucket, key: string) {
     const file = await bucket.get(key)
     if (!file) throw Error('Missing detail')
@@ -65,16 +74,16 @@ export function analysisUpsert(
     key: string,
     sport: Sport,
     treadmill: boolean | undefined,
-    { segments, streams }: z.infer<typeof detail>,
+    { route, streams }: Recording,
 ) {
     const result = analyzeWorkout({ sport, treadmill, streams })
-    const route = routeCells(segments)
+    const cells = routeCells(route.forServer())
     return db
         .prepare(
             `INSERT INTO analysis SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?5)
         ON CONFLICT(activity) DO UPDATE SET version=excluded.version,data=excluded.data,route=excluded.route`,
         )
-        .bind(id, result.version, JSON.stringify(result), route ? JSON.stringify(route) : null, key)
+        .bind(id, result.version, JSON.stringify(result), cells ? JSON.stringify(cells) : null, key)
 }
 /** Leaves a result as it is, and counts it as current. For a recording that can no longer be read. */
 export function keepAnalysis(db: D1Database, id: string, key: string, version: number) {
@@ -89,7 +98,7 @@ export function keepAnalysis(db: D1Database, id: string, key: string, version: n
  * Keeps the route of a recording for drawing, or that it has none. Writes nothing unless the recording is still the stored
  * one. Its town is looked up later, because a new route may have begun somewhere else.
  */
-export function lineUpsert(db: D1Database, id: string, key: string, segments: Position[][]) {
+export function lineUpsert(db: D1Database, id: string, key: string, route: StoredRoute) {
     return db
         .prepare(
             `INSERT INTO route_lines(activity,object_key,version,line) SELECT ?1,?2,?3,?4
@@ -97,7 +106,7 @@ export function lineUpsert(db: D1Database, id: string, key: string, segments: Po
         ON CONFLICT(activity) DO UPDATE SET object_key=excluded.object_key,version=excluded.version,line=excluded.line,
         map=NULL,place=NULL,lat=NULL,lng=NULL`,
         )
-        .bind(id, key, lineVersion, packLine(segments))
+        .bind(id, key, lineVersion, packLine(route.forServer()))
 }
 /** Keeps the towns that a map file gave for lines, or that it had none, and leaves lines that were made again meanwhile. */
 export function placesUpdate(db: D1Database, map: string, found: { id: string; key: string; place: Place | null }[]) {
@@ -117,7 +126,7 @@ export async function replaceRecording(
     { DB, STREAMS }: Required<StorageEnv>,
     old: { id: string; key: string; sport: Sport },
     summary: { treadmill?: boolean },
-    recording: z.infer<typeof detail>,
+    recording: Recording,
     also: D1PreparedStatement[] = [],
 ) {
     const next = crypto.randomUUID()
@@ -125,7 +134,7 @@ export async function replaceRecording(
     await DB.prepare('INSERT INTO cleanup VALUES(?,?)')
         .bind(next, Date.now() + 3600000)
         .run()
-    await STREAMS.put(next, gzipSync(strToU8(JSON.stringify(recording))))
+    await STREAMS.put(next, pack(recording))
     await DB.batch([
         guard(DB, 'EXISTS(SELECT 1 FROM activities WHERE id=? AND object_key=?)', old.id, old.key),
         DB.prepare('UPDATE activities SET summary=?,object_key=? WHERE id=?').bind(JSON.stringify(summary), next, old.id),
@@ -133,7 +142,7 @@ export async function replaceRecording(
         DB.prepare('DELETE FROM cleanup WHERE key=?').bind(next),
         discard(DB, old.key),
         analysisUpsert(DB, old.id, next, old.sport, summary.treadmill, recording),
-        lineUpsert(DB, old.id, next, recording.segments),
+        lineUpsert(DB, old.id, next, recording.route),
         DB.prepare('UPDATE users SET version=version+1 WHERE athlete_id=(SELECT owner FROM activities WHERE id=?)').bind(old.id),
         DB.prepare('DELETE FROM guards'),
     ])
@@ -146,7 +155,8 @@ export async function fingerprint(bytes: Uint8Array<ArrayBuffer>) {
 type Match = {
     id: string
     sport: Sport
-    radius: number
+    /** Meters cut from the start and finish when it was saved. 0 for a whole one, as every new one is. */
+    radius: number | null
     quality: number
     pending: number
     object_key: string | null
@@ -196,14 +206,13 @@ export async function sweep({ DB, STREAMS }: StorageEnv) {
         await DB.prepare('DELETE FROM cleanup WHERE key=?').bind(key).run()
     }
 }
-type Recording = z.infer<typeof detail>
 /**
- * Whether a recording gives the stored one the point times it lacks and loses nothing: about as many
+ * Whether a recording gives the stored one the point times or the ends of the route it lacks, and loses nothing: about as many
  * samples and positions, and every kind of reading. A missing or damaged one is never replaced for this.
  */
-async function addsTimes(bucket: ObjectBucket, stored: { key: string; radius: number }, next: Recording & { radius: number }) {
-    const points = next.segments.flat()
-    if (!points.length || points.some(p => p.t === undefined)) return false
+async function completes(bucket: ObjectBucket, stored: { key: string; radius: number | null }, next: Recording) {
+    const points = next.route.forServer().flat()
+    if (!points.length) return false
     // Storage that cannot be reached throws, so the import is tried again.
     const bytes = await (await bucket.get(stored.key))?.arrayBuffer()
     if (!bytes) return false
@@ -213,43 +222,28 @@ async function addsTimes(bucket: ObjectBucket, stored: { key: string; radius: nu
     } catch {
         return false
     }
-    const before = old.segments.flat()
+    const before = old.route.forServer().flat()
+    const timed = (route: RoutePoint[]) => route.every(p => p.t !== undefined)
     const kinds = ({ streams }: Recording) =>
         new Set(streams.flatMap(sample => Object.entries(sample).flatMap(([kind, value]) => (defined(value) ? [kind] : []))))
     const has = kinds(next)
     const most = (now: unknown[], then: unknown[]) => now.length >= 0.95 * then.length
     return (
-        before.some(p => p.t === undefined) &&
+        ((!timed(before) && timed(points)) || (stored.radius !== 0 && points.length > before.length)) &&
+        (timed(points) || !before.length || !timed(before)) &&
         most(next.streams, old.streams) &&
         [...kinds(old)].every(kind => has.has(kind)) &&
-        // A larger hidden radius leaves fewer positions of the same route.
-        (next.radius > stored.radius || most(points, before))
+        most(points, before)
     )
 }
-type Snapshot = { version: number; revision: string; radius: number }
 async function write(env: StorageEnv, owner: string, source: string, items: Item[], fence?: Fence): Promise<Result[]> {
     const { DB: db, STREAMS } = env
-    const user = await db
-        .prepare(
-            `SELECT version,revision,privacy_zone_radius_m radius FROM users
-        JOIN athlete_settings USING(athlete_id) WHERE athlete_id=?`,
-        )
-        .bind(owner)
-        .first<Snapshot>()
-    if (!user) throw Error('Unavailable')
+    const version = await db.prepare('SELECT version FROM users WHERE athlete_id=?').bind(owner).first<number>('version')
+    if (version === null) throw Error('Unavailable')
     const [head] = items
     if (!head) return []
     const sql = (q: string, ...args: unknown[]) => db.prepare(q).bind(...args)
-    const ops = [
-        guard(
-            db,
-            `EXISTS(SELECT 1 FROM users JOIN athlete_settings USING(athlete_id)
-        WHERE athlete_id=? AND version=? AND revision=?)`,
-            owner,
-            user.version,
-            user.revision,
-        ),
-    ]
+    const ops = [guard(db, 'EXISTS(SELECT 1 FROM users WHERE athlete_id=? AND version=?)', owner, version)]
     if (fence) ops.push(leaseGuard(db, owner, fence))
     const results: Result[] = []
     const seen = new Set<string>()
@@ -285,12 +279,14 @@ async function write(env: StorageEnv, owner: string, source: string, items: Item
         }
     } else if (await linked(1)) return [{ status: 'duplicate' }]
     for (const item of items) {
-        const { session, streams = [], route = [], laps = [], ...fields } = item
+        const { session, streams = [], route: points = [], laps = [], ...fields } = item
         const start = Date.parse(item.startTimeUtc)
         const hash = await fingerprint(new TextEncoder().encode(JSON.stringify(item)))
         const existing = await linked(session)
-        const retrim = existing?.fingerprint === hash && existing.radius < user.radius && route.length > 0
-        if (existing?.fingerprint === hash && !retrim) {
+        const route = StoredRoute.whole(points)
+        // The same file again, of which an earlier version cut the ends off.
+        const mends = existing?.fingerprint === hash && existing.radius !== 0 && !route.empty
+        if (existing?.fingerprint === hash && !mends) {
             results.push({ id: existing.id, status: existing.pending ? 'review' : 'duplicate' })
             continue
         }
@@ -301,31 +297,23 @@ async function write(env: StorageEnv, owner: string, source: string, items: Item
         const id = old?.id ?? crypto.randomUUID()
         seen.add(id)
         const pending = old?.pending ?? Number(matches.length > 1)
-        const cleaned = segments(route, user.radius)
         const measured = Object.fromEntries(Object.entries(fields).filter(([, v]) => present(v)))
         // Ranks the versions of one workout: a recording counts most, then laps, then a route, then one for each measured field.
-        const quality = (streams.length ? 100 : 0) + (laps.length ? 50 : 0) + (cleaned.length ? 20 : 0) + Object.keys(measured).length
+        const quality = (streams.length ? 100 : 0) + (laps.length ? 50 : 0) + (route.empty ? 0 : 20) + Object.keys(measured).length
         const previous = old ? NormalizedActivitySchema.parse(JSON.parse(old.summary)) : undefined
         const replace =
             !old ||
             quality > old.quality ||
             (quality === old.quality && (!!existing || (old.sport === 'unknown' && item.sport !== 'unknown'))) ||
-            (retrim && previous?.source === source) ||
-            (!!STREAMS &&
-                !!old.object_key &&
-                (await addsTimes(
-                    STREAMS,
-                    { key: old.object_key, radius: old.radius },
-                    { segments: cleaned, streams, radius: user.radius },
-                )))
+            (!!STREAMS && !!old.object_key && (await completes(STREAMS, { key: old.object_key, radius: old.radius }, { route, streams })))
         if (replace) {
             const activity = NormalizedActivitySchema.parse({ ...previous, ...measured, id, athleteId: owner, source })
             let key = null
-            if (streams.length || cleaned.length) {
+            if (streams.length || !route.empty) {
                 if (!STREAMS) throw Error('Storage unavailable')
                 key = crypto.randomUUID()
                 await sql('INSERT INTO cleanup VALUES(?,?)', key, Date.now() + 3600000).run()
-                await STREAMS.put(key, gzipSync(strToU8(JSON.stringify({ segments: cleaned, streams }))))
+                await STREAMS.put(key, pack({ route, streams }))
                 ops.push(sql('DELETE FROM cleanup WHERE key=?', key))
             }
             if (old?.object_key) ops.push(discard(db, old.object_key))
@@ -343,17 +331,14 @@ async function write(env: StorageEnv, owner: string, source: string, items: Item
                     item.durationSec,
                     JSON.stringify(activity),
                     key,
-                    user.radius,
+                    0,
                     Math.max(quality, old?.quality ?? 0),
                     pending,
                 ),
             )
             ops.push(
                 ...(key
-                    ? [
-                          analysisUpsert(db, id, key, activity.sport, activity.treadmill, { segments: cleaned, streams }),
-                          lineUpsert(db, id, key, cleaned),
-                      ]
+                    ? [analysisUpsert(db, id, key, activity.sport, activity.treadmill, { route, streams }), lineUpsert(db, id, key, route)]
                     : [sql('DELETE FROM analysis WHERE activity=?', id), sql('DELETE FROM route_lines WHERE activity=?', id)]),
             )
             if (laps.length)

@@ -7,6 +7,7 @@ import type { Bindings } from './app'
 import { scheduled } from './coros'
 import { bucket, database } from './fixture'
 import { readObject, replaceRecording, save } from './store'
+import { StoredRoute } from './stored-route'
 
 const DB = await database(),
     STREAMS = await bucket()
@@ -43,16 +44,16 @@ afterEach(async () => {
     await DB.prepare('DELETE FROM activities').run()
 })
 
-it('stores the line of a route along with the workout, without the hidden start and end', async () => {
+it('stores the line of the whole route along with the workout', async () => {
     const id = await add()
     const [stored] = firsts(await lines(), 1)
     expect(stored).toMatchObject({ activity: id, object_key: await key(id), map: null, place: null })
     const [line] = firsts(unpackLine(stored.line!), 1)
-    const [segment] = firsts((await readObject(STREAMS, await key(id))).segments, 1)
+    const [segment] = firsts((await readObject(STREAMS, await key(id))).route.forServer(), 1)
     expect(line).toHaveLength(2)
     expect(must(line[0]).lat).toBeCloseTo(must(segment[0]).lat, 4)
-    // The first 200 m are hidden.
-    expect(must(line[0]).lat).toBeGreaterThan(41.9015)
+    // It starts where the workout did, also while the ends are hidden from others.
+    expect(must(line[0]).lat).toBeCloseTo(41.9, 5)
 })
 
 it('replaces the line with the recording, and asks for the town again', async () => {
@@ -85,7 +86,7 @@ it('removes lines with the athlete', async () => {
 it('writes the new key when a recording is corrected', async () => {
     const id = await add({ streams })
     const old = await key(id)
-    await replaceRecording(env, { id, key: old, sport: 'road_run' }, {}, { segments: [north(-105.28)], streams })
+    await replaceRecording(env, { id, key: old, sport: 'road_run' }, {}, { route: StoredRoute.whole(north(-105.28)), streams })
     expect(await key(id)).not.toBe(old)
     const [stored] = firsts(await lines(), 1)
     expect(stored.object_key).toBe(await key(id))

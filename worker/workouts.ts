@@ -8,12 +8,11 @@ import { present } from './present'
 
 /**
  * The viewer's own workouts, with their lines as `l`. A line of an earlier recording does not count: an older Worker
- * replaces recordings without it. Neither read takes an athlete or a group, so nobody else's can be asked for.
+ * replaces recordings without it. Lines hold whole routes, and towns come from where they begin. Neither read takes an athlete
+ * or a group, so nobody else's can be asked for.
  */
 const own = `FROM activities a LEFT JOIN route_lines l ON l.activity=a.id AND l.object_key=a.object_key ${climbJoin}
     WHERE a.owner=?1 AND a.pending=0`
-/** Whether at least as much was cut from the recording as its owner hides now, as `shareRoute` has it. Not when that is unknown. */
-const cut = 'coalesce(a.radius>=(SELECT privacy_zone_radius_m FROM athlete_settings WHERE athlete_id=?1),0)'
 
 const dayMinutes = 24 * 60
 /** A newer map may have a town a little to the side of where the last one had it. */
@@ -46,7 +45,7 @@ workoutReads.get('/workouts', async c => {
         a.summary->>'$.durationSec' durationSec,a.summary->>'$.distanceM' distanceM,a.summary->>'$.avgPaceSecPerKm' avgPaceSecPerKm,
         ${climbOf} elevationGainM,c.typed_m IS NOT NULL climbAdjusted,
         c.typed_m IS NULL AND c.checked_m=a.summary->>'$.elevationGainM' climbChecked,a.summary->>'$.avgHr' avgHr,
-        CASE WHEN ${cut} THEN l.place END name,${cut} AND l.line IS NOT NULL route,l.lat,l.lng,a.object_key IS NOT NULL AND l.activity IS NULL waiting
+        l.place name,l.line IS NOT NULL route,l.lat,l.lng,a.object_key IS NOT NULL AND l.activity IS NULL waiting
         ${own} ORDER BY a.start DESC,a.id`,
     )
         .bind(c.var.athleteId)
@@ -86,7 +85,7 @@ workoutReads.get('/workouts/lines', async c => {
     const year = c.req.query('year') ?? ''
     if (!/^\d{4}$/.test(year)) return c.json({ error: 'Invalid request' }, 400)
     const { results } = await c.env.DB.prepare(
-        `SELECT a.id,l.line ${own} AND a.day BETWEEN ?2 AND ?3 AND l.line IS NOT NULL AND ${cut} ORDER BY a.start DESC,a.id`,
+        `SELECT a.id,l.line ${own} AND a.day BETWEEN ?2 AND ?3 AND l.line IS NOT NULL ORDER BY a.start DESC,a.id`,
     )
         .bind(c.var.athleteId, year + '-01-01', year + '-12-31')
         .all<{ id: string; line: string }>()
