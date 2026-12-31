@@ -22,6 +22,8 @@ export const WorkoutRowSchema = z.object({
     route: z.literal(true).optional(),
     /** Which of the places it was in. Left out without a route, or while the place has no name yet. */
     place: z.int().nonnegative().optional(),
+    /** Whose it is, when it is not the viewer's. The server does not send it, and the page adds it. */
+    who: z.string().optional(),
 })
 export type WorkoutRow = z.infer<typeof WorkoutRowSchema>
 
