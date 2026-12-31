@@ -20,7 +20,7 @@ const account = z.object({
     blocks: z.array(BlockSchema),
     maxHr: z.object({ set: z.number().nullable(), estimate: z.number().nullable() }),
     formulas: FormulaSetSchema.nullable(),
-    /** How much of the start and end of every route is hidden, for all groups alike. */
+    /** How much of the start and end of every route is hidden, for all groups alike. 0 when they are shown whole. */
     hiddenM: z.number().nullable(),
     groups: z.array(GroupSharingSchema.extend({ id: z.string(), name: z.string(), members: z.array(member) })),
     admin: z.boolean(),

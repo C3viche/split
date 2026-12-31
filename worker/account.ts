@@ -44,10 +44,12 @@ accountReads.get('/account', async c => {
         .bind(viewer)
         .first<{ displayName: string; fullName: string | null; photo: string | null; goal: string | null; unit: string; theme: string }>()
     if (!me) return c.json({ error: 'Unavailable' }, 503)
-    const hiddenM = await db
-        .prepare('SELECT privacy_zone_radius_m radius FROM athlete_settings WHERE athlete_id=?')
+    const ends = await db
+        .prepare('SELECT privacy_zone_radius_m radius,hide_ends hide FROM athlete_settings WHERE athlete_id=?')
         .bind(viewer)
-        .first<number>('radius')
+        .first<{ radius: number; hide: number }>()
+    // 0 says that others see the whole route.
+    const hiddenM = ends && (ends.hide ? ends.radius : 0)
     const { results: rows } = await db
         .prepare(
             `SELECT g.id groupId,g.name,u.athlete_id id,
@@ -241,11 +243,14 @@ accountWrites.post('/admin/invite', admin, async c => {
         id = crypto.randomUUID()
     const taken = () => db.prepare('SELECT 1 FROM users WHERE email=?').bind(body.data.email).first()
     if (await taken()) return c.json({ error: 'Already invited' }, 409)
-    // The same private rows as scripts/invite-athlete.mjs. Cloudflare Access is allowed separately.
+    // The same private rows as scripts/invite-athlete.mjs. Cloudflare Access is allowed separately. Nobody new hides the
+    // ends of routes until they choose to, and the page says so where route maps are switched on.
     await db.batch([
         db.prepare("INSERT INTO users(athlete_id,email,role) VALUES(?,?,'member')").bind(id, body.data.email),
         db
-            .prepare("INSERT INTO athlete_settings(athlete_id,visibility,share_routes,share_health_metrics) VALUES(?,'private',0,0)")
+            .prepare(
+                "INSERT INTO athlete_settings(athlete_id,visibility,share_routes,share_health_metrics,hide_ends) VALUES(?,'private',0,0,0)",
+            )
             .bind(id),
     ])
     return c.json({ id }, 201)

@@ -8,9 +8,11 @@ import { z } from 'zod'
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 const cf = './node_modules/.bin/cf'
 const dashboard = 'split-dashboard'
-const emailSchema = z.string().trim().toLowerCase().pipe(
-    z.email().refine(email => !email.endsWith('@example.org')),
-)
+const emailSchema = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.email().refine(email => !email.endsWith('@example.org')))
 
 function runCli(command, args) {
     const operation = command === 'gh' ? 'read the production D1 ID from GitHub' : args.slice(0, 3).join(' ')
@@ -34,14 +36,13 @@ export function inviteAthlete(input, run = runCli) {
     const cloud = (...args) => run(cf, [...args, '--mode', 'garmin'])
     const deployments = cloud('workers', 'deployments', 'list', '--worker', dashboard, '--per-page', '1')
     const versions = (deployments.deployments ?? deployments)[0]?.versions
-    if (versions?.length !== 1 || versions[0].percentage !== 100 ||
-        !z.uuid().safeParse(versions[0].version_id).success) {
+    if (versions?.length !== 1 || versions[0].percentage !== 100 || !z.uuid().safeParse(versions[0].version_id).success) {
         throw new Error('Expected one active production dashboard version at 100%.')
     }
     const active = cloud('workers', 'versions', 'get', versions[0].version_id, '--worker', dashboard)
-    if (!active.bindings?.some(binding =>
-        binding.name === 'DB' && binding.type === 'd1' && (binding.id ?? binding.database_id) === db.data,
-    )) {
+    if (
+        !active.bindings?.some(binding => binding.name === 'DB' && binding.type === 'd1' && (binding.id ?? binding.database_id) === db.data)
+    ) {
         throw new Error('GitHub production database does not match the deployed dashboard binding.')
     }
 
@@ -49,7 +50,7 @@ export function inviteAthlete(input, run = runCli) {
     const batch = [
         { sql: "INSERT INTO users (athlete_id,email,role) VALUES (?,?,'member')", params: [athlete, email.data] },
         {
-            sql: "INSERT INTO athlete_settings (athlete_id,visibility,share_routes,share_health_metrics) VALUES (?,'private',0,0)",
+            sql: "INSERT INTO athlete_settings (athlete_id,visibility,share_routes,share_health_metrics,hide_ends) VALUES (?,'private',0,0,0)",
             params: [athlete],
         },
         {
@@ -59,9 +60,15 @@ export function inviteAthlete(input, run = runCli) {
     ]
     const result = cloud('d1', 'query', db.data, '--batch', JSON.stringify(batch))
     const profile = result?.[2]?.results?.[0]
-    if (!Array.isArray(result) || result.length !== batch.length || !result.every(query => query.success === true) ||
-        profile?.role !== 'member' || profile.visibility !== 'private' ||
-        profile.share_routes !== 0 || profile.share_health_metrics !== 0) {
+    if (
+        !Array.isArray(result) ||
+        result.length !== batch.length ||
+        !result.every(query => query.success === true) ||
+        profile?.role !== 'member' ||
+        profile.visibility !== 'private' ||
+        profile.share_routes !== 0 ||
+        profile.share_health_metrics !== 0
+    ) {
         throw new Error('Could not verify the new roster entry. Check the production roster before retrying.')
     }
     return athlete

@@ -11,6 +11,7 @@ function fixture(boundId = id) {
     for (const file of ['0001_auth.sql', '0002_settings_revision.sql', '0003_workouts.sql']) {
         db.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'))
     }
+    db.exec('ALTER TABLE athlete_settings ADD COLUMN hide_ends INTEGER NOT NULL DEFAULT 1')
     let queries = 0
     function run(command, args) {
         if (command === 'gh') return id
@@ -35,10 +36,14 @@ test('creates a private athlete and preserves the existing profile on a repeated
     const { db, run } = fixture()
     const athlete = inviteAthlete("  Pat.O'Neil@example.com  ", run)
     expect(db.prepare('SELECT email, role FROM users WHERE athlete_id=?').get(athlete)).toEqual({
-        email: "pat.o'neil@example.com", role: 'member',
+        email: "pat.o'neil@example.com",
+        role: 'member',
     })
-    expect(db.prepare('SELECT visibility, share_routes, share_health_metrics FROM athlete_settings WHERE athlete_id=?').get(athlete))
-        .toEqual({ visibility: 'private', share_routes: 0, share_health_metrics: 0 })
+    expect(
+        db
+            .prepare('SELECT visibility, share_routes, share_health_metrics, hide_ends FROM athlete_settings WHERE athlete_id=?')
+            .get(athlete),
+    ).toEqual({ visibility: 'private', share_routes: 0, share_health_metrics: 0, hide_ends: 0 })
     expect(() => inviteAthlete("pat.o'neil@example.com", run)).toThrow()
     expect(db.prepare('SELECT count(*) AS count FROM users').get().count).toBe(1)
 })
@@ -51,6 +56,10 @@ test('refuses production writes if the deployed dashboard binds a different data
 
 test('rejects invalid or demo invites before contacting production', () => {
     for (const email of ['bad email', 'mia@example.org', 'a@example.com\nb@example.com']) {
-        expect(() => inviteAthlete(email, () => { throw new Error('Unexpected production call') })).toThrow(/email/i)
+        expect(() =>
+            inviteAthlete(email, () => {
+                throw new Error('Unexpected production call')
+            }),
+        ).toThrow(/email/i)
     }
 })
