@@ -22,7 +22,7 @@ it('provides privacy controls and labels summary rows without invented workouts'
         { athleteId: 'eli', count: 2, distanceM: 12300, durationSec: 3600, paceSecPerKm: null, elevationM: null, partialElevation: false },
     ]
     const html = renderToStaticMarkup(<Dashboard name="Training" today={today} data={data} demo />)
-    expect(html).toContain('Privacy settings')
+    expect(html).toContain('Sharing settings')
     expect(html).toContain('Summary only')
     expect(html).toContain('7.6 mi')
 })

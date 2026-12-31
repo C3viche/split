@@ -24,13 +24,13 @@ const env = { ...metadata, DB: counted, STREAMS, AUTH_LIMIT: allow, INGEST_LIMIT
 const as = (who: string) => createApp(metadata, async () => who + '@example.org')
 const get = (path: string, who: string) =>
     Promise.resolve(as(who).request(origin + '/api/' + path, { headers: { 'x-split-viewer': who } }, env))
-const post = async (path: string, body: unknown, who: string) =>
+const post = async (path: string, body: unknown, who: string, headers: Record<string, string> = {}) =>
     (
         await as(who).request(
             origin + '/api/' + path,
             {
                 method: 'POST',
-                headers: { origin, 'x-split-viewer': who, 'content-type': 'application/json' },
+                headers: { origin, 'x-split-viewer': who, 'content-type': 'application/json', ...headers },
                 body: JSON.stringify(body),
             },
             env,
@@ -127,7 +127,7 @@ describe('who is in a group’s plans', () => {
         await sql("UPDATE members SET shared=0 WHERE owner='mia'")
         expect(await names()).toEqual(['eli'])
         // Sharing with another group the two are in opens the plan there, and not here.
-        await sql("INSERT INTO members(group_id,owner,shared,share_plan) VALUES('other','mia',1,1)")
+        await sql("INSERT INTO members(group_id,owner,shared,share_plan,level) VALUES('other','mia',1,1,'group')")
         expect(await names()).toEqual(['eli'])
         expect(await names('eli', 'other')).toEqual(['eli', 'mia'])
         await sql("DELETE FROM members WHERE owner='mia'")
@@ -243,29 +243,39 @@ it('refuses a missing group, a backward stretch and one that is too long', async
 
 describe('sharing one’s own plans', () => {
     const chosen = async (who?: string) => (await sharing(who)).groups.filter(({ plans }) => plans).map(({ id }) => id)
+    const share = async (group: string, plans: boolean, visibility = 'group') => {
+        const revision = await DB.prepare("SELECT edition FROM members WHERE owner='mia' AND group_id=?")
+            .bind(group)
+            .first<string>('edition')
+        const body = { visibility, categories: ['workouts'], maps: [], plans }
+        return post(`groups/${group}/sharing`, body, 'mia', { 'x-split-revision': revision ?? 'new' })
+    }
 
-    it('is a choice of its own, which opens nothing while the profile is closed', async () => {
-        expect(await sharing()).toMatchObject({ groups: [{ id: 'club', name: 'Training club', shared: true, plans: false }] })
-        expect(await post('plan/sharing', { group: 'club', on: true }, 'mia')).toBe(200)
-        expect(await sharing()).toMatchObject({ visibility: 'private', groups: [{ shared: true, plans: true }] })
-        expect(await names()).toEqual(['eli'])
-        await sql("UPDATE athlete_settings SET visibility='group' WHERE athlete_id='mia'")
+    it('counts only where whole workouts are shared, and the answer says so', async () => {
+        expect(await sharing()).toMatchObject({ groups: [{ id: 'club', name: 'Training club', plans: false }] })
+        for (const visibility of ['private', 'summary_only']) {
+            expect(await share('club', true, visibility)).toBe(200)
+            expect(await chosen()).toEqual([])
+            expect(await names()).toEqual(['eli'])
+        }
+        expect(await share('club', true)).toBe(200)
+        expect(await chosen()).toEqual(['club'])
         expect(await names()).toEqual(['eli', 'mia'])
         await sql("UPDATE members SET shared=0 WHERE owner='mia'")
-        expect(await names()).toEqual(['eli'])
-        expect(await post('plan/sharing', { group: 'club', on: false }, 'mia')).toBe(200)
         expect(await chosen()).toEqual([])
+        expect(await names()).toEqual(['eli'])
+        expect(await share('club', false)).toBe(200)
+        expect(await names()).toEqual(['eli'])
         // Nobody else's choice moved.
         expect(await chosen('eli')).toEqual([])
     })
 
     it('is made for each group, and opens the plans to that group alone', async () => {
         // Eli is in both groups, Zoe only in the other one.
-        await sql("INSERT INTO members(group_id,owner,shared) VALUES('other','mia',1)")
-        await sql("UPDATE athlete_settings SET visibility='group' WHERE athlete_id='mia'")
+        await sql("INSERT INTO members(group_id,owner) VALUES('other','mia')")
         const opens = async (who: string) => (await get(`plan?athlete=mia&${span}`, who)).status
         const planners = async (who: string) => (await get('planners', who)).text()
-        expect(await post('plan/sharing', { group: 'club', on: true }, 'mia')).toBe(200)
+        expect(await share('club', true)).toBe(200)
         expect(await chosen()).toEqual(['club'])
         expect([await opens('eli'), await opens('zoe')]).toEqual([200, 404])
         expect(await names('eli', 'club')).toEqual(['eli', 'mia'])
@@ -273,21 +283,19 @@ describe('sharing one’s own plans', () => {
         expect(await read('zoe', 'other')).not.toMatch(/mia/i)
         expect(await planners('zoe')).not.toMatch(/mia/i)
 
-        expect(await post('plan/sharing', { group: 'other', on: true }, 'mia')).toBe(200)
-        expect(await post('plan/sharing', { group: 'club', on: false }, 'mia')).toBe(200)
+        expect(await share('other', true)).toBe(200)
+        expect(await share('club', false)).toBe(200)
         expect(await chosen()).toEqual(['other'])
         expect(await opens('zoe')).toBe(200)
         expect(await names('eli', 'club')).toEqual(['eli'])
         // Out of the group and in again, it has to be chosen again.
         await sql("DELETE FROM members WHERE group_id='other' AND owner='mia'")
-        await sql("INSERT INTO members(group_id,owner,shared) VALUES('other','mia',1)")
+        await sql("INSERT INTO members(group_id,owner) VALUES('other','mia')")
         expect(await opens('zoe')).toBe(404)
     })
 
-    it('is refused for a group the viewer is not in, and for anything unclear', async () => {
-        for (const group of ['other', 'nowhere']) expect(await post('plan/sharing', { group, on: true }, 'mia')).toBe(404)
-        for (const body of [{ on: true }, { group: 'club' }, { group: 'club', on: 'yes' }, { shared: true }])
-            expect(await post('plan/sharing', body, 'mia')).toBe(400)
+    it('is not taken for a group the member is not in', async () => {
+        for (const group of ['other', 'nowhere']) expect(await share(group, true)).toBe(404)
         expect(await chosen()).toEqual([])
     })
 })

@@ -77,6 +77,8 @@ export const GroupSchema = z.object({
     /** Of the open group: whether the viewer shares with it, and how many of the others do not. */
     sharing: z.boolean().optional(),
     quiet: z.int().nonnegative().optional(),
+    /** Of the open group: whether the viewer has ever chosen what it sees. */
+    chosen: z.boolean().optional(),
 })
 export type Group = z.infer<typeof GroupSchema>
 
@@ -243,8 +245,17 @@ export const categories = [
 ] as const
 export const CategorySchema = z.enum(categories)
 export type Category = z.infer<typeof CategorySchema>
-/** Health readings stay private until ticked. */
+/** Everything but the daily health readings. */
 export const defaultCategories: Category[] = categories.filter(c => c !== 'restingHr' && c !== 'hrvSleep')
+/**
+ * The kinds of maps, each with its own tick beside the categories. A new kind needs its words in src/groups/kinds.ts, and
+ * a gate in worker/privacy.ts.
+ */
+export const sharedMaps = ['routes'] as const
+export type SharedMap = (typeof sharedMaps)[number]
+/** Everything that can be ticked for a group. */
+export const kinds = [...categories, ...sharedMaps, 'plan'] as const
+export type Kind = (typeof kinds)[number]
 
 const DisplayAthleteSchema = AthleteSchema.pick({ id: true, name: true, colorIndex: true })
     .extend({
@@ -255,15 +266,22 @@ const DisplayAthleteSchema = AthleteSchema.pick({ id: true, name: true, colorInd
     .strict()
 export type Athlete = z.infer<typeof DisplayAthleteSchema>
 
-export const SettingsSchema = z.strictObject({
+/** What a member shares with one of their groups. The ticks count only at the level `group`, and are kept at the others. */
+export const SharingSchema = z.strictObject({
     visibility: z.enum(['private', 'summary_only', 'group']),
-    shareRoutes: z.boolean(),
     categories: z
         .array(CategorySchema)
         .max(50)
         .transform(ticked => categories.filter(c => ticked.includes(c))),
-    privacyZoneRadiusM: z.int().min(100).max(10000),
+    maps: z
+        .array(z.enum(sharedMaps))
+        .max(50)
+        .transform(ticked => sharedMaps.filter(map => ticked.includes(map))),
+    plans: z.boolean(),
 })
+export type Sharing = z.infer<typeof SharingSchema>
+/** What holds for all of a member's groups. */
+export const SettingsSchema = z.strictObject({ privacyZoneRadiusM: z.int().min(100).max(10000) })
 export type Settings = z.infer<typeof SettingsSchema>
 
 // Control and text-direction characters could disguise a name.

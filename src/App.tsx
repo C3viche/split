@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { Schedule } from './Schedule'
-import { parseTab, Settings, type Tab } from './Settings'
+import { groupOf, parseTab, Settings, type Tab } from './Settings'
 import {
     deviceZone,
     distance,
@@ -407,13 +407,17 @@ function useRoute() {
             window.removeEventListener('hashchange', changed)
         }
     }, [])
-    function open(next: Tab | Place | null) {
-        const target = !next ? '' : places.some(place => place === next) ? '#' + next : '#settings/' + next
+    function open(next: Tab | Place | null, inside?: string) {
+        const target = !next
+            ? ''
+            : places.some(place => place === next)
+              ? '#' + next
+              : '#settings/' + next + (inside ? '/' + encodeURIComponent(inside) : '')
         history.pushState(null, '', target || location.pathname)
         setHash(target)
         window.scrollTo(0, 0)
     }
-    return [parseTab(hash), placeOf(hash), open, yearOf(hash)] as const
+    return [parseTab(hash), placeOf(hash), open, yearOf(hash), groupOf(hash)] as const
 }
 
 /** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
@@ -536,11 +540,10 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
         () => false,
     )
     const dark = theme === 'dark' || (theme === 'system' && systemDark)
-    const [tab, page, open, year] = useRoute()
+    const [tab, page, open, year, openGroup] = useRoute()
     /** The year that was looked at last, to which the way back from the workouts leads. */
     const [lastYear, setLastYear] = useState(year)
     if (page === 'year' && year !== lastYear) setLastYear(year)
-    const [asking, setAsking] = useState(false)
     const loaders = useMemo(() => (demo ? demoLoaders(today) : undefined), [demo, today])
     const [chart, setChart] = useState<ChartSettings>({ days: 14, metric: 'distance', mode: 'weekly' })
     // A group can be deleted or left while the page is open.
@@ -689,9 +692,17 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                     />
                 </nav>
             </header>
-            {!demo && !tab && <SharingPrompt viewer={viewer.id} asked={asking} done={() => setAsking(false)} />}
+            {!demo && !tab && <SharingPrompt viewer={viewer.id} choose={id => open('groups', id)} />}
             {tab ? (
-                <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)} unit={unit} saved={setChosen} />
+                <Settings
+                    viewer={viewer}
+                    tab={tab}
+                    group={openGroup}
+                    select={open}
+                    close={() => open(null)}
+                    unit={unit}
+                    saved={setChosen}
+                />
             ) : page === 'schedule' ? (
                 <main>
                     <Schedule viewer={viewer.id} unit={unit} today={today} demo={demo} goals={data.goals} back={back} />
@@ -772,12 +783,12 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                         <small>
                             {viewer.name} · {zoneName()}
                         </small>
-                        <button onClick={() => open('privacy')}>Privacy settings</button>
+                        <button onClick={() => open('groups')}>Sharing settings</button>
                     </div>
                     {!personal && group?.sharing === false && (
                         <p className="profile-prompt">
                             You are not sharing with {group.name}, so its members cannot see your training.{' '}
-                            <button onClick={() => setAsking(true)}>Share my training</button>
+                            <button onClick={() => open('groups', group.id)}>Share my training</button>
                         </p>
                     )}
                     {!demo && viewer.name === unnamed && (

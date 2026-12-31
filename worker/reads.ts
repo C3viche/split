@@ -6,61 +6,70 @@ import { DashboardDataSchema, NormalizedActivitySchema, type Sport } from '../sr
 import { goalOn, readPlan } from '../src/races'
 import { shift, todayIn } from '../src/metrics'
 import type { ContextEnv } from './app'
-import { accessOf, chosenCategories, project, shareActivity, shareRoute, shareStreams, type Policy } from './privacy'
+import { accessAcross, project, shareActivity, shareRoute, shareStreams } from './privacy'
 import { photoUrl } from './account'
+import { sharedWith } from './choices'
 import { readLayout } from './layout'
 import { planOf } from './races'
 import { readObject, candidates } from './store'
 
 export const reads = new Hono<ContextEnv>()
-type Row = {
-    id: string
-    name: string
-    photo: string | null
-    goal: string | null
-    visibility: Policy['visibility']
-    routes: number
-    health: number
-    radius: number
-    categories: string | null
-}
+type Person = { id: string; name: string; photo: string | null; goal: string | null; radius: number }
 const missing = { error: 'Not found' }
-/** The viewer and the members of one group who share with it, each with what the viewer may see of them. */
+const groupsOf = async (db: D1Database, viewer: string) =>
+    (
+        await db
+            .prepare('SELECT id,name FROM training_groups JOIN members ON id=group_id WHERE owner=? ORDER BY members.rowid')
+            .bind(viewer)
+            .all<{ id: string; name: string }>()
+    ).results
+
+/**
+ * The viewer and everyone who shares with them, each with what the viewer may see of them: in one group, or in all of their
+ * groups together when none is named. Null when the viewer is not in that group.
+ */
 export async function roster(db: D1Database, viewer: string, group?: string) {
-    const { results: groups } = await db
-        .prepare(
-            `SELECT id,name FROM training_groups JOIN members ON id=group_id
-        WHERE owner=? ORDER BY members.rowid`,
-        )
-        .bind(viewer)
-        .all<{ id: string; name: string }>()
-    const selected = group ?? groups[0]?.id ?? ''
-    if (selected && !groups.some(g => g.id === selected)) return null
+    const groups = await groupsOf(db, viewer)
+    if (group && !groups.some(g => g.id === group)) return null
+    const given = await sharedWith(db, viewer, group)
     const { results } = await db
         .prepare(
-            `SELECT u.athlete_id id,display_name name,photo_key photo,u.goal,s.visibility,
-        share_routes routes,share_health_metrics health,privacy_zone_radius_m radius,s.categories
-        FROM users u JOIN athlete_settings s USING(athlete_id)
-        LEFT JOIN members m ON u.athlete_id=m.owner AND m.group_id=?
-        WHERE u.athlete_id=? OR (m.shared=1 AND s.visibility!='private'
-        AND EXISTS(SELECT 1 FROM members WHERE owner=? AND group_id=?)) ORDER BY id`,
+            `SELECT u.athlete_id id,display_name name,photo_key photo,goal,privacy_zone_radius_m radius
+        FROM users u JOIN athlete_settings USING(athlete_id) WHERE u.athlete_id IN (SELECT value FROM json_each(?)) ORDER BY id`,
         )
-        .bind(selected, viewer, viewer, selected)
-        .all<Row>()
-    const members = results.map(({ id, name, photo, goal, visibility, routes, health, radius, categories }) => {
-        const policy: Policy = {
-            athleteId: id,
-            visibility,
-            shareRoutes: !!routes,
-            shareHealthMetrics: !!health,
-            privacyZoneRadiusM: radius,
-            categories: categories === null ? null : chosenCategories(categories, !!health),
-        }
-        return { id, name, photo, goal, visibility, policy, access: accessOf(policy, viewer) }
+        .bind(JSON.stringify([viewer, ...given.keys()]))
+        .all<Person>()
+    const members = results.map(({ radius, ...person }) => {
+        const policies = given.get(person.id) ?? []
+        return { ...person, policies, access: accessAcross({ athleteId: person.id, privacyZoneRadiusM: radius }, policies, viewer) }
     })
     if (!members.some(x => x.id === viewer)) return null
-    return { members, selected, groups: groups.map(g => ({ ...g, athleteIds: g.id === selected ? members.map(x => x.id) : [viewer] })) }
+    return { members, groups }
 }
+
+/** Stored workouts and daily readings of `owners` from 34 days back through tomorrow, or null beyond 2000 workouts. */
+export async function recent(db: D1Database, owners: string[], today: string) {
+    const args = [JSON.stringify(owners), shift(today, -34), shift(today, 1)]
+    const clause = 'owner IN (SELECT value FROM json_each(?)) AND day BETWEEN ? AND ?'
+    const { results } = await db
+        .prepare(`SELECT summary FROM activities WHERE pending=0 AND ${clause} ORDER BY start DESC LIMIT 2001`)
+        .bind(...args)
+        .all<{ summary: string }>()
+    if (results.length > 2000) return null
+    const daily = await db
+        .prepare('SELECT data FROM daily WHERE ' + clause)
+        .bind(...args)
+        .all<{ data: string }>()
+    return {
+        activities: results.map(a => JSON.parse(a.summary) as unknown),
+        dailyMetrics: daily.results.map(d => JSON.parse(d.data) as unknown),
+    }
+}
+export const goalsOn = (people: { id: string; goal: string | null }[], today: string) =>
+    people.flatMap(({ id, goal }) => {
+        const next = goalOn(readPlan(goal), today)
+        return next ? [{ ...next, athleteId: id }] : []
+    })
 
 /**
  * The viewer's overview of one group: workouts and health readings from 34 days back through tomorrow, cut down by what each member shares.
@@ -69,33 +78,37 @@ export async function roster(db: D1Database, viewer: string, group?: string) {
 reads.get('/dashboard', async c => {
     const viewer = c.var.athleteId,
         db = c.env.DB
-    const scope = await roster(db, viewer, c.req.query('group'))
+    // The page opens on a group. The answer names which one, and holds what is shared with that one alone.
+    const selected = c.req.query('group') || (await groupsOf(db, viewer))[0]?.id
+    const scope = await roster(db, viewer, selected)
     if (!scope) return c.json(missing, 404)
     const { members } = scope
     const sharing = await db
         .prepare(
-            `SELECT count(*) others,
-        (SELECT shared=1 AND visibility!='private' FROM members JOIN athlete_settings ON athlete_id=owner
-            WHERE group_id=?1 AND owner=?2) own
-        FROM members m JOIN athlete_settings s ON s.athlete_id=m.owner
-        WHERE m.group_id=?1 AND m.owner!=?2 AND (m.shared=0 OR s.visibility='private')`,
+            `SELECT coalesce(sum(owner<>?2 AND (shared=0 OR level='private')),0) others,
+        max(owner=?2 AND shared=1 AND level<>'private') own,max(owner=?2 AND shows IS NOT NULL) chosen FROM members WHERE group_id=?1`,
         )
-        .bind(scope.selected, viewer)
-        .first<{ others: number; own: number | null }>()
+        .bind(selected ?? null, viewer)
+        .first<{ others: number; own: number | null; chosen: number | null }>()
     // Only how many. A page about training never names someone who keeps theirs private.
-    const groups = scope.groups.map(g => (g.id === scope.selected ? { ...g, sharing: !!sharing?.own, quiet: sharing?.others ?? 0 } : g))
+    const groups = scope.groups.map(g =>
+        g.id === selected
+            ? {
+                  ...g,
+                  athleteIds: members.map(m => m.id),
+                  sharing: !!sharing?.own,
+                  quiet: sharing?.others ?? 0,
+                  chosen: !!sharing?.chosen,
+              }
+            : { ...g, athleteIds: [viewer] },
+    )
     const today = todayIn(c.req.header('X-Split-Zone'))
-    const args = [JSON.stringify(members.map(m => m.id)), shift(today, -34), shift(today, 1)]
-    const clause = 'owner IN (SELECT value FROM json_each(?)) AND day BETWEEN ? AND ?'
-    const { results } = await db
-        .prepare(`SELECT summary FROM activities WHERE pending=0 AND ${clause} ORDER BY start DESC LIMIT 2001`)
-        .bind(...args)
-        .all<{ summary: string }>()
-    if (results.length > 2000) return c.json({ error: 'Window too large' }, 413)
-    const daily = await db
-        .prepare('SELECT data FROM daily WHERE ' + clause)
-        .bind(...args)
-        .all<{ data: string }>()
+    const window = await recent(
+        db,
+        members.map(m => m.id),
+        today,
+    )
+    if (!window) return c.json({ error: 'Window too large' }, 413)
     const data = DashboardDataSchema.parse({
         viewerId: viewer,
         groups,
@@ -105,12 +118,8 @@ reads.get('/dashboard', async c => {
             colorIndex: colorIndex + 6,
             ...(photo ? { photo: photoUrl(photo) } : {}),
         })),
-        goals: members.flatMap(m => {
-            const goal = goalOn(readPlan(m.goal), today)
-            return goal ? [{ ...goal, athleteId: m.id }] : []
-        }),
-        activities: results.map(a => JSON.parse(a.summary) as unknown),
-        dailyMetrics: daily.results.map(d => JSON.parse(d.data) as unknown),
+        goals: goalsOn(members, today),
+        ...window,
     })
     const own = await db
         .prepare('SELECT unit,theme,layout,progress_layout FROM users WHERE athlete_id=?')
@@ -128,7 +137,7 @@ reads.get('/dashboard', async c => {
         data: project(
             data,
             viewer,
-            members.map(m => m.policy),
+            members.flatMap(m => m.policies),
             today,
         ),
     })

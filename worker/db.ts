@@ -16,14 +16,7 @@ const owner = () =>
 export const settings = sqliteTable('athlete_settings', {
     athleteId: owner().primaryKey(),
     revision: text().notNull().default('initial'),
-    visibility: text({ enum: ['private', 'summary_only', 'group'] })
-        .notNull()
-        .default('private'),
-    shareRoutes: integer('share_routes', { mode: 'boolean' }).notNull().default(false),
-    shareHealthMetrics: integer('share_health_metrics', { mode: 'boolean' }).notNull().default(false),
     privacyZoneRadiusM: integer('privacy_zone_radius_m').notNull().default(300),
-    /** JSON list, or null until the member chooses. */
-    categories: text(),
 })
 export const tokens = sqliteTable('ingest_tokens', {
     id: text().primaryKey(),

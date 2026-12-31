@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { must } from './testing'
 import { Dashboard } from './App'
 import { squareCrop, type Account } from './account'
 import { Blocks, offeredBlock } from './Blocks'
@@ -9,24 +8,13 @@ import { Formulas } from './Formulas'
 import { MaxHr } from './MaxHr'
 import { lengthUnit, raceBody, RaceForm, remeasured, renamed, shownLength } from './RaceForm'
 import type { Race } from './races'
-import {
-    failureMessage,
-    GoalPanel,
-    GroupSharing,
-    GroupsPanel,
-    ManagePanel,
-    parseTab,
-    PreferencesPanel,
-    ProfilePanel,
-    SettingsTabs,
-    weeklyBody,
-} from './Settings'
+import { failureMessage, GoalPanel, ManagePanel, parseTab, PreferencesPanel, ProfilePanel, SettingsTabs, weeklyBody } from './Settings'
 
 const account: Account = {
     profile: { displayName: 'Ana', fullName: 'Ana Maria Lopez', photo: null },
     preferences: { unit: 'mi', theme: 'dark' },
     goal: { weeklyDistanceM: 16093.44, races: [{ id: 'race-1', event: 'City 10K', date: '2030-05-01', target: '45:00' }] },
-    visibility: 'group',
+    hiddenM: 300,
     admin: false,
     blocks: [],
     maxHr: { set: null, estimate: null },
@@ -35,7 +23,12 @@ const account: Account = {
         {
             id: 'g',
             name: 'Hill crew',
-            shared: false,
+            sharing: { visibility: 'private', categories: [], maps: [], plans: false },
+            sees: [],
+            paused: false,
+            chosen: false,
+            revision: 'r',
+            elsewhere: [],
             members: [
                 { id: 'athlete-ana', displayName: 'Ana', fullName: 'Ana Maria Lopez', photo: null, you: true },
                 { id: 'athlete-bo', displayName: 'Bo', fullName: 'Bo Diaz', photo: '/api/photos/bo', you: false },
@@ -56,31 +49,6 @@ const admin: Account = {
 const run = async () => true
 // Athlete IDs may appear in markup attributes, never as visible text.
 const visible = (html: string) => html.replace(/<[^>]*>/g, ' ')
-
-it('asks about each group only when there are several, or when one was left off', () => {
-    const shown = (visibility: Account['visibility'], ...shared: boolean[]) =>
-        visible(
-            renderToStaticMarkup(
-                <GroupSharing
-                    run={run}
-                    account={{
-                        ...account,
-                        visibility,
-                        groups: shared.map((on, i) => ({ ...must(account.groups[0]), id: 'g' + i, name: 'Crew ' + i, shared: on })),
-                    }}
-                />,
-            ),
-        )
-    for (const html of [shown('group', true), shown('summary_only', true), shown('private', true), shown('private', false)])
-        expect(html).toBe('')
-    expect(shown('group', false)).toContain('Share with Crew 0')
-    expect(shown('group', false)).toContain('No group is switched on')
-    expect(shown('private', true, false)).toContain('still “Only me”')
-    expect(shown('group', true, false)).toContain('Share with Crew 1')
-    for (const html of [shown('group', true, false), shown('private', false, false)])
-        expect(html).not.toMatch(/still “Only me”|No group is switched on/)
-    expect(shown('private')).toContain('not in a group yet')
-})
 
 it('tells the admin who has not signed in or does not share yet', () => {
     const html = visible(
@@ -203,21 +171,6 @@ it('offers stored preferences', () => {
     const html = renderToStaticMarkup(<PreferencesPanel account={account} run={run} />)
     expect(html).toMatch(/aria-pressed="true"[^>]*>Miles/)
     expect(html).toMatch(/aria-pressed="true"[^>]*>Dark/)
-})
-
-it('lists group members with full names and no management for members', () => {
-    const html = renderToStaticMarkup(<GroupsPanel account={account} />)
-    expect(html).toContain('Hill crew')
-    expect(html).toContain('Bo Diaz')
-    expect(html).toContain('src="/api/photos/bo"')
-    expect(visible(html)).not.toContain('athlete-bo')
-    expect(html).not.toMatch(/Remove|Delete|Invite/)
-})
-
-it('shows each membership as a sharing choice that starts off', () => {
-    const html = renderToStaticMarkup(<GroupSharing account={account} run={run} />)
-    expect(html).toContain('Share with Hill crew')
-    expect(html).not.toContain('checked=""')
 })
 
 it('lets the admin manage groups and invitations and names the manual Access step', () => {

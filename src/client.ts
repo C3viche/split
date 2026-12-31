@@ -72,7 +72,6 @@ const token = z.object({
 const profile = z.object({
     athleteId: z.string(),
     revision: z.string(),
-    confirmed: z.boolean(),
     settings: SettingsSchema,
     tokens: z.array(token),
 })

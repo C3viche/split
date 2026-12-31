@@ -82,3 +82,7 @@
     .settings-tabs button { padding: 7px 11px; font-size: .86rem; border: 1px solid var(--line); border-radius: 20px }
     .settings-form .picture > .avatar { width: 72px; font-size: 1.7rem }
 }
+
+/* One group's choices sit beside a look at what they give, so the panel is wider then. */
+@media (min-width: 721px) { .settings-layout:has(.grp-editor) { grid-template-columns: 200px minmax(0,1fr) } }
+.settings-panel h2:focus { outline: none }

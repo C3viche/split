@@ -11,7 +11,7 @@ import { blocksOf } from './account'
 import type { ContextEnv } from './app'
 import { formulasOf } from './formulas'
 import { setMaxHr } from './maxHr'
-import { seesDay, shareProgress } from './privacy'
+import { seesDay, shareProgress, type Access } from './privacy'
 import { roster } from './reads'
 
 /** Where all years start at most. An older date is from a device whose clock was wrong. */
@@ -100,6 +100,18 @@ async function recorded(
     }
 }
 
+/** Trends of one athlete, as far as `access` goes. */
+export async function trendsFor(
+    db: D1Database,
+    { id, goal, access }: { id: string; goal: string | null; access: Access },
+    today: string,
+    { all, discipline }: { all: boolean; discipline: Discipline },
+) {
+    // Estimates use all of the athlete's real data. What the viewer may not see is blanked afterwards.
+    const input = await recorded(db, id, today, goal, (day, rows, readings) => seesDay(access, day, rows, readings), { all, discipline })
+    return ProgressSchema.parse(shareProgress(buildProgress({ ...input, discipline }), access))
+}
+
 export const progressReads = new Hono<ContextEnv>()
 
 /** Every sport of the viewer. It takes no athlete, so nobody else's lab can be asked for. */
@@ -130,16 +142,9 @@ progressReads.get('/progress', async c => {
     const scope = await roster(db, viewer, c.req.query('group'))
     const member = scope?.members.find(m => m.id === athlete)
     // Trends are drawn from whole workouts, so a summary-only member has none to show.
-    if (!member || (!member.access.own && member.visibility !== 'group')) return c.json(missing, 404)
-
+    if (!member?.access.full) return c.json(missing, 404)
     const today = todayIn(c.req.header('X-Split-Zone'))
-    // Estimates use all of the athlete's real data. What the viewer may not see is blanked afterwards.
-    const input = await recorded(db, athlete, today, member.goal, (day, rows, readings) => seesDay(member.access, day, rows, readings), {
-        all: !!range.data,
-        discipline,
-    })
-    const progress = buildProgress({ ...input, discipline: discipline as Discipline })
-    return c.json(ProgressSchema.parse(shareProgress(progress, member.access)))
+    return c.json(await trendsFor(db, member, today, { all: !!range.data, discipline: discipline as Discipline }))
 })
 
 /** JSON changes, mounted behind the same Origin, viewer and content type checks as account changes. */

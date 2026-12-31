@@ -9,6 +9,7 @@ import { Connections } from './Connections'
 import { raceLimit, type Athlete, type NormalizedActivity, type Preferences } from './data'
 import { Formulas } from './Formulas'
 import { Goals } from './Goals'
+import { GroupsPanel, type Change } from './groups/Groups'
 import { MaxHr } from './MaxHr'
 import { deviceZone, distance, todayIn, type Unit } from './metrics'
 import { Privacy } from './Privacy'
@@ -21,10 +22,10 @@ import { formText } from './formText'
 const tabs = {
     profile: 'Profile',
     goals: 'Goals',
+    groups: 'Groups',
     privacy: 'Privacy',
     connections: 'Connected accounts',
     preferences: 'Preferences',
-    groups: 'Groups',
     manage: 'Manage members',
     account: 'Account',
 } as const
@@ -34,6 +35,12 @@ export function parseTab(hash: string): Tab | null {
     if (!/^#settings(\/|$)/.test(hash)) return null
     const name = hash.split('/')[1] ?? ''
     return Object.hasOwn(tabs, name) ? (name as Tab) : 'profile'
+}
+
+/** The group whose choices are open: #settings/groups/<id>. */
+export function groupOf(hash: string): string | undefined {
+    const [, tab, id] = hash.split('/')
+    return tab === 'groups' && id ? decodeURIComponent(id) : undefined
 }
 
 /** Makes one change, reloads the account and reports the outcome. */
@@ -323,85 +330,6 @@ export function PreferencesPanel({ account, run, saved }: { account: Account; ru
     )
 }
 
-export function GroupSharing({ account, run }: { account: Account; run: Run }) {
-    // Sharing takes both choices. With only one made, say which is missing.
-    const some = account.groups.some(group => group.shared),
-        hidden = account.visibility === 'private'
-    const half =
-        some && hidden
-            ? '“Who can see my training?” is still “Only me”, so these groups see nothing. Change it above and save.'
-            : !some && !hidden
-              ? 'No group is switched on, so nobody else can see your training yet.'
-              : ''
-    // The level says it all for a single group, unless the two ever disagree.
-    if (account.groups.length === 1 && (hidden || some)) return null
-    return (
-        <section aria-label="Group sharing">
-            <h3>Groups you share with</h3>
-            {account.groups.length === 0 ? (
-                <p>You are not in a group yet, so nobody else can see your training.</p>
-            ) : (
-                <>
-                    <small>
-                        Being added to a group shares nothing until you switch it on here. “Who can see my training” above decides what
-                        these groups see.
-                    </small>
-                    {account.groups.map(group => (
-                        <label className="row" key={group.id}>
-                            <input
-                                type="checkbox"
-                                checked={group.shared}
-                                onChange={event =>
-                                    void run(
-                                        'groups/' + group.id + '/sharing',
-                                        { shared: event.target.checked },
-                                        event.target.checked
-                                            ? 'Sharing with ' + group.name + '.'
-                                            : 'Stopped sharing with ' + group.name + '.',
-                                    )
-                                }
-                            />
-                            Share with {group.name}
-                        </label>
-                    ))}
-                    {half && <p className="profile-prompt">{half}</p>}
-                </>
-            )}
-        </section>
-    )
-}
-
-export function GroupsPanel({ account }: { account: Account }) {
-    if (!account.groups.length) return <p>You are not in a group yet. Ask your Split administrator to add you.</p>
-    return (
-        <>
-            {account.groups.map(group => (
-                <section key={group.id}>
-                    <h3>{group.name}</h3>
-                    <ul className="people">
-                        {group.members.map(member => (
-                            <li key={member.id}>
-                                <Avatar person={person(member.id, member.displayName, member.photo)} />
-                                <div>
-                                    <b>
-                                        {member.displayName}
-                                        {member.you && ' (you)'}
-                                    </b>
-                                    {member.fullName ? (
-                                        <small>{member.fullName}</small>
-                                    ) : (
-                                        member.displayName === unnamed && <small>Has not set a name yet</small>
-                                    )}
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                </section>
-            ))}
-        </>
-    )
-}
-
 export function ManagePanel({ account, run }: { account: Account; run: Run }) {
     const people = account.people ?? []
     const known = new Map(people.map(p => [p.id, p]))
@@ -578,6 +506,7 @@ export function ManagePanel({ account, run }: { account: Account; run: Run }) {
 export function Settings({
     viewer,
     tab,
+    group,
     select,
     close,
     unit,
@@ -585,7 +514,9 @@ export function Settings({
 }: {
     viewer: Athlete
     tab: Tab
-    select: (tab: Tab) => void
+    /** The group whose choices are open. */
+    group?: string
+    select: (tab: Tab, group?: string) => void
     close: () => void
     unit: Unit
     saved: (next: Preferences) => void
@@ -611,9 +542,10 @@ export function Settings({
     useEffect(() => {
         heading.current?.focus({ preventScroll: true })
     }, [])
-    function open(next: Tab) {
-        setMessage('')
-        select(next)
+    function open(next: Tab, inside?: string) {
+        // Opening a group's choices from the list, or returning to the list, is not leaving what was just said.
+        if (next !== tab) setMessage('')
+        select(next, inside)
     }
     const run: Run = async (change, body, done = 'Saved.', failed = 'Could not save that change. Try again.') => {
         setBusy(true)
@@ -632,16 +564,7 @@ export function Settings({
         setBusy(false)
         return ok
     }
-    /** With one group, choosing who can see the training is choosing that group, so there is no second switch. */
-    async function levelSaved(visibility?: Account['visibility']) {
-        const only = account?.groups.length === 1 ? account.groups[0] : undefined
-        try {
-            if (only && !only.shared && visibility && visibility !== 'private')
-                await update(viewer.id, 'groups/' + only.id + '/sharing', { shared: true })
-        } finally {
-            await reload()
-        }
-    }
+    const change: Change = (change, done, failed) => run(change, undefined, done, failed)
     function closeSeen() {
         setSeen(undefined)
         // The button that opened it is gone when the race was undone there.
@@ -672,18 +595,30 @@ export function Settings({
             <div className="settings-layout">
                 <SettingsTabs tab={current} admin={!!account?.admin} select={open} />
                 <div className="settings-panel">
-                    <h2>{tabs[current]}</h2>
+                    <h2 id="settings-title" tabIndex={-1}>
+                        {tabs[current]}
+                    </h2>
                     <p role="status">{message}</p>
                     {!account && !message && <p>Loading settings…</p>}
                     {current === 'connections' && (
                         <>
                             <p>Connect a watch or upload recordings.</p>
                             <Connections viewer={viewer} unit={unit} first={false} />
-                            <Privacy viewer={viewer.id} section="tokens" />
+                            <Privacy viewer={viewer.id} section="tokens" unit={unit} />
                         </>
                     )}
-                    {current === 'account' && <Privacy viewer={viewer.id} section="account" />}
-                    {current === 'privacy' && <Privacy viewer={viewer.id} section="privacy" saved={levelSaved} />}
+                    {current === 'account' && <Privacy viewer={viewer.id} section="account" unit={unit} />}
+                    {current === 'privacy' && <Privacy viewer={viewer.id} section="privacy" unit={unit} />}
+                    {current === 'groups' && account && (
+                        <GroupsPanel
+                            account={account}
+                            viewer={viewer}
+                            unit={unit}
+                            group={group}
+                            open={id => open('groups', id)}
+                            change={change}
+                        />
+                    )}
                     {account && (
                         <fieldset className="settings-form" disabled={busy}>
                             {current === 'profile' && (
@@ -715,9 +650,7 @@ export function Settings({
                                     <Blocks account={account} run={run} />
                                 </>
                             )}
-                            {current === 'privacy' && <GroupSharing account={account} run={run} />}
                             {current === 'preferences' && <PreferencesPanel account={account} run={run} saved={saved} />}
-                            {current === 'groups' && <GroupsPanel account={account} />}
                             {current === 'manage' && <ManagePanel account={account} run={run} />}
                         </fieldset>
                     )}

@@ -418,15 +418,33 @@
 }
 
 /* The dialog. */
-.pf-missing {
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: var(--tint);
+/* The groups, each with a link to the choices that decide whether it sees the plans. */
+.pf-groups {
+    list-style: none;
+    padding: 0;
+    margin: 8px 0 0;
 }
-.pf-missing a {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    white-space: nowrap;
+.pf-groups li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+    min-height: 44px;
+    border-bottom: 1px solid var(--line);
+}
+.pf-groups b {
+    font-weight: 600;
+}
+.pf-groups small {
+    display: block;
+}
+.pf-groups a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--accent);
+    font-weight: 600;
 }
 .pf-sharing [role='status']:not(:empty) {
     margin: 8px 0 0;

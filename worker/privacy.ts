@@ -16,10 +16,12 @@ import {
     type DailyMetrics,
     type DashboardData,
     type GroupTarget,
+    type Kind,
     type Lap,
     type NormalizedActivity,
     type RoutePoint,
     type Settings,
+    type Sharing,
     type StreamSample,
 } from '../src/data'
 import { localDay, monday, summarize, isRun } from '../src/metrics'
@@ -27,16 +29,19 @@ import type { Actual, Plan } from '../src/plan'
 
 type Point = z.infer<typeof PointSchema>
 type Zone = Point & { radiusM: number }
-export type Policy = Pick<Settings, 'visibility' | 'shareRoutes' | 'privacyZoneRadiusM'> & {
+/** What a member shares with one of their groups. */
+export type Policy = Pick<Settings, 'privacyZoneRadiusM'> & {
     athleteId: string
+    visibility: Sharing['visibility']
+    shareRoutes: boolean
     shareHealthMetrics: boolean
     /** Null until the member chooses. */
     categories?: Category[] | null
+    sharePlans?: boolean
 }
 
-/** The stored choice, or what the list starts with for someone who has not made one. */
-export function chosenCategories(stored: string | null, sharedHealth: boolean): Category[] {
-    if (stored === null) return sharedHealth ? [...categories] : defaultCategories
+/** The stored choice. */
+export function chosenCategories(stored: string, sharedHealth: boolean): Category[] {
     const list = JSON.parse(stored) as string[]
     const ticked = categories.filter(c => list.includes(c))
     // Every save sets the two together. A switch that is off beside a full list was turned off by the
@@ -52,17 +57,23 @@ export function healthSwitch(ticked: Category[]) {
 /** What one member may see of another, or of themselves. */
 export interface Access {
     own: boolean
+    /** Shared as whole workouts, whatever is ticked of them. */
+    full: boolean
     /** Of workouts, goals, weekly totals and daily readings. */
     shown: ReadonlySet<Category>
     /** Of trends and blocks. They are new, so they wait until their athlete has chosen. */
     trends: ReadonlySet<Category>
     routes: boolean
     radiusM: number
+    plans: boolean
 }
 
 /** What full sharing showed before there were categories, kept until the member chooses. */
 const before: Category[] = ['workouts', 'mileage', 'goal', 'fitness', 'heartRate']
 const beforeWithHealth: Category[] = ['vo2max', 'restingHr', 'hrvSleep']
+/** The categories of a member's choice, and of one who has not made it. */
+export const ticksOf = ({ categories, shareHealthMetrics }: Pick<Policy, 'categories' | 'shareHealthMetrics'>): Category[] =>
+    categories ?? [...before, ...(shareHealthMetrics ? beforeWithHealth : [])]
 
 /**
  * What `viewerId` may see of the athlete behind `policy`. Their own data is always shown in full. Another member's only counts
@@ -71,11 +82,79 @@ const beforeWithHealth: Category[] = ['vo2max', 'restingHr', 'hrvSleep']
 export function accessOf(policy: Policy, viewerId: string): Access {
     const radiusM = policy.privacyZoneRadiusM
     const all = new Set<Category>(categories)
-    if (policy.athleteId === viewerId) return { own: true, shown: all, trends: all, routes: true, radiusM }
+    if (policy.athleteId === viewerId) return { own: true, full: true, shown: all, trends: all, routes: true, radiusM, plans: true }
     const full = policy.visibility === 'group'
-    const chosen = policy.categories ?? null
-    const shown = new Set(!full ? [] : (chosen ?? [...before, ...(policy.shareHealthMetrics ? beforeWithHealth : [])]))
-    return { own: false, shown, trends: chosen ? shown : new Set(), routes: policy.shareRoutes && shown.has('workouts'), radiusM }
+    const shown = new Set(full ? ticksOf(policy) : [])
+    return {
+        own: false,
+        full,
+        shown,
+        trends: policy.categories ? shown : new Set(),
+        routes: policy.shareRoutes && shown.has('workouts'),
+        radiusM,
+        plans: full && !!policy.sharePlans,
+    }
+}
+
+/** What belongs to a workout, or without one to a day's total, and says more about it. */
+const details = ['heartRate', 'fitness'] as const
+
+/**
+ * What `viewerId` may see of `athlete` where no group is named. `given` holds the choice for every group the two are both
+ * in and that the athlete shares with, and what the viewer may see is what those allow together. With none, it is nothing.
+ */
+export function accessAcross(athlete: Pick<Policy, 'athleteId' | 'privacyZoneRadiusM'>, given: Policy[], viewerId: string): Access {
+    const closed = accessOf({ ...athlete, visibility: 'private', shareRoutes: false, shareHealthMetrics: false }, viewerId)
+    if (closed.own) return closed
+    const views = given.filter(policy => policy.athleteId === athlete.athleteId).map(policy => accessOf(policy, viewerId))
+    const shown = new Set(views.flatMap(view => [...view.shown]))
+    // One group's workouts and another's heart rates are not the heart rate of a workout, which neither of them sees.
+    const carrier = shown.has('workouts') ? 'workouts' : 'mileage'
+    for (const detail of details)
+        if (shown.has(carrier) && !views.some(view => view.shown.has(carrier) && view.shown.has(detail))) shown.delete(detail)
+    return {
+        ...closed,
+        full: views.some(view => view.full),
+        shown,
+        trends: new Set(views.flatMap(view => [...view.trends])),
+        routes: views.some(view => view.routes),
+        plans: views.some(view => view.plans),
+    }
+}
+
+/** What a group sees of a member, by name. Weekly totals are not divided into categories. */
+export function seenKinds(policy: Policy): Kind[] {
+    if (policy.visibility === 'summary_only') return ['mileage', 'goal']
+    const { shown, routes, plans } = accessOf(policy, '')
+    return [...categories.filter(c => shown.has(c)), ...(routes ? (['routes'] as const) : []), ...(plans ? (['plan'] as const) : [])]
+}
+
+/** What a week's totals and goals tell: how often, how far and for what. */
+const summaryHolds: Category[] = ['workouts', 'mileage', 'goal']
+
+/**
+ * The one choice for the whole account that the previous Worker reads. It shows every group the same, so this is what all of
+ * them may see: `given` is the choice for each group, also where sharing is paused. When no level fits them all, it is nothing.
+ */
+export function narrowest(given: Policy[]): Required<Pick<Policy, 'visibility' | 'shareRoutes' | 'shareHealthMetrics' | 'categories'>> {
+    const closed = { visibility: 'private', shareRoutes: false, shareHealthMetrics: false, categories: [] } as const
+    const open = given.filter(policy => policy.visibility !== 'private'),
+        full = open.filter(policy => policy.visibility === 'group')
+    if (!open.length) return { ...closed, categories: [] }
+    if (full.length < open.length)
+        return {
+            ...closed,
+            visibility: full.every(policy => summaryHolds.every(c => ticksOf(policy).includes(c))) ? 'summary_only' : 'private',
+            categories: [],
+        }
+    const shareRoutes = full.every(policy => policy.shareRoutes)
+    const chosen = full.filter(policy => policy.categories)
+    // Someone who has not chosen shows no trends, which no list can say.
+    if (!chosen.length)
+        return { visibility: 'group', shareRoutes, shareHealthMetrics: full.every(policy => policy.shareHealthMetrics), categories: null }
+    if (chosen.length < full.length) return { ...closed, categories: [] }
+    const ticked = categories.filter(c => chosen.every(policy => ticksOf(policy).includes(c)))
+    return { visibility: 'group', shareRoutes, shareHealthMetrics: healthSwitch(ticked), categories: ticked }
 }
 
 /** A field's category. `always` identifies a record that is being sent anyway. `never` is only for its owner. */

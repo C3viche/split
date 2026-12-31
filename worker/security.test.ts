@@ -37,21 +37,32 @@ it('enforces D1 membership, CSRF, policy, token lifecycle, audit and isolation',
     expect((await get('dashboard', 'unknown')).status).toBe(403)
     const dashboard = async (who: string) => (await get('dashboard?athleteId=mia', who)).text()
     expect(await dashboard('eli')).not.toContain('"mia"')
-    const settings = { visibility: 'group', shareRoutes: false, categories: ['workouts'], privacyZoneRadiusM: 300 }
-    for (const invalid of [{ origin: '' }, { origin: 'https://evil.org' }, { 'x-split-viewer': 'eli' }, { 'content-type': 'text/plain' }]) {
-        const res = await send('settings', settings, 'mia', invalid)
-        expect(res.status).toBe(403)
-        expect(res.headers.has('access-control-allow-origin')).toBe(false)
-    }
-    expect((await send('settings', { ...settings, athleteId: 'eli' })).status).toBe(400)
-    expect((await send('settings', settings)).status).toBe(200)
+    const sharing = { visibility: 'group', categories: ['workouts'], maps: [], plans: false }
+    const paths = { settings: { privacyZoneRadiusM: 300 }, 'groups/club/sharing': sharing }
+    for (const [path, body] of Object.entries(paths))
+        for (const invalid of [
+            { origin: '' },
+            { origin: 'https://evil.org' },
+            { 'x-split-viewer': 'eli' },
+            { 'content-type': 'text/plain' },
+        ]) {
+            const res = await send(path, body, 'mia', invalid)
+            expect(res.status).toBe(403)
+            expect(res.headers.has('access-control-allow-origin')).toBe(false)
+        }
+    for (const [path, body] of Object.entries(paths)) expect((await send(path, { ...body, athleteId: 'eli' })).status).toBe(400)
+    const edition = async () => (await DB.prepare("SELECT edition FROM members WHERE owner='mia'").first<string>('edition')) ?? ''
+    expect((await send('groups/club/sharing', sharing, 'mia', { 'x-split-revision': await edition() })).status).toBe(200)
     expect(await dashboard('eli')).toContain('Mia Chen')
+    const tab = { 'x-split-revision': await edition() }
+    expect((await send('groups/club/sharing', { ...sharing, visibility: 'private' }, 'mia', tab)).status).toBe(200)
+    expect((await send('groups/club/sharing', sharing, 'mia', tab)).status).toBe(409)
     const before = await (await get('settings')).json<{ revision: string }>()
-    const tab = { 'x-split-revision': before.revision }
-    expect((await send('settings', { ...settings, visibility: 'private' }, 'mia', tab)).status).toBe(200)
-    expect((await send('settings', { ...settings, privacyZoneRadiusM: 500 }, 'mia', tab)).status).toBe(409)
+    const radius = { 'x-split-revision': before.revision }
+    expect((await send('settings', { privacyZoneRadiusM: 400 }, 'mia', radius)).status).toBe(200)
+    expect((await send('settings', { privacyZoneRadiusM: 500 }, 'mia', radius)).status).toBe(409)
     const writes = await DB.prepare("SELECT count(*) AS n FROM audit_log WHERE action='settings'").first()
-    expect(writes?.n).toBe(2)
+    expect(writes?.n).toBe(3)
     expect(await dashboard('eli')).not.toContain('Mia Chen')
     expect((await get('settings', 'eli')).status).toBe(200)
     expect((await send('tokens', { label: '  ' })).status).toBe(400)

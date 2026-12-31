@@ -23,7 +23,7 @@ import { groupTargetReads, groupTargetWrites, leaveTargets } from './group-targe
 import { trackReads, trackWrites } from './track'
 import { workoutReads } from './workouts'
 import { SettingsSchema } from '../src/data'
-import { chosenCategories, healthSwitch } from './privacy'
+import { groupSharing } from './group-sharing'
 import { bounded, maxFile, parseFile } from './files'
 import { resolveMatch, save } from './store'
 import { connections, pendingAuth, audit, settings, tokens } from './db'
@@ -92,7 +92,7 @@ api.get('/connections', async c => {
     })
 })
 
-/** The member's own sharing choices. `revision` goes back in X-Split-Revision when they are saved. */
+/** What holds for all of the member's groups. `revision` goes back in X-Split-Revision when they are saved. */
 api.get('/settings', async c => {
     const { db, athleteId } = c.var
     const [profile] = await db.select().from(settings).where(eq(settings.athleteId, athleteId))
@@ -104,13 +104,7 @@ api.get('/settings', async c => {
     return c.json({
         athleteId,
         revision: profile.revision,
-        confirmed: profile.categories !== null,
-        settings: {
-            visibility: profile.visibility,
-            shareRoutes: profile.shareRoutes,
-            categories: chosenCategories(profile.categories, profile.shareHealthMetrics),
-            privacyZoneRadiusM: profile.privacyZoneRadiusM,
-        },
+        settings: { privacyZoneRadiusM: profile.privacyZoneRadiusM },
         tokens: list,
     })
 })
@@ -152,6 +146,7 @@ api.use('*', async (c, next) => {
     await next()
 })
 api.route('/', accountWrites)
+api.route('/', groupSharing)
 api.route('/', blockWrites)
 api.route('/', raceWrites)
 api.route('/', maxHrWrites)
@@ -233,13 +228,11 @@ api.post('/settings', async c => {
     const previous = c.req.header('X-Split-Revision')
     if (!previous) return c.json({ error: 'Missing revision' }, 400)
     const revision = crypto.randomUUID()
-    const { categories, ...choice } = parsed.data
-    const stored = { ...choice, categories: JSON.stringify(categories), shareHealthMetrics: healthSwitch(categories) }
     // Only a successful compare-and-swap can produce this revision and its audit row.
     const [changed] = await db.batch([
         db
             .update(settings)
-            .set({ ...stored, revision })
+            .set({ ...parsed.data, revision })
             .where(and(eq(settings.athleteId, athleteId), eq(settings.revision, previous)))
             .returning({ revision: settings.revision }),
         db.insert(audit).select(

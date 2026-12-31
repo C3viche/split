@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { loadSettings, SettingsConflict, update, type Profile } from './client'
 import { SettingsSchema } from './data'
-import { chosen, SharingChoices } from './Sharing'
+import { hiddenInput, hiddenShown, unitName } from './hidden'
+import type { Unit } from './metrics'
 
 export type PrivacySection = 'privacy' | 'tokens' | 'account'
 
@@ -49,11 +50,12 @@ export function ImporterTokens({ tokens, save }: { tokens: Profile['tokens']; sa
 export function Privacy({
     viewer,
     section,
-    saved,
+    unit,
 }: {
     viewer: string
     section: PrivacySection
-    saved?: (visibility?: Profile['settings']['visibility']) => Promise<void>
+    /** What the hidden distance is shown and typed in. */
+    unit: Unit
 }) {
     const [profile, setProfile] = useState<Profile>()
     const [busy, setBusy] = useState(false)
@@ -86,8 +88,6 @@ export function Privacy({
             }
             setConfirm(undefined)
             setProfile(await loadSettings(viewer))
-            // The choice is stored by now, so a failure to show it elsewhere is not a failure to save.
-            await saved?.(path === 'settings' ? SettingsSchema.parse(body).visibility : undefined).catch(() => {})
             window.dispatchEvent(new Event('split-refresh'))
             setMessage(
                 path === 'settings'
@@ -120,38 +120,29 @@ export function Privacy({
                             onSubmit={e => {
                                 e.preventDefault()
                                 const values = new FormData(e.currentTarget)
-                                const input = SettingsSchema.parse({
-                                    visibility: values.get('visibility'),
-                                    ...chosen(values),
-                                    privacyZoneRadiusM: Number(values.get('radius')),
-                                })
-                                void save('settings', input)
+                                const input = SettingsSchema.safeParse({ privacyZoneRadiusM: hiddenInput(values.get('radius'), unit) })
+                                if (input.success) void save('settings', input.data)
+                                else
+                                    setMessage(
+                                        `Enter a distance between ${hiddenShown(100, unit)} and ${hiddenShown(10000, unit)} ${unitName[unit]}.`,
+                                    )
                             }}
                         >
+                            <p>
+                                These apply to every group. What each group sees is under <a href="#settings/groups">Groups</a>.
+                            </p>
                             <label>
-                                Who can see my training?
-                                <select name="visibility" defaultValue={profile.settings.visibility}>
-                                    <option value="private">Only me</option>
-                                    <option value="summary_only">My groups · weekly totals and goals</option>
-                                    <option value="group">My groups · full workouts</option>
-                                </select>
-                            </label>
-                            <small>
-                                These options apply across all your groups. The list below chooses what full workouts include, and does
-                                nothing under the other two levels.
-                            </small>
-                            <SharingChoices ticked={profile.settings.categories} routes={profile.settings.shareRoutes} />
-                            <label>
-                                Hide route starts and ends within (metres)
+                                Hide the start and finish of routes within ({unitName[unit]})
                                 <input
                                     type="number"
                                     name="radius"
-                                    min="100"
-                                    max="10000"
+                                    inputMode="decimal"
+                                    step="any"
                                     required
-                                    defaultValue={profile.settings.privacyZoneRadiusM}
+                                    defaultValue={hiddenShown(profile.settings.privacyZoneRadiusM, unit)}
                                 />
                             </label>
+                            <small>In the route maps that others see. Your own maps always show the whole route.</small>
                             <button className="primary">Save privacy</button>
                         </form>
                     )}
