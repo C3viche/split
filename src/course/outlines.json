@@ -18,5 +18,5 @@
 {"id":"alcatraz","name":"Escape from Alcatraz swim","sport":"swim","kind":"City","lengthM":2414,"climbM":0,"shape":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},
 {"id":"bosphorus","name":"Bosphorus Cross-Continental Swim","sport":"swim","kind":"City","lengthM":6500,"climbM":0,"shape":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},
 {"id":"konaswim","name":"Ironman Kona swim course","sport":"swim","kind":"Coast","lengthM":3800,"climbM":0,"shape":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},
-{"id":"socalsuper","name":"SoCal Spartan Super, Lake Perris","sport":"run","kind":"Obstacle race","lengthM":10022,"climbM":145,"shape":[490,489,488,489,489,492,495,500,501,507,513,511,505,511,512,504,498,493,488,487,484,484,485,484,483,484,483,483,483,483,483,484,484,483,483,483,485,486,489,486,488,488,488,486,486,487,485,488,488],"obstacles":true}
+{"id":"socalsuper","name":"SoCal Spartan Super, Lake Perris","sport":"run","kind":"Obstacle race","lengthM":10022,"climbM":145.4,"shape":[490,489,488,489,489,492,495,500,501,507,513,511,505,511,512,504,498,493,488,487,484,484,485,484,483,484,483,483,483,483,483,484,484,483,483,483,485,486,489,486,488,488,488,486,486,487,485,488,488],"obstacles":true}
 ]
