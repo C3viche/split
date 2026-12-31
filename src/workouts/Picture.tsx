@@ -44,6 +44,7 @@ export function Picture({
     room,
     onSpot,
     onView,
+    onOut,
     onGround,
     steering,
 }: {
@@ -59,6 +60,8 @@ export function Picture({
     room: Room
     onSpot: (index: number) => void
     onView: (view: View) => void
+    /** The streets were zoomed out further than they go. */
+    onOut: () => void
     /** Whether the place that is open has streets to show. */
     onGround: (found: boolean) => void
     steering: Ref<Steering>
@@ -69,10 +72,10 @@ export function Picture({
     const [trouble, setTrouble] = useState<Trouble>()
     const [attempt, setAttempt] = useState(0)
     /** The picture lives longer than one rendering, and calls the newest of these. */
-    const now = useRef({ theme, fit, onSpot, onView, onGround })
+    const now = useRef({ theme, fit, onSpot, onView, onOut, onGround })
     const empty = useRef(0)
     useEffect(() => {
-        now.current = { theme, fit, onSpot, onView, onGround }
+        now.current = { theme, fit, onSpot, onView, onOut, onGround }
     })
 
     useEffect(() => {
@@ -90,6 +93,7 @@ export function Picture({
                 still: matchMedia('(prefers-reduced-motion: reduce)').matches,
                 onSpot: index => now.current.onSpot(index),
                 onView: view => now.current.onView(view),
+                onOut: () => now.current.onOut(),
                 loadTile: async (id, signal) => {
                     const tile = await loadTile(id, signal).catch((error: unknown) => {
                         if (!signal.aborted && ++empty.current === enoughEmpty) now.current.onGround(false)

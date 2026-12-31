@@ -12,6 +12,7 @@ import {
     tileSquare,
     toEarth,
     toPlane,
+    zoomed,
     type Look,
     type Plane,
 } from './plane'
@@ -170,4 +171,31 @@ it('finds the tile that holds another, also west of the date line', () => {
     expect(keyOf(parentOf({ z: 13, x: 2101, y: 3044 }, 3))).toBe('10/262/380')
     expect(keyOf(parentOf({ z: 13, x: -1, y: 3044 }, 1))).toBe('12/-1/1522')
     expect(keyOf(parentOf({ z: 1, x: 1, y: 1 }, 3))).toBe('0/0/0')
+})
+
+describe('zooming the streets', () => {
+    const range = { near: 900, far: 30_000 },
+        button = 1 / 0.7
+
+    it('stops at the far end first, and goes back to the globe when it is pulled on', () => {
+        const end = zoomed(28_000, button, range, 1)
+        expect(end).toMatchObject({ d: 30_000, leaves: false })
+        expect(zoomed(end.d, button, range, end.pulled).leaves).toBe(true)
+    })
+
+    it('leaves after a few small turns of a wheel at the far end, not after one', () => {
+        let turns = 0,
+            now = { d: 30_000, pulled: 1, leaves: false }
+        while (!now.leaves && turns < 50) {
+            now = zoomed(now.d, 1.05, range, now.pulled)
+            turns++
+        }
+        expect(turns).toBeGreaterThan(3)
+        expect(turns).toBeLessThan(12)
+    })
+
+    it('forgets the pull when it comes closer again, and never leaves at the near end', () => {
+        expect(zoomed(30_000, 0.99, range, 1.3).pulled).toBe(1)
+        expect(zoomed(900, 0.5, range, 1)).toEqual({ d: 900, pulled: 1, leaves: false })
+    })
 })

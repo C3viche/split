@@ -139,6 +139,15 @@ export function frame(points: Ground[], size: Size, room: Room, margin: number, 
     return look
 }
 
+/** Pulled this much further than the streets go, the picture goes back to the globe: a press of the button, or a short pull on. */
+const leaveAt = 1.35
+/** Comes closer or goes further away. `pulled` is how much further than it goes it was pulled before, and 1 is not at all. */
+export function zoomed(d: number, by: number, { near, far }: { near: number; far: number }, pulled: number) {
+    const next = Math.max(near, Math.min(far, d * by)),
+        more = by > 1 ? pulled * Math.max(1, (d * by) / far) : 1
+    return { d: next, pulled: more, leaves: more > leaveAt }
+}
+
 /** A tile is drawn up to about this many pixels wide. Beyond that the four closer ones in it take over. */
 const tilePx = 450
 /** More than a large screen needs, and few enough to load and to hold. */
