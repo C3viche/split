@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Bindings } from './app'
 import { accessToken, enabled, issuer, Reconnect } from './oauth'
 import { backfill, fillLines } from './analyze'
+import { heatDay, refreshHeats } from './heat'
 import { refillCoros, type Judged } from './coros-refill'
 import { nameLines } from './places'
 import { recordTargets } from './targets'
@@ -514,6 +515,8 @@ export async function scheduled(env: Bindings) {
         // Last, so that a long queue of lines cannot use up the time that the imports need.
         await fillLines(env, linesPerRun).catch(() => console.count('lines failed'))
         await nameLines(env).catch(() => console.count('places failed'))
+        // One heatmap a run keeps the queries of a run within the free plan's 50.
+        await refreshHeats(db, heatDay(), 1).catch(() => console.count('heatmaps failed'))
     }
 }
 async function importDue(db: D1Database, env: Bindings, now: number) {

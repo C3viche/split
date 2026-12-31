@@ -351,7 +351,8 @@ it('imports a long history in small runs within Workers Free query limits', asyn
         queries = 0
         await scheduled({ ...env, DB: counted })
         expect(downloads().length).toBeLessThanOrEqual(4)
-        expect(queries).toBeLessThanOrEqual(42)
+        // One of them looks for heatmaps to make. Making one takes three more, which a run that has them has room for.
+        expect(queries).toBeLessThanOrEqual(43)
     }
     expect(await saved()).toHaveLength(30)
     expect(await link()).toMatchObject({ state: 'current', cursor: '' })
