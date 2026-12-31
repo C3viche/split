@@ -292,10 +292,10 @@ export default function ObstacleRace({
             const to = Math.min(total, clock + seconds * quick.current * speed)
             setClock(to)
             if (to >= total) setPlaying(false)
-            beat.current += seconds * 5
+            beat.current += seconds
         }
         places.current.set(me.id, place)
-        arena?.at(clock, beat.current)
+        arena?.at(clock, { wall: beat.current, rate: quick.current * speed, moving: playing, speed: 1000 / secPerKm })
         return stage?.draw(places.current, seconds, 1, ms) || playing
     })
     useEffect(() => {

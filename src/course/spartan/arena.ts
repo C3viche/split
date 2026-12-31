@@ -18,7 +18,8 @@ import {
 import type { CourseFile } from '../model'
 import type { Extra } from '../stage'
 import type { Terrain } from '../terrain'
-import { makeAthlete, placeAthlete, type Athlete } from './athlete'
+import type { Athlete, Clips } from './athlete.js'
+import { fileOf } from '../catalog'
 import { loopColor, theme, wood } from './colors'
 import { markSvg, outcomeOf, type Outcome } from './marks'
 import { makeObstacle, recolor, size } from './models'
@@ -26,13 +27,21 @@ import { isObstacle, obstacleFacts, type ObstacleId } from './obstacles'
 import type { Plan } from './plan'
 import type { Race } from './sim'
 
+/** What the runner's legs need to know of how the race is being played. */
+export interface Drive {
+    /** Real seconds spent playing. */
+    wall: number
+    /** Race seconds for each real second. */
+    rate: number
+    moving: boolean
+    /** Meters a second on flat ground. */
+    speed: number
+}
 export interface Arena extends Extra {
     /** The race to show, and how long a penalty loop is in meters. */
     set: (race: Race, plan: Plan, loopM: number) => void
-    /** The moment of the race that is shown, and the clock of the picture. */
-    at: (time: number, beat: number) => void
-    /** Whether anything on it still moves with the clock. */
-    animated: () => boolean
+    /** The moment of the race that is shown, and how it is being played. */
+    at: (time: number, drive: Drive) => void
 }
 
 interface Built {
@@ -56,7 +65,49 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 /** The order that the names are kept in when they would cover one another. */
 const urgency: Outcome[] = ['misses', 'unknown', 'clears', 'must']
 
-export function makeArena(): Arena {
+/** Reads the motion clips and the code that puts hands and feet on the holds, which come when the first obstacle race is opened. */
+export async function makeArena(): Promise<Arena> {
+    const [motion, three, { GLTFLoader }, { sizes }, { pathOf }] = await Promise.all([
+        import('./athlete.js'),
+        import('three'),
+        import('three/addons/loaders/GLTFLoader.js'),
+        import('./sizes'),
+        import('./models'),
+    ])
+    const {
+        Box3,
+        BoxGeometry,
+        CapsuleGeometry,
+        CylinderGeometry,
+        IcosahedronGeometry,
+        Matrix4,
+        Mesh,
+        MeshStandardMaterial,
+        TorusGeometry,
+    } = three
+    motion.setup(
+        {
+            Box3,
+            BoxGeometry,
+            CapsuleGeometry,
+            CylinderGeometry,
+            Group,
+            IcosahedronGeometry,
+            Matrix4,
+            Mesh,
+            MeshStandardMaterial,
+            Quaternion,
+            TorusGeometry,
+            Vector3,
+        },
+        GLTFLoader,
+        { path: id => (isObstacle(id) ? pathOf(id) : []), _sizes: sizes },
+    )
+    const clips = await motion.loadClips(await (await fetch(fileOf('athlete/clips.glb'))).arrayBuffer())
+    return arena(motion, clips)
+}
+
+function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
     let scene: Scene | undefined,
         terrain: Terrain | undefined,
         file: CourseFile | undefined,
@@ -66,15 +117,12 @@ export function makeArena(): Arena {
         plan: Plan | undefined,
         loopM = 200,
         time = 0,
-        beat = 0,
         athlete: Athlete | undefined,
-        heading = 0,
-        roll = 0
-    const stance = { on: false, position: new Vector3(), moving: true, speed: 1 }
-    const face = new Quaternion(),
-        pitch = new Quaternion(),
-        basis = new Matrix4(),
-        spot = new Vector3(),
+        drive: Drive = { wall: 0, rate: 1, moving: false, speed: 3.3 }
+    /** Where the runner's feet are. */
+    const feet = new Vector3()
+    const sceneUp = new Matrix4()
+    const spot = new Vector3(),
         ahead = new Vector3(),
         behind = new Vector3(),
         projected = new Vector3()
@@ -151,40 +199,66 @@ export function makeArena(): Arena {
         })
     }
 
-    /** Where the member is and how, from the moment of the race. */
+    /** The runner at this moment of the race, on the road, on an obstacle or on a penalty loop. */
     function stand() {
-        stance.on = false
         const piece = plan?.at(time)
-        if (!piece || piece.kind === 'run' || !race) return
-        const b = built[piece.i],
-            u = clamp((time - piece.t0) / Math.max(0.01, piece.t1 - piece.t0), 0, 1)
-        if (!b) return
-        stance.on = true
-        if (piece.kind === 'loop') {
-            loopPoint(b, u, stance.position)
+        if (!athlete || !piece || !race || !terrain || !file) return
+        const L = file.lengthM
+        if (piece.kind === 'stop') {
+            const b = built[piece.i]
+            if (!b) return
+            const u = clamp((time - piece.t0) / Math.max(0.01, piece.t1 - piece.t0), 0, 1)
+            loopPoint(b, 0, spot).applyMatrix4(sceneUp.copy(b.holder.matrix).invert())
+            motion.placeAtObstacle(athlete, b.id, u, piece.miss ? 'misses' : 'clears', time, {
+                duration: piece.t1 - piece.t0,
+                rate: drive.rate,
+                wall: drive.wall,
+                moving: drive.moving,
+                frame: b.holder.matrix,
+                exit: { x: spot.x, z: spot.z },
+            })
+        } else if (piece.kind === 'loop') {
+            const b = built[piece.i]
+            if (!b) return
+            const u = clamp((time - piece.t0) / Math.max(0.01, piece.t1 - piece.t0), 0, 1)
+            loopPoint(b, u, spot)
             loopPoint(b, Math.min(1, u + 0.01), ahead)
             if (u > 0.985)
-                loopPoint(b, u - 0.01, behind)
+                loopPoint(b, u - 0.01, ahead)
                     .negate()
-                    .addScaledVector(stance.position, 2)
-            else behind.copy(ahead)
-            stance.moving = true
-            stance.speed = 1
-            heading = Math.atan2(behind.x - stance.position.x, behind.z - stance.position.z)
-            roll = 0
-            return
+                    .addScaledVector(spot, 2)
+            motion.placeRunning(athlete, {
+                at: spot,
+                yaw: Math.atan2(-(ahead.z - spot.z), ahead.x - spot.x),
+                speed: drive.speed,
+                rate: drive.rate,
+                distance: u * loopM,
+                wall: drive.wall,
+                moving: drive.moving,
+                tired: 1,
+            })
+        } else {
+            const m = plan?.meters(time) ?? 0
+            terrain.at(m / L, spot)
+            terrain.at(Math.min(1, m / L + 3 / L), ahead)
+            motion.placeRunning(athlete, {
+                at: spot,
+                yaw: Math.atan2(-(ahead.z - spot.z), ahead.x - spot.x),
+                speed: drive.speed,
+                rate: drive.rate,
+                distance: m,
+                wall: drive.wall,
+                moving: drive.moving,
+            })
         }
-        const placing = placeAthlete({ obstacle: b.id, along: u, clears: !piece.miss, clock: beat })
-        basis.makeBasis(b.dir, b.top, b.side).setPosition(b.at.x, b.at.y + 0.05, b.at.z)
-        stance.position.set(placing.x, placing.y, placing.z).applyMatrix4(basis)
-        // Facing: along the obstacle, turned toward the left by `yaw`.
-        spot.set(Math.cos(placing.yaw), 0, -Math.sin(placing.yaw)).transformDirection(basis)
-        if (placing.back) stance.position.addScaledVector(spot, -placing.back)
-        heading = Math.atan2(spot.x, spot.z)
-        roll = placing.pitch
-        stance.moving = b.id !== 'spear' || u < 0.6
-        stance.speed = 0.6
+        athlete.frame.updateMatrixWorld(true)
+        athlete.bones.Hips!.getWorldPosition(feet)
+        feet.y -= 0.95
     }
+    function mount() {
+        if (scene && athlete && !athlete.frame.parent) scene.add(athlete.frame)
+    }
+
     return {
         set(next, nextPlan, length) {
             race = next
@@ -194,14 +268,14 @@ export function makeArena(): Arena {
             words()
             stand()
         },
-        at(next, clock) {
+        at(next, how) {
             time = next
-            beat = clock
+            drive = how
             stand()
         },
-        animated: () => stance.on,
         attach(sceneIn, terrainIn, fileIn, tagsIn) {
             scene = sceneIn
+            mount()
             terrain = terrainIn
             file = fileIn
             const { obstacles = [], lengthM, lineLengthM = lengthM } = fileIn
@@ -287,44 +361,27 @@ export function makeArena(): Arena {
             }
         },
         where(out) {
-            if (!stance.on) return false
-            out.copy(stance.position)
+            if (!athlete) return false
+            out.copy(feet)
             return true
         },
         dress(next) {
-            athlete?.dispose()
-            athlete = undefined
-            if (next) athlete = makeAthlete(next)
+            if (athlete) {
+                athlete.frame.removeFromParent()
+                athlete = undefined
+            }
+            if (next) {
+                athlete = motion.makeAthlete(clips, next.body)
+                mount()
+                stand()
+            }
         },
-        style(who, scale) {
-            if (!stance.on || !race || !plan) {
-                who.posed = undefined
-                athlete?.rest()
-                return undefined
-            }
-            const piece = plan.at(time),
-                { group } = who
-            group.position.copy(stance.position)
-            face.setFromAxisAngle(up, heading)
-            if (roll) group.quaternion.copy(face).multiply(pitch.setFromAxisAngle(new Vector3(1, 0, 0), roll))
-            else group.quaternion.copy(face)
-            group.scale.setScalar(scale)
-            if (piece.kind === 'stop') {
-                const b = built[piece.i]
-                if (b && athlete) {
-                    const moment = {
-                        obstacle: b.id,
-                        along: clamp((time - piece.t0) / Math.max(0.01, piece.t1 - piece.t0), 0, 1),
-                        clears: !piece.miss,
-                        clock: beat,
-                    }
-                    who.posed = () => athlete?.pose(moment)
-                }
-            } else {
-                who.posed = undefined
-                athlete?.rest()
-            }
-            return { moving: stance.moving, speed: stance.speed }
+        style(who) {
+            if (!athlete) return undefined
+            who.group.position.copy(feet)
+            // The athlete poses the body by itself, over what the clip did.
+            who.posed = stand
+            return { moving: drive.moving, speed: 1 }
         },
         frame({ camera, width, height, wide, near, free }) {
             if (!file) return false
@@ -355,10 +412,10 @@ export function makeArena(): Arena {
                 if (label) label.style.display = name ? '' : 'none'
                 if (ok && x) b.tag.style.transform = `translate(${(x.x - 9).toFixed(1)}px,${(x.y - 10).toFixed(1)}px)`
             }
-            return stance.on
+            return drive.moving
         },
         dispose() {
-            athlete?.dispose()
+            athlete?.frame.removeFromParent()
         },
     }
 

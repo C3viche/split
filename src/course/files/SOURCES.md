@@ -28,3 +28,6 @@ What is not exact:
 - Heights on bridges are set by hand, and so are some of the town and city areas. Single trees, houses, boats and crowds are made up. The houses are of the kind a place is known for.
 
 After changing a course run `node scripts/course-outlines.mjs`, which remakes the small lines in the list of courses.
+
+## athlete/clips.glb
+Thirteen motion clips (rotations only, 30 fps, one Mixamo skeleton, so they play on every runner) made with Meshy's animation library and text-to-motion, and baked together. The clips and what each is used for are listed in the athlete's notes in the sketch folder, `athlete/NOTES.md`.

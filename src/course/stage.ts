@@ -141,7 +141,7 @@ const views = {
 } as const satisfies Record<RaceSport, unknown>
 
 /** At one unit to a meter the runner is as tall as a person, and the camera comes as close as it did to a runner of a marathon. */
-const obstacleView = { head: 1, look: 1, near: 0.6, apart: 1 }
+const obstacleView = { head: 1, look: 1, near: 0.42, apart: 1 }
 
 /**
  * `host` gets the picture and the names over it. `corner` and `dock` are the words that lie over it, top left and at the bottom,
