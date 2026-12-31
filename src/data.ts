@@ -225,6 +225,9 @@ export const PointSchema = z.object({
  */
 export const RoutePointSchema = PointSchema.extend({ t: measurement.optional() })
 export type RoutePoint = z.infer<typeof RoutePointSchema>
+/** Whether a route is sent with its start and finish, or why not: hidden by its athlete, or lost by an older version of Split. */
+export const RouteEndsShownSchema = z.enum(['shown', 'hidden', 'lost'])
+export type RouteEndsShown = z.infer<typeof RouteEndsShownSchema>
 
 /**
  * What a member can show or hide within full workout sharing. Route maps have their own switch.

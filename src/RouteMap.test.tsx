@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { layRoute } from './analysis/routeView'
-import type { NormalizedActivity, StreamSample } from './data'
+import type { NormalizedActivity, RouteEndsShown, StreamSample } from './data'
 import { RouteMap } from './RouteMap'
 import { quantities } from './WorkoutDetail'
 
@@ -17,13 +17,17 @@ const item: NormalizedActivity = {
 }
 const points = Array.from({ length: 601 }, (_, t) => ({ lat: 40 + t * 3e-5, lng: -74 + Math.sin(t / 60) / 500, t }))
 const streams: StreamSample[] = points.map(({ t }) => ({ elapsedSec: t, speedMps: 2 + t / 300, hr: 130 + t / 20 }))
-const draw = (segments: Parameters<typeof layRoute>[0], props: { time?: number; readout?: string; streams?: StreamSample[] } = {}) =>
+const draw = (
+    segments: Parameters<typeof layRoute>[0],
+    props: { time?: number; readout?: string; streams?: StreamSample[]; ends?: RouteEndsShown } = {},
+) =>
     renderToStaticMarkup(
         <RouteMap
             track={layRoute(segments)!}
             streams={props.streams ?? streams}
             quantities={quantities(item, 'km')}
             maxSpeedMps={12}
+            ends={props.ends ?? 'hidden'}
             time={props.time ?? null}
             readout={props.readout ?? null}
             inspect={() => {}}
@@ -63,6 +67,12 @@ describe('RouteMap', () => {
         expect(read).toContain('0.75 km · 5:33 /km')
         expect(read).not.toContain('are hidden')
         expect(draw([points], { time: 900 })).not.toContain('rt-dot')
+    })
+
+    it('says that the ends are hidden or missing only when they are', () => {
+        expect(draw([points], { ends: 'shown' })).not.toMatch(/start and end/)
+        expect(draw([points], { ends: 'lost' })).toContain('start and end are missing')
+        expect(draw([points], { ends: 'lost' })).not.toMatch(/\byour\b/i)
     })
 
     it('marks neither end as the start or the finish, and speaks to no one in particular', () => {

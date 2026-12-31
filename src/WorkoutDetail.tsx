@@ -45,6 +45,7 @@ function useStreams(id: string | undefined, load: StreamLoader | null) {
     return {
         streams: current?.recording?.streams,
         segments: current?.recording?.segments,
+        ends: current?.recording?.ends,
         failed: !!current && !current.recording,
         retry: () => {
             setResult(undefined)
@@ -570,6 +571,7 @@ export function WorkoutTraces({
                     streams={first.streams!}
                     quantities={list}
                     maxSpeedMps={profile.maxSpeedMps}
+                    ends={first.ends ?? 'hidden'}
                     time={at === null ? null : (timeAt(axisOf, at) ?? null)}
                     readout={readout ?? null}
                     inspect={time => setCursor(time === null ? null : axisAt(axisOf, time))}

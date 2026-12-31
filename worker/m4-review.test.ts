@@ -68,17 +68,17 @@ it('keeps the parent intact if any sibling fails validation', async () => {
     expect(must((await save(env, 'zoe', 'garmin', [children[0]]))[0]).status).toBe('rejected')
     expect(await DB.prepare("SELECT duration FROM activities WHERE owner='zoe'").first('duration')).toBe(3600)
 })
-it('re-trims identical files when the endpoint radius increases', async () => {
+it('stores a recording once, whatever distance is hidden', async () => {
     const route = [0, 0.004, 0.01, 0.02, 0.004, 0].map(lat => ({ lat, lng: 0 }))
     const item = { ...event, route }
     const [a] = firsts(await save({ DB, STREAMS }, 'dev', 'fit_upload', [item]), 1)
     await DB.prepare("UPDATE athlete_settings SET privacy_zone_radius_m=800, revision='new' WHERE athlete_id='dev'").run()
-    await save({ DB, STREAMS }, 'dev', 'fit_upload', [item])
+    expect(await save({ DB, STREAMS }, 'dev', 'fit_upload', [item])).toEqual([{ id: a.id, status: 'duplicate' }])
     const row = await DB.prepare('SELECT object_key,radius FROM activities WHERE id=?')
         .bind(a.id)
         .first<{ object_key: string; radius: number }>()
-    expect(row?.radius).toBe(800)
-    expect((await readObject(STREAMS, row!.object_key)).segments).toEqual([route.slice(2, 4)])
+    expect(row?.radius).toBe(0)
+    expect((await readObject(STREAMS, row!.object_key)).route.forServer()).toEqual([route])
 })
 it('rejects reads from a different signed-in viewer', async () => {
     for (const path of ['connections', 'review', 'activities/123']) {

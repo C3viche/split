@@ -21,11 +21,13 @@ import {
     type NormalizedActivity,
     type RoutePoint,
     type Settings,
+    type RouteEndsShown,
     type Sharing,
     type StreamSample,
 } from '../src/data'
 import { localDay, monday, summarize, isRun } from '../src/metrics'
 import type { Actual, Plan } from '../src/plan'
+import type { SharedRoute, StoredRoute } from './stored-route'
 
 type Point = z.infer<typeof PointSchema>
 type Zone = Point & { radiusM: number }
@@ -35,6 +37,8 @@ export type Policy = Pick<Settings, 'privacyZoneRadiusM'> & {
     visibility: Sharing['visibility']
     shareRoutes: boolean
     shareHealthMetrics: boolean
+    /** Whether others see routes without what is within `privacyZoneRadiusM` of the start and finish. */
+    hideEnds: boolean
     /** Null until the member chooses. */
     categories?: Category[] | null
     sharePlans?: boolean
@@ -64,7 +68,8 @@ export interface Access {
     /** Of trends and blocks. They are new, so they wait until their athlete has chosen. */
     trends: ReadonlySet<Category>
     routes: boolean
-    radiusM: number
+    /** Hidden around the start and finish of routes. 0 when they are shown whole. */
+    hiddenM: number
     plans: boolean
 }
 
@@ -80,9 +85,8 @@ export const ticksOf = ({ categories, shareHealthMetrics }: Pick<Policy, 'catego
  * when the athlete shares with the group, and routes need the workouts category as well as the routes switch.
  */
 export function accessOf(policy: Policy, viewerId: string): Access {
-    const radiusM = policy.privacyZoneRadiusM
     const all = new Set<Category>(categories)
-    if (policy.athleteId === viewerId) return { own: true, full: true, shown: all, trends: all, routes: true, radiusM, plans: true }
+    if (policy.athleteId === viewerId) return { own: true, full: true, shown: all, trends: all, routes: true, hiddenM: 0, plans: true }
     const full = policy.visibility === 'group'
     const shown = new Set(full ? ticksOf(policy) : [])
     return {
@@ -91,7 +95,7 @@ export function accessOf(policy: Policy, viewerId: string): Access {
         shown,
         trends: policy.categories ? shown : new Set(),
         routes: policy.shareRoutes && shown.has('workouts'),
-        radiusM,
+        hiddenM: policy.hideEnds ? policy.privacyZoneRadiusM : 0,
         plans: full && !!policy.sharePlans,
     }
 }
@@ -103,7 +107,11 @@ const details = ['heartRate', 'fitness'] as const
  * What `viewerId` may see of `athlete` where no group is named. `given` holds the choice for every group the two are both
  * in and that the athlete shares with, and what the viewer may see is what those allow together. With none, it is nothing.
  */
-export function accessAcross(athlete: Pick<Policy, 'athleteId' | 'privacyZoneRadiusM'>, given: Policy[], viewerId: string): Access {
+export function accessAcross(
+    athlete: Pick<Policy, 'athleteId' | 'privacyZoneRadiusM' | 'hideEnds'>,
+    given: Policy[],
+    viewerId: string,
+): Access {
     const closed = accessOf({ ...athlete, visibility: 'private', shareRoutes: false, shareHealthMetrics: false }, viewerId)
     if (closed.own) return closed
     const views = given.filter(policy => policy.athleteId === athlete.athleteId).map(policy => accessOf(policy, viewerId))
@@ -118,6 +126,8 @@ export function accessAcross(athlete: Pick<Policy, 'athleteId' | 'privacyZoneRad
         shown,
         trends: new Set(views.flatMap(view => [...view.trends])),
         routes: views.some(view => view.routes),
+        // The start and finish are hidden by whichever group says so, and when there is no group to say.
+        hiddenM: !views.length || views.some(view => view.hiddenM) ? athlete.privacyZoneRadiusM : 0,
         plans: views.some(view => view.plans),
     }
 }
@@ -310,7 +320,7 @@ export function shareActivity(activity: NormalizedActivity, access: Access): Nor
         ...shared,
         ...(laps && { laps: laps.map(lap => only(lap, lapRules, access.shown)) }),
         ...(streams && { streams: shareStreams(streams, access) }),
-        ...(route && { route: trimRoute(route, [], access.radiusM) }),
+        ...(route && { route: access.hiddenM ? trimRoute(route, [], access.hiddenM) : route.map(point => sharePoint(point, access)) }),
     }
 }
 
@@ -321,11 +331,24 @@ export function shareStreams(streams: StreamSample[], access: Access): StreamSam
     return streams.map(sample => only(sample, streamRules, access.shown)).filter(sample => Object.keys(sample).length > 1)
 }
 
-/** A stored route, unless it was trimmed to a smaller hidden radius than is set now. */
-export function shareRoute(route: RoutePoint[][], access: Access, trimmedM: number): RoutePoint[][] | undefined {
-    if (!access.routes || access.radiusM > trimmedM) return undefined
-    return access.own ? route : route.map(part => part.map(point => only(point, pointRules, access.shown, access.routes)))
+const sharePoint = (point: RoutePoint, access: Access) => only(point, pointRules, access.shown, access.routes)
+
+/**
+ * The one way for a stored route into an answer: whole for its owner, and for others without the ends their owner hides.
+ * `cutM` is what was cut from it when it was saved, and 0 for a whole one. The ends of one that was cut are gone, so it cannot
+ * be cut further, and is withheld when more is hidden now or when it is not known how much was cut.
+ */
+export function shareRoute(route: StoredRoute, access: Access, cutM: number | null): SharedRoute | undefined {
+    const parts = route.forServer()
+    if (access.own) return parts as SharedRoute
+    if (!access.routes || (cutM !== 0 && access.hiddenM > (cutM ?? 0))) return undefined
+    const shown = cutM === 0 && access.hiddenM ? segments(parts.flat(), access.hiddenM) : parts
+    return shown.map(part => part.map(point => sharePoint(point, access))) as SharedRoute
 }
+
+/** What became of the start and finish, so that the page can say so. Only the owner is told that an earlier version lost them. */
+export const endsOf = (access: Access, cutM: number | null): RouteEndsShown =>
+    cutM === 0 && !access.hiddenM ? 'shown' : access.own ? 'lost' : 'hidden'
 
 function shareDaily(day: DailyMetrics, access: Access): DailyMetrics | null {
     if (access.own) return day

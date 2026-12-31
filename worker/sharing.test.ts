@@ -219,7 +219,7 @@ function expected(ticked: ReadonlySet<Category>, { routes = false, confirmed = t
         )
         if (has('heartRate')) out.push(...under(activities, ['avgHr', 'maxHr']), 'detail.laps[].avgHr', 'streams.streams[].hr')
         if (has('fitness')) out.push(...under(activities, ['trainingLoad']))
-        if (routes) out.push(...under(['streams.segments[][]'], ['lat', 'lng']))
+        if (routes) out.push(...under(['streams.segments[][]'], ['lat', 'lng']), 'streams.ends')
     } else if (has('mileage')) {
         out.push(...under(['dashboard.volume[]'], ['athleteId', 'date', 'distanceM', 'durationSec', 'elevationM', 'partialElevation']))
     }
@@ -308,9 +308,12 @@ describe('sharing categories', () => {
             (await (await get('activities/' + id + '/streams', who)).json<{ segments?: object[][] }>()).segments
         await choose(categories, { routes: true })
         const own = await route('mia')
+        expect(own!.flat()).toHaveLength(40)
         expect(own!.flat().every(point => 't' in point)).toBe(true)
-        // The same line, and nothing with it that says how long the hidden start took.
-        expect((await route())!.flat().map(point => Object.keys(point))).toEqual(own!.flat().map(() => ['lat', 'lng']))
+        // A shorter line, and nothing with it that says how long the hidden start took.
+        const shared = (await route())!.flat()
+        expect(shared.length).toBeLessThan(40)
+        expect(shared.map(point => Object.keys(point))).toEqual(shared.map(() => ['lat', 'lng']))
         await choose(categories)
         expect(await route()).toBeUndefined()
         await choose(

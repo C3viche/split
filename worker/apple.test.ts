@@ -117,8 +117,8 @@ it('takes the same days again without adding anything, and a route that came lat
     await phone(token, send([run(1800, { route: [] })]))
     const rows = await stored()
     expect(rows).toHaveLength(1)
-    const { segments } = await readObject(STREAMS, must(rows[0]).object_key)
-    expect(segments.flat().length).toBeGreaterThan(1000)
+    const { route } = await readObject(STREAMS, must(rows[0]).object_key)
+    expect(route.forServer().flat().length).toBeGreaterThan(1000)
 })
 
 it('joins a workout that a Garmin recorded too', async () => {

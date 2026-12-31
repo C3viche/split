@@ -9,6 +9,7 @@ import {
     NormalizedActivitySchema,
     DashboardDataSchema,
     PreferencesSchema,
+    RouteEndsShownSchema,
     RoutePointSchema,
     SettingsSchema,
     StreamSampleSchema,
@@ -72,6 +73,8 @@ const token = z.object({
 const profile = z.object({
     athleteId: z.string(),
     revision: z.string(),
+    /** An older Worker, which does not say, always hides them. */
+    hideEnds: z.boolean().default(true),
     settings: SettingsSchema,
     tokens: z.array(token),
 })
@@ -221,6 +224,8 @@ const recording = z.object({
     streams: z.array(StreamSampleSchema),
     /** The route, in pieces around what is hidden. Left out when the viewer may not see it. */
     segments: z.array(z.array(RoutePointSchema)).optional(),
+    /** An older Worker does not say, and never sends the start and finish. */
+    ends: RouteEndsShownSchema.optional(),
 })
 export type Recording = z.infer<typeof recording>
 export async function loadRecording(viewer: string, id: string, group?: string): Promise<Recording> {

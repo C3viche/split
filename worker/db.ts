@@ -17,6 +17,7 @@ export const settings = sqliteTable('athlete_settings', {
     athleteId: owner().primaryKey(),
     revision: text().notNull().default('initial'),
     privacyZoneRadiusM: integer('privacy_zone_radius_m').notNull().default(300),
+    hideEnds: integer('hide_ends', { mode: 'boolean' }).notNull().default(true),
 })
 export const tokens = sqliteTable('ingest_tokens', {
     id: text().primaryKey(),

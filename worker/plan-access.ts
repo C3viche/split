@@ -21,7 +21,7 @@ export async function planAccess(
     const given = await sharedWith(db, viewer, group)
     const { results } = await db
         .prepare(
-            `SELECT u.athlete_id id,s.privacy_zone_radius_m radius,
+            `SELECT u.athlete_id id,s.privacy_zone_radius_m radius,s.hide_ends ends,
         EXISTS(SELECT 1 FROM plan_helpers h JOIN members a ON a.owner=h.helper JOIN members b ON b.owner=h.owner AND b.group_id=a.group_id
             WHERE h.owner=u.athlete_id AND h.helper=?1 AND (?3 IS NULL OR a.group_id=?3)) helps
         FROM users u JOIN athlete_settings s USING(athlete_id)
@@ -29,11 +29,11 @@ export async function planAccess(
         AND (u.athlete_id=?1 OR u.athlete_id IN (SELECT b.owner FROM members a JOIN members b USING(group_id) WHERE a.owner=?1))`,
         )
         .bind(viewer, owners ? JSON.stringify(owners) : null, group ?? null)
-        .all<{ id: string; radius: number; helps: number }>()
+        .all<{ id: string; radius: number; ends: number; helps: number }>()
     const open = new Map<string, PlanAccess>()
-    for (const { id, radius, helps } of results) {
+    for (const { id, radius, ends, helps } of results) {
         // Without a group they share with, a helper sees none of the workouts.
-        const access = accessAcross({ athleteId: id, privacyZoneRadiusM: radius }, given.get(id) ?? [], viewer)
+        const access = accessAcross({ athleteId: id, privacyZoneRadiusM: radius, hideEnds: !!ends }, given.get(id) ?? [], viewer)
         if (access.plans || helps) open.set(id, { own: access.own, canEdit: access.own || !!helps, access })
     }
     return open

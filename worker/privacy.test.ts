@@ -5,7 +5,7 @@ import { must } from '../src/testing'
 
 const today = '2026-12-21'
 const data = await new MockAdapter().load(today)
-const base = { shareRoutes: false, shareHealthMetrics: false, privacyZoneRadiusM: 300 }
+const base = { shareRoutes: false, shareHealthMetrics: false, privacyZoneRadiusM: 300, hideEnds: true }
 const point = (lng: number) => ({ lat: 0, lng })
 
 describe('route privacy', () => {

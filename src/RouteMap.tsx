@@ -27,7 +27,7 @@ import {
 } from './analysis/routeView'
 import type { Basemap, View } from './Basemap'
 import { metric } from './chartTheme'
-import type { StreamSample } from './data'
+import type { RouteEndsShown, StreamSample } from './data'
 import { Segments, useRemembered } from './ui'
 import type { Quantity } from './WorkoutDetail'
 
@@ -92,12 +92,20 @@ function useBasemap(on: boolean) {
     return on ? Layer : undefined
 }
 
+const endsNotes: Record<RouteEndsShown, string> = {
+    shown: '',
+    hidden: 'The start and end are hidden.',
+    // Only its owner sees this. Split fetches the ones that Garmin and COROS still have.
+    lost: 'The start and end are missing, because an older version of Split did not keep them.',
+}
+
 /** A workout's route as a line, from nothing but its own positions, over a map where there is one. */
 export function RouteMap({
     track,
     streams,
     quantities,
     maxSpeedMps,
+    ends,
     time,
     readout,
     inspect,
@@ -106,6 +114,8 @@ export function RouteMap({
     streams: StreamSample[]
     quantities: Quantity[]
     maxSpeedMps: number
+    /** Whether the line has its start and finish, or why it does not. */
+    ends: RouteEndsShown
     /** The elapsed time that is being read, here or on the traces. */
     time: number | null
     /** What was recorded at that time, as text. */
@@ -381,7 +391,9 @@ export function RouteMap({
                     <b>{readout}</b>
                 ) : (
                     <>
-                        The start and end are hidden.{mapOn && wasOff && mapped === false && ' There is no map of this place.'}
+                        {[endsNotes[ends], mapOn && wasOff && mapped === false && 'There is no map of this place.']
+                            .filter(Boolean)
+                            .join(' ')}
                         <span className="rt-touch"> Two fingers zoom.</span>
                     </>
                 )}

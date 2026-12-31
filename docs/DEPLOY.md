@@ -190,6 +190,24 @@ Importing a workout again leaves the typed climb alone, because it is not part o
 
 The dashboard can be rolled back. The older version shows the recorded climbs again, and the typed ones are kept for when the newer version is back.
 
+## Whole routes
+
+`migrations/0023_route_ends.sql` adds `athlete_settings.hide_ends` and the table `refills`. Apply it **before** merging, with the short command in the other sections. It is additive. Everyone who is here has `hide_ends=1`, so they hide the start and finish of their routes with the distance they have. A member added by the new version starts with it off, until they choose.
+
+Routes are stored whole from now on, home included. The start and finish are cut when a route is sent to someone else, and the member's own pages show it whole. A recording that an earlier version saved stays cut until it is asked of its source again.
+
+**The Worker before this one, with the new database,** shows others nothing it did not show before. Its `shareRoute` withholds a route that was cut by less than its owner hides, and a whole one is marked as cut by 0 (`activities.radius=0`). Its Workouts and Year pages hide the lines of those the same way, which includes the member's own. So after a rollback members see no maps of whole routes, and nobody else sees them either, until the new version is back. Do not set `activities.radius` by hand. Switching route maps on or changing the distance there sets `hide_ends=1` again (a trigger in the migration that fires only for a save by that version, after migration 0022), because its page says that the ends are hidden. A choice by group never changes it. A recording that it imports again in the same file replaces the whole route by a cut one.
+`worker/old-worker.test.ts` proves this against the old rules.
+
+**Old routes** come back by a slow refill, in the scheduled runs, from the member's own source. It starts once the member's workouts of history are listed (health may still be read back), after the check for new workouts, and only for a connection that is still there with a live lease. Garmin: each run asks for up to 25 recordings (`refillsPerRun`) and leaves at least 20 of the 60 that a scheduled run may download (`recordingsPerRun`) for the members after it. A 429 stops it at once, and holds the account back for what Garmin asked or six hours, whichever is longer. Two runs an hour make 50 an hour, so 1,800 recordings take about 36 hours. COROS: only with the downloads left of the 50 a day after new workouts and history (36 at most, up to 4 a run). Uploaded files and Apple Health cannot be asked again: the same file or a new export from the phone puts the whole route in. Deploy the dashboard first, then the Garmin personal Worker: the dashboard offers the refill only to a Worker that asks for it.
+
+```sql
+SELECT count(*) FROM activities WHERE radius>0 AND object_key IS NOT NULL AND summary->>'$.source' IN ('garmin','coros');
+SELECT why,count(*) FROM refills GROUP BY why;
+```
+
+Never select positions, lines or towns.
+
 ## Apple Watch
 
 `migrations/0015_apple.sql` adds a `source` column to `ingest_tokens`. Apply it **before** merging. It is additive, so the running version keeps working with it. The new version reads the column on every import and in Settings, and fails without it.

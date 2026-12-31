@@ -6,7 +6,8 @@ import { DashboardDataSchema, NormalizedActivitySchema, type Sport } from '../sr
 import { goalOn, readPlan } from '../src/races'
 import { shift, todayIn } from '../src/metrics'
 import type { ContextEnv } from './app'
-import { accessAcross, project, shareActivity, shareRoute, shareStreams } from './privacy'
+import { accessAcross, endsOf, project, shareActivity, shareRoute, shareStreams } from './privacy'
+import type { SharedRoute } from './stored-route'
 import { photoUrl } from './account'
 import { sharedWith } from './choices'
 import { climbColumns, climbJoin, withClimb, type Said } from './climb'
@@ -15,7 +16,7 @@ import { planOf } from './races'
 import { readObject, candidates } from './store'
 
 export const reads = new Hono<ContextEnv>()
-type Person = { id: string; name: string; photo: string | null; goal: string | null; radius: number }
+type Person = { id: string; name: string; photo: string | null; goal: string | null; radius: number; ends: number }
 const missing = { error: 'Not found' }
 const groupsOf = async (db: D1Database, viewer: string) =>
     (
@@ -35,14 +36,18 @@ export async function roster(db: D1Database, viewer: string, group?: string) {
     const given = await sharedWith(db, viewer, group)
     const { results } = await db
         .prepare(
-            `SELECT u.athlete_id id,display_name name,photo_key photo,goal,privacy_zone_radius_m radius
+            `SELECT u.athlete_id id,display_name name,photo_key photo,goal,privacy_zone_radius_m radius,hide_ends ends
         FROM users u JOIN athlete_settings USING(athlete_id) WHERE u.athlete_id IN (SELECT value FROM json_each(?)) ORDER BY id`,
         )
         .bind(JSON.stringify([viewer, ...given.keys()]))
         .all<Person>()
-    const members = results.map(({ radius, ...person }) => {
+    const members = results.map(({ radius, ends, ...person }) => {
         const policies = given.get(person.id) ?? []
-        return { ...person, policies, access: accessAcross({ athleteId: person.id, privacyZoneRadiusM: radius }, policies, viewer) }
+        return {
+            ...person,
+            policies,
+            access: accessAcross({ athleteId: person.id, privacyZoneRadiusM: radius, hideEnds: !!ends }, policies, viewer),
+        }
     })
     if (!members.some(x => x.id === viewer)) return null
     return { members, groups }
@@ -215,15 +220,19 @@ reads.get('/activities/:id/:part?', async c => {
         `SELECT a.owner,a.summary,a.object_key,a.radius,${climbColumns} FROM activities a ${climbJoin} WHERE a.id=? AND a.pending=0`,
     )
         .bind(id)
-        .first<{ owner: string; summary: string; object_key: string | null; radius: number } & Said>()
+        .first<{ owner: string; summary: string; object_key: string | null; radius: number | null } & Said>()
     const member = scope?.members.find(m => m.id === row?.owner)
     if (!row || !member || !(member.access.own || member.access.shown.has('workouts'))) return c.json(missing, 404)
     if (part) {
         if (part !== 'streams') return c.json(missing, 404)
         if (!row.object_key) return c.json({ streams: [] })
         if (!c.env.STREAMS) return c.json({ error: 'Unavailable' }, 503)
-        const { streams, segments } = await readObject(c.env.STREAMS, row.object_key)
-        return c.json({ streams: shareStreams(streams, member.access), segments: shareRoute(segments, member.access, row.radius) })
+        const { streams, route } = await readObject(c.env.STREAMS, row.object_key)
+        const segments: SharedRoute | undefined = shareRoute(route, member.access, row.radius)
+        return c.json({
+            streams: shareStreams(streams, member.access),
+            ...(segments && { segments, ends: endsOf(member.access, row.radius) }),
+        })
     }
     const laps = await c.env.DB.prepare('SELECT data FROM laps WHERE activity=? ORDER BY position').bind(id).all<{ data: string }>()
     const activity = NormalizedActivitySchema.parse({

@@ -4,6 +4,12 @@ export function must<T>(value: T | undefined, what = 'value'): T {
     return value
 }
 
+/** A row that a query found. D1 answers null for none. */
+export function found<T>(value: T | null | undefined, what = 'row'): T {
+    if (value === null || value === undefined) throw new Error(`Expected ${what} to exist`)
+    return value
+}
+
 type Tuple<T, N extends number, Built extends T[] = []> = Built['length'] extends N ? Built : Tuple<T, N, [T, ...Built]>
 
 /** For tests: the first `count` items of a list as a tuple, to destructure. All of them must exist. */

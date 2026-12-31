@@ -33,10 +33,10 @@ async function newest<T extends { id: string }>({ DB }: StorageEnv, workouts: T[
 async function routeOf({ DB, STREAMS }: StorageEnv, id: string, access: Access) {
     const row = await DB.prepare('SELECT object_key,radius FROM activities WHERE id=?')
         .bind(id)
-        .first<{ object_key: string | null; radius: number }>()
+        .first<{ object_key: string | null; radius: number | null }>()
     if (!row?.object_key || !STREAMS) return undefined
     const recording = await readObject(STREAMS, row.object_key).catch(() => undefined)
-    const route = recording && shareRoute(recording.segments, access, row.radius)
+    const route = recording && shareRoute(recording.route, access, row.radius)
     return route?.some(part => part.length > 1) ? thinned(route) : undefined
 }
 

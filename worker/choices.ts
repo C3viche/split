@@ -4,7 +4,7 @@ import { chosenCategories, healthSwitch, ticksOf, type Policy } from './privacy'
 
 /** Of `members m` and `athlete_settings s`. */
 export const choiceColumns = `m.owner athleteId,m.level,m.shows,m.shows_health health,m.maps,m.share_plan plans,m.shared,
-    s.privacy_zone_radius_m radius`
+    s.privacy_zone_radius_m radius,s.hide_ends ends`
 export interface ChoiceRow {
     athleteId: string
     level: Sharing['visibility']
@@ -14,16 +14,18 @@ export interface ChoiceRow {
     plans: number
     shared: number
     radius: number
+    ends: number
 }
 
 /** The choice as it was made, also where sharing is paused. */
-export function policyOf({ athleteId, level, shows, health, maps, plans, radius }: ChoiceRow): Policy {
+export function policyOf({ athleteId, level, shows, health, maps, plans, radius, ends }: ChoiceRow): Policy {
     return {
         athleteId,
         visibility: level,
         shareRoutes: mapsOf(maps).includes('routes'),
         shareHealthMetrics: !!health,
         privacyZoneRadiusM: radius,
+        hideEnds: !!ends,
         categories: shows === null ? null : chosenCategories(shows, !!health),
         sharePlans: !!plans,
     }
@@ -42,12 +44,13 @@ export const sharingOf = (row: ChoiceRow): Sharing => ({
     plans: !!row.plans,
 })
 /** The same policy that a choice has once it is stored. */
-export const policyFor = (sharing: Sharing, athleteId: string, privacyZoneRadiusM: number): Policy => ({
+export const policyFor = (sharing: Sharing, athleteId: string, privacyZoneRadiusM: number, hideEnds: boolean): Policy => ({
     athleteId,
     visibility: sharing.visibility,
     shareRoutes: sharing.maps.includes('routes'),
     shareHealthMetrics: healthSwitch(sharing.categories),
     privacyZoneRadiusM,
+    hideEnds,
     categories: sharing.categories,
     sharePlans: sharing.plans,
 })

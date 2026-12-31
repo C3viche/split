@@ -133,8 +133,8 @@ it('sends the lines of one year, by the day where the workout was', async () => 
     const lines = await linesOf(2026)
     expect(Object.keys(lines).sort()).toEqual([first, last].sort())
     const [line] = firsts(unpackLine(must(lines[first])), 1)
-    // Without the hidden start.
-    expect(must(line[0]).lat).toBeGreaterThan(41.9015)
+    // With the start, which is hidden from others only.
+    expect(must(line[0]).lat).toBeCloseTo(41.9, 5)
     expect(await linesOf(1999)).toEqual({})
 })
 
@@ -185,29 +185,19 @@ it('keeps the answers out of every cache', async () => {
         expect((await get(path)).headers.get('cache-control')).toBe('no-store')
 })
 
-it('withholds the line and town, and not the workout, when more is hidden now than was cut from it', async () => {
+it('shows its owner the line and town whatever is hidden from others, also of a recording that was cut', async () => {
     const id = await add('run')
     await name(id)
-    const row = { id, day: '2026-05-01', minute: 720, sport: 'road_run', durationSec: 900, distanceM: 2000 }
-    const shown = async () => {
-        const { rows, places } = await list()
-        return { rows, places, lines: Object.keys(await linesOf(2026)) }
+    const shown = async () => ({ rows: (await list()).rows, lines: Object.keys(await linesOf(2026)) })
+    const all = await shown()
+    expect(all).toMatchObject({ rows: [{ id, route: true, place: 0 }], lines: [id] })
+    for (const radius of [0, 200, null]) {
+        await DB.prepare('UPDATE activities SET radius=?').bind(radius).run()
+        for (const hidden of [100, 201, 10000]) {
+            await hide(hidden)
+            expect(await shown()).toEqual(all)
+        }
     }
-    const chicago = { name: 'Chicago', lat: 41.88, lng: -87.63 }
-    const all = { rows: [{ ...row, route: true, place: 0 }], places: [chicago], lines: [id] },
-        nothing = { rows: [row], places: [], lines: [] }
-    expect(await shown()).toEqual(all)
-    await hide(201)
-    expect(await shown()).toEqual(nothing)
-    await hide(100)
-    expect(await shown()).toEqual(all)
-    // Another member's setting is not mine.
-    await hide(1000, 'eli')
-    expect(await shown()).toEqual(all)
-    // Nothing is known of how much was cut.
-    await DB.prepare('UPDATE activities SET radius=NULL').run()
-    await hide(100)
-    expect(await shown()).toEqual(nothing)
 })
 
 it('ignores the line of an earlier recording, and counts what has yet to be looked through', async () => {

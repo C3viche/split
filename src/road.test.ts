@@ -27,6 +27,7 @@ function seen(progress: Progress, ...ticked: Category[]) {
                 shareRoutes: false,
                 shareHealthMetrics: false,
                 privacyZoneRadiusM: 200,
+                hideEnds: true,
                 categories: ticked,
             },
             'eli',

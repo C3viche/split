@@ -10,6 +10,12 @@ const oneOwner = [`Literal[value=${storedWrite}]`, `TemplateElement[value.raw=${
     message: 'Change stored workouts only in worker/store.ts: use save(), or replaceRecording() for a corrected recording.',
 }))
 
+// A stored route may begin at someone's home. Only the files that save it and the one that cuts it for a viewer may open it.
+const openRoute = {
+    selector: "MemberExpression[property.name='forServer']",
+    message: 'A stored route is opened only in worker/store.ts and worker/privacy.ts. Answers get routes from shareRoute().',
+}
+
 // Workers refuse this before any request leaves. It has broken sign-in and the scheduled import.
 const workerRedirect = {
     selector: "Property[key.name='redirect'][value.value='error']",
@@ -100,5 +106,10 @@ export default [
         files: ['worker/**/*.ts'],
         ignores: ['worker/store.ts', 'worker/fixture.ts', 'worker/**/*.test.ts'],
         rules: { 'no-restricted-syntax': ['error', workerRedirect, ...oneOwner] },
+    },
+    {
+        files: ['worker/**/*.ts'],
+        ignores: ['worker/store.ts', 'worker/privacy.ts', 'worker/fixture.ts', 'worker/**/*.test.ts'],
+        rules: { 'no-restricted-syntax': ['error', workerRedirect, ...oneOwner, openRoute] },
     },
 ]

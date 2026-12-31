@@ -9,6 +9,11 @@ import { accessOf, healthSwitch, type Access } from './privacy'
 const files = readdirSync('migrations').sort(),
     at = files.findIndex(file => file.startsWith('0022'))
 const run = (db: DatabaseSync, file: string) => db.exec(readFileSync('migrations/' + file, 'utf8'))
+/** Sharing by group, and what comes after it before anyone is served by it: the hiding of the ends of routes. */
+const join = (db: DatabaseSync) => {
+    run(db, files[at]!)
+    run(db, files[at + 1]!)
+}
 
 interface Old {
     visibility: 'private' | 'summary_only' | 'group'
@@ -43,7 +48,7 @@ function before({ visibility, routes, health, ticked, shared, plans }: Old): Acc
     const list = ticked && healthSwitch(ticked) && !health ? ticked.filter(c => c !== 'restingHr' && c !== 'hrvSleep') : ticked
     const shown = new Set<Category>(full ? (list ?? [...old, ...(health ? (['vo2max', 'restingHr', 'hrvSleep'] as const) : [])]) : [])
     return {
-        ...{ own: false, full, shown, trends: list ? shown : new Set<Category>(), radiusM: 300 },
+        ...{ own: false, full, shown, trends: list ? shown : new Set<Category>(), hiddenM: 300 },
         ...{ routes: !!routes && shown.has('workouts'), plans: full && !!plans },
     }
 }
@@ -81,7 +86,7 @@ const label = (old: Old) => JSON.stringify(old)
 
 it('shows the group of every member exactly what it saw, for every mix of old settings', () => {
     const db = filled()
-    run(db, files[at]!)
+    join(db)
     expect(mixes.length).toBe(288)
     mixes.forEach((old, i) => {
         const policy = now(db, i),
@@ -96,7 +101,7 @@ it('shows the group of every member exactly what it saw, for every mix of old se
 
 it('gives a new membership nothing, whatever the account shared', () => {
     const db = filled()
-    run(db, files[at]!)
+    join(db)
     db.exec("INSERT INTO training_groups VALUES('track','Track')")
     mixes.forEach((old, i) => {
         // As both versions add someone. The one before may then switch sharing on, which it means for the whole account.
@@ -109,7 +114,7 @@ it('gives a new membership nothing, whatever the account shared', () => {
 
 it('takes what the version before saves later as the choice for every group it is shared with', () => {
     const db = filled()
-    run(db, files[at]!)
+    join(db)
     db.exec("INSERT INTO training_groups VALUES('track','Track'); INSERT INTO members(group_id,owner) SELECT 'track',athlete_id FROM users")
     // Everyone chose by group first, with nothing open to the whole account.
     db.exec(`UPDATE athlete_settings SET visibility='private',revision='new',by_group='new';
@@ -127,7 +132,7 @@ it('takes what the version before saves later as the choice for every group it i
 
 it('lets a choice for one group be written without spreading it to the others', () => {
     const db = filled()
-    run(db, files[at]!)
+    join(db)
     const i = mixes.findIndex(old => old.visibility === 'group' && old.shared && old.ticked?.length === categories.length)
     const was = now(db, i)
     db.prepare("UPDATE athlete_settings SET visibility='private',categories='[]',revision='r',by_group='r' WHERE athlete_id=?").run(`m${i}`)

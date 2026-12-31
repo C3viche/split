@@ -1,0 +1,131 @@
+.ends-head {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    justify-content: space-between;
+}
+.ends-head h3 {
+    margin: 0;
+}
+.ends-head small {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+}
+.privacy .ends-switch {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 12px;
+}
+.ends-switch i {
+    position: relative;
+    width: 40px;
+    height: 24px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: var(--line-hover);
+    transition: background-color 0.18s;
+}
+.ends-switch i::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--surface);
+    transition: translate 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ends-switch[aria-checked='true'] i {
+    background: var(--mark);
+}
+.ends-switch[aria-checked='true'] i::after {
+    translate: 16px;
+}
+.ends-length {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-top: 12px;
+}
+.privacy .ends-length label {
+    margin: 0;
+}
+.privacy .ends-length input {
+    width: 84px;
+    min-height: 44px;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+.privacy .ends-length input[aria-invalid='true'] {
+    border-color: var(--danger);
+}
+.privacy .ends-wrong {
+    margin: 8px 0 0;
+    color: var(--danger);
+}
+.route-ends > p {
+    margin-top: 10px;
+}
+.ends-picture {
+    display: block;
+    width: 100%;
+    max-width: 420px;
+    height: auto;
+    margin-top: 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+.ends-picture path {
+    fill: none;
+}
+.ends-picture .land {
+    fill: var(--map-land);
+}
+.ends-picture .green {
+    fill: var(--map-green);
+}
+.ends-picture .water {
+    fill: var(--map-water);
+}
+.ends-picture .streets {
+    stroke: var(--map-major);
+    stroke-width: 3;
+}
+.ends-picture .route {
+    stroke: var(--mark);
+    stroke-width: 3.5;
+    stroke-linejoin: round;
+}
+.ends-picture .home {
+    fill: var(--ink);
+    stroke: var(--ink);
+    stroke-width: 1.5;
+}
+.ends-picture .home.hidden {
+    fill: none;
+    stroke-dasharray: 2 2;
+}
+@media (forced-colors: active) {
+    .ends-switch i {
+        border-color: ButtonText;
+    }
+    .ends-switch i::after {
+        background: ButtonText;
+    }
+    .ends-switch[aria-checked='true'] i {
+        background: Highlight;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ends-switch i,
+    .ends-switch i::after {
+        transition: none;
+    }
+}

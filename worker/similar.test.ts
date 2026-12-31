@@ -117,14 +117,11 @@ it('lists every one that was compared when asked for all, still to the owner alo
     expect((await get(path + '1', 'eli')).status).toBe(404)
 })
 
-it('fingerprints the trimmed route that is stored, not the whole one', async () => {
+it('fingerprints the whole route, which only its owner is compared by', async () => {
     const id = await add(1)
     const cells = JSON.parse((await stored(id))!) as string[]
-    expect(cells).toEqual(routeCells((await object(id)).segments))
-    const whole = routeCells([loop()])!
-    expect(cells.length).toBeLessThan(whole.length)
-    // The cell the athlete set out from is inside the privacy zone.
-    expect(cells).not.toContain(whole[0])
+    expect(cells).toEqual(routeCells((await object(id)).route.forServer()))
+    expect(cells).toEqual(routeCells([loop()]))
 })
 
 it('fingerprints stored recordings when they are backfilled', async () => {
