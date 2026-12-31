@@ -216,15 +216,33 @@ it('fills in from the schedule, and a failure does not stop it', async () => {
     expect(await lines()).toHaveLength(1)
 })
 
-it('reads at most ten recordings in one run, whatever they are read for', async () => {
-    for (let day = 1; day <= 12; day++)
-        await add({ upstream: 'day' + day, startTimeUtc: `2026-11-${String(day).padStart(2, '0')}T12:00:00Z` })
+const days = async (count: number) => {
+    for (let day = 0; day < count; day++)
+        await add({ upstream: 'day' + day, startTimeUtc: new Date(Date.UTC(2026, 9, 1 + day, 12)).toISOString() })
+}
+
+it('draws a long queue in one run, also while analysis has work to do', async () => {
+    await days(40)
     await DB.batch([
         DB.prepare('DELETE FROM route_lines'),
-        DB.prepare('DELETE FROM analysis WHERE activity IN (SELECT id FROM activities LIMIT 4)'),
+        DB.prepare('DELETE FROM analysis WHERE activity IN (SELECT id FROM activities LIMIT 12)'),
     ])
     await scheduled({ DB, STREAMS } as unknown as Bindings)
-    expect(await lines()).toHaveLength(6)
-    await scheduled({ DB, STREAMS } as unknown as Bindings)
-    expect(await lines()).toHaveLength(12)
+    expect(await lines()).toHaveLength(40)
+})
+
+it('keeps what a run made before it was cut short, and goes on from there', async () => {
+    await days(40)
+    await forget()
+    let saves = 0
+    const cut = {
+        prepare: DB.prepare.bind(DB),
+        batch: (statements: D1PreparedStatement[]) => {
+            if (++saves > 1) throw Error('Out of time')
+            return DB.batch(statements)
+        },
+    } as unknown as D1Database
+    await expect(fillLines({ DB: cut, STREAMS }, 100)).rejects.toThrow('Out of time')
+    expect(await lines()).toHaveLength(25)
+    expect(await fillLines(env, 100)).toBe(15)
 })

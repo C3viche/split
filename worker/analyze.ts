@@ -81,6 +81,9 @@ export async function backfill({ DB, STREAMS }: StorageEnv, limit = 10): Promise
     return count
 }
 
+/** Lines saved together. A run that is cut short loses no more than these. */
+const linesAtOnce = 25
+
 /** Makes the lines of stored recordings that have none, or one of an earlier recording. Newest first. Returns how many it wrote. */
 export async function fillLines({ DB, STREAMS }: StorageEnv, limit = 10): Promise<number> {
     if (!STREAMS || limit <= 0) return 0
@@ -90,16 +93,19 @@ export async function fillLines({ DB, STREAMS }: StorageEnv, limit = 10): Promis
     )
         .bind(lineVersion, limit)
         .all<{ id: string; key: string }>()
-    const found: D1PreparedStatement[] = []
-    for (const { id, key } of results) {
-        try {
-            // Without a line it counts as looked through, so one that cannot be read is not tried forever.
-            found.push(lineUpsert(DB, id, key, (await readStored(STREAMS, key))?.segments ?? []))
-        } catch {
-            // Storage may be back by the next run.
-            console.count('line deferred')
+    let count = 0
+    for (let from = 0; from < results.length; from += linesAtOnce) {
+        const found: D1PreparedStatement[] = []
+        for (const { id, key } of results.slice(from, from + linesAtOnce)) {
+            try {
+                // Without a line it counts as looked through, so one that cannot be read is not tried forever.
+                found.push(lineUpsert(DB, id, key, (await readStored(STREAMS, key))?.segments ?? []))
+            } catch {
+                // Storage may be back by the next run.
+                console.count('line deferred')
+            }
         }
+        if (found.length) for (const { meta } of await DB.batch(found)) count += meta.changes
     }
-    if (!found.length) return 0
-    return (await DB.batch(found)).reduce((count, { meta }) => count + meta.changes, 0)
+    return count
 }
