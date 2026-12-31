@@ -473,14 +473,17 @@ const practiceLogs = (today: string): { key: string; data: DayLog }[] => [
 
 /** Race and weekly distance. Zoe has no race and shares no health readings, so those pages can be seen as well. */
 function plans(today: string) {
-    const race = (event: string, weeks: number, target: string) => ({
-        id: 'practice',
+    const race = (event: string, weeks: number, target: string, id = 'practice') => ({
+        id,
         event,
         date: shift(monday(today), weeks * 7 + 5),
         target,
     })
     return {
-        mia: { weeklyDistanceM: 80_467, races: [race('City marathon', 13, '3:05:00')] },
+        mia: {
+            weeklyDistanceM: 80_467,
+            races: [race('City marathon', 13, '3:05:00'), race('SoCal Spartan Super', 24, '1:05:00', 'practice-spartan')],
+        },
         eli: { weeklyDistanceM: 56_327, races: [race('Half marathon', 8, '1:36:00')] },
         zoe: { weeklyDistanceM: 48_280, races: [] },
         dev: { weeklyDistanceM: 64_374, races: [race('10K', 5, '34:30')] },
@@ -572,6 +575,26 @@ export async function fillPractice(env: Required<StorageEnv>, now = new Date(), 
             ['zoe', ['heatmap']],
         ].map(([owner, maps]) =>
             DB.prepare("UPDATE members SET maps=? WHERE group_id='club' AND owner=?").bind(JSON.stringify(maps), owner),
+        ),
+    )
+    // What they would do at the obstacles of a race, made up. Each is theirs alone: a member never sees another's.
+    const answers: [string, string, string][] = [
+        ['mia', 'overwalls', 'clears'],
+        ['mia', 'wall7', 'clears'],
+        ['mia', 'atlas', 'clears'],
+        ['mia', 'spear', 'misses'],
+        ['mia', 'monkeybars', 'misses'],
+        ['eli', 'spear', 'clears'],
+        ['eli', 'wall7', 'misses'],
+    ]
+    await DB.batch(
+        answers.map(([owner, obstacle, answer]) =>
+            DB.prepare('INSERT OR IGNORE INTO obstacle_answers(owner,obstacle,answer,changed) VALUES (?,?,?,?)').bind(
+                owner,
+                obstacle,
+                answer,
+                now.getTime(),
+            ),
         ),
     )
     // Dev asked Mia to help, so someone else's plan can be changed too.
