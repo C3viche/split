@@ -361,6 +361,12 @@ export const NormalizedActivitySchema = z
         trainingLoad: measurement.optional(),
         elevationGainM: measurement.optional(),
         elevationLossM: measurement.optional(),
+        /** The member typed the climb, which `elevationGainM` then is. The loss is left out, because it came from the same heights. */
+        climbAdjusted: z.literal(true).optional(),
+        /** What the watch recorded, for the member's own adjusted workout. */
+        climbRecordedM: measurement.optional(),
+        /** The member said that the recorded climb is right. */
+        climbChecked: z.literal(true).optional(),
         avgHr: positive.optional(),
         maxHr: positive.optional(),
         /** For runs, steps a minute with both legs counted. A FIT file's strides are doubled on the way in. */
