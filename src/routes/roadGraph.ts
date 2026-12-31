@@ -10,7 +10,7 @@ import { worldUnits, type Way } from './roadTile'
 /** Positions closer than this, in world units (about 1.2 m at the equator), are one point. */
 const same = 1.5
 /** How near a line has to come to the end of another one for the two to be joined. */
-const touch = 2.6,
+const touch = 4,
     touchCut = 7
 /** Cells of the indexes, in world units. */
 const segCell = 40,
@@ -34,7 +34,11 @@ export interface Graph {
     meters: number
     /** Edges by place, for finding the nearest. */
     index: Map<number, number[]>
+    /** How many points are joined to each point, directly or not. Short bits of path that reach nothing else are small. */
+    joined: Int32Array
 }
+/** A part of the network with fewer points than this is a stray bit of path, and a place is put on it only when nothing else is near. */
+const stray = 40
 
 class Points {
     nx: number[] = []
@@ -207,7 +211,16 @@ function finish(nxs: number[], nys: number[], list: { u: number; v: number; len:
             cell => put(index, cell, e),
         )
     })
+    const parent = Int32Array.from({ length: n }, (_, i) => i)
+    const root = (a: number): number => {
+        while (parent[a] !== a) a = parent[a] = parent[parent[a]!]!
+        return a
+    }
+    for (const { u, v } of list) parent[root(u)] = root(v)
+    const count = new Int32Array(n)
+    for (let i = 0; i < n; i++) count[root(i)]!++
     return {
+        joined: Int32Array.from({ length: n }, (_, i) => count[root(i)]!),
         nx: Float64Array.from(nxs),
         ny: Float64Array.from(nys),
         eu: Int32Array.from(list, e => e.u),
@@ -235,21 +248,27 @@ interface Snap {
 /** The nearest point on an edge within `reachM` meters. */
 export function snap(graph: Graph, spot: Spot, reachM: number): Snap | undefined {
     const reach = reachM / graph.meters
-    let best: Snap | undefined
+    let best: Snap | undefined, bestStray: Snap | undefined
     cellsOf(spot.x - reach, spot.x + reach, spot.y - reach, spot.y + reach, edgeCell, cell => {
         for (const edge of graph.index.get(cell) ?? []) {
             const [u, v] = [graph.eu[edge]!, graph.ev[edge]!]
             const { t, away } = project(spot.x, spot.y, graph.nx[u]!, graph.ny[u]!, graph.nx[v]!, graph.ny[v]!)
-            if (away <= reach && (!best || away < best.away))
-                best = {
-                    edge,
-                    t,
-                    away,
-                    at: { x: graph.nx[u]! + (graph.nx[v]! - graph.nx[u]!) * t, y: graph.ny[u]! + (graph.ny[v]! - graph.ny[u]!) * t },
-                }
+            if (away > reach) continue
+            const small = graph.joined[u]! < stray
+            const known = small ? bestStray : best
+            if (known && away >= known.away) continue
+            const found = {
+                edge,
+                t,
+                away,
+                at: { x: graph.nx[u]! + (graph.nx[v]! - graph.nx[u]!) * t, y: graph.ny[u]! + (graph.ny[v]! - graph.ny[u]!) * t },
+            }
+            if (small) bestStray = found
+            else best = found
         }
     })
-    return best && { ...best, away: best.away * graph.meters }
+    const chosen = best ?? bestStray
+    return chosen && { ...chosen, away: chosen.away * graph.meters }
 }
 
 /** A queue that gives the least first. */
