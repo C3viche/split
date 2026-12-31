@@ -74,6 +74,15 @@ export function startOf({ rows, today }: Pick<WorkoutList, 'rows' | 'today'>, un
 }
 
 const samePlace = (a: At, b: At) => a.name === b.name && Math.abs(a.lat - b.lat) < 0.1 && Math.abs(a.lng - b.lng) < 0.1
+/** The places of two people in one list, each town once. `index` says where each of `more` is in it. */
+export function joinPlaces(places: Place[], more: Place[]): { places: Place[]; index: number[] } {
+    const all = [...places]
+    const index = more.map(place => {
+        const known = indexOf(place, all)
+        return known ?? all.push(place) - 1
+    })
+    return { places: all, index }
+}
 /** Which of the places it is now. One that is gone filters nothing any more. */
 export function indexOf(place: At, places: Place[]): number | null {
     const found = places.findIndex(other => samePlace(place, other))
