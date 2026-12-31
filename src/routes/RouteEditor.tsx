@@ -377,6 +377,14 @@ export function RouteEditor({
                         </button>
                     </div>
                 </div>
+                <div
+                    className="re-note glass"
+                    role="status"
+                    hidden={!(problem || trouble || mapped === false)}
+                    data-bad={problem ? '' : undefined}
+                >
+                    {problem || trouble || (mapped === false ? 'There is no map of this place, so the lines are straight.' : '')}
+                </div>
                 <a className="re-credit glass" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
                     © OpenStreetMap
                 </a>
@@ -384,9 +392,6 @@ export function RouteEditor({
             <p id="re-help" className="sr-only">
                 Tap or press Enter to place a point. Drag a point to move it. Tap the line to add a point on it. Arrow keys move the map,
                 plus and minus zoom.
-            </p>
-            <p className="re-note" role="status">
-                {problem || trouble || (mapped === false ? 'There is no map of this place, so the lines are straight.' : '')}
             </p>
             <PointList
                 {...{ points, selected, unit, line }}
