@@ -3,10 +3,11 @@ import { Group, type MeshStandardMaterial } from 'three'
 import { kit, type ColorKey, type Colors, type Model, type Pose } from './build'
 import type { ObstacleId } from './obstacles'
 import { ground } from './models-ground'
+import { overhead } from './models-overhead'
 import { sizes } from './sizes'
 import { walls } from './models-walls'
 
-const models: Partial<Record<ObstacleId, Model>> = { ...walls, ...ground }
+const models: Partial<Record<ObstacleId, Model>> = { ...overhead, ...walls, ...ground }
 /** The obstacles that have a shape. All of them, once the last is added. */
 export const modelled = Object.keys(models) as ObstacleId[]
 const modelOf = (id: ObstacleId) => {

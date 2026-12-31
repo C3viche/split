@@ -2,6 +2,7 @@ import { Box3, type Mesh } from 'three'
 import { describe, expect, it } from 'vitest'
 import type { Colors } from './build'
 import { makeObstacle, modelled, pathOf, recolor, size } from './models'
+import { obstacleIds } from './obstacles'
 import { sizes } from './sizes'
 
 const colors: Colors = {
@@ -15,6 +16,9 @@ const colors: Colors = {
 }
 
 describe('the obstacles as they stand', () => {
+    it('are all there', () => {
+        expect(modelled.toSorted()).toEqual(obstacleIds.toSorted())
+    })
     it.each(modelled)('make a %s of the size that is written down, standing on the ground', id => {
         const group = makeObstacle(id, colors)
         expect(group.name).toBe(id)
