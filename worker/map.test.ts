@@ -2,7 +2,7 @@ import { gunzipSync } from 'fflate'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
-import { mapKey } from './map'
+import { heightsKey, mapKey } from './map'
 import { archive } from './pmtiles.fixture'
 import { sweep } from './store'
 
@@ -134,4 +134,34 @@ it('is out of reach of the cleanup job and of the routes that serve stored files
     expect(await STREAMS.head(mapKey)).not.toBeNull()
     for (const path of ['photos/map%2Fbasemap.pmtiles', 'photos/map/basemap.pmtiles', 'activities/map%2Fbasemap.pmtiles/streams'])
         expect((await app.request('/api/' + path, {}, env)).status, path).toBe(404)
+})
+
+it('serves heights as the pictures they are stored as, and nothing without the file', async () => {
+    const heights = (path: string, bindings: object = env) => app.request('/api/map/heights/' + path, {}, bindings)
+    expect((await heights('9/100/200')).status).toBe(204)
+    expect((await heights('9/100/200', { ...env, STREAMS: undefined })).status).toBe(204)
+    const picture = bytes('RIFFpicture')
+    const options = { maxZoom: 11, tileType: 4, packed: false }
+    await STREAMS.put(heightsKey, archive([{ z: 9, x: 100, y: 200, data: picture }], options))
+    const response = await heights('9/100/200')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('image/webp')
+    expect(response.headers.get('x-map-max-zoom')).toBe('11')
+    expect(response.headers.get('cache-control')).toMatch(/^private, max-age=\d{6,}$/)
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(picture)
+    expect((await heights('9/101/200')).status).toBe(204)
+    // A street map or a gzipped file in its place is not heights, and the streets keep their own file.
+    await STREAMS.put(heightsKey, archive([{ z: 9, x: 100, y: 200, data: picture }]))
+    expect((await heights('9/100/200')).status).toBe(204)
+    expect((await heights('16/0/0')).status).toBe(404)
+    expect((await heights('9/100')).status).toBe(404)
+    await STREAMS.delete(heightsKey)
+    expect((await heights('9/100/200')).status).toBe(204)
+})
+
+it('keeps heights for members only', async () => {
+    await STREAMS.put(heightsKey, archive([{ z: 0, x: 0, y: 0, data: bytes('x') }], { tileType: 4, packed: false }))
+    const response = await app.request('/api/map/heights/0/0/0', { headers: { 'x-test': 'stranger@example.org' } }, env)
+    expect(response.status).toBe(403)
+    await STREAMS.delete(heightsKey)
 })
