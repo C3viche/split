@@ -8,6 +8,11 @@ const { env, dispose } = await getPlatformProxy({ configPath: 'wrangler.jsonc', 
 try {
     const { module } = await runnerImport('./worker/practice.ts')
     console.log('Making up two years of training. This takes a minute or two.')
+    // A town is looked up for each route from the map file, as it is after an import, so that places and start views work here too.
+    const { nameLines } = (await runnerImport('./worker/places.ts')).module
+    let named = 0
+    for (let more = 1; more > 0; named += more) more = await nameLines(env)
+    console.log(`Named the towns of ${named} routes.`)
     console.log(`Stored ${await module.fillPractice(env)} workouts for Mia, Eli, Zoe and Dev. Run npm run dev to see them.`)
 } finally {
     await dispose()
