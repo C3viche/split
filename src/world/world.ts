@@ -9,7 +9,7 @@ import { rememberedQuality } from '../course/quality'
 import type { Stretch } from '../workouts/stretch'
 import { makeGlobe } from './globe'
 import { paints, type Theme } from './paint'
-import { eyeOf, frame, groundAt, isNear, toEarth, toPlane, type Look, type Room, type Size, type Spot } from './plane'
+import { eyeOf, frame, groundAt, isNear, toEarth, toPlane, zoomed, type Look, type Room, type Size, type Spot } from './plane'
 import { makeStreets } from './streets'
 import './world.css'
 
@@ -77,6 +77,7 @@ export async function startWorld({
     still,
     onSpot,
     onView,
+    onOut,
     loadTile,
 }: {
     box: HTMLElement
@@ -86,6 +87,8 @@ export async function startWorld({
     still: boolean
     onSpot: (index: number) => void
     onView: (view: { open: boolean; turning: boolean }) => void
+    /** Asks for the globe, because the streets were zoomed out as far as they go and then further. */
+    onOut: () => void
     loadTile: (id: TileId, signal: AbortSignal) => Promise<MapTile | null>
 }): Promise<World> {
     // Throws where there is no WebGL.
@@ -135,6 +138,8 @@ export async function startWorld({
     let at: Look = { x: 0, z: 0, d: streetRange.usual },
         to = at,
         farthest = streetRange.far,
+        /** How much further than that it was pulled. */
+        pulled = 1,
         reveal = 1
     /** What was asked for last, which the picture may still be on its way to, and what the ground was laid for. */
     let goal: Goal | null = null,
@@ -304,6 +309,7 @@ export async function startWorld({
     function go(next: Look) {
         to = next
         farthest = Math.max(streetRange.far, to.d * 1.3)
+        pulled = 1
         expect()
         wake()
     }
@@ -413,8 +419,16 @@ export async function startWorld({
             wake()
             return
         }
-        const d = clamp(to.d * by, streetRange.near, farthest),
-            share = d / to.d,
+        // Already on the way back to the globe.
+        if (!goal) return
+        const next = zoomed(to.d, by, { near: streetRange.near, far: farthest }, pulled),
+            { d } = next
+        pulled = next.leaves ? 1 : next.pulled
+        if (next.leaves) {
+            onOut()
+            return
+        }
+        const share = d / to.d,
             fixed = (held && groundAt(eyeOf(to, size, room), held.x, held.y)) ?? to
         to = { x: fixed.x + (to.x - fixed.x) * share, z: fixed.z + (to.z - fixed.z) * share, d }
         expect()
