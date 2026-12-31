@@ -332,7 +332,11 @@ export function practiceDay(owner: string, day: string, today: string): Item[] {
                 maxHr: Math.max(...beats),
                 ...(strides.length > 0 && { avgCadence: mean(strides) }),
                 ...(distanceM && { avgPaceSecPerKm: (durationSec * 1000) / distanceM }),
-                ...(plan.climbM > 0 && { elevationGainM: Math.round(plan.climbM), elevationLossM: Math.round(plan.climbM) }),
+                ...(plan.climbM > 0 && {
+                    // One long run of Mia's has a watch's impossible height, so that fixing a climb can be tried.
+                    elevationGainM: Math.round(owner === 'mia' && kind === 'long' && ago === 2 ? 1800 : plan.climbM),
+                    elevationLossM: Math.round(plan.climbM),
+                }),
                 ...(plan.parts.length > 1 && {
                     laps: plan.parts.map((part, i) => ({
                         distanceM: Math.round(part.seconds * part.speed),

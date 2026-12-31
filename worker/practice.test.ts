@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { buildProgress, type Progress } from '../src/analysis/progress'
 import { analyzeWorkout } from '../src/analysis/workout'
+import { looksTooHigh } from '../src/climb'
 import { shift } from '../src/metrics'
 import type { Plan, Planners } from '../src/plan'
 import { currentBlock, planWeeks } from '../src/scheduleWeeks'
@@ -119,4 +120,12 @@ test('there is a current plan, a finished one, and friends who share theirs', as
     await env.DB.prepare("UPDATE plan_days SET data='{\"sessions\":[]}' WHERE owner='mia'").run()
     await fillPractice(env, now, 2)
     expect(await env.DB.prepare("SELECT count(DISTINCT data) n FROM plan_days WHERE owner='mia'").first('n')).toBe(1)
+})
+
+test('one run of Mia’s has a climb that looks too high, so that fixing it can be tried', () => {
+    const days = Array.from({ length: 26 * 7 }, (_, i) => shift(today, -i))
+    const wrong = (owner: string) =>
+        days.flatMap(day => practiceDay(owner, day, today)).filter(item => looksTooHigh({ ...item, treadmill: undefined }))
+    expect(wrong('mia')).toHaveLength(1)
+    expect(wrong('eli')).toHaveLength(0)
 })
