@@ -23,7 +23,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { CourseId, Fuel, RaceSport } from '../data'
 import { bikeShape } from './bike'
 import { kits, landmarks } from './catalog'
-import { itemOf, loadAthlete, loadLandmark, personOf, type Model, type Person } from './figures'
+import { itemOf, loadAthlete, loadLandmark, personM, personOf, type Model, type Person } from './figures'
 import type { CourseFile } from './model'
 import { seen as makeSeen, setPage, thinned, wakePaint } from './paint'
 import { lights } from './palette'
@@ -56,6 +56,39 @@ export interface Showing {
     racing: boolean
     /** Someone is on their way, so nobody stands still. */
     playing: boolean
+}
+/**
+ * What a course with more on it than a road puts in the picture: an obstacle race. The stage still moves the camera, the people and the
+ * light, and asks this for the rest. All of it is in meters, because a course that has this is drawn at a scale of one unit to a meter.
+ */
+export interface Extra {
+    /** A course is built: add to the scene what belongs on it, and the words that name it to `tags`. */
+    attach: (scene: Scene, terrain: Terrain, file: CourseFile, tags: HTMLElement) => void
+    /** Another course is coming, or none: take away what `attach` added. */
+    detach: () => void
+    theme: (dark: boolean) => void
+    /** Where the member is when it is not at their place on the road: fills `out` and answers yes. */
+    where: (out: Vector3) => boolean
+    /** The member's body is made, or gone. */
+    dress: (person: Person | undefined) => void
+    /**
+     * Sets where the member stands and how, before the clips move their body, when it is not on the road. `scale` is the size the stage gave
+     * their group. Answers how their legs go, or nothing where the road is right.
+     */
+    style: (person: Person, scale: number) => { moving: boolean; speed: number } | undefined
+    /** Once a frame: puts the words in place, and answers whether something is still moving. `free` tells whether the words may go there. */
+    frame: (
+        look: {
+            camera: PerspectiveCamera
+            width: number
+            height: number
+            wide: boolean
+            near: number
+            free: (x: number, y: number) => boolean
+        },
+        seconds: number,
+    ) => boolean
+    dispose: () => void
 }
 export interface Stage {
     /** Shows another course. Rejects when its files cannot be loaded, and then the one before stays. */
@@ -107,6 +140,9 @@ const views = {
     swim: { head: 0.6, look: 0.35, near: 0.52, apart: 2.4 },
 } as const satisfies Record<RaceSport, unknown>
 
+/** At one unit to a meter the runner is as tall as a person, and the camera comes as close as it did to a runner of a marathon. */
+const obstacleView = { head: 1, look: 1, near: 0.6, apart: 1 }
+
 /**
  * `host` gets the picture and the names over it. `corner` and `dock` are the words that lie over it, top left and at the bottom,
  * and are kept clear. `tap` is told of a place on the road that was tapped, and `wake` when there is something to draw again.
@@ -118,6 +154,7 @@ export function openStage(
     sport: RaceSport,
     still: () => boolean,
     { tap, wake }: { tap: (place: number) => void; wake: () => void },
+    extra?: Extra,
 ): Stage {
     // Throws where there is no WebGL.
     const renderer = new WebGLRenderer({ antialias: true, alpha: true })
@@ -130,7 +167,7 @@ export function openStage(
     renderer.shadowMap.type = PCFShadowMap
 
     const scene = new Scene(),
-        camera = new PerspectiveCamera(30, 1, 0.6, 3200),
+        camera = new PerspectiveCamera(30, 1, extra ? 0.3 : 0.6, extra ? 9000 : 3200),
         sky = new HemisphereLight(lights.sky, lights.ground, 1),
         sun = new DirectionalLight(lights.sun, 2),
         fog = new Fog(lights.sky, 30, 60),
@@ -159,11 +196,11 @@ export function openStage(
     const controls = new OrbitControls(camera, canvas)
     controls.enablePan = false
     controls.enableDamping = true
-    controls.minDistance = 7
-    controls.maxDistance = 1400
+    controls.minDistance = extra ? 2.5 : 7
+    controls.maxDistance = extra ? 7000 : 1400
     controls.maxPolarAngle = 1.45
 
-    const view = views[sport],
+    const view = extra ? obstacleView : views[sport],
         bike = sport === 'ride' ? bikeShape() : undefined,
         waves =
             sport === 'swim'
@@ -221,6 +258,7 @@ export function openStage(
         const mine = runners.get(me() ?? '')
         if (mine) done.copy(mine.color)
         scenery?.theme(dark)
+        extra?.theme(dark)
         stir()
     }
     const swatch = document.createElement('i')
@@ -327,7 +365,8 @@ export function openStage(
                 offset.set(-far * 0.02, far * 0.62, far * 0.8 * front)
             }
         } else {
-            terrain.at(place(), target).y += view.look
+            if (!extra?.where(target)) terrain.at(place(), target)
+            target.y += view.look
             const angle = terrain.bearing(place()),
                 reach = (tall ? 17 : 18.4) * view.near
             offset.set(Math.sin(angle) * reach, (tall ? 9 : 7.4) * view.near, Math.cos(angle) * reach)
@@ -371,6 +410,7 @@ export function openStage(
         return tag
     }
     function drop(runner: Runner) {
+        if (runner.figure.id === me()) extra?.dress(undefined)
         runner.tag.remove()
         if (runner.person) scene.remove(runner.person.group)
         runner.person?.dispose()
@@ -398,6 +438,7 @@ export function openStage(
         runner.person?.dispose()
         runner.person = person
         scene.add(person.group)
+        if (id === me()) extra?.dress(person)
         quality.pause()
         stir()
     }
@@ -479,6 +520,7 @@ export function openStage(
         }
         const old = scenery
         if (old) scene.remove(old.group)
+        extra?.detach()
         for (const { tag } of names) tag.remove()
         terrain = next
         scenery = {
@@ -489,6 +531,7 @@ export function openStage(
             },
         }
         scene.add(made.group)
+        extra?.attach(scene, next, file, tags)
         old?.dispose()
         names = file.places.map(([name, at]) => ({ tag: nameTag(name), at: next.at(at), wide: 0 }))
         crowd(seen.thin.value < thinned.all)
@@ -521,11 +564,13 @@ export function openStage(
     }
 
     function drawPeople({ at, side, pieces }: Terrain, seconds: number, tempo: number, grow: number) {
-        const scale = grow * (showing.wide ? 0.72 : 0.6),
+        const usual = grow * (showing.wide ? 0.72 : 0.6),
             labels: { x: number; y: number; wide: number }[] = []
         for (const { id, lane } of showing.figures) {
             const runner = runners.get(id)
             if (!runner) continue
+            // At one unit to a meter a person is as tall as they are.
+            const scale = extra && runner.person ? (grow * personM) / runner.person.height : usual
             const now = places.get(id) ?? 0,
                 step = now - runner.before
             runner.before = now
@@ -540,12 +585,14 @@ export function openStage(
                 group.position.copy(move)
                 group.rotation.y = Math.atan2(right.z, -right.x) + (step < -1e-5 ? Math.PI : 0)
                 group.scale.setScalar(scale)
-                const moving = Math.abs(step) > 1e-6 || (showing.playing && now < 1)
-                runner.person.step(still() ? 0 : seconds * (moving ? tempo : 1), moving)
+                const off = id === me() ? extra?.style(runner.person, scale) : undefined
+                if (off) move.copy(group.position)
+                const moving = off ? off.moving : Math.abs(step) > 1e-6 || (showing.playing && now < 1)
+                runner.person.step(still() ? 0 : seconds * (moving ? tempo * (off?.speed ?? 1) : 1), moving)
             }
             if (id === me()) seen.front.value = now * pieces
             // Names that would cover each other move up, one above the next.
-            const point = onPage(move, view.head * scale)
+            const point = onPage(move, extra ? grow * personM * 1.12 : view.head * scale)
             runner.wide ||= runner.tag.offsetWidth
             let lift = 0
             if (point) {
@@ -613,7 +660,8 @@ export function openStage(
         } else {
             camera.position.y -= raised
             if (!showing.wide) {
-                at(place(), focus).y += view.look
+                if (!extra?.where(focus)) at(place(), focus)
+                focus.y += view.look
                 move.copy(focus).sub(controls.target)
                 controls.target.add(move)
                 camera.position.add(move)
@@ -696,7 +744,8 @@ export function openStage(
         drawPeople(terrain, seconds, tempo, grow)
         drawFuel(terrain, grow)
         seen.eye.value.copy(camera.position)
-        terrain.at(place(), seen.goal.value).y += 0.7
+        if (!extra?.where(seen.goal.value)) terrain.at(place(), seen.goal.value)
+        seen.goal.value.y += 0.7
         seen.clear.value += ((showing.wide ? 0 : 1) - seen.clear.value) * soon(5, seconds)
         clearLandmarks(scenery.famous, seconds)
         // The shadows move in whole steps of their picture, or their edges would crawl.
@@ -708,6 +757,8 @@ export function openStage(
         sun.target.position.copy(steady)
         sun.position.copy(steady).add(sunFrom)
         renderer.render(scene, camera)
+        const free = (x: number, y: number) => !(x < sheet.right + 30 && y < sheet.bottom + 20) && y < height - below - 10
+        if (extra?.frame({ camera, width, height, wide: showing.wide, near: far, free }, seconds)) lively = settling
         // People breathe, water flows and fuel turns, but not with reduced motion.
         lively = still() ? lively - seconds : settling
         rested = lively <= 0
@@ -773,6 +824,8 @@ export function openStage(
                     },
                     () => {},
                 )
+            extra?.detach()
+            extra?.dispose()
             scenery?.dispose()
             void shapes?.then(all => all.forEach(({ geometry }) => geometry.dispose()))
             for (const shape of Object.values(bike ?? {})) shape.dispose()
