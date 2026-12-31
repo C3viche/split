@@ -62,6 +62,8 @@ interface Built {
 
 const up = new Vector3(0, 1, 0)
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
+/** Obstacles that hide the runner from the usual side: they climb up the face that is turned the other way. */
+const otherSide = new Set<ObstacleId>(['olympus', 'zwall', 'helix', 'aframe', 'overwalls'])
 /** The order that the names are kept in when they would cover one another. */
 const urgency: Outcome[] = ['misses', 'unknown', 'clears', 'must']
 
@@ -122,6 +124,7 @@ function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
     /** Where the runner's feet are. */
     const feet = new Vector3()
     const sceneUp = new Matrix4()
+    const corners: Vector3[] = []
     const spot = new Vector3(),
         ahead = new Vector3(),
         behind = new Vector3(),
@@ -359,6 +362,51 @@ function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
                 recolor(b.group, wood[theme(dark)])
                 if (b.ring) (b.ring.material as MeshStandardMaterial).color.set(loopColor[theme(dark)])
             }
+        },
+        shot(out) {
+            const piece = plan?.at(time),
+                b = piece?.kind === 'stop' ? built[piece.i] : undefined
+            if (!athlete || !b) return false
+            const { length, width, height } = size(b.id)
+            out.key = b.index
+            // A long obstacle is too long to see whole and the runner in it: only the stretch around them, which moves along with them.
+            const long = length > 9,
+                here = clamp(spot.subVectors(feet, b.at).dot(b.dir), -length / 2, length / 2),
+                from = long ? clamp(here - 4.5, -length / 2, length / 2 - 9) : -length / 2,
+                to = long ? from + 9 : length / 2
+            let k = 0
+            for (const along of [from - 0.6, to + 0.6])
+                for (const across of [-1, 1])
+                    for (const high of [0, 1]) {
+                        const corner = (corners[k++] ??= new Vector3())
+                        corner
+                            .copy(b.at)
+                            .addScaledVector(b.dir, along)
+                            .addScaledVector(b.side, across * (width / 2))
+                        corner.y += high * (height + 0.5)
+                        out.points.push(corner)
+                    }
+            // The runner is in it, even when they have gone off the end of the obstacle.
+            for (const high of [0, 1.9]) {
+                const point = (corners[k++] ??= new Vector3())
+                point.copy(feet)
+                point.y += high
+                out.points.push(point)
+            }
+            // From the side that has no penalty loop, a little ahead of the runner, and higher up for what is taller.
+            const lift = clamp(0.16 + height * 0.04, 0.2, 0.42) + (long && height < 1.8 ? 0.2 : 0) + (out.portrait ? 0.3 : 0),
+                turn = 0.5,
+                // From the side that has the course go from the left to the right, unless a hill of that side would hide it.
+                low = ground(b.at.x + b.side.x * 16, b.at.z + b.side.z * 16, 0) - ground(b.at.x - b.side.x * 16, b.at.z - b.side.z * 16, 0),
+                sign = (low > 4 ? -1 : 1) * (otherSide.has(b.id) ? -1 : 1)
+            out.toward
+                .copy(b.side)
+                .multiplyScalar(sign * Math.cos(turn))
+                .addScaledVector(b.dir, Math.sin(turn))
+                .multiplyScalar(Math.cos(lift))
+            out.toward.y += Math.sin(lift)
+            out.toward.normalize()
+            return true
         },
         where(out) {
             if (!athlete) return false

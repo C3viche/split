@@ -1,5 +1,6 @@
 /** The course as a 3D picture. React starts it, tells it what to show, and stops it. It never reads or changes anything else. */
 import {
+    Box3,
     Color,
     DirectionalLight,
     Fog,
@@ -69,6 +70,8 @@ export interface Extra {
     theme: (dark: boolean) => void
     /** Where the member is when it is not at their place on the road: fills `out` and answers yes. */
     where: (out: Vector3) => boolean
+    /** What to look at and from where while the member is on an obstacle. Answers no when the camera is to follow them as usual. */
+    shot?: (out: Shot) => boolean
     /** The member's body is made, or gone. */
     dress: (person: Person | undefined) => void
     /**
@@ -89,6 +92,16 @@ export interface Extra {
         seconds: number,
     ) => boolean
     dispose: () => void
+}
+/** How an obstacle race wants to be seen while the member is on an obstacle: all of these points, from this side. */
+export interface Shot {
+    /** Another one means the camera has to fly there. */
+    key: number
+    points: Vector3[]
+    /** Which way the camera lies from what is looked at: a unit vector. */
+    toward: Vector3
+    /** The picture is taller than it is wide, so the camera looks down more, to keep the ground behind the obstacle. */
+    portrait: boolean
 }
 export interface Stage {
     /** Shows another course. Rejects when its files cannot be loaded, and then the one before stays. */
@@ -277,6 +290,8 @@ export function openStage(
         above = 0,
         /** How far the middle of the picture is moved to the right, out of the way of the words. */
         beside = 0,
+        /** How much of the picture's right side is under a card. */
+        cover = 0,
         sheet = { right: 0, bottom: 0 }
     function size() {
         width = host.clientWidth || 1
@@ -285,8 +300,11 @@ export function openStage(
             words = corner.getBoundingClientRect()
         sheet = { right: words.right - box.left, bottom: words.bottom - box.top }
         below = dock.offsetHeight
+        // A card that floats over the right of the picture, in the dock, takes that much of it.
+        const card = dock.querySelector('[data-cover]')?.getBoundingClientRect()
+        cover = card && width >= height ? clamp(box.right - card.left + 12, 0, width * 0.5) : 0
         above = width < height ? sheet.bottom + 8 : 0
-        open = clamp((height - below - above) / height, 0.35, 1)
+        open = clamp((height - below - above) / height, extra ? 0.2 : 0.35, 1)
         camera.aspect = width / height
         aim()
         // A new size empties the picture, and this may run after the last drawing before the screen shows it.
@@ -337,7 +355,44 @@ export function openStage(
         camera.setViewOffset(width, height, -beside, (below - above) / 2, width, height)
     }
     /** Up close the land runs under the words and fades there. The whole course has to fit beside them. */
-    const wantedBeside = () => (showing.wide && width >= height ? sheet.right / 2 : 0)
+    const wantedBeside = () => (width >= height ? (showing.wide ? sheet.right / 2 : extra ? (sheet.right - cover) / 2 : -cover / 2) : 0)
+
+    // From the side of an obstacle: far enough that all of it lies in the part of the picture that nothing covers.
+    const shot: Shot = { key: -1, points: [], toward: new Vector3(), portrait: false },
+        shotBox = new Box3(),
+        shotRight = new Vector3(),
+        shotUp = new Vector3(),
+        shotBack = new Vector3(),
+        shotAt = new Vector3()
+    /** Fills `target` and `offset` and answers yes while there is an obstacle to look at. */
+    function framed(target: Vector3, offset: Vector3) {
+        shot.points.length = 0
+        shot.portrait = width < height
+        if (!extra?.shot?.(shot)) {
+            shot.key = -1
+            return false
+        }
+        shotBox.makeEmpty()
+        for (const point of shot.points) shotBox.expandByPoint(point)
+        shotBox.getCenter(target)
+        shotBack.copy(shot.toward).negate()
+        shotRight.crossVectors(shotBack, up).normalize()
+        shotUp.crossVectors(shotRight, shotBack)
+        const tanV = Math.tan((camera.fov * Math.PI) / 360),
+            limitV = tanV * open * 0.9,
+            limitH = tanV * ((width - cover - (width >= height ? sheet.right : 0)) / height) * 0.9
+        let far = 7
+        for (const point of shot.points) {
+            shotAt.copy(point).sub(target)
+            far = Math.max(
+                far,
+                Math.abs(shotAt.dot(shotRight)) / limitH - shotAt.dot(shotBack),
+                Math.abs(shotAt.dot(shotUp)) / limitV - shotAt.dot(shotBack),
+            )
+        }
+        offset.copy(shot.toward).multiplyScalar(Math.min(far, 140))
+        return true
+    }
 
     // Where the camera wants to be. The rest of the time it only follows.
     let flight: { done: number; target: Vector3; offset: Vector3 } | undefined,
@@ -364,7 +419,7 @@ export function openStage(
                 target.y = far * 0.05
                 offset.set(-far * 0.02, far * 0.62, far * 0.8 * front)
             }
-        } else {
+        } else if (!framed(target, offset)) {
             if (!extra?.where(target)) terrain.at(place(), target)
             target.y += view.look
             const angle = terrain.bearing(place()),
@@ -646,8 +701,23 @@ export function openStage(
         }
     }
 
+    /** The obstacle that the member is on, or -1. The camera flies when it changes. */
+    function onObstacle() {
+        shot.points.length = 0
+        shot.portrait = width < height
+        return extra?.shot?.(shot) ? shot.key : -1
+    }
+    let lastKey = -1
     function moveCamera(terrain: Terrain, seconds: number) {
         const { at, bearing, groundAt } = terrain
+        const key = onObstacle()
+        if (key !== lastKey) {
+            lastKey = key
+            if (!showing.wide && !flight) {
+                fly(false)
+                lively = settling
+            }
+        }
         if (flight) {
             flight.done = Math.min(1, flight.done + seconds / 1.1)
             const t = 1 - (1 - flight.done) ** 3,
@@ -660,13 +730,16 @@ export function openStage(
         } else {
             camera.position.y -= raised
             if (!showing.wide) {
-                if (!extra?.where(focus)) at(place(), focus)
-                focus.y += view.look
+                if (framed(focus, move)) {
+                    // On an obstacle the camera stays where it is, and the runner moves in the picture.
+                } else if (!extra?.where(focus)) at(place(), focus)
+                if (shot.key < 0) focus.y += view.look
                 move.copy(focus).sub(controls.target)
                 controls.target.add(move)
                 camera.position.add(move)
                 // It swings after them, or a sharp bend at a high speed would whip the picture round.
-                const turn = (bearing(place()) - faced) * (still() ? 1 : soon(4, seconds))
+                const turn = shot.key >= 0 ? 0 : (bearing(place()) - faced) * (still() ? 1 : soon(4, seconds))
+                if (shot.key >= 0) faced = bearing(place())
                 if (turn) {
                     move.copy(camera.position).sub(controls.target).applyAxisAngle(up, turn)
                     camera.position.copy(controls.target).add(move)
@@ -739,6 +812,7 @@ export function openStage(
         if (beside !== aside) {
             beside = Math.abs(aside - beside) < 0.5 || still() ? aside : beside + (aside - beside) * soon(4, seconds)
             aim()
+            lively = settling
         }
         moveCamera(terrain, seconds)
         drawPeople(terrain, seconds, tempo, grow)
@@ -796,6 +870,9 @@ export function openStage(
     sight.observe(host)
     const sizes = new ResizeObserver(size)
     for (const part of [host, corner, dock]) sizes.observe(part)
+    // A card comes and goes in the dock without changing its size.
+    const cards = new MutationObserver(size)
+    cards.observe(dock, { childList: true, subtree: true })
     const themed = host.closest('[data-theme]'),
         themes = new MutationObserver(theme)
     if (themed) themes.observe(themed, { attributes: true, attributeFilter: ['data-theme'] })
@@ -809,6 +886,7 @@ export function openStage(
         dispose() {
             disposed = true
             sizes.disconnect()
+            cards.disconnect()
             sight.disconnect()
             themes.disconnect()
             controls.dispose()

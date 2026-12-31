@@ -19,6 +19,9 @@ import { flatPaceOf, nearText, speedFrom, targetText, timeText } from './words'
 import './spartan.css'
 
 /** What a flat kilometer takes when nothing is known of the member. It is said to be a guess. */
+/** How far into an obstacle the runner stands when it is opened, from 0 to 1. Half of the way, unless something tells more elsewhere. */
+const tellingMoment: Partial<Record<ObstacleId, number>> = { slipwall: 0.3 }
+
 const guessSecPerKm = 330
 
 const speeds = [1, 2, 4] as const
@@ -307,10 +310,14 @@ export default function ObstacleRace({
     })
 
     // ---- Controls
+    /** Where the race was set to the middle of an obstacle, the start of it, which play goes back to. */
+    const held = useRef<number>(undefined)
     function goTo(i: number) {
         const leg = race.legs[i]
         if (!leg) return
-        setClock(Math.max(0, leg.at + leg.seconds * 0.02))
+        // At the moment that tells most: on the wall, at the hold, with the spear in the air. Play begins at the start of it.
+        setClock(Math.max(0, leg.at + leg.seconds * (tellingMoment[leg.id] ?? 0.5)))
+        held.current = leg.at
         setWide(false)
         setPlaying(false)
     }
@@ -319,6 +326,8 @@ export default function ObstacleRace({
         goTo(i >= stops.length ? 0 : i)
     }
     function play() {
+        if (!playing && held.current !== undefined) setClock(held.current)
+        held.current = undefined
         if (!playing && finished) setClock(0)
         if (!playing) setWide(false)
         setPlaying(!playing)
@@ -488,7 +497,7 @@ export default function ObstacleRace({
             )}
             <section ref={dock} className="course-dock" aria-label="Time">
                 {card && loaded && (
-                    <aside className="spartan-card" aria-label={`Obstacle ${next + 1} of ${stops.length}`}>
+                    <aside className="spartan-card" data-cover aria-label={`Obstacle ${next + 1} of ${stops.length}`}>
                         <p className="spartan-n">
                             Obstacle {next + 1} of {stops.length}, at {spot(card.m)}
                         </p>
