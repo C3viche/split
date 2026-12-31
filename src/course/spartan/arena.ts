@@ -371,6 +371,8 @@ function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
                 athlete = undefined
             }
             if (next) {
+                // The athlete sizes the body itself, to the height of a person, from what it measures: so from the model as it comes.
+                next.body.scale.setScalar(1)
                 athlete = motion.makeAthlete(clips, next.body)
                 mount()
                 stand()
