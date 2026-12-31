@@ -189,3 +189,38 @@
 @media (max-width: 760px) {
     .wk-more button { min-height: 44px }
 }
+
+/* Whose paths are on the map: a name for each person, as in the group views. */
+.wk-people { margin: 0 0 2px }
+.wk-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; min-width: 0 }
+.wk-person { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; max-width: 100%; padding: 0 12px 0 5px; border: 1px solid var(--line); border-radius: 20px; color: var(--muted); font-weight: 600; transition: border-color .15s, color .15s }
+.wk-person i { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--soft); font-style: normal; font-size: .8125rem; transition: background .15s }
+.wk-person[aria-pressed=true] { border-color: var(--c); color: var(--ink) }
+.wk-person[aria-pressed=true] i { background: var(--c); color: var(--canvas) }
+.wk-person[data-state] { opacity: .65 }
+.wk-person[data-state=loading] i { animation: wk-wait 1.2s ease-in-out infinite alternate }
+@keyframes wk-wait { to { opacity: .45 } }
+.wk-sharing { margin-left: auto; min-height: 36px; color: var(--accent); font-size: .875rem }
+.wk-sharing:is(:hover, [aria-expanded=true]) { text-decoration: underline; text-underline-offset: 3px }
+.wk-common { padding-top: 9px; color: var(--muted); font-size: .875rem }
+.wk-common b { color: var(--ink); font-weight: 640 }
+.wk-common button { margin-left: 8px; color: var(--accent) }
+.wk-note, .wk-wait-note { max-width: 46ch; margin: 8px 0 0; color: var(--muted); font-size: .8125rem }
+.wk-wait-note { flex-basis: 100% }
+.wk-note a, .wk-note button, .wk-wait-note button { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
+.wk-alone { margin-bottom: 0 }
+.wk-pop-say { margin: 0 0 8px; color: var(--muted) }
+.wk-pop-say b { color: var(--ink); font-weight: 640 }
+.wk-pop-note { margin: 8px 0 0; color: var(--muted); font-size: .8125rem }
+.wk-by { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--c) }
+@media (pointer: coarse), (max-width: 760px) {
+    .wk-person, .wk-sharing { min-height: 44px }
+    .wk-common button, .wk-note button, .wk-wait-note button { min-height: 44px }
+}
+@media (max-width: 380px) {
+    .wk-sharing { margin-left: 0 }
+}
+@media (prefers-reduced-motion: reduce) {
+    .wk-person, .wk-person i { transition: none }
+    .wk-person[data-state=loading] i { animation: none }
+}

@@ -17,6 +17,7 @@ export function Pages({
     today,
     back,
     year,
+    group,
 }: {
     viewer: Athlete
     unit: Unit
@@ -26,8 +27,9 @@ export function Pages({
     back: ReactNode
     /** Shows a year instead of the search. Null is the one that is worth looking at now. */
     year?: number | null
+    group?: { id: string; name: string }
 }) {
     const source = useMemo(() => (demo ? demoSource(today) : serverSource(viewer.id)), [demo, today, viewer.id])
-    const log = { ...useList(source), source, viewer, unit, theme, demo, day: today, back }
+    const log = { ...useList(source), source, viewer, unit, theme, demo, day: today, back, group }
     return year === undefined ? <Log {...log} /> : <Year {...log} asked={year} />
 }

@@ -1,6 +1,7 @@
 /** Finds any workout by what it was. The search is a sentence, and the map and the days show what it finds. */
-import { useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { looksTooHigh } from '../climb'
+import { distance } from '../metrics'
 import { OwnRaces } from '../ownRaces'
 import { axisOf, fullYear, nearestTo, yearEnd, yearIn, yearStart } from './days'
 import type { Dates } from './DatesWindow'
@@ -9,16 +10,19 @@ import { FilterWindow, further, type Opens } from './FilterWindow'
 import { focusOn, pickOf } from './focus'
 import { checkSearch, isStart, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
 import { Notes } from './Notes'
+import { PeopleRow, SharingWindow, type Shown } from './People'
+import { stretchesOfHeat } from './heatPaths'
 import { OpenedWorkout, useOpened, WorkoutActions } from './Opened'
 import type { Steering } from './Picture'
-import type { WorkoutRow } from './rows'
+import type { Place, WorkoutRow } from './rows'
 import { find, loosen, sorted, withKind, type Filter, type Kind, type Measure, type Order, type Search } from './search'
 import { sentence } from './sentence'
 import type { LogProps } from './source'
 import { Spoken } from './Spoken'
 import { offMap, Stage } from './Stage'
 import { useEscape, useKept, useMedia, useOthers, useRoutes } from './useLog'
-import { useMap, whereOf } from './useMap'
+import { useFriends } from './useFriends'
+import { useMap, whereOf, type Company } from './useMap'
 import { countText, loose, orders, spokenSums, sums, withoutText } from './words'
 import { Waiting } from './Waiting'
 import { WorkoutItems } from './WorkoutList'
@@ -27,7 +31,7 @@ const pageSize = 40
 const noRows: WorkoutRow[] = []
 
 /** The page once its log is known, or while it is not. */
-export function Log({ list, failed, retry, source, viewer, unit, theme, demo, day, back }: LogProps) {
+export function Log({ list, failed, retry, source, viewer, unit, theme, demo, day, back, group }: LogProps) {
     const narrow = useMedia('(max-width: 760px)')
     const page = useRef<HTMLDivElement>(null),
         steering = useRef<Steering>(null)
@@ -39,25 +43,94 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
     const [opened, setOpened] = useState<{ what: Opens; anchor: HTMLElement }>()
     const [most, setMost] = useState(pageSize)
     const [listed, setListed] = useState(false)
+    const [sharing, setSharing] = useState<HTMLElement>()
 
-    const rows = list?.rows ?? noRows,
-        places = useMemo(() => list?.places ?? [], [list]),
+    const ownRows = list?.rows ?? noRows,
+        ownPlaces = useMemo(() => list?.places ?? [], [list]),
         today = list?.today ?? day
-    const start = useMemo(() => startOf({ rows, today }, unit), [rows, today, unit])
+    const start = useMemo(() => startOf({ rows: ownRows, today }, unit), [ownRows, today, unit])
     const kept = changed ?? start
+
+    // ---- The other people on the map. They are asked for once the viewer's own map is there.
+    const friends = useFriends(source.friends, group?.id, !!list && ownRows.length > 0)
+    const [off, setOff] = useState<ReadonlySet<string>>(new Set())
+    const [onlyShared, setOnlyShared] = useState(false)
+    const others = useMemo(() => friends.people.filter(person => friends.layers.get(person.id)?.state !== 'gone'), [friends])
+    const isOn = (id: string) => !off.has(id)
+    const everyone = useMemo(() => [viewer.id, ...others.map(person => person.id)], [viewer.id, others])
+    function toggle(id: string) {
+        const next = new Set(off)
+        if (next.has(id)) next.delete(id)
+        // Somebody is always on the map.
+        else if (everyone.some(other => other !== id && !off.has(other))) next.add(id)
+        else return
+        setOff(next)
+        setPicked(null)
+        setMost(pageSize)
+    }
+    const peers = useMemo(() => {
+        const rows: WorkoutRow[] = [],
+            places: Place[] = []
+        for (const person of others) {
+            const layer = friends.layers.get(person.id)
+            if (off.has(person.id) || person.maps !== 'routes' || layer?.state !== 'ready' || !('list' in layer)) continue
+            const offset = ownPlaces.length + places.length
+            places.push(...layer.list.places)
+            for (const row of layer.list.rows)
+                rows.push({ ...row, who: person.id, ...(row.place !== undefined && { place: row.place + offset }) })
+        }
+        return { rows, places }
+    }, [others, friends.layers, off, ownPlaces])
+    const meOn = isOn(viewer.id)
+    const rows = useMemo(() => (meOn ? [...ownRows, ...peers.rows] : peers.rows), [meOn, ownRows, peers.rows])
+    const places = useMemo(() => [...ownPlaces, ...peers.places], [ownPlaces, peers])
+    /** Whether single workouts are listed, which they are not when only heatmaps are on. */
+    const listing = meOn || peers.rows.length > 0 || !others.some(person => isOn(person.id) && person.maps === 'heat')
     const search = useMemo(() => searchOf(kept, places, unit), [kept, places, unit])
     const { found, without } = useMemo(() => find(rows, search, unit), [rows, search, unit])
     const inOrder = useMemo(() => sorted(found, kept.order), [found, kept.order])
     const axis = useMemo(() => axisOf(search, kept.whole, rows, today), [search, kept.whole, rows, today])
-    const years = useMemo(() => {
-        const inDates = rows.filter(row => row.route && (!search.from || row.day >= search.from) && (!search.to || row.day <= search.to))
-        return [...new Set(inDates.map(row => yearIn(row.day)))]
-    }, [rows, search.from, search.to])
+    const yearsOf = useCallback(
+        (who?: string) => {
+            const inDates = rows.filter(
+                row => row.who === who && row.route && (!search.from || row.day >= search.from) && (!search.to || row.day <= search.to),
+            )
+            return [...new Set(inDates.map(row => yearIn(row.day)))]
+        },
+        [rows, search.from, search.to],
+    )
+    const years = useMemo(() => (meOn ? yearsOf() : []), [meOn, yearsOf])
     const routes = useRoutes(source, list, years)
-    const { lineOf } = routes
+    const { want } = friends
+    const peerYears = others.map(person => yearsOf(person.id).join(' ')).join('|')
+    useEffect(() => {
+        others.forEach((person, i) => {
+            const wanted = peerYears.split('|')[i]
+            if (wanted) want(person.id, wanted.split(' ').map(Number))
+        })
+    }, [others, peerYears, want])
+    const lineOf = useCallback((id: string) => routes.lineOf(id) ?? friends.lineOf(id), [routes, friends])
     const row = picked === null ? undefined : found.find(({ id }) => id === picked)
-    const others = useOthers(source, row, rows)
-    const map = useMap({ found, places, at: kept.at, picked: row?.id ?? null, lineOf }),
+    // The routes over the same one are the viewer's own, so another's workout has none.
+    const same = useOthers(source, row?.who ? undefined : row, rows)
+    const slots = useMemo(
+        () => new Map([[viewer.id, friends.mine % 6], ...others.map(person => [person.id, person.colorIndex % 6] as const)]),
+        [viewer.id, friends.mine, others],
+    )
+    const shown = useMemo(() => everyone.filter(id => !off.has(id)).sort(), [everyone, off])
+    const company = useMemo<Company | undefined>(() => {
+        if (shown.length < 2) return undefined
+        const heat = new Map(
+            others.flatMap(person => {
+                const layer = friends.layers.get(person.id)
+                return !shown.includes(person.id) || person.maps !== 'heat' || layer?.state !== 'ready' || !('heat' in layer)
+                    ? []
+                    : [[person.id, stretchesOfHeat(layer.heat, slots.get(person.id) ?? 0)] as const]
+            }),
+        )
+        return { lanes: shown, viewer: viewer.id, colors: slots, heat, onlyShared }
+    }, [shown, others, friends.layers, slots, onlyShared, viewer.id])
+    const map = useMap({ found, places, at: kept.at, picked: row?.id ?? null, lineOf, company }),
         { travel } = map
 
     // ---- Changing what is searched for
@@ -160,17 +233,131 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
         <WorkoutActions
             id={row.id}
             opened={workout}
-            others={search.ids === null ? others.length : 0}
+            others={search.ids === null ? same.length : 0}
             follow={() => {
-                keep(routeSearch(kept, row, others))
+                keep(routeSearch(kept, row, same))
                 setMost(pageSize)
                 focusOn(page, pickOf(row.id))
             }}
         />
     )
     // Only the viewer's own runs are listed here, and only where the climb can be fixed.
-    const wrong = useMemo(() => (demo ? 0 : rows.filter(looksTooHigh).length), [demo, rows])
+    const wrong = useMemo(() => (demo ? 0 : ownRows.filter(looksTooHigh).length), [demo, ownRows])
     const loosest = list && !found.length && rows.length ? loosen(rows, search, unit) : null
+    const ready = !!list && ownRows.length > 0,
+        phoneList = narrow && listed && ready
+
+    // ---- Words about the other people
+    const names = new Intl.ListFormat('en-US')
+    const shownOthers = others.filter(person => isOn(person.id))
+    const heatOnly = shownOthers.filter(person => person.maps === 'heat').map(person => person.name)
+    const shownNow: Shown[] = [
+        { id: viewer.id, name: 'You', color: friends.mine, on: meOn, maps: 'own', layer: 'ready' },
+        ...others.map(person => {
+            const state = friends.layers.get(person.id)?.state
+            return {
+                id: person.id,
+                name: person.name,
+                color: person.colorIndex,
+                on: isOn(person.id),
+                maps: person.maps,
+                layer: state === 'failed' ? 'failed' : state === 'ready' ? 'ready' : 'loading',
+            } satisfies Shown
+        }),
+    ]
+    const common = company && kept.at ? map.commonM : 0
+    const speech =
+        group && others.length
+            ? `Showing ${names.format(shownNow.filter(person => person.on).map(person => person.name))}. ` +
+              (heatOnly.length
+                  ? `${names.format(heatOnly)} ${heatOnly.length > 1 ? 'share' : 'shares'} only a heatmap of the last 12 months. `
+                  : '') +
+              (company && kept.at
+                  ? common > 300
+                      ? `${distance(common, unit).toFixed(1)} ${unit === 'mi' ? 'miles' : 'kilometers'} of streets in common.`
+                      : 'No streets in common here.'
+                  : '')
+            : ''
+    const nobody = group && friends.status === 'ready' && !others.length
+    const peopleRow = group && ready && (
+        <div className="wk-people">
+            <Spoken text={speech} />
+            <PeopleRow
+                people={shownNow}
+                toggle={toggle}
+                retry={friends.retry}
+                sharing={
+                    <button
+                        type="button"
+                        className="wk-sharing"
+                        data-opens="sharing"
+                        aria-haspopup="dialog"
+                        aria-expanded={!!sharing}
+                        onClick={({ currentTarget }) => setSharing(sharing ? undefined : currentTarget)}
+                    >
+                        Sharing
+                    </button>
+                }
+            />
+            {friends.status === 'failed' && (
+                <p className="wk-note" role="status">
+                    The maps of the group did not load.{' '}
+                    <button type="button" onClick={friends.retry}>
+                        Try again
+                    </button>
+                </p>
+            )}
+            {(friends.status === 'loading' || friends.status === 'waiting') && (
+                <p className="wk-note" role="status">
+                    Loading the maps of the group
+                </p>
+            )}
+            {nobody && (
+                <p className="wk-note">
+                    Nobody shares a map with this group yet.{' '}
+                    <a href={`#settings/groups/${encodeURIComponent(group.id)}`}>Choose what you share</a>
+                </p>
+            )}
+        </div>
+    )
+    const alone = (
+        <>
+            <h1 className="wk-say wk-alone">
+                {names.format(heatOnly.map(name => name + '’s'))} heatmap{heatOnly.length > 1 ? 's' : ''}
+            </h1>
+            <p className="wk-note">
+                The last 12 months. {names.format(heatOnly)} {heatOnly.length > 1 ? 'share' : 'shares'} only{' '}
+                {heatOnly.length > 1 ? 'heatmaps' : 'the heatmap'}, so there are no single runs, dates or paces to show.
+            </p>
+        </>
+    )
+    const together = company && (
+        <>
+            {kept.at && (
+                <p className="wk-common">
+                    {common > 300 ? (
+                        <>
+                            <b>
+                                {distance(common, unit).toFixed(1)} {unit}
+                            </b>{' '}
+                            {shown.length > 2 ? 'run by two or more' : 'of streets in common'}
+                            <button type="button" aria-pressed={onlyShared} onClick={() => setOnlyShared(!onlyShared)}>
+                                {onlyShared ? 'Show all' : 'Show only these'}
+                            </button>
+                        </>
+                    ) : (
+                        'No streets in common here.'
+                    )}
+                </p>
+            )}
+            {listing && heatOnly.length > 0 && (
+                <p className="wk-note">
+                    {names.format(heatOnly)} {heatOnly.length > 1 ? 'share' : 'shares'} only a heatmap. It shows the last 12 months,
+                    whatever you search for.
+                </p>
+            )}
+        </>
+    )
     const items = (rows: WorkoutRow[]) => (
         <WorkoutItems
             rows={rows}
@@ -184,8 +371,6 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
             actions={actions}
         />
     )
-    const ready = !!list && rows.length > 0,
-        phoneList = narrow && listed && ready
 
     return (
         <Stage
@@ -244,116 +429,145 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
                         />
                     )}
                     <OpenedWorkout opened={workout} source={source} viewer={viewer} unit={unit} demo={demo} />
+                    {sharing && group && (
+                        <SharingWindow
+                            anchor={sharing}
+                            close={back => {
+                                setSharing(undefined)
+                                if (back) focusOn(page, '[data-opens=sharing]')
+                            }}
+                            viewer={viewer.id}
+                            group={group}
+                            demo={demo}
+                        />
+                    )}
                 </>
             }
         >
             {ready ? (
                 <>
-                    <h1 className="wk-say">
-                        <span className="sr-only">Search: </span>
-                        {sentence(search, places, unit, today).map((part, i, all) => {
-                            if (!part.opens) {
-                                // A comma is written with the word before it, so that no line begins with one.
-                                const text = i && part.text.startsWith(',') ? part.text.slice(1) : part.text
-                                return <span key={'words' + i}>{text}</span>
-                            }
-                            return (
-                                <span key={part.opens} className="wk-word">
-                                    <button type="button" data-set={part.set || undefined} {...opener(part.opens)}>
-                                        {part.text}
-                                    </button>
-                                    {all[i + 1]?.text.startsWith(',') && ','}
-                                </span>
-                            )
-                        })}
-                    </h1>
-                    <p className="wk-more">
-                        {further.some(measure => !search.ranges[measure]) && (
-                            <button type="button" {...opener('more')}>
-                                Add a filter
-                            </button>
-                        )}
-                        {wrong > 0 && !search.check && (
-                            <button
-                                type="button"
-                                data-check=""
-                                onClick={() => {
-                                    keep(checkSearch(kept))
-                                    setMost(pageSize)
-                                    setPicked(null)
-                                    focusOn(page, '[data-opens=check]', '[data-opens=more]')
-                                }}
-                            >
-                                {wrong.toLocaleString('en-US')} {wrong === 1 ? 'run has' : 'runs have'} a climb that looks wrong
-                            </button>
-                        )}
-                        {!isStart(kept, start) && (
-                            <button type="button" onClick={startOver}>
-                                Start over
-                            </button>
-                        )}
-                    </p>
-                    <div className="wk-sum">
-                        <span>
-                            <b>{count}</b> {noun}
-                        </span>
-                        {length && <span>{length}</span>}
-                        {found.length > 0 && <span>{hours}</span>}
-                        {(!narrow || listed) && (
-                            <button type="button" className="wk-sort" {...opener('order')}>
-                                <span className="sr-only">Sort: </span>
-                                {orders.find(([order]) => order === kept.order)![1]}
-                            </button>
-                        )}
-                        <button type="button" className="wk-switch" onClick={() => setListed(!listed)}>
-                            {listed ? 'Show map' : 'See list'}
-                        </button>
-                    </div>
-                    <Spoken text={spokenSums(found, search.kind, unit)} />
-                    <Notes waiting={list.waiting} routes={routes}>
-                        {leftOut}
-                    </Notes>
-                    <div className="wk-list">
-                        {found.length ? (
-                            narrow && !listed ? (
-                                row && items([row])
-                            ) : (
-                                <>
-                                    {items(inOrder.slice(0, most))}
-                                    {inOrder.length > most && (
-                                        <p className="wk-do">
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setMost(most + pageSize)
-                                                    focusOn(page, pickOf(inOrder[most]!.id))
-                                                }}
-                                            >
-                                                Show more, {(inOrder.length - most).toLocaleString('en-US')} left
+                    {peopleRow}
+                    {listing ? (
+                        <>
+                            <h1 className="wk-say">
+                                <span className="sr-only">Search: </span>
+                                {sentence(search, places, unit, today).map((part, i, all) => {
+                                    if (!part.opens) {
+                                        // A comma is written with the word before it, so that no line begins with one.
+                                        const text = i && part.text.startsWith(',') ? part.text.slice(1) : part.text
+                                        return <span key={'words' + i}>{text}</span>
+                                    }
+                                    return (
+                                        <span key={part.opens} className="wk-word">
+                                            <button type="button" data-set={part.set || undefined} {...opener(part.opens)}>
+                                                {part.text}
                                             </button>
-                                        </p>
-                                    )}
-                                </>
-                            )
-                        ) : (
-                            <div className="wk-none">
-                                <p>
-                                    {loosest
-                                        ? 'Nothing matches all of this. It would with:'
-                                        : 'Nothing matches this, and no single change would help.'}
-                                </p>
-                                {loosest ? (
-                                    <button type="button" onClick={() => drop(loosest.drop)}>
-                                        {loose[loosest.drop]}, {loosest.count.toLocaleString('en-US')} found
+                                            {all[i + 1]?.text.startsWith(',') && ','}
+                                        </span>
+                                    )
+                                })}
+                            </h1>
+                            <p className="wk-more">
+                                {further.some(measure => !search.ranges[measure]) && (
+                                    <button type="button" {...opener('more')}>
+                                        Add a filter
                                     </button>
-                                ) : (
+                                )}
+                                {wrong > 0 && !search.check && (
+                                    <button
+                                        type="button"
+                                        data-check=""
+                                        onClick={() => {
+                                            keep(checkSearch(kept))
+                                            setMost(pageSize)
+                                            setPicked(null)
+                                            focusOn(page, '[data-opens=check]', '[data-opens=more]')
+                                        }}
+                                    >
+                                        {wrong.toLocaleString('en-US')} {wrong === 1 ? 'run has' : 'runs have'} a climb that looks wrong
+                                    </button>
+                                )}
+                                {!isStart(kept, start) && (
                                     <button type="button" onClick={startOver}>
                                         Start over
                                     </button>
                                 )}
+                            </p>
+                            <div className="wk-sum">
+                                <span>
+                                    <b>{count}</b> {noun}
+                                </span>
+                                {length && <span>{length}</span>}
+                                {found.length > 0 && <span>{hours}</span>}
+                                {(!narrow || listed) && (
+                                    <button type="button" className="wk-sort" {...opener('order')}>
+                                        <span className="sr-only">Sort: </span>
+                                        {orders.find(([order]) => order === kept.order)![1]}
+                                    </button>
+                                )}
+                                <button type="button" className="wk-switch" onClick={() => setListed(!listed)}>
+                                    {listed ? 'Show map' : 'See list'}
+                                </button>
                             </div>
-                        )}
-                    </div>
+                            <Spoken text={spokenSums(found, search.kind, unit)} />
+                            {together}
+                            <Notes
+                                waiting={list.waiting}
+                                routes={{
+                                    failed: routes.failed || friends.failedLines,
+                                    retry: () => {
+                                        routes.retry()
+                                        friends.retry()
+                                    },
+                                }}
+                            >
+                                {leftOut}
+                            </Notes>
+                            <div className="wk-list">
+                                {found.length ? (
+                                    narrow && !listed ? (
+                                        row && items([row])
+                                    ) : (
+                                        <>
+                                            {items(inOrder.slice(0, most))}
+                                            {inOrder.length > most && (
+                                                <p className="wk-do">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setMost(most + pageSize)
+                                                            focusOn(page, pickOf(inOrder[most]!.id))
+                                                        }}
+                                                    >
+                                                        Show more, {(inOrder.length - most).toLocaleString('en-US')} left
+                                                    </button>
+                                                </p>
+                                            )}
+                                        </>
+                                    )
+                                ) : (
+                                    <div className="wk-none">
+                                        <p>
+                                            {loosest
+                                                ? 'Nothing matches all of this. It would with:'
+                                                : 'Nothing matches this, and no single change would help.'}
+                                        </p>
+                                        {loosest ? (
+                                            <button type="button" onClick={() => drop(loosest.drop)}>
+                                                {loose[loosest.drop]}, {loosest.count.toLocaleString('en-US')} found
+                                            </button>
+                                        ) : (
+                                            <button type="button" onClick={startOver}>
+                                                Start over
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </>
+                    ) : (
+                        alone
+                    )}
                 </>
             ) : (
                 <Waiting failed={failed} empty={!!list} retry={retry} then="every workout can be found here." />

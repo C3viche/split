@@ -752,6 +752,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
                             today={today}
                             back={back}
                             year={page === 'year' ? year : undefined}
+                            group={personal || !group ? undefined : { id: group.id, name: group.name }}
                         />
                     </Suspense>
                 </main>

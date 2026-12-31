@@ -7,7 +7,10 @@ import { unpackLine } from './line'
 import type { Route } from './network'
 import type { Goal } from './Picture'
 import type { Place, WorkoutRow } from './rows'
-import { useStretches } from './useLog'
+import type { Stretch } from './stretch'
+import { nearStretches } from './heatPaths'
+import { useNetworks } from './useLog'
+import { together } from './together'
 
 /** Towns this near are on the same map. */
 const sameMapM = 60_000
@@ -21,6 +24,20 @@ export interface Town extends Place {
     count: number
 }
 type LineOf = (id: string) => string | undefined
+/** The people on the map when there is more than the viewer. */
+export interface Company {
+    /** Everyone shown, in the order that gives them their side along a street in common. The viewer is one of them. */
+    lanes: string[]
+    /** The viewer's own id, whose routes carry no `who`. */
+    viewer: string
+    /** The color of each, from 0 to 5. */
+    colors: ReadonlyMap<string, number>
+    /** The paths of those who share only a heatmap. */
+    heat: ReadonlyMap<string, Stretch[]>
+    /** Leaves only the streets that two or more went along. */
+    onlyShared: boolean
+}
+const none: Stretch[] = []
 
 /** Where a workout was: its town, or where its route begins while the town has no name yet. */
 export function whereOf({ id, route, place }: WorkoutRow, places: Place[], lineOf: LineOf): At | null {
@@ -45,6 +62,7 @@ export function useMap({
     at,
     picked,
     lineOf,
+    company,
 }: {
     /** The workouts to show. */
     found: WorkoutRow[]
@@ -55,6 +73,7 @@ export function useMap({
     at: At | null
     picked: string | null
     lineOf: LineOf
+    company?: Company
 }) {
     /** Counts up whenever the map is sent somewhere, also to where it already is. `route` is what it goes there for. */
     const [trip, setTrip] = useState<{ count: number; route: string | null }>({ count: 0, route: null })
@@ -65,13 +84,30 @@ export function useMap({
     const near = useMemo<Route[]>(() => {
         if (!at) return []
         const here = new Set(places.flatMap((place, i) => (metersBetween(place, at) < sameMapM ? [i] : [])))
-        return found.flatMap(({ id, sport, route, place }) => {
+        return found.flatMap(({ id, sport, route, place, who }) => {
             // One without a town yet may be here. The map leaves out what is far away.
             const line = route && (place === undefined || here.has(place)) ? lineOf(id) : undefined
-            return line ? [{ id, discipline: disciplineOf[sport], line }] : []
+            return line ? [{ id, discipline: disciplineOf[sport], line, ...(who && { who }) }] : []
         })
     }, [found, at, places, lineOf])
-    const stretches = useStretches(near)
+    const networks = useNetworks(near)
+    const { stretches, commonM } = useMemo(() => {
+        const own = networks.get('') ?? none
+        if (!company || company.lanes.length < 2) return { stretches: own, commonM: 0 }
+        // With company everyone has a color, the viewer too, and nobody is drawn on top of somebody else along a street.
+        if (!at) return { stretches: none, commonM: 0 }
+        const paths = company.lanes.map(id => {
+            const slot = company.colors.get(id) ?? 0,
+                list =
+                    id === company.viewer
+                        ? own
+                        : company.heat.get(id)
+                          ? nearStretches(company.heat.get(id)!, at, sameMapM)
+                          : (networks.get(id) ?? none)
+            return list.map(stretch => ({ ...stretch, who: slot }))
+        })
+        return together(paths, at, company.onlyShared)
+    }, [networks, company, at])
     const line = picked === null ? undefined : lineOf(picked)
     const route = useMemo(() => (line ? unpackLine(line) : null), [line])
 
@@ -96,6 +132,6 @@ export function useMap({
     // The town that is open keeps its button, also when nothing there fits.
     const buttons =
         at?.name && !few.some(town => isTown(town, at)) ? [...few.slice(0, 3), { count: 0, index: indexOf(at, places) ?? -1, ...at }] : few
-    return { at, towns, few: buttons, stretches, route, goal, fit, travel }
+    return { at, towns, few: buttons, stretches, commonM, route, goal, fit, travel }
 }
 export type MapState = ReturnType<typeof useMap>

@@ -68,32 +68,47 @@ export function useRoutes(source: Source, list: WorkoutList | undefined, years: 
 /** How long nothing may change before the paths are worked out. A handle that is held changes them many times a second. */
 const settleMs = 160
 const none: Stretch[] = []
-/** The network of paths of some routes. Until a new one is ready the last one stays. */
-export function useStretches(routes: Route[]): Stretch[] {
-    const [stretches, setStretches] = useState(none)
-    const helper = useRef<ReturnType<typeof stretcher>>(undefined)
-    const key = routes.map(route => route.id).join(' ')
-    const newest = useRef(routes)
+const noNetworks: ReadonlyMap<string, Stretch[]> = new Map()
+/**
+ * The network of paths of some routes for each person, by `who` of the route, or '' for the viewer's own. Until a new one is
+ * ready the last one stays. Each person has a helper of their own, so that one person's change does not wait for another's.
+ */
+export function useNetworks(routes: Route[]): ReadonlyMap<string, Stretch[]> {
+    const [networks, setNetworks] = useState(noNetworks)
+    const helpers = useRef(new Map<string, ReturnType<typeof stretcher>>())
+    const groups = useMemo(() => {
+        const by = new Map<string, Route[]>()
+        for (const route of routes) by.set(route.who ?? '', [...(by.get(route.who ?? '') ?? []), route])
+        return by
+    }, [routes])
+    const key = [...groups].map(([who, list]) => who + ' ' + list.map(route => route.id).join(' ')).join('|')
+    const newest = useRef(groups)
     useEffect(() => {
-        newest.current = routes
+        newest.current = groups
     })
     useEffect(() => {
         if (!key) return
         const timer = window.setTimeout(() => {
-            helper.current ??= stretcher(setStretches)
-            helper.current.ask(newest.current)
+            for (const [who, list] of newest.current) {
+                const helper = helpers.current.get(who) ?? stretcher(stretches => setNetworks(was => new Map(was).set(who, stretches)))
+                helpers.current.set(who, helper)
+                helper.ask(list)
+            }
         }, settleMs)
         return () => window.clearTimeout(timer)
     }, [key])
     useEffect(
         () => () => {
-            helper.current?.stop()
-            helper.current = undefined
+            for (const helper of helpers.current.values()) helper.stop()
+            helpers.current.clear()
         },
         [],
     )
-    return key ? stretches : none
+    // Whoever has no routes now has no paths, and they are drawn again as soon as they have.
+    return useMemo(() => (key ? new Map([...networks].filter(([who]) => groups.has(who))) : noNetworks), [networks, groups, key])
 }
+/** The network of paths of the viewer's own routes. */
+export const useStretches = (routes: Route[]): Stretch[] => useNetworks(routes).get('') ?? none
 
 const nobody: string[] = []
 /** The workouts over the same route as one, itself left out. None until they are known. An extra, so a failure only leaves it out. */
