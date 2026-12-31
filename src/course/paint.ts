@@ -32,6 +32,10 @@ export const seen = () => ({
     time: { value: 0 },
     /** How far the member has come, in pieces of road. */
     front: { value: 0 },
+    /** How many times wider than true the road is drawn, so that it stays a line from far away. 1 is as wide as it is. */
+    widen: { value: 1 },
+    /** How far above the land a widened road is lifted, so that the land does not cover it. */
+    lift: { value: 0 },
     eye: { value: new Vector3() },
     goal: { value: new Vector3() },
     /** 1 while whatever hides the runner should sink away. */
@@ -160,14 +164,38 @@ float soft=max(fwidth(vKind.x),.01);tone=mix(tone,sea,smoothstep(.5-soft,.5+soft
 /** The color of the page for `landPaint`, which mixes it in after the picture has been turned into screen colors. */
 export const setPage = ({ page }: Seen, color: string) => page.value.setStyle(color, LinearSRGBColorSpace)
 
+/** A road that is drawn wider than it is, by what `spread` (its edge, from its middle) is multiplied with, and a little higher. */
+const WIDEN_VERTEX = 'attribute vec3 spread;uniform float uWiden;uniform float uLift;\n'
+const widenVertex = (vertex: string, more = 1) =>
+    WIDEN_VERTEX +
+    vertex.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\ntransformed+=spread*(max(1.,uWiden*${more.toFixed(2)})-1.)+vec3(0.,uLift,0.);`,
+    )
+/** The edge of the road, and how much wider than the road it is drawn when the road is drawn wider than it is. */
+export function edgePaint(paints: Paints, pair: Pair, more = 1) {
+    const material = paints.matte(pair, { side: DoubleSide })
+    material.onBeforeCompile = shader => {
+        Object.assign(shader.uniforms, { uWiden: paints.seen.widen, uLift: paints.seen.lift })
+        shader.vertexShader = widenVertex(shader.vertexShader, more)
+    }
+    return material
+}
+
 /** The road. What is done has the member's color, and it ends exactly under the runner, not at the next piece of road. */
 export function roadPaint(paints: Paints, pair: Pair, done: Color) {
     const material = paints.matte(pair, { side: DoubleSide, roughness: 0.7 })
     material.onBeforeCompile = shader => {
-        Object.assign(shader.uniforms, { uFront: paints.seen.front, uDone: { value: done } })
-        shader.vertexShader =
+        Object.assign(shader.uniforms, {
+            uFront: paints.seen.front,
+            uDone: { value: done },
+            uWiden: paints.seen.widen,
+            uLift: paints.seen.lift,
+        })
+        shader.vertexShader = widenVertex(
             'attribute float along;varying float vAlong;\n' +
-            shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAlong=along;')
+                shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAlong=along;'),
+        )
         shader.fragmentShader =
             'uniform float uFront;uniform vec3 uDone;varying float vAlong;\n' +
             shader.fragmentShader.replace(

@@ -43,6 +43,8 @@ export interface Figure {
     /** How far beside the middle of the road they run. */
     lane: number
 }
+/** How wide the road of an obstacle course is, in meters (its surface). */
+const obstacleRoad = 1
 export interface Placed extends Fuel {
     id: number
 }
@@ -79,6 +81,8 @@ export interface Extra {
      * their group. Answers how their legs go, or nothing where the road is right.
      */
     style: (person: Person, scale: number) => { moving: boolean; speed: number } | undefined
+    /** Answers whether the whole course puts a ring or a name of its own where a place name, `wide` pixels wide, would stand at x and y. */
+    takes?: (camera: PerspectiveCamera, width: number, height: number, x: number, y: number, wide: number) => boolean
     /** Once a frame: puts the words in place, and answers whether something is still moving. `free` tells whether the words may go there. */
     frame: (
         look: {
@@ -212,7 +216,7 @@ export function openStage(
     controls.enablePan = false
     controls.enableDamping = true
     controls.minDistance = extra ? 2.5 : 7
-    controls.maxDistance = extra ? 7000 : 1400
+    controls.maxDistance = extra ? 30000 : 1400
     controls.maxPolarAngle = 1.45
 
     const view = extra ? obstacleView : views[sport],
@@ -309,6 +313,8 @@ export function openStage(
         open = clamp((height - below - above) / height, extra ? 0.2 : 0.35, 1)
         camera.aspect = width / height
         aim()
+        // The whole of an obstacle race is fitted to what the words leave free, so it is fitted again when that changes.
+        if (extra && showing.wide) fly(true)
         // A new size empties the picture, and this may run after the last drawing before the screen shows it.
         if (fit() && terrain) renderer.render(scene, camera)
         stir()
@@ -421,7 +427,55 @@ export function openStage(
                 z = (box.max.z - box.min.z) / 2 + 10
             // From the south, or from the north where the hills are in the south.
             const front = mean.z < -0.35 ? -1 : 1
-            if (tall) {
+            if (tall && extra) {
+                // An obstacle race is long and thin: turned so that its long side runs up the picture, it fills the free part.
+                let sx = 0,
+                    sz = 0,
+                    xx = 0,
+                    zz = 0,
+                    xz = 0
+                const { road } = terrain,
+                    n = road.length
+                for (const p of road) {
+                    sx += p.x / n
+                    sz += p.z / n
+                }
+                for (const p of road) {
+                    xx += (p.x - sx) ** 2
+                    zz += (p.z - sz) ** 2
+                    xz += (p.x - sx) * (p.z - sz)
+                }
+                const turn = 0.5 * Math.atan2(2 * xz, xx - zz)
+                let dx = Math.cos(turn),
+                    dz = Math.sin(turn)
+                // Along the picture, or across it, whichever the free part is more like.
+                if (width > height * open * 1.3) [dx, dz] = [-dz, dx]
+                if (dz > 0) {
+                    dx = -dx
+                    dz = -dz
+                }
+                target.set(sx, 0, sz)
+                const tilt = 1.0,
+                    back = new Vector3(-dx * Math.cos(tilt), Math.sin(tilt), -dz * Math.cos(tilt)),
+                    across = new Vector3().crossVectors(back, up).normalize(),
+                    high = new Vector3().crossVectors(across, back),
+                    tanV = Math.tan((camera.fov * Math.PI) / 360),
+                    limitV = tanV * open * 0.92,
+                    limitH = tanV * camera.aspect * 0.94
+                let far = 50
+                for (const p of road) {
+                    const dx2 = p.x - sx,
+                        dy2 = p.y,
+                        dz2 = p.z - sz,
+                        along = dx2 * back.x + dy2 * back.y + dz2 * back.z
+                    far = Math.max(
+                        far,
+                        Math.abs(dx2 * across.x + dz2 * across.z) / limitH + along,
+                        Math.abs(dx2 * high.x + dy2 * high.y + dz2 * high.z) / limitV + along,
+                    )
+                }
+                offset.copy(back).multiplyScalar(far * 1.06)
+            } else if (tall) {
                 const far = Math.max((x * 0.72) / (half * open), z / (half * camera.aspect)) * 1.02
                 offset.set(-0.7 * far, 0.7 * far, 0.14 * far)
             } else {
@@ -687,6 +741,7 @@ export function openStage(
             const free =
                 !!point &&
                 !(point.x < sheet.right + 50 && point.y < sheet.bottom + 24) &&
+                !(showing.wide && extra?.takes?.(camera, width, height, point.x, point.y, name.wide)) &&
                 (!showing.wide ||
                     !labels.some(
                         label => Math.abs(label.x - point.x) < (label.wide + name.wide) / 2 + 4 && Math.abs(label.y - point.y) < 22,
@@ -828,6 +883,20 @@ export function openStage(
         if (!still()) seen.time.value = spin
         const far = camera.position.distanceTo(controls.target),
             grow = clamp(far / 30, 1, 9)
+        // An obstacle course has a road that is a meter wide. Far away that is under a pixel, so it is drawn as wide as a line.
+        const meters = (2 * far * Math.tan((camera.fov * Math.PI) / 360)) / height
+        seen.widen.value = extra ? Math.max(1, ((width < height ? 2.4 : 3.2) * meters) / obstacleRoad) : 1
+        seen.lift.value = seen.widen.value > 1 ? meters * 3 : 0
+        if (extra) {
+            // The whole of a race this long is further away than the camera used to see. Its depth is spread over what is in sight.
+            const farPlane = Math.max(9000, far * 3),
+                nearPlane = clamp(far * 0.003, 0.3, 40)
+            if (camera.far !== farPlane || camera.near !== nearPlane) {
+                camera.far = farPlane
+                camera.near = nearPlane
+                camera.updateProjectionMatrix()
+            }
+        }
         fog.near = far * 1.35
         fog.far = far * 2.9
         const aside = wantedBeside()

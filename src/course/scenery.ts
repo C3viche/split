@@ -16,7 +16,7 @@ import {
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { Kit, Landmark } from './catalog'
-import { depthOnly, landPaint, Paints, roadPaint, toned, type Seen } from './paint'
+import { depthOnly, edgePaint, landPaint, Paints, roadPaint, toned, type Seen } from './paint'
 import { gates, ground, palettes, lane, road as roadColors, tones, type Pair } from './palette'
 import type { Shaped, Shapes } from './shapes'
 import type { Terrain } from './terrain'
@@ -46,6 +46,7 @@ export interface Built {
 
 export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Shapes, done: Color, seen: Seen): Scenery {
     const { course, afloat, road, pieces, grid, over, spans, at, side, groundAt, edge } = terrain
+    const obstacles = !!course.obstacles?.length
     const paints = new Paints(seen),
         palette = palettes[course.look],
         group = new Group(),
@@ -94,6 +95,7 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
         const steps = pieces * 5,
             position: number[] = [],
             along: number[] = [],
+            spread: number[] = [],
             faces: number[] = [],
             right = new Vector3(),
             point = new Vector3()
@@ -104,6 +106,7 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
             const y = point.y + up + place * 0.03
             position.push(point.x - right.x * half, y, point.z - right.z * half, point.x + right.x * half, y, point.z + right.z * half)
             along.push(place * pieces, place * pieces)
+            spread.push(-right.x * half, 0, -right.z * half, right.x * half, 0, right.z * half)
             if (i < steps) faces.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2)
         }
         // Inside a tight corner the edge runs backwards. Those pieces are turned over, or they would look like shadows.
@@ -114,7 +117,10 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
                 (position[b]! - position[a]!) * (position[c + 2]! - position[a + 2]!)
             if (up < 0) [faces[f + 1], faces[f + 2]] = [faces[f + 2]!, faces[f + 1]!]
         }
-        put(mesh({ position: [position, 3], along: [along, 1] }, faces), material).receiveShadow = true
+        const strip = put(mesh({ position: [position, 3], along: [along, 1], spread: [spread, 3] }, faces), material)
+        strip.receiveShadow = true
+        // An obstacle course is drawn wider than it is, from far away. That is outside of what the mesh was measured from.
+        strip.frustumCulled = !obstacles
     }
 
     /** Banks under both edges of the road, for where the land beside it is lower. */
@@ -302,7 +308,7 @@ export function sceneryOf(terrain: Terrain, built: Built[], kit: Kit, shapes: Sh
     const land = buildLand()
     if (afloat) ribbon(0.3, 0.04, roadPaint(paints, lane, done))
     else {
-        ribbon(0.62, 0.05, paints.matte(roadColors.edge, { side: DoubleSide }))
+        ribbon(0.62, 0.05, obstacles ? edgePaint(paints, roadColors.outline, 1.7) : edgePaint(paints, roadColors.edge))
         buildBridges()
         if (course.look === 'mountain') buildBanks()
         ribbon(0.5, 0.07, roadPaint(paints, roadColors.surface, done))
