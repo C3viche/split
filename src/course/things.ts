@@ -4,6 +4,8 @@ import type { Kit } from './catalog'
 import { sinkingShadow, thinned, toned, type Paints } from './paint'
 import { tones, type Pair, type Palette } from './palette'
 import type { Shapes } from './shapes'
+import { sizes } from './spartan/sizes'
+import type { ObstacleId } from './spartan/obstacles'
 import type { Terrain } from './terrain'
 
 /** Always the same numbers, so that a course looks the same on every visit. */
@@ -127,17 +129,19 @@ export function thingsOf(
             add(name, { x, y: level - 0.1, z, tall, turn })
         }
         const one = 1 / length
-        for (const way of [1, -1]) {
-            for (let far = 1.6; far < 8; far += 2.5) {
-                stand('spectators', far * one, way, 1.12, 1.2, 0.5)
-                stand('spectators', 1 - far * one, way, 1.12, 1.2, 0.5)
+        // An obstacle race has no barriers, no crowd and no sponsors' flags at the start: only the line.
+        if (!course.obstacles?.length)
+            for (const way of [1, -1]) {
+                for (let far = 1.6; far < 8; far += 2.5) {
+                    stand('spectators', far * one, way, 1.12, 1.2, 0.5)
+                    stand('spectators', 1 - far * one, way, 1.12, 1.2, 0.5)
+                }
+                for (let far = 9; far < 14; far += 2.5) stand('spectators', 1 - far * one, way, 1.12, 1.2, 0.5)
+                for (const far of [0.35, 2.85, 5.35]) {
+                    stand('feather-flag', far * one, way, 1.3, 2.3, 0.1)
+                    stand('feather-flag', 1 - far * one, way, 1.3, 2.3, 0.1)
+                }
             }
-            for (let far = 9; far < 14; far += 2.5) stand('spectators', 1 - far * one, way, 1.12, 1.2, 0.5)
-            for (const far of [0.35, 2.85, 5.35]) {
-                stand('feather-flag', far * one, way, 1.3, 2.3, 0.1)
-                stand('feather-flag', 1 - far * one, way, 1.3, 2.3, 0.1)
-            }
-        }
         if (afloat) {
             // What marks the way and keeps the swimmers company.
             const float = (name: string, place: number, way: number, out: number, tall: number, room: number) => {
@@ -153,7 +157,7 @@ export function thingsOf(
         } else
             for (let meters = 5000, way = 1; meters < course.lengthM * 0.97; meters += 5000, way = -way)
                 stand('aid-station', meters / course.lengthM, way, 1.15, 0.76, 1.2)
-        for (const [, place] of course.places)
+        for (const [, place] of course.obstacles?.length ? [] : course.places)
             for (const way of [1, -1])
                 for (let n = -1; n <= 1; n++) if (random() < 0.62) stand('spectators', place + n * 2.7 * one, way, 1.12, 1.2, 0.5)
     }
@@ -352,6 +356,17 @@ export function thingsOf(
         }
     }
 
+    // An obstacle stands on the road, and nothing else stands in it: a tree or a house would hide a target.
+    for (const { id, m } of course.obstacles ?? []) {
+        if (!(id in sizes)) continue
+        const [long, wide] = sizes[id as ObstacleId],
+            room = Math.max(wide / 2 + 3, 5),
+            mid = m / (course.lineLengthM ?? course.lengthM)
+        for (let along = -long / 2 - 3; along <= long / 2 + 3; along += room * 0.7) {
+            at(mid + along / course.lengthM, spot)
+            claim({ x: spot.x, z: spot.z, room })
+        }
+    }
     buildRace()
     buildStreets()
     buildLand()
