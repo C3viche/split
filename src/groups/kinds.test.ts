@@ -12,7 +12,7 @@ describe('every kind that can be ticked', () => {
     it('goes between a choice and its ticks without losing any', () => {
         const all = withTicks(nothing, everything)
         expect(ticked(all).sort()).toEqual([...everything].sort())
-        expect(all.maps).toEqual(['routes'])
+        expect(all.maps).toEqual(['heatmap', 'routes'])
         expect(all.plans).toBe(true)
         expect(withTicks(all, usual)).toMatchObject({ categories: defaultCategories, maps: [], plans: false })
     })

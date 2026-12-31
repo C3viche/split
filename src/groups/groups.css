@@ -37,15 +37,16 @@
 .grp-level label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px }
 .grp-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin: 12px 0 0 }
 .grp-note:not(:empty) { margin: 4px 0 0; color: var(--accent); font-weight: 600 }
-.grp-kinds { border: 0; padding: 0; margin: 22px 0 0 }
-.grp-kinds legend { font-weight: 650; font-size: 1.02rem; padding: 0 0 4px }
-.grp .grp-kinds .choice { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 11px 0; min-height: 44px; border-bottom: 1px solid var(--line); cursor: pointer }
-.grp .grp-kinds .choice.dim { opacity: .55; cursor: default }
-.grp .grp-kinds .choice input { flex: none; margin: 3px 0 0; width: 18px; height: 18px }
-.grp-kinds small, .grp-kinds .choice b { display: block }
-.grp-kinds small { color: var(--muted); font-size: .875rem; font-weight: 400 }
+.grp-kinds, .grp-maps { border: 0; padding: 0; margin: 22px 0 0 }
+.grp-kinds legend, .grp-maps legend { font-weight: 650; font-size: 1.02rem; padding: 0 0 4px }
+.grp .grp-kinds .choice, .grp .grp-maps .choice { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 11px 0; min-height: 44px; border-bottom: 1px solid var(--line); cursor: pointer }
+.grp .grp-kinds .choice.dim, .grp .grp-maps .choice.dim { opacity: .55; cursor: default }
+.grp .grp-kinds .choice input, .grp .grp-maps .choice input { flex: none; margin: 3px 0 0; width: 18px; height: 18px }
+.grp-kinds small, .grp-kinds .choice b, .grp-maps small, .grp-maps .choice b { display: block }
+.grp-kinds small, .grp-maps small { color: var(--muted); font-size: .875rem; font-weight: 400 }
 .grp-under { margin: 0; padding: 10px 0 11px 30px; border-bottom: 1px solid var(--line); font-size: .875rem; color: var(--muted) }
 .grp-under a { color: var(--accent); font-weight: 600 }
+.grp-warn { color: var(--ink); padding-left: 30px }
 .grp-save { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 0; margin-top: 20px; background: var(--canvas); border-top: 1px solid var(--line); z-index: 1 }
 .privacy .grp-save button:not(.grp-act) { margin: 0; min-height: 44px }
 .grp-save span { color: var(--muted); font-size: .875rem; margin-left: auto }
@@ -63,6 +64,11 @@
 .seen-big { margin: 0; font-size: 1.5rem; font-weight: 640; letter-spacing: -.03em; line-height: 1.15 }
 .seen-big span { font-size: .94rem; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 10px }
 .seen-map { padding: 0 }
+.seen-heat svg { stroke-width: 1.6; stroke: var(--mark) }
+.seen-heat path[data-level='0'] { stroke-opacity: .4 }
+.seen-heat path[data-level='1'] { stroke-opacity: .6 }
+.seen-heat path[data-level='2'] { stroke-opacity: .8 }
+.seen-heat small { display: block; padding: 0 14px 12px; color: var(--muted) }
 .seen-map svg { display: block; width: 100%; max-height: 220px; padding: 14px; fill: none; stroke: var(--mark); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
 .seen-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px }
 .seen-nums b { display: block; font-weight: 640; font-size: 1.05rem }

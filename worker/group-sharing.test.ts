@@ -176,7 +176,7 @@ describe('a choice for one group', () => {
         const { revision } = await choice('club')
         for (const body of [
             { ...everything, categories: ['sleep'] },
-            { ...everything, maps: ['heatmap'] },
+            { ...everything, maps: ['panorama'] },
             { ...everything, visibility: 'everyone' },
             { ...everything, plans: 1 },
             { ...everything, athleteId: 'eli' },
@@ -392,5 +392,49 @@ describe('leaving a group', () => {
         expect((await post('groups/club/leave', { athleteId: 'eli' })).status).toBe(400)
         expect(await left('club', 'zoe')).toBe(404)
         expect((await read<Account>('account', 'eli')).groups).toHaveLength(2)
+    })
+})
+
+describe('a heatmap', () => {
+    const heat: Sharing = { ...nothing, maps: ['heatmap'] }
+    const row = () =>
+        DB.prepare("SELECT level,shared,maps_off off,maps FROM members WHERE owner='mia' AND group_id='club'").first<{
+            level: string
+            shared: number
+            off: number
+            maps: string
+        }>()
+
+    it('is shared at the level nothing, with the previous Worker told that nothing is switched on', async () => {
+        expect(await choose('club', heat)).toBe(200)
+        expect(await row()).toEqual({ level: 'private', shared: 0, off: 0, maps: '["heatmap"]' })
+        expect(await older()).toMatchObject({ visibility: 'private', routes: 0, on: [] })
+        expect((await choice('club')).sees).toEqual(['heatmap'])
+        expect((await choice('other')).sees).toEqual([])
+    })
+    it('is paused and shared again without becoming a level, and a pause that is lifted needs the choice as it was read', async () => {
+        await choose('club', heat)
+        const { revision } = await choice('club')
+        expect(await pause('club', true)).toBe(200)
+        expect(await row()).toMatchObject({ level: 'private', shared: 0, off: 1 })
+        expect(await choice('club')).toMatchObject({ paused: true, sees: [] })
+        expect(await pause('club', false, 'old')).toBe(409)
+        expect(await pause('club', false, (await choice('club')).revision)).toBe(200)
+        expect(await row()).toMatchObject({ level: 'private', shared: 0, off: 0 })
+        expect(await choice('club')).toMatchObject({ paused: false, sees: ['heatmap'] })
+        expect(revision).not.toBe((await choice('club')).revision)
+    })
+    it('cannot be paused where nothing is shared', async () => {
+        await choose('club', nothing)
+        expect(await pause('club', true)).toBe(409)
+        expect(await row()).toMatchObject({ off: 0 })
+    })
+    it('is kept next to a level, and a save starts it again', async () => {
+        await choose('club', { ...totals, maps: ['heatmap', 'routes'] })
+        await pause('club', true)
+        expect(await row()).toMatchObject({ level: 'summary_only', shared: 0, off: 1 })
+        await choose('club', { ...totals, maps: ['heatmap'] })
+        expect(await row()).toMatchObject({ shared: 1, off: 0 })
+        expect((await choice('club')).sees).toEqual(['mileage', 'goal', 'heatmap'])
     })
 })

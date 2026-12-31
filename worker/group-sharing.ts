@@ -5,7 +5,7 @@ import { SharingSchema, type Sharing } from '../src/data'
 import type { GroupSharing } from '../src/groups/sharing'
 import { todayIn } from '../src/metrics'
 import type { ContextEnv } from './app'
-import { choiceColumns, policyFor, policyNow, policyOf, sharingOf, type ChoiceRow } from './choices'
+import { choiceColumns, pausedNow, policyFor, policyNow, policyOf, sharingOf, type ChoiceRow } from './choices'
 import { leaveTargets } from './group-targets'
 import { narrowest, seenKinds } from './privacy'
 import { seenBy } from './seen-by'
@@ -51,7 +51,7 @@ export async function sharingByGroup(db: D1Database, viewer: string): Promise<Ma
                 {
                     sharing: sharingOf(row),
                     sees: here,
-                    paused: row.level !== 'private' && !row.shared,
+                    paused: (row.level !== 'private' || sharingOf(row).maps.includes('heatmap')) && pausedNow(row),
                     chosen: row.shows !== null,
                     revision: row.edition,
                     elsewhere,
@@ -98,7 +98,7 @@ async function choose(db: D1Database, owner: string, group: string, edition: str
                     ),
                 db
                     .prepare(
-                        `UPDATE members SET level=?3,shows=?4,shows_health=?5,maps=?6,share_plan=?7,shared=?8,edition=?9
+                        `UPDATE members SET level=?3,shows=?4,shows_health=?5,maps=?6,share_plan=?7,shared=?8,edition=?9,maps_off=0
                     WHERE owner=?1 AND group_id=?2`,
                     )
                     .bind(
@@ -138,7 +138,10 @@ groupSharing.post('/groups/:id/pause', async c => {
     if (!body.success || (!body.data.paused && !edition)) return c.json(invalid, 400)
     const { paused } = body.data
     const change = await c.env.DB.prepare(
-        `UPDATE members SET shared=?3,edition=?4 WHERE group_id=?1 AND owner=?2 AND level<>'private' AND (?3=0 OR edition=?5)`,
+        // The level nothing keeps `shared` at 0 for the previous Worker, and pauses only a heatmap, with `maps_off`.
+        `UPDATE members SET shared=CASE WHEN level='private' THEN 0 ELSE ?3 END,maps_off=1-?3,edition=?4
+        WHERE group_id=?1 AND owner=?2 AND (level<>'private' OR EXISTS(SELECT 1 FROM json_each(maps) WHERE value='heatmap'))
+        AND (?3=0 OR edition=?5)`,
     )
         .bind(c.req.param('id'), c.var.athleteId, Number(!paused), crypto.randomUUID(), edition ?? null)
         .run()

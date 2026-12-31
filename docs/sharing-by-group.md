@@ -11,7 +11,8 @@ Each row of `members` holds the choice for one membership (migration 0022):
 | `level` | `private`, `summary_only` or `group`. A new membership starts at `private`. |
 | `shows` | The ticked categories as JSON. `NULL` until the member has chosen, which keeps its old meaning (see `accessOf`). |
 | `shows_health` | The one health switch from before there were categories. It still counts while `shows` is `NULL`. |
-| `maps` | The kinds of map, as JSON. Only `routes` now. |
+| `maps` | The kinds of map, as JSON: `[]`, `["heatmap"]`, `["heatmap","routes"]`, or `["routes"]` as it was before heatmaps (shown in Settings as "Route maps only" while it is what is saved). Migration 0026 changes none of them. Nobody shares a heatmap until they choose it. |
+| `maps_off` | Migration 0026. A pause at level `private`, where `shared` has to stay 0 for the previous Worker, is kept here. `pausedNow` in `worker/choices.ts` says which applies. |
 | `share_plan` | Whether the group sees the plans. |
 | `shared` | Sharing is paused when this is 0. The choices are kept. |
 | `edition` | Changes with every choice, so a save made from an old page is refused (HTTP 409). |
@@ -44,3 +45,17 @@ Add it to `sharedMaps` in `src/data.ts`, give it words in `src/groups/kinds.ts` 
 ## The start and finish of routes
 
 `hide_ends` belongs to the account and is read into every `Policy` (`hideEnds`), with the distance. Route maps are chosen for each group (`maps`). The choice of a group never changes `hide_ends`: `choose` writes `share_routes` for the previous Worker with `by_group` equal to the new revision, and the trigger `route_ends_hidden` of migration 0023 fires only for a save by the previous Worker (`by_group IS NOT revision`), which does not know the setting and says in its page that the ends are hidden. Migration 0023 must come after 0022.
+
+## Heatmaps and friends on the map
+
+A member chooses, for each group, nothing, a heatmap, or a heatmap and routes. The heatmap does not depend on the level or the ticks: someone can share only a heatmap and nothing else. Routes still need level full workouts with workouts ticked. Whoever shared route maps before keeps exactly that and no heatmap.
+
+**What is stored.** `heatmaps(athlete, built, stale, body)` (migration 0026) holds one merged network for the last 12 months, built from `route_lines` by `buildHeat` in `worker/heat.ts` with `heatOf` in `src/workouts/heatmap.ts`: street pieces, each in one of four coarse levels of use (1, 2 to 3, 4 to 9, 10 or more passes). There is no workout id, date, time, order or direction, and the answer is the same whatever the order the workouts came in. A test holds the answer to that shape. A heatmap hides nothing: the streets around home are in it, whatever the member chose for the start and finish of routes. The page says so where it is switched on.
+
+**When it is made.** Once a day, by the scheduled run (`refreshHeats`, two members a run), and by the first read that finds none or one of an earlier day. Triggers delete it at once when a workout is replaced, moved, changed to another sport or deleted, and mark it stale when one is added (the old one stays until the next day, so what a friend sees changes once a day at most). Workouts older than 12 months leave it within a day. Those who share no heatmap in a group that is not paused have theirs deleted.
+
+**What reads it.** `worker/friends-map.ts`: `GET /api/groups/:id/map` (who shares what, and each person's color), `.../map/:athlete/heat`, `.../workouts` and `.../lines?year=` (these two only for those who share routes, cut by `shareRoute` exactly as other reads of routes, and shown only when the cut is at least what the member hides now). All of them use the choice for that group alone. Not in the group, paused, left, removed, private and not shared are all one answer, 404, with the same body. Nothing is cached anywhere: a read looks at the choice every time.
+
+**See what they see** draws the heatmap the same way, from the same stored heatmap through `shareHeat`.
+
+**Rollback.** The previous Worker knows nothing of `heatmap`. A save with it rewrites `maps` to `["routes"]` or `[]` for the member's groups, so heatmap sharing stops (the safe way). The tables and column are left alone.

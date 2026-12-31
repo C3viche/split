@@ -344,7 +344,7 @@ export function makeStreets(
         if (!plane) return
         const here = plane
         const found = stretches
-            .map(({ points, times, discipline }) => ({ points: onGround(here, points), times, discipline }))
+            .map(({ points, times, discipline, who }) => ({ points: onGround(here, points), times, discipline, who }))
             .filter(({ points }) => points.length > 1 && points.every(isNear))
             // The busiest on top.
             .sort((a, b) => a.times - b.times)
@@ -352,8 +352,8 @@ export function makeStreets(
         const ends: number[] = [],
             tones: number[] = [],
             [from, to, pale] = [new Color(), new Color(), new Color(colors.streets.land)]
-        for (const { points, times, discipline } of found) {
-            const [light, usual, dark] = colors.ramp[discipline],
+        for (const { points, times, discipline, who } of found) {
+            const [light, usual, dark] = who === undefined ? colors.ramp[discipline] : colors.people[who % colors.people.length]!,
                 step = shadeOf(times, most) / 3
             if (step < 0.5) from.set(light).lerp(to.set(usual), step * 2)
             else from.set(usual).lerp(to.set(dark), step * 2 - 1)

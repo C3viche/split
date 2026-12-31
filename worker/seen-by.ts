@@ -7,7 +7,8 @@ import type { Seen } from '../src/groups/sharing'
 import { localDay, monday, shift, summarize, totalDays } from '../src/metrics'
 import { planFor } from './plan'
 import { present } from './present'
-import { accessAcross, project, seenKinds, shareRoute, type Access, type Policy } from './privacy'
+import { heatDay, storedHeat } from './heat'
+import { accessAcross, project, seenKinds, shareHeat, shareRoute, type Access, type Policy } from './privacy'
 import { trendsFor } from './progress'
 import { goalsOn, recent } from './reads'
 import { readObject, type StorageEnv } from './store'
@@ -76,6 +77,8 @@ export async function seenBy(env: StorageEnv, policy: Policy, today: string): Pr
                 ? summarize(data.activities.filter(item => inWeek(localDay(item))))
                 : totalDays((data.volume ?? []).filter(({ date }) => inWeek(date)))
             : undefined)
+    // The heatmap as the group gets it, from the same stored one and through the same cut as their own read of it.
+    const heat = access.heat ? shareHeat(await storedHeat(db, me, heatDay()), access) : undefined
     const workout = await newest(env, data.activities)
     const route = workout && access.routes ? await routeOf(env, workout.id, access) : undefined
     // Like the page itself, which has no trends of someone who does not share whole workouts.
@@ -105,6 +108,7 @@ export async function seenBy(env: StorageEnv, policy: Policy, today: string): Pr
             }),
         }),
         ...(route && { route }),
+        ...(heat && { heat }),
         ...(totals && { week: { distanceM: totals.distanceM, durationSec: totals.durationSec } }),
         figures: only({
             vo2max: known(week(w => w.vo2max)) ?? readings.findLast(item => item.vo2Max !== undefined)?.vo2Max,

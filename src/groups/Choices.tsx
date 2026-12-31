@@ -2,10 +2,11 @@
 import { useCallback, useId, useState } from 'react'
 import type { OwnGroup } from '../account'
 import { useFresh } from '../Goals'
-import { distance, type Unit } from '../metrics'
+import type { Unit } from '../metrics'
 import { Modal } from '../ui'
 import { preview } from './api'
-import { everything, kindText, lists, needsWorkouts, ticked, usual, withTicks } from './kinds'
+import { everything, kindText, lists, ticked, usual, withTicks } from './kinds'
+import { MapChoice } from './MapChoice'
 import { useRested, useWide } from './settle'
 import { SeenView } from './SeenView'
 import type { Kind, Sharing } from '../data'
@@ -140,40 +141,38 @@ export function Choices({
                     {note}
                 </p>
                 {draft.visibility === 'group' &&
-                    lists.map(({ heading, kinds: inList }) => (
-                        <fieldset key={heading} className="grp-kinds">
-                            <legend>{heading}</legend>
-                            {inList.map(kind => {
-                                const blocked = needsWorkouts(kind) && !kinds.includes('workouts')
-                                return (
-                                    <div key={kind}>
-                                        <label className={blocked ? 'choice dim' : 'choice'}>
-                                            <input
-                                                type="checkbox"
-                                                checked={kinds.includes(kind) && !blocked}
-                                                disabled={blocked}
-                                                onChange={event => tick(kind, event.target.checked)}
-                                            />
-                                            <span>
-                                                <b>{kindText[kind].label}</b>
-                                                <small>{blocked ? 'Needs Workouts.' : kindText[kind].detail}</small>
-                                            </span>
-                                        </label>
-                                        {kind === 'routes' && !blocked && kinds.includes('routes') && (
-                                            <p className="grp-under">
-                                                {hidden === 0
-                                                    ? 'The start and finish of each route are shown whole. '
-                                                    : hidden === null
-                                                      ? 'The start and finish of each route are hidden. '
-                                                      : `The first and last ${distance(hidden, unit).toFixed(2)} ${unit === 'mi' ? 'miles' : 'kilometers'} of each route are hidden. `}
-                                                <a href="#settings/privacy">Change in Privacy</a>
-                                            </p>
-                                        )}
-                                    </div>
-                                )
-                            })}
-                        </fieldset>
-                    ))}
+                    lists
+                        .filter(({ heading }) => heading !== 'Maps')
+                        .map(({ heading, kinds: inList }) => (
+                            <fieldset key={heading} className="grp-kinds">
+                                <legend>{heading}</legend>
+                                {inList.map(kind => {
+                                    return (
+                                        <div key={kind}>
+                                            <label className="choice">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={kinds.includes(kind)}
+                                                    onChange={event => tick(kind, event.target.checked)}
+                                                />
+                                                <span>
+                                                    <b>{kindText[kind].label}</b>
+                                                    <small>{kindText[kind].detail}</small>
+                                                </span>
+                                            </label>
+                                        </div>
+                                    )
+                                })}
+                            </fieldset>
+                        ))}
+                <MapChoice
+                    draft={draft}
+                    before={group.sharing.maps}
+                    hidden={hidden}
+                    unit={unit}
+                    group={group.name}
+                    change={maps => set({ maps })}
+                />
                 <div className="grp-save">
                     <button className="primary" disabled={!ready}>
                         Save

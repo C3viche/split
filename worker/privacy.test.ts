@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { trimRoute, project } from './privacy'
+import { accessOf, seenKinds, trimRoute, project } from './privacy'
 import { MockAdapter } from '../src/mock'
 import { must } from '../src/testing'
 
@@ -63,5 +63,27 @@ describe('server projection', () => {
         expect(shared.dailyMetrics).toEqual(sample.dailyMetrics)
         expect(shared.activities.find(a => a.athleteId === 'eli')?.route).toEqual([point(0.01)])
         expect(project({ ...sample, groups: [] }, 'dev', [group], today).athletes).toHaveLength(1)
+    })
+})
+
+describe('a heatmap', () => {
+    const policy = { ...base, athleteId: 'zoe', visibility: 'private' as const, shareHeat: true }
+    it('is seen at every level, and is no workout, whole or in part', () => {
+        for (const visibility of ['private', 'summary_only', 'group'] as const) {
+            const access = accessOf({ ...policy, visibility }, 'mia')
+            expect(access.heat).toBe(true)
+            expect(access.routes).toBe(false)
+        }
+        expect(accessOf({ ...policy, visibility: 'private' }, 'mia').shown.size).toBe(0)
+    })
+    it('is not seen unless it is chosen, and is always its owner’s', () => {
+        expect(accessOf({ ...policy, shareHeat: false }, 'mia').heat).toBe(false)
+        expect(accessOf({ ...policy, shareHeat: undefined }, 'mia').heat).toBe(false)
+        expect(accessOf({ ...policy, shareHeat: false }, 'zoe').heat).toBe(true)
+    })
+    it('is named among what a group sees, with or without totals', () => {
+        expect(seenKinds(policy)).toEqual(['heatmap'])
+        expect(seenKinds({ ...policy, visibility: 'summary_only' })).toEqual(['mileage', 'goal', 'heatmap'])
+        expect(seenKinds({ ...policy, shareHeat: false })).toEqual([])
     })
 })

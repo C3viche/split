@@ -564,6 +564,16 @@ export async function fillPractice(env: Required<StorageEnv>, now = new Date(), 
         }
         await DB.batch(mornings)
     }
+    // Eli shares a heatmap and routes, Zoe only a heatmap, and Dev only routes, so the group's map shows all three kinds.
+    // Saving the settings above copies the old choice to every group, so this comes after, and every filling sets them again.
+    await DB.batch(
+        [
+            ['eli', ['heatmap', 'routes']],
+            ['zoe', ['heatmap']],
+        ].map(([owner, maps]) =>
+            DB.prepare("UPDATE members SET maps=? WHERE group_id='club' AND owner=?").bind(JSON.stringify(maps), owner),
+        ),
+    )
     // Dev asked Mia to help, so someone else's plan can be changed too.
     await DB.prepare("INSERT OR IGNORE INTO plan_helpers VALUES('dev','mia')").run()
     return count

@@ -603,6 +603,11 @@ describe('sharing categories', () => {
                 '/plans',
                 // The viewer's own, refusing anyone else.
                 '/activities/:id/similar',
+                // What the members of a group share of their maps, for one group they are in. Who and what is in friends-map.test.ts.
+                '/groups/:id/map',
+                '/groups/:id/map/:athlete/heat',
+                '/groups/:id/map/:athlete/lines',
+                '/groups/:id/map/:athlete/workouts',
                 // The viewer's own. It takes no athlete, so there is nobody else to ask for.
                 '/lab',
                 '/shoes',

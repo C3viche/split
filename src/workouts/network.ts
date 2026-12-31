@@ -6,6 +6,8 @@ import { stretchesOf } from './stretches'
 
 export interface Route {
     id: string
+    /** Whose route it is, when it is not the viewer's own. */
+    who?: string
     discipline: Discipline
     line: string
 }

@@ -22,6 +22,7 @@ import { climbWrites } from './climb-writes'
 import { targetReads, targetWrites } from './targets'
 import { groupTargetReads, groupTargetWrites, leaveTargets } from './group-targets'
 import { trackReads, trackWrites } from './track'
+import { friendsMap } from './friends-map'
 import { workoutReads } from './workouts'
 import { groupSharing } from './group-sharing'
 import { bounded, maxFile, parseFile } from './files'
@@ -65,6 +66,7 @@ api.route('/', planFriendReads)
 api.route('/', shoeReads)
 api.route('/', trackReads)
 api.route('/', workoutReads)
+api.route('/', friendsMap)
 
 api.get('/coros/callback', callback)
 api.get('/connections', async c => {

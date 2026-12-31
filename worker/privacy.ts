@@ -25,6 +25,7 @@ import {
     type Sharing,
     type StreamSample,
 } from '../src/data'
+import type { Heat } from '../src/workouts/friends'
 import { localDay, monday, summarize, isRun } from '../src/metrics'
 import type { Actual, Plan } from '../src/plan'
 import type { SharedRoute, StoredRoute } from './stored-route'
@@ -36,6 +37,8 @@ export type Policy = Pick<Settings, 'privacyZoneRadiusM'> & {
     athleteId: string
     visibility: Sharing['visibility']
     shareRoutes: boolean
+    /** Whether the group sees where the member has been in the last 12 months. At any level, and not while it is paused. */
+    shareHeat?: boolean
     shareHealthMetrics: boolean
     /** Whether others see routes without what is within `privacyZoneRadiusM` of the start and finish. */
     hideEnds: boolean
@@ -68,6 +71,8 @@ export interface Access {
     /** Of trends and blocks. They are new, so they wait until their athlete has chosen. */
     trends: ReadonlySet<Category>
     routes: boolean
+    /** The heatmap: where they have been in the last 12 months, merged. It shows no workout. */
+    heat: boolean
     /** Hidden around the start and finish of routes. 0 when they are shown whole. */
     hiddenM: number
     plans: boolean
@@ -86,7 +91,8 @@ export const ticksOf = ({ categories, shareHealthMetrics }: Pick<Policy, 'catego
  */
 export function accessOf(policy: Policy, viewerId: string): Access {
     const all = new Set<Category>(categories)
-    if (policy.athleteId === viewerId) return { own: true, full: true, shown: all, trends: all, routes: true, hiddenM: 0, plans: true }
+    if (policy.athleteId === viewerId)
+        return { own: true, full: true, shown: all, trends: all, routes: true, heat: true, hiddenM: 0, plans: true }
     const full = policy.visibility === 'group'
     const shown = new Set(full ? ticksOf(policy) : [])
     return {
@@ -95,6 +101,7 @@ export function accessOf(policy: Policy, viewerId: string): Access {
         shown,
         trends: policy.categories ? shown : new Set(),
         routes: policy.shareRoutes && shown.has('workouts'),
+        heat: !!policy.shareHeat,
         hiddenM: policy.hideEnds ? policy.privacyZoneRadiusM : 0,
         plans: full && !!policy.sharePlans,
     }
@@ -126,6 +133,7 @@ export function accessAcross(
         shown,
         trends: new Set(views.flatMap(view => [...view.trends])),
         routes: views.some(view => view.routes),
+        heat: views.some(view => view.heat),
         // The start and finish are hidden by whichever group says so, and when there is no group to say.
         hiddenM: !views.length || views.some(view => view.hiddenM) ? athlete.privacyZoneRadiusM : 0,
         plans: views.some(view => view.plans),
@@ -134,9 +142,10 @@ export function accessAcross(
 
 /** What a group sees of a member, by name. Weekly totals are not divided into categories. */
 export function seenKinds(policy: Policy): Kind[] {
-    if (policy.visibility === 'summary_only') return ['mileage', 'goal']
-    const { shown, routes, plans } = accessOf(policy, '')
-    return [...categories.filter(c => shown.has(c)), ...(routes ? (['routes'] as const) : []), ...(plans ? (['plan'] as const) : [])]
+    const { shown, routes, heat, plans } = accessOf(policy, '')
+    const maps = [...(heat ? (['heatmap'] as const) : []), ...(routes ? (['routes'] as const) : [])]
+    if (policy.visibility === 'summary_only') return ['mileage', 'goal', ...maps]
+    return [...categories.filter(c => shown.has(c)), ...maps, ...(plans ? (['plan'] as const) : [])]
 }
 
 /** What a week's totals and goals tell: how often, how far and for what. */
@@ -341,9 +350,21 @@ const sharePoint = (point: RoutePoint, access: Access) => only(point, pointRules
 export function shareRoute(route: StoredRoute, access: Access, cutM: number | null): SharedRoute | undefined {
     const parts = route.forServer()
     if (access.own) return parts as SharedRoute
-    if (!access.routes || (cutM !== 0 && access.hiddenM > (cutM ?? 0))) return undefined
+    if (!routeShown(access, cutM)) return undefined
     const shown = cutM === 0 && access.hiddenM ? segments(parts.flat(), access.hiddenM) : parts
     return shown.map(part => part.map(point => sharePoint(point, access))) as SharedRoute
+}
+
+/** Whether `shareRoute` gives the viewer a route that was cut by `cutM`, without looking at the route. */
+export const routeShown = (access: Access, cutM: number | null) =>
+    access.own || (access.routes && (cutM === 0 || access.hiddenM <= (cutM ?? 0)))
+
+/**
+ * A heatmap as one viewer may receive it: merged pieces with coarse counts, and nothing else. The shape is `Heat` and no other
+ * field of what is stored can get out. Never for a viewer who may not see it, and the same nothing as when there is none.
+ */
+export function shareHeat(heat: Heat, access: Access): Heat | undefined {
+    return access.heat ? { levels: [...heat.levels] as Heat['levels'] } : undefined
 }
 
 /** What became of the start and finish, so that the page can say so. Only the owner is told that an earlier version lost them. */

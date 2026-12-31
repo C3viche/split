@@ -1,6 +1,8 @@
 /** A member's own training as a group sees it. The server cut it down, so this only draws what came. */
 import { distance, duration, pace, type Unit } from '../metrics'
 import { formatDay, sportInfo } from '../ui'
+import { unpackLine } from '../workouts/line'
+import type { Heat } from '../workouts/friends'
 import type { Seen } from './sharing'
 
 const metres = (meters: number, unit: Unit) => distance(meters, unit).toFixed(1) + ' ' + unit
@@ -28,8 +30,31 @@ function Route({ route }: { route: NonNullable<Seen['route']> }) {
     )
 }
 
+/** Every street of the heatmap in a box, the busier ones darker. No street map behind it, as for a route. */
+function HeatPicture({ heat }: { heat: Heat }) {
+    const levels = heat.levels.map(text => (text ? unpackLine(text) : []))
+    const points = levels.flat(2)
+    if (!points.length) return null
+    const lats = points.map(point => point.lat),
+        lngs = points.map(point => point.lng)
+    const [south, north, west, east] = [Math.min(...lats), Math.max(...lats), Math.min(...lngs), Math.max(...lngs)]
+    const squeeze = Math.cos((((south + north) / 2) * Math.PI) / 180)
+    const width = Math.max((east - west) * squeeze, 1e-6),
+        height = Math.max(north - south, 1e-6)
+    const scale = 180 / Math.max(width, height)
+    const at = ({ lat, lng }: { lat: number; lng: number }) =>
+        `${(10 + (lng - west) * squeeze * scale).toFixed(1)} ${(10 + (north - lat) * scale).toFixed(1)}`
+    return (
+        <svg viewBox={`0 0 ${20 + width * scale} ${20 + height * scale}`} role="img" aria-label="Heatmap of the last 12 months">
+            {levels.map((parts, level) => (
+                <path key={level} data-level={level} d={parts.map(part => 'M' + part.map(at).join('L')).join('')} />
+            ))}
+        </svg>
+    )
+}
+
 export function SeenView({ seen, name, group, unit }: { seen: Seen; name: string; group: string; unit: Unit }) {
-    const { workout, week, figures, goal, route, tomorrow } = seen
+    const { workout, week, figures, goal, route, heat, tomorrow } = seen
     const numbers: [string, string][] = [
         ...(figures.vo2max ? [[String(Math.round(figures.vo2max)), 'VO2max'] as [string, string]] : []),
         ...(figures.lt2SecPerKm ? [[`${pace(figures.lt2SecPerKm, unit)} /${unit}`, 'LT2 pace'] as [string, string]] : []),
@@ -64,6 +89,12 @@ export function SeenView({ seen, name, group, unit }: { seen: Seen; name: string
             {route && (
                 <div className="seen-map">
                     <Route route={route} />
+                </div>
+            )}
+            {heat && (
+                <div className="seen-map seen-heat">
+                    <HeatPicture heat={heat} />
+                    <small>The last 12 months, every street, the ones around your home too.</small>
                 </div>
             )}
             {week && (

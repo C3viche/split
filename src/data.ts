@@ -254,7 +254,7 @@ export const defaultCategories: Category[] = categories.filter(c => c !== 'resti
  * The kinds of maps, each with its own tick beside the categories. A new kind needs its words in src/groups/kinds.ts, and
  * a gate in worker/privacy.ts.
  */
-export const sharedMaps = ['routes'] as const
+export const sharedMaps = ['heatmap', 'routes'] as const
 export type SharedMap = (typeof sharedMaps)[number]
 /** Everything that can be ticked for a group. */
 export const kinds = [...categories, ...sharedMaps, 'plan'] as const

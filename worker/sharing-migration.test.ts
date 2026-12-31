@@ -13,6 +13,11 @@ const run = (db: DatabaseSync, file: string) => db.exec(readFileSync('migrations
 const join = (db: DatabaseSync) => {
     run(db, files[at]!)
     run(db, files[at + 1]!)
+    // The heatmaps add the column that the choices are read with.
+    run(
+        db,
+        files.find(file => file.startsWith('0026'))!,
+    )
 }
 
 interface Old {
@@ -49,7 +54,7 @@ function before({ visibility, routes, health, ticked, shared, plans }: Old): Acc
     const shown = new Set<Category>(full ? (list ?? [...old, ...(health ? (['vo2max', 'restingHr', 'hrvSleep'] as const) : [])]) : [])
     return {
         ...{ own: false, full, shown, trends: list ? shown : new Set<Category>(), hiddenM: 300 },
-        ...{ routes: !!routes && shown.has('workouts'), plans: full && !!plans },
+        ...{ routes: !!routes && shown.has('workouts'), heat: false, plans: full && !!plans },
     }
 }
 
