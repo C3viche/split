@@ -1,12 +1,14 @@
-/** What the viewer shares with each of their own groups: choosing, pausing and leaving. */
+/** What the viewer shares with each of their own groups: choosing, pausing, looking at it as the group does, and leaving. */
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { SharingSchema, type Sharing } from '../src/data'
 import type { GroupSharing } from '../src/groups/sharing'
+import { todayIn } from '../src/metrics'
 import type { ContextEnv } from './app'
 import { choiceColumns, policyFor, policyNow, policyOf, sharingOf, type ChoiceRow } from './choices'
 import { leaveTargets } from './group-targets'
 import { narrowest, seenKinds } from './privacy'
+import { seenBy } from './seen-by'
 import { guard } from './store'
 
 const missing = { error: 'Not found' },
@@ -142,6 +144,19 @@ groupSharing.post('/groups/:id/pause', async c => {
         .run()
     if (change.meta.changes) return c.json({ ok: true })
     return (await memberOf(c)) ? c.json(changed, 409) : c.json(missing, 404)
+})
+
+/** The viewer's own training as the group sees it, or as it would with a draft that is stored nowhere. */
+groupSharing.post('/groups/:id/preview', async c => {
+    const body = z.strictObject({ draft: SharingSchema.nullable() }).safeParse(c.var.input)
+    if (!body.success) return c.json(invalid, 400)
+    const viewer = c.var.athleteId
+    const row = (await own(c.env.DB, viewer).all<Membership>()).results.find(({ group }) => group === c.req.param('id'))
+    if (!row) return c.json(missing, 404)
+    const { draft } = body.data
+    const policy = draft ? policyFor(draft, viewer, row.radius) : policyNow(row)
+    const seen = await seenBy(c.env, policy, todayIn(c.req.header('X-Split-Zone')))
+    return seen ? c.json(seen) : c.json({ error: 'Window too large' }, 413)
 })
 
 groupSharing.post('/groups/:id/leave', async c => {

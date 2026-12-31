@@ -1,8 +1,10 @@
-/** A choice for each group: what is stored, what each group then reads, and leaving. */
+/** A choice for each group: what is stored, what each group then reads, looking at it as they do, and leaving. */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { Progress } from '../src/analysis/progress'
 import { categories, type DashboardData, type Sharing } from '../src/data'
-import type { GroupSharing } from '../src/groups/sharing'
-import { shift } from '../src/metrics'
+import { SeenSchema, type GroupSharing, type Seen } from '../src/groups/sharing'
+import { monday, shift } from '../src/metrics'
+import type { Plan } from '../src/plan'
 import { must } from '../src/testing'
 import { createApp } from './app'
 import { allow, bucket, database, metadata } from './fixture'
@@ -228,6 +230,112 @@ describe('two tabs', () => {
         // There is nothing to pause where nothing is shared.
         expect(await pause('other', false, (await choice('other')).revision)).toBe(409)
         expect((await choice('other')).paused).toBe(false)
+    })
+})
+
+describe('seeing what they see', () => {
+    const preview = async (group: string, draft: Sharing | null, who = 'mia') => {
+        const response = await post(`groups/${group}/preview`, { draft }, who)
+        expect(response.status).toBe(200)
+        return SeenSchema.strict().parse(await response.json())
+    }
+    const last = <T, V>(items: T[], value: (item: T) => V | null) => items.map(value).findLast(v => v !== null) ?? undefined
+
+    /** The same facts, from what Eli is really sent. */
+    async function received(group: string): Promise<Partial<Seen>> {
+        const { data } = await read<{ data: DashboardData }>('dashboard?group=' + group, 'eli')
+        const workouts = mias(data.activities),
+            readings = mias(data.dailyMetrics).sort((a, b) => a.date.localeCompare(b.date))
+        const answer = await get(`progress?athlete=mia&group=${group}`, 'eli')
+        const progress = answer.status === 200 ? await answer.json<Progress>() : undefined
+        const pace = (speed?: number) => speed && 1000 / speed
+        const weeks = progress?.weeks ?? []
+        const newest = workouts[0]
+        const streams = newest && (await read<{ segments?: object[][] }>(`activities/${newest.id}/streams?group=${group}`, 'eli'))
+        const plan = await get(`plan?athlete=mia&from=${ago(-1)}&to=${ago(-1)}`, 'eli')
+        const days = (data.volume ?? []).filter(({ athleteId, date }) => athleteId === 'mia' && date >= monday(today))
+        const week = mias(data.summaries)[0]
+        return JSON.parse(
+            JSON.stringify({
+                workout: newest && {
+                    ...{ sport: newest.sport, day: newest.startTimeUtc.slice(0, 10), durationSec: newest.durationSec },
+                    ...{ distanceM: newest.distanceM, paceSecPerKm: newest.avgPaceSecPerKm, avgHr: newest.avgHr },
+                },
+                mapped: !!streams?.segments,
+                week: week?.distanceM ?? (days.length ? days.reduce((sum, day) => sum + (day.distanceM ?? 0), 0) : undefined),
+                figures: {
+                    vo2max: last(weeks, w => w.vo2max) ?? readings.at(-1)?.vo2Max,
+                    ...{ lt1SecPerKm: pace(last(weeks, w => w.lt1)), lt2SecPerKm: pace(last(weeks, w => w.threshold)) },
+                    ...{ predictionSec: last(weeks, w => w.predictionSec), fitness: last(progress?.days ?? [], d => d.fitness) },
+                    ...{ restingHr: readings.at(-1)?.restingHr, hrvMs: readings.at(-1)?.hrvMs, sleepSec: readings.at(-1)?.sleepSec },
+                },
+                goal: mias(data.goals)[0]?.event,
+                plan: plan.status === 200 ? ((await plan.json<Plan>()).days[0]?.sessions.length ?? 0) : undefined,
+            }),
+        ) as Partial<Seen>
+    }
+    const mias = <T extends { athleteId: string }>(list: T[] | undefined) => (list ?? []).filter(({ athleteId }) => athleteId === 'mia')
+    const said = (seen: Seen, sharing: Sharing) =>
+        JSON.parse(
+            JSON.stringify({
+                ...{ workout: seen.workout, mapped: !!seen.route, figures: seen.figures, goal: seen.goal?.event },
+                // The page adds up a week of workouts by itself.
+                week: sharing.categories.includes('workouts') && sharing.visibility === 'group' ? undefined : seen.week?.distanceM,
+                plan: seen.tomorrow === undefined ? undefined : (seen.tomorrow?.length ?? 0),
+            }),
+        ) as object
+
+    const drafts: [string, Sharing][] = [
+        ['everything', everything],
+        ['nothing', nothing],
+        ['weekly totals', totals],
+        ['nothing ticked', only()],
+        ...categories.map((c): [string, Sharing] => [c, only(c)]),
+        ['maps without workouts', { ...only('mileage'), maps: ['routes'] }],
+        ['workouts and heart rate', only('workouts', 'heartRate', 'fitness')],
+        ['workouts, maps and mileage', { ...only('workouts', 'mileage'), maps: ['routes'] }],
+        ['the plan alone', { ...only(), plans: true }],
+    ]
+    it.each(drafts)('is what someone in the group is really sent: %s', async (_, sharing) => {
+        const before = await DB.prepare('SELECT * FROM members ORDER BY group_id,owner').all()
+        const seen = await preview('club', sharing)
+        // The draft is stored nowhere.
+        expect((await DB.prepare('SELECT * FROM members ORDER BY group_id,owner').all()).results).toEqual(before.results)
+        expect((await choice('club')).chosen).toBe(false)
+        expect(await choose('club', sharing)).toBe(200)
+        expect(await preview('club', null)).toEqual(seen)
+        expect(said(seen, sharing)).toEqual(await received('club'))
+    })
+
+    it('has something in every part when everything is shared, so that the comparison means something', async () => {
+        const seen = await preview('club', everything)
+        expect(Object.keys(seen).sort()).toEqual(['figures', 'goal', 'open', 'route', 'today', 'tomorrow', 'week', 'workout'])
+        expect(Object.keys(seen.figures).length).toBeGreaterThanOrEqual(7)
+        expect(seen.route!.flat().length).toBeLessThan(420)
+        // Without the times of its points, and with its ends cut off as for anyone.
+        expect(must(seen.route![0])[0]).toEqual({ lat: 0, lng: expect.any(Number) })
+        expect(must(must(seen.route![0])[0]).lng).toBeGreaterThan(0.001)
+    })
+
+    it('is empty while sharing is paused, and shows a draft all the same', async () => {
+        await choose('club', everything)
+        await pause('club', true)
+        expect(await preview('club', null)).toEqual({ today, open: false, figures: {} })
+        expect((await preview('club', everything)).open).toBe(true)
+    })
+
+    it('never holds anyone else’s training, and is not for a group the member is not in', async () => {
+        await choose('club', everything, 'eli')
+        const text = JSON.stringify(await preview('club', everything))
+        expect(text).not.toMatch(/1234|"eli"|3085/)
+        for (const [who, group] of [
+            ['zoe', 'club'],
+            ['dev', 'club'],
+            ['mia', 'nowhere'],
+        ] as const)
+            expect((await post(`groups/${group}/preview`, { draft: everything }, who)).status).toBe(404)
+        for (const body of [{}, { draft: { ...everything, athleteId: 'eli' } }, { draft: null, athlete: 'eli' }])
+            expect((await post('groups/club/preview', body)).status).toBe(400)
     })
 })
 

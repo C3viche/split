@@ -15,12 +15,13 @@ import {
     PlanWeeksInputSchema,
     type Actual,
     type DayLog,
+    type Plan,
     type PlannedDay,
     type PlannedWeek,
 } from '../src/plan'
 import { blocksOf, photoUrl } from './account'
 import type { ContextEnv } from './app'
-import { planAccess } from './plan-access'
+import { planAccess, type PlanAccess } from './plan-access'
 import { sharePlan } from './privacy'
 import { addBlock, changeBlock } from './progress'
 import { guard } from './store'
@@ -84,15 +85,14 @@ const window = z
     .object({ athlete: z.string().min(1).optional(), from: z.iso.date(), to: z.iso.date() })
     .refine(({ from, to }) => from <= to && to < shift(from, planSpan))
 
-/** One athlete's plan from `from` through `to`, with what was done. The viewer's own when nobody is named. */
-planReads.get('/plan', async c => {
-    const query = window.safeParse(c.req.query())
-    if (!query.success) return c.json(invalid, 400)
-    const viewer = c.var.athleteId,
-        db = c.env.DB,
-        { from, to, athlete = viewer } = query.data
-    const allowed = (await planAccess(db, viewer, { owners: [athlete] })).get(athlete)
-    if (!allowed) return c.json(missing, 404)
+/** The plan of an athlete whom `viewer` may open, cut down to what they may see, with what was done. */
+export async function planFor(
+    db: D1Database,
+    viewer: string,
+    athlete: string,
+    allowed: PlanAccess,
+    { today, from, to }: { today: string; from: string; to: string },
+): Promise<Plan> {
     const within = 'owner=? AND day BETWEEN ? AND ? ORDER BY day'
     const [person, days, weeks, workouts, logs] = await db.batch<Record<string, never>>([
         db.prepare('SELECT display_name name FROM users WHERE athlete_id=?').bind(athlete),
@@ -112,7 +112,7 @@ planReads.get('/plan', async c => {
         athlete: { id: athlete, name: rows<{ name: string }>(person)[0]?.name },
         own: allowed.own,
         canEdit: allowed.canEdit,
-        today: todayIn(c.req.header('X-Split-Zone')),
+        today,
         from,
         to,
         blocks: await blocksOf(db, athlete),
@@ -121,7 +121,20 @@ planReads.get('/plan', async c => {
         actual: actuals(rows<Workout>(workouts), written),
         logs: written,
     })
-    return c.json(sharePlan(plan, allowed.access, viewer))
+    return sharePlan(plan, allowed.access, viewer)
+}
+
+/** One athlete's plan from `from` through `to`, with what was done. The viewer's own when nobody is named. */
+planReads.get('/plan', async c => {
+    const query = window.safeParse(c.req.query())
+    if (!query.success) return c.json(invalid, 400)
+    const viewer = c.var.athleteId,
+        db = c.env.DB,
+        { from, to, athlete = viewer } = query.data
+    const allowed = (await planAccess(db, viewer, { owners: [athlete] })).get(athlete)
+    if (!allowed) return c.json(missing, 404)
+    const today = todayIn(c.req.header('X-Split-Zone'))
+    return c.json(await planFor(db, viewer, athlete, allowed, { today, from, to }))
 })
 
 /** JSON changes, mounted behind the same Origin, viewer and content type checks as account changes. */
