@@ -301,7 +301,7 @@ export const overhead: Partial<Record<ObstacleId, Model>> = {
                 [-1.4, -1.0],
                 [1.4, 1.0],
             ] as [number, number][]) {
-                b.bar('frame', [x, 2.3, z], [x - 0.9, 0, z + (z < 0 ? -0.9 : 0.9)], 0.08)
+                b.bar('frame', [x, 2.3, z], [x - 0.9, 0, z + 0.9], 0.08)
             }
             b.box('frame', [-4.3, 0.2, -1.6], [0.6, 0.4, 0.8])
             b.bell(4.3, 2.44, 1.0)
