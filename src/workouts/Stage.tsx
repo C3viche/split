@@ -84,6 +84,7 @@ export function Stage({
                 room={room}
                 onSpot={arrive}
                 onView={setView}
+                onOut={() => look(null)}
                 onGround={setGround}
             />
             {ready && (
