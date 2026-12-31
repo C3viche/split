@@ -1,6 +1,6 @@
 # Sharing by group
 
-What a member shares is chosen for each group they are in. Settings, Groups has one section for each group: the level (nothing, weekly totals, full workouts), the ticks of full workouts, route maps and the training plan. Only the distance hidden at the start and finish of routes is one setting for every group, under Privacy.
+What a member shares is chosen for each group they are in. Settings, Groups has one section for each group: the level (nothing, weekly totals, full workouts), the ticks of full workouts, route maps and the training plan. Whether the start and finish of routes are hidden, and how far, is one setting for every group, under Settings, Privacy (`POST /api/route-ends`, columns `hide_ends` and `privacy_zone_radius_m`, migration 0023). Routes are stored whole. A group reads them through `shareRoute`, which cuts the start and finish when the member hides them. The same cut serves every read, "See what they see" included. When a member is in several groups, the start and finish are hidden if any of the choices hides them, and when there is any doubt.
 
 ## Where it is stored
 
@@ -39,3 +39,8 @@ The columns of `athlete_settings` (`visibility`, `share_routes`, `share_health_m
 ## Adding a kind of map
 
 Add it to `sharedMaps` in `src/data.ts`, give it words in `src/groups/kinds.ts` (the type will not compile without), and give it a gate in `worker/privacy.ts`. Nothing else in the choices needs to change.
+
+
+## The start and finish of routes
+
+`hide_ends` belongs to the account and is read into every `Policy` (`hideEnds`), with the distance. Route maps are chosen for each group (`maps`). The choice of a group never changes `hide_ends`: `choose` writes `share_routes` for the previous Worker with `by_group` equal to the new revision, and the trigger `route_ends_hidden` of migration 0023 fires only for a save by the previous Worker (`by_group IS NOT revision`), which does not know the setting and says in its page that the ends are hidden. Migration 0023 must come after 0022.
