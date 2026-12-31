@@ -66,7 +66,7 @@ describe('reading a tile', () => {
                 ],
             },
         ])
-        expect(ways.map(w => w.cost)).toEqual([1, 1, 1])
+        expect(ways.map(w => w.cost)).toEqual([1, 1, 2.3, 1])
         expect(ways[0]!.xs[0]).toBe(2101 * 4096)
         expect(ways[0]!.ys[0]).toBe(3043 * 4096 + 100)
     })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { metersBetween } from './geo'
 import { tileOf, type Line } from './mvt.fixture'
-import { buildGraph, findWay } from './roadGraph'
+import { buildGraph, findWay, snap } from './roadGraph'
 import { RoadNet } from './roadNet'
 import type { Way } from './roadTile'
 
@@ -14,6 +14,7 @@ const way = (points: [number, number][], extra: Partial<Way> = {}): Way => ({
     ys: points.map(p => p[1]),
     cost: 1,
     level: false,
+    under: false,
     cut: [false, false],
     ...extra,
 })
@@ -171,5 +172,75 @@ describe('the network of a map', () => {
     it('does not try to search the whole world', async () => {
         const net = new RoadNet(async () => null)
         expect((await net.route({ lat: 41, lng: -87 }, { lat: 51, lng: 0 })).status).toBe('far')
+    })
+})
+
+describe('streets that do not quite meet', () => {
+    const street = (x: number) =>
+        way([
+            [x, 0],
+            [x, 2000],
+        ])
+    it('joins a loose end that stops a few steps short of another street', () => {
+        const across = way([
+            [0, 1000],
+            [-300, 1000],
+        ])
+        const stopsShort = way([
+            [-300, 1000],
+            [-300, 1010],
+            [-100, 1010],
+            [-100, 1040],
+        ])
+        // The first street runs along x = 0, the second ends 10 steps short of x = -100's street and has no way on.
+        const side = street(-90)
+        const graph = buildGraph([street(0), across, stopsShort, side])
+        expect(run(graph, [0, 100], [-90, 1900]).status).toBe('ok')
+    })
+
+    it('does not join parts that run well apart', () => {
+        const graph = buildGraph([street(0), street(60)])
+        expect(run(graph, [0, 100], [60, 100]).status).toBe('none')
+    })
+
+    it('puts a place on a stray bit of path only when it is right on it', () => {
+        const stray = way([
+            [5000, 0],
+            [5000, 30],
+        ])
+        const graph = buildGraph([street(0), stray])
+        const [near, far] = [
+            { x: 5002, y: 15 },
+            { x: 5000 + 600, y: 15 },
+        ]
+        expect(snap(graph, near, 200)).toBeDefined()
+        expect(snap(graph, far, 200)).toBeUndefined()
+    })
+
+    it('does not join a bridge to the street under it, but joins its ends', () => {
+        const bridge = way(
+            [
+                [-500, 1000],
+                [500, 1000],
+            ],
+            { level: true },
+        )
+        const graph = buildGraph([street(0), bridge, street(-500), street(500)])
+        const onTop = run(graph, [-500, 500], [500, 500])
+        expect(onTop.status).toBe('ok')
+        if (onTop.status === 'ok') expect(onTop.line.some(q => q.x === 0 && q.y === 1000)).toBe(false)
+    })
+
+    it('puts a place on the street above a tunnel unless the tunnel is clearly nearer', () => {
+        const tunnel = way(
+            [
+                [100, 500],
+                [100, 700],
+            ],
+            { under: true, level: true },
+        )
+        const graph = buildGraph([street(0), street(100), tunnel])
+        const above = snap(graph, { x: 100, y: 600 }, 200)
+        expect(above && graph.eunder[above.edge]).toBe(0)
     })
 })

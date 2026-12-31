@@ -18,6 +18,8 @@ export interface Way {
     cost: number
     /** Whether it crosses over or under others, and so is not joined to what it crosses. */
     level: boolean
+    /** Whether it is a tunnel, which a place is put on only when nothing at street level is near. */
+    under: boolean
     /** Whether the first and last positions were made by cutting at the edge of the tile, and so meet the next tile. */
     cut: [first: boolean, last: boolean]
 }
@@ -31,11 +33,14 @@ export function costOf(kind: unknown, detail: unknown, tunnel: boolean): number 
     const word = typeof detail === 'string' ? detail : ''
     if (never.has(word)) return undefined
     if (kind === 'path') return word === 'steps' ? 1.8 : paths.has(word) || word === 'other' || word === '' ? 1 : 1.1
-    if (tunnel) return undefined
-    if (kind === 'minor_road') return word === 'service' || word === 'alley' ? 1.2 : 1
+    // A street under another, such as a lower deck, is used, but a runner would rather be at street level.
+    const under = tunnel ? 0.4 : 0
+    if (kind === 'minor_road') return (word === 'service' || word === 'alley' ? 1.2 : 1) + under
     if (kind === 'major_road') {
         const base = word.replace(/_link$/, '')
-        return base === 'tertiary' ? 1.1 : base === 'secondary' ? 1.3 : base === 'primary' ? 1.6 : base === 'trunk' ? 3 : undefined
+        const cost = base === 'tertiary' ? 1.05 : base === 'secondary' ? 1.15 : base === 'primary' ? 1.3 : base === 'trunk' ? 3 : undefined
+        // The larger roads in a tunnel are for cars, and cost much more. But a bridge's tower is tagged a tunnel too.
+        return cost && cost + (tunnel && (base === 'primary' || base === 'trunk') ? 1 : under)
     }
     return undefined
 }
@@ -103,6 +108,7 @@ export function readWays(bytes: Uint8Array, z: number, x: number, y: number): Wa
                     ys: piece.map(spot => (y * tileSteps + spot.y) * toWorld),
                     cost,
                     level,
+                    under: tunnel === true,
                     cut: [cut[0], cut[1]],
                 })
             }

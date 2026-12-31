@@ -17,7 +17,7 @@ export type Way2 =
 
 /** How close to a way a place is put on it, in meters. */
 export const reachM = 150
-/** Most tiles read for one stretch. At zoom 13 each is about 5 km across. */
+/** Most tiles read for one stretch at zoom 13, where each is about 5 km across. A closer zoom has four times as many for each step. */
 const mostTiles = 30
 const mostKept = 64
 
@@ -59,7 +59,7 @@ export class RoadNet {
         const across = 2 ** this.zoom
         const [x0, x1] = [Math.floor(Math.max(0, nw.x) * across), Math.floor(Math.min(0.999999, se.x) * across)]
         const [y0, y1] = [Math.floor(Math.max(0, nw.y) * across), Math.floor(Math.min(0.999999, se.y) * across)]
-        if ((x1 - x0 + 1) * (y1 - y0 + 1) > mostTiles) return 'far'
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) > mostTiles * 4 ** (this.zoom - 13)) return 'far'
         const name = [x0, y0, x1, y1].join(' ')
         const old = this.graphs.get(name)
         if (old) return old

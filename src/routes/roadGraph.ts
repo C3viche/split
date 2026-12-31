@@ -27,6 +27,8 @@ export interface Graph {
     ev: Int32Array
     elen: Float32Array
     ecost: Float32Array
+    /** Which edges are in a tunnel. */
+    eunder: Uint8Array
     /** For each point, the edges at it as a run of `adjacent`. */
     start: Int32Array
     adjacent: Int32Array
@@ -38,7 +40,11 @@ export interface Graph {
     joined: Int32Array
 }
 /** A part of the network with fewer points than this is a stray bit of path, and a place is put on it only when nothing else is near. */
-const stray = 40
+const stray = 150
+/** How near a place has to be to a stray bit of path to be put on it, in meters. */
+const strayM = 25
+/** How much nearer a tunnel has to be than the street above it, in meters. */
+const underM = 10
 
 class Points {
     nx: number[] = []
@@ -163,30 +169,114 @@ export function buildGraph(ways: Way[]): Graph {
                 split(u, v, point)
             }
 
+    reach(points, segments, ways, where, links, splits, split)
     const mPerUnit =
         (equatorM * Math.cos(Math.atan(Math.sinh(Math.PI - (2 * Math.PI * (ny[0] ?? worldUnits / 2)) / worldUnits)))) / worldUnits
-    const edges = new Map<string, { u: number; v: number; len: number; cost: number }>()
-    const join = (u: number, v: number, cost: number) => {
+    const edges = new Map<string, { u: number; v: number; len: number; cost: number; under: boolean }>()
+    const join = (u: number, v: number, cost: number, under = false) => {
         if (u === v) return
         const [lo, hi] = u < v ? [u, v] : [v, u]
         const id = lo + ' ' + hi
         const len = Math.hypot(nx[u]! - nx[v]!, ny[u]! - ny[v]!) * mPerUnit
         const old = edges.get(id)
-        if (!old || cost < old.cost) edges.set(id, { u: lo, v: hi, len, cost })
+        if (!old || cost < old.cost) edges.set(id, { u: lo, v: hi, len, cost, under })
     }
     segments.forEach(({ way, a, b }, s) => {
         let before = a
         for (const { point } of (splits.get(s) ?? []).sort((m, n) => m.t - n.t)) {
-            join(before, point, ways[way]!.cost)
+            join(before, point, ways[way]!.cost, ways[way]!.under)
             before = point
         }
-        join(before, b, ways[way]!.cost)
+        join(before, b, ways[way]!.cost, ways[way]!.under)
     })
     for (const [u, v] of links) join(u, v, 1)
     return finish(nx, ny, [...edges.values()], mPerUnit)
 }
 
-function finish(nxs: number[], nys: number[], list: { u: number; v: number; len: number; cost: number }[], meters: number): Graph {
+/** How far a line that stops short is carried on to another part of the network, and how near two lines must run to be joined. */
+const gap = 18,
+    nearby = 3
+
+/**
+ * Lines that stop short of the street they were meant to meet, once the map has been simplified. A loose end is joined to the
+ * nearest line of another part of the network when that is within a few steps, and so are two lines that run side by side
+ * so closely that they cannot be told apart. Never to a line that crosses over or under, and never to its own part.
+ */
+function reach(
+    points: Points,
+    segments: Segment[],
+    ways: Way[],
+    where: Map<number, number[]>,
+    links: [number, number][],
+    splits: Map<number, { t: number; point: number }[]>,
+    split: (s: number, t: number, point: number) => void,
+) {
+    const n = points.nx.length
+    const parent = Int32Array.from({ length: n }, (_, i) => i)
+    const root = (a: number): number => {
+        while (parent[a] !== a) a = parent[a] = parent[parent[a]!]!
+        return a
+    }
+    const degree = new Int32Array(n)
+    const unite = (a: number, b: number) => (parent[root(a)] = root(b))
+    segments.forEach(({ a, b }, s) => {
+        degree[a]!++
+        degree[b]!++
+        unite(a, b)
+        for (const { point } of splits.get(s) ?? []) {
+            degree[point]! += 2
+            unite(a, point)
+        }
+    })
+    for (const [a, b] of links) {
+        degree[a]!++
+        degree[b]!++
+        unite(a, b)
+    }
+    const { nx, ny } = points
+    const wanted: { point: number; far: number }[] = []
+    for (let point = 0; point < n; point++) {
+        if (degree[point] === 1) wanted.push({ point, far: gap })
+    }
+    const asked = new Set(wanted.map(w => w.point))
+    segments.forEach(({ way, a, b }) => {
+        if (ways[way]!.level) return
+        for (const point of [a, b]) {
+            if (asked.has(point) || degree[point]! <= 1) continue
+            wanted.push({ point, far: nearby })
+            asked.add(point)
+        }
+    })
+    const joined: [number, number, number][] = []
+    for (const { point, far: reachOf } of wanted) {
+        const [x, y] = [nx[point]!, ny[point]!]
+        let best: { s: number; t: number } | undefined,
+            far = reachOf
+        cellsOf(x - reachOf, x + reachOf, y - reachOf, y + reachOf, segCell, cell => {
+            for (const s of where.get(cell) ?? []) {
+                const { a, b, way } = segments[s]!
+                if (a === point || b === point || ways[way]!.level || root(a) === root(point)) continue
+                const { t, away } = project(x, y, nx[a]!, ny[a]!, nx[b]!, ny[b]!)
+                if (away < far) [best, far] = [{ s, t }, away]
+            }
+        })
+        if (best) joined.push([point, best.s, best.t])
+    }
+    for (const [point, s, t] of joined) {
+        const { a, b } = segments[s]!
+        if (root(a) === root(point)) continue
+        unite(point, a)
+        if (t > 0 && t < 1) split(s, t, point)
+        else links.push([point, t === 0 ? a : b])
+    }
+}
+
+function finish(
+    nxs: number[],
+    nys: number[],
+    list: { u: number; v: number; len: number; cost: number; under: boolean }[],
+    meters: number,
+): Graph {
     const n = nxs.length
     const start = new Int32Array(n + 1)
     for (const { u, v } of list) {
@@ -227,6 +317,7 @@ function finish(nxs: number[], nys: number[], list: { u: number; v: number; len:
         ev: Int32Array.from(list, e => e.v),
         elen: Float32Array.from(list, e => e.len),
         ecost: Float32Array.from(list, e => e.cost),
+        eunder: Uint8Array.from(list, e => (e.under ? 1 : 0)),
         start,
         adjacent,
         meters,
@@ -248,14 +339,15 @@ interface Snap {
 /** The nearest point on an edge within `reachM` meters. */
 export function snap(graph: Graph, spot: Spot, reachM: number): Snap | undefined {
     const reach = reachM / graph.meters
-    let best: Snap | undefined, bestStray: Snap | undefined
+    let best: Snap | undefined, bestStray: Snap | undefined, bestUnder: Snap | undefined
     cellsOf(spot.x - reach, spot.x + reach, spot.y - reach, spot.y + reach, edgeCell, cell => {
         for (const edge of graph.index.get(cell) ?? []) {
             const [u, v] = [graph.eu[edge]!, graph.ev[edge]!]
             const { t, away } = project(spot.x, spot.y, graph.nx[u]!, graph.ny[u]!, graph.nx[v]!, graph.ny[v]!)
             if (away > reach) continue
+            const under = graph.eunder[edge] === 1
             const small = graph.joined[u]! < stray
-            const known = small ? bestStray : best
+            const known = under ? bestUnder : small ? bestStray : best
             if (known && away >= known.away) continue
             const found = {
                 edge,
@@ -263,11 +355,16 @@ export function snap(graph: Graph, spot: Spot, reachM: number): Snap | undefined
                 away,
                 at: { x: graph.nx[u]! + (graph.nx[v]! - graph.nx[u]!) * t, y: graph.ny[u]! + (graph.ny[v]! - graph.ny[u]!) * t },
             }
-            if (small) bestStray = found
+            if (under) bestUnder = found
+            else if (small) bestStray = found
             else best = found
         }
     })
-    const chosen = best ?? bestStray
+    // A stray bit of path is used only when the place is right on it. Farther off, it is a lake shore or a rail yard, not a street.
+    // A tunnel is chosen over a street above it only when the place is clearly nearer to it.
+    if (bestUnder && (!best || bestUnder.away + underM / graph.meters < best.away))
+        return { ...bestUnder, away: bestUnder.away * graph.meters }
+    const chosen = best ?? (bestStray && bestStray.away <= strayM / graph.meters ? bestStray : undefined)
     return chosen && { ...chosen, away: chosen.away * graph.meters }
 }
 
