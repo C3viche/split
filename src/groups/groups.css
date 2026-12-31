@@ -37,15 +37,16 @@
 .grp-level label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px }
 .grp-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin: 12px 0 0 }
 .grp-note:not(:empty) { margin: 4px 0 0; color: var(--accent); font-weight: 600 }
-.grp-kinds { border: 0; padding: 0; margin: 22px 0 0 }
-.grp-kinds legend { font-weight: 650; font-size: 1.02rem; padding: 0 0 4px }
-.grp .grp-kinds .choice { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 11px 0; min-height: 44px; border-bottom: 1px solid var(--line); cursor: pointer }
-.grp .grp-kinds .choice.dim { opacity: .55; cursor: default }
-.grp .grp-kinds .choice input { flex: none; margin: 3px 0 0; width: 18px; height: 18px }
-.grp-kinds small, .grp-kinds .choice b { display: block }
-.grp-kinds small { color: var(--muted); font-size: .875rem; font-weight: 400 }
+.grp-kinds, .grp-maps { border: 0; padding: 0; margin: 22px 0 0 }
+.grp-kinds legend, .grp-maps legend { font-weight: 650; font-size: 1.02rem; padding: 0 0 4px }
+.grp .grp-kinds .choice, .grp .grp-maps .choice { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 11px 0; min-height: 44px; border-bottom: 1px solid var(--line); cursor: pointer }
+.grp .grp-kinds .choice.dim, .grp .grp-maps .choice.dim { opacity: .55; cursor: default }
+.grp .grp-kinds .choice input, .grp .grp-maps .choice input { flex: none; margin: 3px 0 0; width: 18px; height: 18px }
+.grp-kinds small, .grp-kinds .choice b, .grp-maps small, .grp-maps .choice b { display: block }
+.grp-kinds small, .grp-maps small { color: var(--muted); font-size: .875rem; font-weight: 400 }
 .grp-under { margin: 0; padding: 10px 0 11px 30px; border-bottom: 1px solid var(--line); font-size: .875rem; color: var(--muted) }
 .grp-under a { color: var(--accent); font-weight: 600 }
+.grp-warn { color: var(--ink); padding-left: 30px }
 .grp-save { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 0; margin-top: 20px; background: var(--canvas); border-top: 1px solid var(--line); z-index: 1 }
 .privacy .grp-save button:not(.grp-act) { margin: 0; min-height: 44px }
 .grp-save span { color: var(--muted); font-size: .875rem; margin-left: auto }
