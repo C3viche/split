@@ -103,7 +103,12 @@ export async function makeArena(): Promise<Arena> {
             Vector3,
         },
         GLTFLoader,
-        { path: id => (isObstacle(id) ? pathOf(id) : []), _sizes: sizes },
+        {
+            path: id => (isObstacle(id) ? pathOf(id) : []),
+            _sizes: sizes,
+            size: id => size(id as ObstacleId),
+            makeObstacle: (_three, id, colors) => makeObstacle(id as ObstacleId, colors as never),
+        },
     )
     const clips = await motion.loadClips(await (await fetch(fileOf('athlete/clips.glb'))).arrayBuffer())
     return arena(motion, clips)

@@ -21,6 +21,9 @@ export interface Three {
 export interface Obstacles {
     path: (id: string) => { t: number; x: number; y: number; z: number; pose: string }[]
     _sizes: Record<string, number[]>
+    size: (id: string) => { length: number; width: number; height: number }
+    /** A shape of the obstacle, to push the body out of it. Its materials are in `userData.materials`. */
+    makeObstacle: (three: unknown, id: string, colors: Record<string, number>) => Group
 }
 /** The clips, read from clips.glb. */
 export interface Clips {
