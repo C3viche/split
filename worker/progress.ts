@@ -8,6 +8,7 @@ import { BlockInputSchema, GoalSchema, type DailyMetrics, type NormalizedActivit
 import { goalOn, readPlan } from '../src/races'
 import { shift, todayIn } from '../src/metrics'
 import { blocksOf } from './account'
+import { climbColumns, climbJoin, withClimb, type Said } from './climb'
 import type { ContextEnv } from './app'
 import { formulasOf } from './formulas'
 import { setMaxHr } from './maxHr'
@@ -25,14 +26,14 @@ const invalid = { error: 'Invalid request' }
 async function workouts(db: D1Database, owner: string, from: string, to: string, races: ReadonlySet<string>): Promise<Row[]> {
     const { results } = await db
         .prepare(
-            `SELECT a.id,a.day,a.sport,a.summary,n.data analysis FROM activities a
+            `SELECT a.id,a.day,a.sport,a.summary,${climbColumns},n.data analysis FROM activities a ${climbJoin}
         LEFT JOIN analysis n ON n.activity=a.id WHERE a.owner=? AND a.pending=0 AND a.day BETWEEN ? AND ?
         ORDER BY a.start,a.id`,
         )
         .bind(owner, from, to)
-        .all<{ id: string; day: string; sport: Sport; summary: string; analysis: string | null }>()
-    return results.map(({ id, day, sport, summary, analysis }) => {
-        const { durationSec, distanceM, elevationGainM, avgHr, treadmill } = JSON.parse(summary) as NormalizedActivity
+        .all<{ id: string; day: string; sport: Sport; summary: string; analysis: string | null } & Said>()
+    return results.map(({ id, day, sport, summary, analysis, typedM, checkedM }) => {
+        const { durationSec, distanceM, elevationGainM, avgHr, treadmill } = withClimb(summary, { typedM, checkedM }) as NormalizedActivity
         return {
             day,
             sport,

@@ -6,6 +6,7 @@ import { analysisVersion } from '../src/analysis/workout'
 import { SportSchema, targetLimit, TargetSchema, type Target } from '../src/data'
 import { isRun, shift, todayIn } from '../src/metrics'
 import type { ContextEnv } from './app'
+import { climbJoin, climbOf } from './climb'
 import { shareTargets } from './privacy'
 import { roster } from './reads'
 
@@ -59,10 +60,10 @@ async function runsOf(db: D1Database, owners: string[], from: string, to: string
     const { results } = await db
         .prepare(
             `SELECT a.owner,a.id,a.day,a.start startedAt,a.duration durationSec,
-        json_extract(a.summary,'$.distanceM') distanceM,json_extract(a.summary,'$.elevationGainM') climbM,
+        json_extract(a.summary,'$.distanceM') distanceM,${climbOf} climbM,
         json_extract(a.summary,'$.treadmill') treadmill,json_extract(n.data,'$.bestTimes') bestTimes,
         a.object_key IS NOT NULL AND coalesce(n.version,0)<? waiting
-        FROM activities a LEFT JOIN analysis n ON n.activity=a.id WHERE a.owner IN (SELECT value FROM json_each(?))
+        FROM activities a ${climbJoin} LEFT JOIN analysis n ON n.activity=a.id WHERE a.owner IN (SELECT value FROM json_each(?))
         AND a.pending=0 AND a.day BETWEEN ? AND ?
         AND a.sport IN (SELECT value FROM json_each(?)) ORDER BY a.owner,a.day,a.start,a.id`,
         )

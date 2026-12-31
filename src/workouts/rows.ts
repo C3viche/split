@@ -14,6 +14,9 @@ export const WorkoutRowSchema = z.object({
     distanceM: z.number().nonnegative().optional(),
     avgPaceSecPerKm: z.number().positive().optional(),
     elevationGainM: z.number().nonnegative().optional(),
+    /** The climb was typed by the member, or the recorded one was confirmed. Neither is suggested to be fixed. */
+    climbAdjusted: z.literal(true).optional(),
+    climbChecked: z.literal(true).optional(),
     avgHr: z.number().positive().optional(),
     /** Whether there is a route to draw. */
     route: z.literal(true).optional(),
