@@ -313,3 +313,20 @@ describe('changing the search', () => {
         expect(Object.keys(run.ranges)).toHaveLength(3)
     })
 })
+
+describe('climbs that look wrong', () => {
+    const marathon = row({ distanceM: 42_195, elevationGainM: 2020 })
+    it('finds only the runs whose climb looks too high and was not looked at', () => {
+        const fine = row({ elevationGainM: 40 }),
+            fixed = row({ elevationGainM: 900, climbAdjusted: true }),
+            right = row({ elevationGainM: 900, climbChecked: true }),
+            trail = row({ sport: 'trail_run', elevationGainM: 900 })
+        const { found } = find([fine, marathon, fixed, right, trail], search({ check: true }), 'mi')
+        expect(idsOf(found)).toEqual([marathon.id])
+    })
+    it('is one filter that can be given up', () => {
+        const rows = [row({ elevationGainM: 40 }), marathon]
+        expect(idsOf(find(rows, search(), 'mi').found)).toHaveLength(2)
+        expect(loosen([row({ elevationGainM: 40 })], search({ check: true }), 'mi')).toEqual({ drop: 'check', count: 1 })
+    })
+})

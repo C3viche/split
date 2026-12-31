@@ -9,6 +9,7 @@ import type { ContextEnv } from './app'
 import { accessAcross, project, shareActivity, shareRoute, shareStreams } from './privacy'
 import { photoUrl } from './account'
 import { sharedWith } from './choices'
+import { climbColumns, climbJoin, withClimb, type Said } from './climb'
 import { readLayout } from './layout'
 import { planOf } from './races'
 import { readObject, candidates } from './store'
@@ -52,16 +53,18 @@ export async function recent(db: D1Database, owners: string[], today: string) {
     const args = [JSON.stringify(owners), shift(today, -34), shift(today, 1)]
     const clause = 'owner IN (SELECT value FROM json_each(?)) AND day BETWEEN ? AND ?'
     const { results } = await db
-        .prepare(`SELECT summary FROM activities WHERE pending=0 AND ${clause} ORDER BY start DESC LIMIT 2001`)
+        .prepare(
+            `SELECT a.summary,${climbColumns} FROM activities a ${climbJoin} WHERE a.pending=0 AND ${clause} ORDER BY a.start DESC LIMIT 2001`,
+        )
         .bind(...args)
-        .all<{ summary: string }>()
+        .all<{ summary: string } & Said>()
     if (results.length > 2000) return null
     const daily = await db
         .prepare('SELECT data FROM daily WHERE ' + clause)
         .bind(...args)
         .all<{ data: string }>()
     return {
-        activities: results.map(a => JSON.parse(a.summary) as unknown),
+        activities: results.map(a => withClimb(a.summary, a)),
         dailyMetrics: daily.results.map(d => JSON.parse(d.data) as unknown),
     }
 }
@@ -156,13 +159,13 @@ reads.get('/activities', async c => {
     )
     // One row more than a page, to learn whether there is a next page.
     const { results } = await c.env.DB.prepare(
-        `SELECT summary FROM activities WHERE pending=0 AND owner IN (SELECT value FROM json_each(?))
-        AND day BETWEEN ? AND ? AND (?='' OR sport=?) ORDER BY start DESC,id LIMIT 51 OFFSET ?`,
+        `SELECT a.summary,${climbColumns} FROM activities a ${climbJoin} WHERE a.pending=0 AND a.owner IN (SELECT value FROM json_each(?))
+        AND a.day BETWEEN ? AND ? AND (?='' OR a.sport=?) ORDER BY a.start DESC,a.id LIMIT 51 OFFSET ?`,
     )
         .bind(JSON.stringify([...listed.keys()]), from, to, sport, sport, Number(offset))
-        .all<{ summary: string }>()
+        .all<{ summary: string } & Said>()
     const items = results.slice(0, 50).flatMap(x => {
-        const activity = NormalizedActivitySchema.parse(JSON.parse(x.summary))
+        const activity = NormalizedActivitySchema.parse(withClimb(x.summary, x))
         return shareActivity(activity, listed.get(activity.athleteId)!) ?? []
     })
     return c.json({ items, next: results.length > 50 ? Number(offset) + 50 : null })
@@ -208,9 +211,11 @@ reads.get('/activities/:id/similar', async c => {
 reads.get('/activities/:id/:part?', async c => {
     const { id, part } = c.req.param()
     const scope = await roster(c.env.DB, c.var.athleteId, c.req.query('group'))
-    const row = await c.env.DB.prepare('SELECT * FROM activities WHERE id=? AND pending=0')
+    const row = await c.env.DB.prepare(
+        `SELECT a.owner,a.summary,a.object_key,a.radius,${climbColumns} FROM activities a ${climbJoin} WHERE a.id=? AND a.pending=0`,
+    )
         .bind(id)
-        .first<{ owner: string; summary: string; object_key: string | null; radius: number }>()
+        .first<{ owner: string; summary: string; object_key: string | null; radius: number } & Said>()
     const member = scope?.members.find(m => m.id === row?.owner)
     if (!row || !member || !(member.access.own || member.access.shown.has('workouts'))) return c.json(missing, 404)
     if (part) {
@@ -222,7 +227,7 @@ reads.get('/activities/:id/:part?', async c => {
     }
     const laps = await c.env.DB.prepare('SELECT data FROM laps WHERE activity=? ORDER BY position').bind(id).all<{ data: string }>()
     const activity = NormalizedActivitySchema.parse({
-        ...(JSON.parse(row.summary) as object),
+        ...(withClimb(row.summary, row) as object),
         laps: laps.results.map(l => JSON.parse(l.data) as unknown),
     })
     return c.json(shareActivity(activity, member.access))

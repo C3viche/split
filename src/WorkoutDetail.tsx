@@ -558,6 +558,7 @@ export function WorkoutTraces({
             'The second workout has no speed, so it cannot be aligned by distance. Choose % of duration.',
         other && second.streams?.length === 0 && 'The second workout has no recording.',
         (item.treadmill || other?.item.treadmill) && 'Treadmill pace is the watch’s own estimate.',
+        item.climbAdjusted && 'The elevation graph shows the heights as recorded.',
     ].filter(note => typeof note === 'string')
 
     return (

@@ -1,5 +1,5 @@
 /** What can be done with a picked workout, and the window that shows all of it. */
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Workout } from '../Activities'
 import type { Athlete, NormalizedActivity } from '../data'
 import type { Unit } from '../metrics'
@@ -11,6 +11,20 @@ const sameRouteMost = 12
 export function useOpened(source: Source, left: (id: string) => void) {
     const [shown, setShown] = useState<{ id: string; item?: NormalizedActivity; failed?: boolean }>()
     const asked = useRef<string>(undefined)
+    const id = shown?.id
+    // A change made in the window, such as a fixed climb, is read again.
+    useEffect(() => {
+        if (!id) return
+        const again = () =>
+            void source.workout(id).then(
+                item => {
+                    if (asked.current === id) setShown({ id, item })
+                },
+                () => undefined,
+            )
+        window.addEventListener('split-refresh', again)
+        return () => window.removeEventListener('split-refresh', again)
+    }, [source, id])
     return {
         item: shown?.item,
         /** How far a workout has got that was to be opened. */

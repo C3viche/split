@@ -126,6 +126,7 @@ export function sentence(search: Search, places: Place[], unit: Unit, today = to
         const words = chosen(measure)
         if (words) say(', ' + lead(measure, ranges[measure]?.least != null && ranges[measure].most != null), measure, words, true)
     }
+    if (search.check) say(', with ', 'check', 'a climb that looks wrong', true)
     if (ids) say(' on ', 'ids', 'one route', true)
     // One route is in one place already, so there is nothing to say.
     if (place === null) {

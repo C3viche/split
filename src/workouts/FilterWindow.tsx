@@ -18,6 +18,7 @@ const names: Record<Exclude<Opens, Measure>, string> = {
     place: 'Place',
     dates: 'Dates',
     ids: 'Route',
+    check: 'Climb',
     more: 'Add a filter',
     order: 'Sort',
 }
@@ -30,7 +31,7 @@ interface Props {
     places: Place[]
     unit: Unit
     today: string
-    /** How many are found, which is said beside "This route". */
+    /** How many are found, which is said beside "This route" and "A climb that looks wrong". */
     routes: number
     order: Order
     choose: {
@@ -39,6 +40,7 @@ interface Props {
         range: (measure: Measure, range: Range | null) => void
         dates: (dates: Dates, whole?: boolean) => void
         anyRoute: () => void
+        anyClimb: () => void
         order: (order: Order) => void
     }
     /** `back` returns the focus to the word that opened it. */
@@ -129,6 +131,15 @@ function Inside({ what, rows, search, places, unit, today, routes, order, choose
                     list={[
                         { key: 'one', name: 'This route', count: routes, chosen: true, choose: () => close(true) },
                         { key: 'any', name: 'Any route', choose: andShut(choose.anyRoute) },
+                    ]}
+                />
+            )
+        case 'check':
+            return (
+                <Choices
+                    list={[
+                        { key: 'wrong', name: 'A climb that looks wrong', count: routes, chosen: true, choose: () => close(true) },
+                        { key: 'any', name: 'Any climb', choose: andShut(choose.anyClimb) },
                     ]}
                 />
             )

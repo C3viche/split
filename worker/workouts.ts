@@ -3,13 +3,14 @@ import type { Sport } from '../src/data'
 import { todayIn } from '../src/metrics'
 import type { Place, WorkoutList, WorkoutRow } from '../src/workouts/rows'
 import type { ContextEnv } from './app'
+import { climbJoin, climbOf } from './climb'
 import { present } from './present'
 
 /**
  * The viewer's own workouts, with their lines as `l`. A line of an earlier recording does not count: an older Worker
  * replaces recordings without it. Neither read takes an athlete or a group, so nobody else's can be asked for.
  */
-const own = `FROM activities a LEFT JOIN route_lines l ON l.activity=a.id AND l.object_key=a.object_key
+const own = `FROM activities a LEFT JOIN route_lines l ON l.activity=a.id AND l.object_key=a.object_key ${climbJoin}
     WHERE a.owner=?1 AND a.pending=0`
 /** Whether at least as much was cut from the recording as its owner hides now, as `shareRoute` has it. Not when that is unknown. */
 const cut = 'coalesce(a.radius>=(SELECT privacy_zone_radius_m FROM athlete_settings WHERE athlete_id=?1),0)'
@@ -31,6 +32,8 @@ interface Stored extends Measured {
     route: number
     name: string | null
     waiting: number
+    climbAdjusted: number
+    climbChecked: number | null
 }
 
 export const workoutReads = new Hono<ContextEnv>()
@@ -41,7 +44,8 @@ workoutReads.get('/workouts', async c => {
     const { results } = await c.env.DB.prepare(
         `SELECT a.id,a.day,a.start,a.sport,a.summary->>'$.tzOffsetMinutes' zone,a.summary->>'$.treadmill' treadmill,
         a.summary->>'$.durationSec' durationSec,a.summary->>'$.distanceM' distanceM,a.summary->>'$.avgPaceSecPerKm' avgPaceSecPerKm,
-        a.summary->>'$.elevationGainM' elevationGainM,a.summary->>'$.avgHr' avgHr,
+        ${climbOf} elevationGainM,c.typed_m IS NOT NULL climbAdjusted,
+        c.typed_m IS NULL AND c.checked_m=a.summary->>'$.elevationGainM' climbChecked,a.summary->>'$.avgHr' avgHr,
         CASE WHEN ${cut} THEN l.place END name,${cut} AND l.line IS NOT NULL route,l.lat,l.lng,a.object_key IS NOT NULL AND l.activity IS NULL waiting
         ${own} ORDER BY a.start DESC,a.id`,
     )
@@ -64,6 +68,7 @@ workoutReads.get('/workouts', async c => {
             sport: row.sport,
             ...(row.treadmill ? { treadmill: true } : {}),
             ...(row.route ? { route: true } : {}),
+            ...(row.climbAdjusted ? { climbAdjusted: true } : row.climbChecked ? { climbChecked: true } : {}),
             durationSec: row.durationSec,
             ...Object.fromEntries(
                 Object.entries({ distanceM, avgPaceSecPerKm, elevationGainM, avgHr, place: placeOf(row) }).filter(([, value]) =>
