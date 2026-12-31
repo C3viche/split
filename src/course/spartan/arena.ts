@@ -114,11 +114,19 @@ export async function makeArena(): Promise<Arena> {
     return arena(motion, clips)
 }
 
+/** Where the race starts and where it finishes, with their words in the whole view. */
+interface End {
+    tag: HTMLElement
+    at: Vector3
+    wide?: number
+}
+
 function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
     let scene: Scene | undefined,
         terrain: Terrain | undefined,
         file: CourseFile | undefined,
         built: Built[] = [],
+        ends: End[] = [],
         dark = false,
         race: Race | undefined,
         plan: Plan | undefined,
@@ -339,6 +347,16 @@ function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
                     } satisfies Built,
                 ]
             })
+            ends = [
+                ['Start', 0.0015],
+                ['Finish', 0.9985],
+            ].map(([text, place]) => {
+                const tag = document.createElement('span')
+                tag.className = 'course-tag course-spartan course-end'
+                tag.textContent = text as string
+                tagsIn.append(tag)
+                return { tag, at: terrainIn.at(place as number, new Vector3()) }
+            })
             rings()
             words()
             stand()
@@ -360,6 +378,8 @@ function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
                 b.tag.remove()
             }
             built = []
+            for (const end of ends) end.tag.remove()
+            ends = []
         },
         theme(isDark) {
             dark = isDark
@@ -476,7 +496,31 @@ function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
                 if (label) label.style.display = name ? '' : 'none'
                 if (ok && x) b.tag.style.transform = `translate(${(x.x - 9).toFixed(1)}px,${(x.y - 10).toFixed(1)}px)`
             }
+            for (const end of ends) {
+                const x = project(camera, end.at, 0, width, height)
+                const wide = (end.wide ||= end.tag.offsetWidth)
+                const ok =
+                    far && !!x && free(x.x, x.y) && !taken.some(t => x.x - 9 < t[1] && x.x + wide > t[0] && Math.abs(x.y - t[2]) < 19)
+                end.tag.style.visibility = ok ? 'visible' : 'hidden'
+                if (ok) {
+                    end.tag.style.transform = `translate(${(x.x - 9).toFixed(1)}px,${(x.y - 10).toFixed(1)}px)`
+                    taken.push([x.x - 9, x.x + wide, x.y])
+                }
+            }
             return drive.moving
+        },
+        takes(camera, width, height, x, y, wide) {
+            const boxes: [number, number, number][] = []
+            for (const b of built) {
+                const p = project(camera, b.at, 0, width, height)
+                if (p) boxes.push([p.x - 9, p.x - 9 + (b.wide || 120), p.y])
+            }
+            for (const end of ends) {
+                const p = project(camera, end.at, 0, width, height)
+                if (p) boxes.push([p.x - 9, p.x - 9 + (end.wide || 60), p.y])
+            }
+            // A place name stands over its point, and the ring is under its own.
+            return boxes.some(t => x - wide / 2 - 4 < t[1] && x + wide / 2 + 4 > t[0] && y - 22 < t[2] + 12 && y + 4 > t[2] - 12)
         },
         dispose() {
             athlete?.frame.removeFromParent()
