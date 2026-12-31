@@ -42,7 +42,6 @@ describe('the choices of one group', () => {
         const html = choices(club({ sharing: full }))
         for (const kind of everything) expect(html).toContain(`<b>${kindText[kind].label}</b>`)
         expect(html).toContain('Needs Workouts.')
-        expect(html).not.toContain('Heatmap')
     })
     it('says how far the start and finish are hidden, in the member’s unit', () => {
         const full: Sharing = { ...nothing, visibility: 'group', categories: ['workouts'], maps: ['routes'] }

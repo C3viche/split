@@ -1,5 +1,5 @@
 /** What can be ticked for a group, in words. A new kind of data needs a line here before this compiles. */
-import { defaultCategories, type Kind, type Sharing } from '../data'
+import { defaultCategories, sharedMaps, type Kind, type Sharing } from '../data'
 
 export interface KindText {
     label: string
@@ -10,6 +10,7 @@ export const kindText: Record<Kind, KindText> = {
     mileage: { label: 'Mileage', detail: 'Weekly and daily totals.' },
     goal: { label: 'Goals and races', detail: 'Your races, targets, weekly goal and training blocks.' },
     plan: { label: 'Training plan', detail: 'What you plan to do. They can look and never change it.' },
+    heatmap: { label: 'Heatmap', detail: 'Every street you ran in the last 12 months, with how often. Never a single workout or a date.' },
     routes: { label: 'Route maps', detail: 'The route of each workout you share.' },
     vo2max: { label: 'VO2max', detail: 'Split’s estimate and your watch’s own reading.' },
     lt1: { label: 'LT1', detail: 'First threshold: pace and heart rate.' },
@@ -24,7 +25,7 @@ export const kindText: Record<Kind, KindText> = {
 /** The ticks, under their headings. A kind of map goes under Maps. */
 export const lists: { heading: string; kinds: Kind[] }[] = [
     { heading: 'Training', kinds: ['workouts', 'mileage', 'goal', 'plan'] },
-    { heading: 'Maps', kinds: ['routes'] },
+    { heading: 'Maps', kinds: ['heatmap', 'routes'] },
     { heading: 'Performance', kinds: ['vo2max', 'lt1', 'lt2', 'predictions', 'fitness'] },
     { heading: 'Heart and recovery', kinds: ['heartRate', 'restingHr', 'hrvSleep'] },
 ]
@@ -34,7 +35,8 @@ export const everything = lists.flatMap(({ kinds }) => kinds)
 /** What most people want: all but the daily health readings, the maps and the plan. */
 export const usual: Kind[] = [...defaultCategories]
 
-const isCategory = (kind: Kind): kind is Sharing['categories'][number] => !['routes', 'plan'].includes(kind)
+const isCategory = (kind: Kind): kind is Sharing['categories'][number] =>
+    kind !== 'plan' && !(sharedMaps as readonly string[]).includes(kind)
 
 /** The ticked kinds of a choice. */
 export function ticked({ categories, maps, plans }: Sharing): Kind[] {
@@ -46,7 +48,7 @@ export function withTicks(sharing: Sharing, kinds: Kind[]): Sharing {
     return {
         ...sharing,
         categories: kinds.filter(isCategory),
-        maps: kinds.filter(kind => kind === 'routes'),
+        maps: sharedMaps.filter(map => kinds.includes(map)),
         plans: kinds.includes('plan'),
     }
 }

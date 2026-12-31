@@ -36,6 +36,8 @@ export type Policy = Pick<Settings, 'privacyZoneRadiusM'> & {
     athleteId: string
     visibility: Sharing['visibility']
     shareRoutes: boolean
+    /** Whether the group sees where the member has been in the last 12 months. At any level, and not while it is paused. */
+    shareHeat?: boolean
     shareHealthMetrics: boolean
     /** Whether others see routes without what is within `privacyZoneRadiusM` of the start and finish. */
     hideEnds: boolean
@@ -68,6 +70,8 @@ export interface Access {
     /** Of trends and blocks. They are new, so they wait until their athlete has chosen. */
     trends: ReadonlySet<Category>
     routes: boolean
+    /** The heatmap: where they have been in the last 12 months, merged. It shows no workout. */
+    heat: boolean
     /** Hidden around the start and finish of routes. 0 when they are shown whole. */
     hiddenM: number
     plans: boolean
@@ -86,7 +90,8 @@ export const ticksOf = ({ categories, shareHealthMetrics }: Pick<Policy, 'catego
  */
 export function accessOf(policy: Policy, viewerId: string): Access {
     const all = new Set<Category>(categories)
-    if (policy.athleteId === viewerId) return { own: true, full: true, shown: all, trends: all, routes: true, hiddenM: 0, plans: true }
+    if (policy.athleteId === viewerId)
+        return { own: true, full: true, shown: all, trends: all, routes: true, heat: true, hiddenM: 0, plans: true }
     const full = policy.visibility === 'group'
     const shown = new Set(full ? ticksOf(policy) : [])
     return {
@@ -95,6 +100,7 @@ export function accessOf(policy: Policy, viewerId: string): Access {
         shown,
         trends: policy.categories ? shown : new Set(),
         routes: policy.shareRoutes && shown.has('workouts'),
+        heat: !!policy.shareHeat,
         hiddenM: policy.hideEnds ? policy.privacyZoneRadiusM : 0,
         plans: full && !!policy.sharePlans,
     }
@@ -126,6 +132,7 @@ export function accessAcross(
         shown,
         trends: new Set(views.flatMap(view => [...view.trends])),
         routes: views.some(view => view.routes),
+        heat: views.some(view => view.heat),
         // The start and finish are hidden by whichever group says so, and when there is no group to say.
         hiddenM: !views.length || views.some(view => view.hiddenM) ? athlete.privacyZoneRadiusM : 0,
         plans: views.some(view => view.plans),
@@ -134,9 +141,10 @@ export function accessAcross(
 
 /** What a group sees of a member, by name. Weekly totals are not divided into categories. */
 export function seenKinds(policy: Policy): Kind[] {
-    if (policy.visibility === 'summary_only') return ['mileage', 'goal']
-    const { shown, routes, plans } = accessOf(policy, '')
-    return [...categories.filter(c => shown.has(c)), ...(routes ? (['routes'] as const) : []), ...(plans ? (['plan'] as const) : [])]
+    const { shown, routes, heat, plans } = accessOf(policy, '')
+    const maps = [...(heat ? (['heatmap'] as const) : []), ...(routes ? (['routes'] as const) : [])]
+    if (policy.visibility === 'summary_only') return ['mileage', 'goal', ...maps]
+    return [...categories.filter(c => shown.has(c)), ...maps, ...(plans ? (['plan'] as const) : [])]
 }
 
 /** What a week's totals and goals tell: how often, how far and for what. */
