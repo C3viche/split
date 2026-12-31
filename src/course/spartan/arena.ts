@@ -399,8 +399,13 @@ function arena(motion: typeof import('./athlete.js'), clips: Clips): Arena {
                 point.y += high
                 out.points.push(point)
             }
-            // From the side that has no penalty loop, a little ahead of the runner, and higher up for what is taller.
-            const lift = clamp(0.16 + height * 0.04, 0.2, 0.42) + (long && height < 1.8 ? 0.2 : 0) + (out.portrait ? 0.3 : 0),
+            // From the side that has no penalty loop, a little ahead of the runner, and higher up for what is taller. Over the net of the
+            // A-frame, or the net it goes down on would be in front of the runner.
+            const lift =
+                    clamp(0.16 + height * 0.04, 0.2, 0.42) +
+                    (long && height < 1.8 ? 0.2 : 0) +
+                    (out.portrait ? 0.3 : 0) +
+                    (b.id === 'aframe' && !out.portrait ? 0.3 : 0),
                 turn = 0.5,
                 // From the side that has the course go from the left to the right, unless a hill of that side would hide it.
                 low = ground(b.at.x + b.side.x * 16, b.at.z + b.side.z * 16, 0) - ground(b.at.x - b.side.x * 16, b.at.z - b.side.z * 16, 0),
