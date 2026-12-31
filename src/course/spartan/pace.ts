@@ -11,7 +11,7 @@
  * - A good trail time is 10 to 20 percent slower than the same person's road pace: https://www.asics.com/ch/en-ch/running-advice/8-ways-trail-running-can-improve-your-road-times/
  * - Nobody publishes the time of single obstacles, so those stay our estimate (see obstacles.ts).
  *
- * The three factors below multiply to 1.65. A road 10K in 31 minutes comes out near 1:02, 44:30 near 1:26 and 57 minutes near 1:52.
+ * The three factors below are Split's own estimate, not a measured figure: fitted to the times above, they multiply to 1.65. A road 10K in 31 minutes comes out near 1:02, 44:30 near 1:26 and 57 minutes near 1:52.
  * The climb of the course is not in them: the race adds it from the map.
  */
 export const paceFactors = {

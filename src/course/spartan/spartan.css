@@ -486,3 +486,15 @@
         margin-bottom: 4px;
     }
 }
+
+/* The narrowest phones: the way back and "Whole course" share a line, so both are a little smaller. */
+@media (max-width: 360px) {
+    .spartan[data-card] .course-info > .course-back,
+    .spartan[data-card] .course-top {
+        font-size: 0.75rem;
+        gap: 10px;
+    }
+    .spartan[data-card] .course-info > .course-back * {
+        font-size: inherit;
+    }
+}

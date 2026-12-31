@@ -741,8 +741,9 @@ export default function ObstacleRace({
                         about as long.
                     </li>
                     <li>
-                        Dirt, tired arms and stopping at each obstacle are in the pace ({Math.round((raceFactor - 1) * 100)} percent slower
-                        than on the road, fitted to published finish times). Not counted: heat, deep mud and a long wait at an obstacle.
+                        Dirt, tired arms and stopping at each obstacle are in the pace, {Math.round((raceFactor - 1) * 100)} percent slower
+                        than on the road. That figure is Split’s own estimate, fitted to published finish times. Not counted: heat, deep mud
+                        and a long wait at an obstacle.
                     </li>
                     <li>
                         Our map gives about {gain(file.lineClimbM ?? file.climbM, unit)} of climbing, and the organizer says{' '}
