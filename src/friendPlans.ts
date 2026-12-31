@@ -8,9 +8,8 @@ const PersonSchema = z.object({ id: z.string(), name: z.string(), photo: z.strin
 
 /** Who sees the viewer's plans, and who helps with them. */
 export const PlanSharingSchema = z.object({
-    visibility: z.enum(['private', 'summary_only', 'group']),
-    /** The viewer's groups, whether their profile is open to each, and whether they share their plans with it. */
-    groups: z.array(z.object({ id: z.string(), name: z.string(), shared: z.boolean(), plans: z.boolean() })),
+    /** The viewer's groups, and whether each sees their plans. That is chosen with the rest of what the group sees. */
+    groups: z.array(z.object({ id: z.string(), name: z.string(), plans: z.boolean() })),
     /** Out of every group with the viewer, a helper can do nothing until they are in one again. */
     helpers: z.array(PersonSchema.extend({ together: z.boolean() })),
     /** Who could be asked: people in a group with the viewer. */

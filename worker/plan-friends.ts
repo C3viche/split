@@ -15,10 +15,11 @@ import type { DayLog, Plan, PlannedDay, PlannedWeek } from '../src/plan'
 import type { Sport } from '../src/data'
 import { photoUrl } from './account'
 import type { ContextEnv } from './app'
+import { choiceColumns, policyNow, type ChoiceRow } from './choices'
 import { batch2 } from './db'
 import { actuals } from './plan'
 import { planAccess, type PlanAccess } from './plan-access'
-import { sharePlan } from './privacy'
+import { seenKinds, sharePlan } from './privacy'
 
 const missing = { error: 'Not found' },
     invalid = { error: 'Invalid request' }
@@ -175,11 +176,11 @@ planFriendReads.get('/plan/sharing', async c => {
     const viewer = c.var.athleteId,
         db = c.env.DB
     const person = 'u.athlete_id id,u.display_name name,u.photo_key photo'
-    const [settings, groups, helpers, candidates] = await db.batch<Record<string, never>>([
-        db.prepare('SELECT visibility FROM athlete_settings WHERE athlete_id=?').bind(viewer),
+    const [groups, helpers, candidates] = await db.batch<Record<string, never>>([
         db
             .prepare(
-                'SELECT g.id,g.name,m.shared,m.share_plan plans FROM members m JOIN training_groups g ON g.id=m.group_id WHERE m.owner=? ORDER BY m.rowid',
+                `SELECT g.id,g.name,${choiceColumns} FROM members m JOIN training_groups g ON g.id=m.group_id
+            JOIN athlete_settings s ON s.athlete_id=m.owner WHERE m.owner=? ORDER BY m.rowid`,
             )
             .bind(viewer),
         db
@@ -196,15 +197,12 @@ planFriendReads.get('/plan/sharing', async c => {
             .bind(viewer),
     ])
     const rows = <T>(answer: D1Result | undefined) => (answer?.results ?? []) as T[]
-    const own = rows<{ visibility: PlanSharing['visibility'] }>(settings)[0]
-    if (!own) return c.json({ error: 'Unavailable' }, 503)
     return c.json(
         PlanSharingSchema.parse({
-            visibility: own.visibility,
-            groups: rows<{ id: string; name: string; shared: number; plans: number }>(groups).map(group => ({
-                ...group,
-                shared: !!group.shared,
-                plans: !!group.plans,
+            groups: rows<ChoiceRow & { id: string; name: string }>(groups).map(({ id, name, ...row }) => ({
+                id,
+                name,
+                plans: seenKinds(policyNow(row)).includes('plan'),
             })),
             helpers: rows<Person & { together: number }>(helpers).map(helper => ({
                 ...helper,
@@ -219,21 +217,6 @@ planFriendReads.get('/plan/sharing', async c => {
 /** JSON changes, mounted behind the same Origin, viewer and content type checks as account changes. Each is about the viewer. */
 export const planFriendWrites = new Hono<ContextEnv>()
 const done = (c: Context<ContextEnv>) => c.json({ ok: true })
-
-/** Shares the viewer's plans with one of their groups, or no longer. */
-planFriendWrites.post('/plan/sharing', async c => {
-    const body = z.strictObject({ group: z.string().min(1).max(64), on: z.boolean() }).safeParse(c.var.input)
-    if (!body.success) return c.json(invalid, 400)
-    const db = c.env.DB
-    const [change] = await batch2(db, [
-        db
-            .prepare('UPDATE members SET share_plan=? WHERE group_id=? AND owner=?')
-            .bind(Number(body.data.on), body.data.group, c.var.athleteId),
-        // The older Worker shares with every group while this is on. Should it ever run again, it shares with none.
-        db.prepare('UPDATE athlete_settings SET share_plan=0 WHERE athlete_id=?').bind(c.var.athleteId),
-    ])
-    return change.meta.changes ? done(c) : c.json(missing, 404)
-})
 
 /** Lets someone help with the viewer's own plans, or no longer. */
 planFriendWrites.post('/plan/helpers', async c => {

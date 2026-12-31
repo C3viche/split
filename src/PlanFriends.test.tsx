@@ -3,17 +3,17 @@ import { describe, expect, it } from 'vitest'
 import type { FriendDay, FriendPlan, PlanSharing } from './friendPlans'
 import { WhosePlan } from './PlanFriends'
 import { GroupPlansBody } from './planFriendsGroup'
-import { sharedWith, SharingForm, whatIsMissing } from './planFriendsSharing'
+import { sharedWith, SharingForm } from './planFriendsSharing'
 
 const words = (markup: string) =>
     markup
         .replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ')
         .replace(/ ([.,:’])/g, '$1')
-const club = (plans: boolean, shared = true) => ({ id: 'club', name: 'Training club', shared, plans })
-const other = (plans: boolean, shared = true) => ({ id: 'other', name: 'Trail friends', shared, plans })
+const club = (plans: boolean) => ({ id: 'club', name: 'Training club', plans })
+const other = (plans: boolean) => ({ id: 'other', name: 'Trail friends', plans })
 const sharing = (extra: Partial<PlanSharing> = {}): PlanSharing => ({
-    ...{ visibility: 'group', helpers: [], candidates: [] },
+    ...{ helpers: [], candidates: [] },
     groups: [club(false), other(false)],
     ...extra,
 })
@@ -43,25 +43,17 @@ describe('sharing', () => {
         expect(sharedWith(sharing({ groups: [club(true), other(true)] }))).toBe(
             'Your plans are shared with Training club and Trail friends.',
         )
-        expect(sharedWith(sharing({ groups: [club(true), other(true, false)] }))).toBe('Your plans are shared with Training club.')
-        expect(sharedWith(sharing({ groups: [club(true)], visibility: 'private' }))).toContain('they see nothing yet')
     })
-    it('says what to change while the profile is closed to a chosen group', () => {
-        expect(whatIsMissing(sharing({ visibility: 'private' }))).toBeNull()
-        expect(whatIsMissing(sharing({ groups: [club(true), other(false, false)] }))).toBeNull()
-        expect(whatIsMissing(sharing({ groups: [club(true)], visibility: 'summary_only' }))).toMatch(/full workouts”\.$/)
-        const half = whatIsMissing(sharing({ groups: [club(true), other(true, false)] }))
-        expect(half).toMatch(/^Trail friends cannot see .* In Settings, turn on sharing with Trail friends\.$/)
-        expect(whatIsMissing(sharing({ groups: [club(true, false)], visibility: 'private' }))).toMatch(/workouts”, and turn on/)
-    })
-    it('offers every group by itself', () => {
+    it('says for every group whether it sees the plans, and links to its choices', () => {
         const html = renderToStaticMarkup(
             <SharingForm sharing={sharing({ groups: [club(true), other(false)] })} busy={false} act={() => {}} />,
         )
-        expect([...html.matchAll(/<input type="checkbox"( checked="")?\/><b>([^<]+)/g)].map(([, on, name]) => [name, !!on])).toEqual([
-            ['Training club', true],
-            ['Trail friends', false],
+        expect([...html.matchAll(/<b>([^<]+)<\/b><small>([^<]+)<\/small>/g)].map(([, name, says]) => [name, says])).toEqual([
+            ['Training club', 'Can look at your plans.'],
+            ['Trail friends', 'Cannot see your plans.'],
         ])
+        expect([...html.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)).toEqual(['#settings/groups/club', '#settings/groups/other'])
+        expect(words(html)).not.toContain('profile is closed')
     })
     it('says what a helper can and cannot do, before one is chosen', () => {
         const candidates = [{ id: 'eli', name: 'Eli Brooks', photo: null }]

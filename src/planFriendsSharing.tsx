@@ -8,27 +8,11 @@ const listed = new Intl.ListFormat('en-US')
 const namesOf = (groups: PlanSharing['groups']) => listed.format(groups.map(({ name }) => name))
 
 /** Who sees the viewer's plans, on one line. */
-export function sharedWith({ groups, helpers, visibility }: PlanSharing) {
+export function sharedWith({ groups, helpers }: PlanSharing) {
     const chosen = groups.filter(({ plans }) => plans)
     if (!chosen.length)
         return helpers.some(({ together }) => together) ? 'Only you and your helpers can see your plans.' : 'Only you can see your plans.'
-    const open = visibility === 'group' ? chosen.filter(({ shared }) => shared) : []
-    return open.length
-        ? `Your plans are shared with ${namesOf(open)}.`
-        : `You share your plans with ${namesOf(chosen)}, but your profile is closed to them, so they see nothing yet.`
-}
-
-/** What has to change before the chosen groups can see the plans, or null when nothing does. */
-export function whatIsMissing({ visibility, groups }: PlanSharing) {
-    const chosen = groups.filter(({ plans }) => plans),
-        closed = chosen.filter(({ shared }) => !shared),
-        hidden = visibility !== 'group'
-    if (!chosen.length || !(hidden || closed.length)) return null
-    const steps = [
-        ...(hidden ? ['set “Who can see my training?” to “My groups · full workouts”'] : []),
-        ...(closed.length ? [`turn on sharing with ${namesOf(closed)}`] : []),
-    ]
-    return `${namesOf(hidden ? chosen : closed)} cannot see your plans until your profile is open to them. In Settings, ${steps.join(', and ')}.`
+    return `Your plans are shared with ${namesOf(chosen)}.`
 }
 
 export function SharingForm({
@@ -45,41 +29,30 @@ export function SharingForm({
     const heading = useId(),
         choose = useId()
     const helper = candidates.find(({ id }) => id === picked) ?? candidates[0]
-    const missing = whatIsMissing(sharing)
     return (
         <>
             {groups.length > 0 && (
                 <div className="choices">
-                    <fieldset>
-                        <legend>Share my plans with</legend>
+                    <h3>Who sees your plans</h3>
+                    <ul className="pf-groups">
                         {groups.map(({ id, name, plans }) => (
-                            <label key={id} className="choice">
-                                <input
-                                    type="checkbox"
-                                    checked={plans}
-                                    aria-disabled={busy || undefined}
-                                    onChange={() =>
-                                        act(
-                                            'plan/sharing',
-                                            { group: id, on: !plans },
-                                            plans ? `No longer shared with ${name}.` : `Sharing with ${name} is on.`,
-                                        )
-                                    }
-                                />
-                                <b>{name}</b>
-                            </label>
+                            <li key={id}>
+                                <span>
+                                    <b>{name}</b>
+                                    <small>{plans ? 'Can look at your plans.' : 'Cannot see your plans.'}</small>
+                                </span>
+                                <a href={`#settings/groups/${encodeURIComponent(id)}`}>
+                                    Change<span className="sr-only"> for {name}</span>
+                                </a>
+                            </li>
                         ))}
-                    </fieldset>
+                    </ul>
                     <small>
-                        Members can look at all your plans, and never change them. What you did shows beside a plan only if you share
-                        Mileage. Notes and training you type in stay with you.
+                        Plans are shared group by group, with the rest of what a group sees. Members can look at all your plans, and never
+                        change them. What you did shows beside a plan only if you share Mileage. Notes and training you type in stay with
+                        you.
                     </small>
                 </div>
-            )}
-            {missing && (
-                <p className="pf-missing">
-                    {missing} <a href="#settings/privacy">Open Privacy settings</a>
-                </p>
             )}
             <section aria-labelledby={heading}>
                 <h3 id={heading}>Helpers</h3>
