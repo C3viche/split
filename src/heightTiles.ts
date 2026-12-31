@@ -75,7 +75,9 @@ export function loadHeightTile(id: TileId, signal?: AbortSignal): Promise<Float3
     return signal
         ? new Promise((resolve, reject) => {
               signal.throwIfAborted()
-              signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+              signal.addEventListener('abort', () => reject(signal.reason instanceof Error ? signal.reason : Error('Cancelled')), {
+                  once: true,
+              })
               pending.then(resolve, reject)
           })
         : pending
