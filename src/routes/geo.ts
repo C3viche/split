@@ -44,14 +44,22 @@ export function alongLine(line: readonly LatLng[], meters: number): (LatLng & { 
     return undefined
 }
 
-/** A mark for every `every` meters along a line, from the first one. */
+/** A mark for every `every` meters along a line, from the first one. One pass along the line. */
 export function marksAlong(line: readonly LatLng[], every: number): (LatLng & { n: number; heading: number })[] {
-    const total = lengthOf(line)
     const found: (LatLng & { n: number; heading: number })[] = []
-    // A line of thousands of miles has no use for them, and would take a long time to count.
-    for (let n = 1; n * every <= total && n <= 500; n++) {
-        const at = alongLine(line, n * every)
-        if (at) found.push({ ...at, n })
+    let done = 0,
+        n = 1
+    for (let i = 1; i < line.length && n <= 500; i++) {
+        const [a, b] = [line[i - 1]!, line[i]!]
+        const step = metersBetween(a, b)
+        if (step === 0) continue
+        const heading = (Math.atan2((b.lng - a.lng) * Math.cos(rad(a.lat)), b.lat - a.lat) * 180) / Math.PI
+        // A line of thousands of miles has no use for more than a few hundred, and would take a long time to count.
+        for (; done + step >= n * every && n <= 500; n++) {
+            const share = (n * every - done) / step
+            found.push({ lat: a.lat + (b.lat - a.lat) * share, lng: a.lng + (b.lng - a.lng) * share, n, heading })
+        }
+        done += step
     }
     return found
 }
