@@ -1,14 +1,15 @@
 /* The route maker and the list of routes. The map is the page: the distance is the largest thing on it. */
 .re { display: grid; gap: 14px; margin-top: 18px; padding-bottom: 40px }
-.re-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }
-.re-name { flex: 1 1 120px; min-width: 0 }
+.re-head { display: flex; align-items: center; gap: 10px }
+.re-head > .soft-button { flex: none }
+.re-name { flex: 1 1 0; min-width: 0 }
 .re-name input { width: 100%; min-height: 44px; font-size: 1.25rem; font-weight: 660; letter-spacing: -.03em; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 0 2px }
 .re-name input:hover { border-color: var(--line-hover) }
 .re-name input:focus-visible { border-color: var(--focus); outline: none }
 .re .soft-button { min-height: 44px }
 .re .soft-button[disabled] { opacity: .45; cursor: default }
 
-.re-stage { position: relative; height: clamp(420px, 72dvh, 780px); border-radius: 14px; overflow: hidden; background: var(--map-land); border: 1px solid var(--line); isolation: isolate }
+.re-stage { position: relative; height: max(420px, calc(100dvh - 230px)); overflow: hidden; background: var(--map-land); border-block: 1px solid var(--line); isolation: isolate }
 .re-map { position: absolute; inset: 0; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
 .re-map[data-grab] { cursor: grabbing }
 .re-map:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
@@ -67,7 +68,7 @@
 .re-switch i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); transition: transform .15s }
 .re-switch[aria-checked=true] i { background: var(--accent) }
 .re-switch[aria-checked=true] i::after { transform: translateX(12px) }
-.re-start { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; gap: 10px; width: min(300px, calc(100% - 40px)); padding: 14px 16px; border-radius: 14px; text-align: center }
+.re-start { position: absolute; left: 50%; bottom: 78px; transform: translateX(-50%); display: grid; gap: 10px; width: min(300px, calc(100% - 40px)); padding: 14px 16px; border-radius: 14px; text-align: center }
 .re-start p { font-weight: 570 }
 .re-start label { display: grid; gap: 4px; font-size: .8125rem; color: var(--muted) }
 .re-start select, .re-getbody select { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding-inline: 10px; color: var(--ink) }
@@ -127,11 +128,16 @@
 .ru select { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding-inline: 10px; color: var(--ink) }
 .ru-differs { padding: 8px 10px; border-radius: 8px; background: var(--tint); font-size: .875rem }
 
-@media (max-width: 560px) {
-    .re-head { gap: 8px }
-    .re-stage { height: clamp(420px, calc(100dvh - 250px), 700px) }
-    .re-bar { position: absolute; overflow: visible; width: auto; max-width: none; left: 6px; right: 6px; justify-content: space-between }
-    .re-bar button { padding-inline: 9px }
+@media (max-width: 700px) {
+    /* The map is the page: edge to edge, with nothing round it. */
+    .re { gap: 10px; margin-top: 8px; padding-bottom: 24px }
+    .re-stage { width: 100vw; margin-inline: calc(50% - 50vw); height: max(440px, calc(100dvh - 190px)) }
+    :root:has(.re) { overflow-x: clip }
+    .re-head { gap: 6px }
+    .re-back span { display: none }
+    .re-back { padding-inline: 12px }
+    .re-bar { position: absolute; overflow: visible; width: auto; max-width: none; left: 6px; right: 6px; justify-content: space-between; gap: 0 }
+    .re-bar button { padding-inline: 8px }
     .re-long { display: none }
     .re-short { display: inline }
     .re-morebtn { display: inline-flex !important }
@@ -141,6 +147,10 @@
     .re-credit { bottom: 66px }
     .re-readout { padding: 6px 12px 7px }
     .re-readout b { font-size: 1.875rem }
+}
+@media (pointer: coarse) {
+    /* Two fingers zoom. The buttons would only cover the map where points go. */
+    .re-zoom { display: none }
 }
 @media (prefers-reduced-motion: reduce) {
     .re-switch i, .re-switch i::after { transition: none }

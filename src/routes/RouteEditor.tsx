@@ -5,7 +5,7 @@ import { RequestFailed, SettingsConflict } from '../client'
 import { amount, unitOf } from '../scheduleUnits'
 import type { Unit } from '../metrics'
 import { changeRoute, saveRoute } from './api'
-import { cameraAt, fitting, toGround, toScreen, zoomAt, type Camera } from './camera'
+import { cameraAt, fitting, pan, toGround, toScreen, zoomAt, type Camera } from './camera'
 import {
     add,
     closeLoop,
@@ -144,6 +144,24 @@ export function RouteEditor({
     const place1 = (at: LatLng) => {
         change(add(points, at, follow))
         setSelected(points.length)
+        clear(at)
+    }
+    /** A placed point that lands under a button or the readout is brought out from under it, so that it can be seen and grabbed. */
+    function clear(at: LatLng) {
+        const box = stage.current
+        if (!box) return
+        const room = box.getBoundingClientRect()
+        const spot = toScreen(camera, { width: room.width, height: room.height }, at)
+        const covered = [...box.querySelectorAll('.glass:not(.re-start)')].some(el => {
+            const r = el.getBoundingClientRect()
+            return (
+                spot.x > r.left - room.left - 26 &&
+                spot.x < r.right - room.left + 26 &&
+                spot.y > r.top - room.top - 26 &&
+                spot.y < r.bottom - room.top + 26
+            )
+        })
+        if (covered) look(pan(camera, room.width / 2 - spot.x, room.height * 0.42 - spot.y))
     }
     const problems = line.stretches.flatMap((s, i) =>
         s.note && s.note !== 'waiting' && points[i + 1]?.snap ? [{ n: i + 2, note: s.note }] : [],
@@ -224,8 +242,8 @@ export function RouteEditor({
     return (
         <section className="re" aria-label="Route maker">
             <div className="re-head">
-                <button type="button" className="soft-button" onClick={leave}>
-                    <ArrowLeft size={16} aria-hidden="true" /> Routes
+                <button type="button" className="soft-button re-back" onClick={leave} aria-label="Back to routes">
+                    <ArrowLeft size={16} aria-hidden="true" /> <span>Routes</span>
                 </button>
                 <label className="re-name">
                     <span className="sr-only">Name of the route</span>
@@ -266,10 +284,10 @@ export function RouteEditor({
                     {announce}
                 </div>
                 <div role="group" aria-label="Map view" className="re-tools glass">
-                    <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoom(1)}>
+                    <button type="button" className="re-zoom" aria-label="Zoom in" title="Zoom in" onClick={() => zoom(1)}>
                         <Plus size={18} aria-hidden="true" />
                     </button>
-                    <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => zoom(-1)}>
+                    <button type="button" className="re-zoom" aria-label="Zoom out" title="Zoom out" onClick={() => zoom(-1)}>
                         <Minus size={18} aria-hidden="true" />
                     </button>
                     <button
@@ -325,7 +343,14 @@ export function RouteEditor({
                         <Redo2 size={18} aria-hidden="true" />
                     </button>
                     <span className="re-rule" aria-hidden="true" />
-                    <button type="button" className="re-switch" role="switch" aria-checked={follow} onClick={() => setFollow(!follow)}>
+                    <button
+                        type="button"
+                        className="re-switch"
+                        role="switch"
+                        aria-label="Follow streets and trails"
+                        aria-checked={follow}
+                        onClick={() => setFollow(!follow)}
+                    >
                         <i aria-hidden="true" />
                         <span className="re-long">Follow streets and trails</span>
                         <span className="re-short" aria-hidden="true">
