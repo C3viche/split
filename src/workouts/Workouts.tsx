@@ -121,7 +121,8 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
     )
     const shown = useMemo(() => everyone.filter(id => !off.has(id)).sort(), [everyone, off])
     const company = useMemo<Company | undefined>(() => {
-        if (shown.length < 2) return undefined
+        // Alone, the viewer's own paths keep the colors of their sport. Anyone else has the color of their name, alone or not.
+        if (!shown.length || (shown.length === 1 && shown[0] === viewer.id)) return undefined
         const heat = new Map(
             others.flatMap(person => {
                 const layer = friends.layers.get(person.id)
@@ -130,7 +131,8 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
                     : [[person.id, stretchesOfHeat(layer.heat, slots.get(person.id) ?? 0)] as const]
             }),
         )
-        return { lanes: shown, viewer: viewer.id, colors: slots, heat, onlyShared }
+        const names = new Map(others.map(person => [person.id, firstName(person.name)]))
+        return { lanes: shown, viewer: viewer.id, colors: slots, heat, names, onlyShared }
     }, [shown, others, friends.layers, slots, onlyShared, viewer.id])
     const map = useMap({ found, places, at: kept.at, picked: row?.id ?? null, lineOf, company }),
         { travel } = map

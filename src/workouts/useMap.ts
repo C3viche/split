@@ -8,7 +8,7 @@ import type { Route } from './network'
 import type { Goal } from './Picture'
 import type { Place, WorkoutRow } from './rows'
 import type { Stretch } from './stretch'
-import { nearStretches } from './heatPaths'
+import { busiestSpot, nearStretches } from './heatPaths'
 import { useNetworks } from './useLog'
 import { together } from './together'
 
@@ -34,6 +34,8 @@ export interface Company {
     colors: ReadonlyMap<string, number>
     /** The paths of those who share only a heatmap. */
     heat: ReadonlyMap<string, Stretch[]>
+    /** What each is called on a button. */
+    names: ReadonlyMap<string, string>
     /** Leaves only the streets that two or more went along. */
     onlyShared: boolean
 }
@@ -93,7 +95,7 @@ export function useMap({
     const networks = useNetworks(near)
     const { stretches, commonM } = useMemo(() => {
         const own = networks.get('') ?? none
-        if (!company || company.lanes.length < 2) return { stretches: own, commonM: 0 }
+        if (!company) return { stretches: own, commonM: 0 }
         // With company everyone has a color, the viewer too, and nobody is drawn on top of somebody else along a street.
         if (!at) return { stretches: none, commonM: 0 }
         const paths = company.lanes.map(id => {
@@ -116,6 +118,13 @@ export function useMap({
     function fit(): Position[] {
         const line = trip.route === null ? undefined : lineOf(trip.route)
         if (line) return unpackLine(line).flat()
+        // With only heatmaps on, the busiest streets near the town are what the map fits.
+        if (!near.length && at && company)
+            return [...company.heat.values()].flatMap(stretches =>
+                nearStretches(stretches, at, sameMapM)
+                    .filter(stretch => stretch.times >= 3)
+                    .flatMap(({ points }) => points.filter((_, i) => i % 8 === 0)),
+            )
         // Runs say more about a town than one long ride out of it.
         const runs = near.filter(route => route.discipline === 'run'),
             shown = runs.length ? runs : near,
@@ -130,8 +139,23 @@ export function useMap({
     }
 
     // The town that is open keeps its button, also when nothing there fits.
-    const buttons =
-        at?.name && !few.some(town => isTown(town, at)) ? [...few.slice(0, 3), { count: 0, index: indexOf(at, places) ?? -1, ...at }] : few
-    return { at, towns, few: buttons, stretches, commonM, route, goal, fit, travel }
+    const buttons = useMemo(
+        () =>
+            at?.name && !few.some(town => isTown(town, at))
+                ? [...few.slice(0, 3), { count: 0, index: indexOf(at, places) ?? -1, ...at }]
+                : few,
+        [at, few, places],
+    )
+    // A heatmap has no towns, so a button for where it is busiest takes the map there, unless a town button already does.
+    const heatButtons = useMemo(() => {
+        if (!company) return []
+        return [...company.heat].flatMap(([id, stretches]) => {
+            const spot = busiestSpot(stretches)
+            return spot && !buttons.some(town => metersBetween(town, spot) < sameMapM)
+                ? [{ count: 0, index: -1, name: `${company.names.get(id) ?? ''}’s area`, ...spot }]
+                : []
+        })
+    }, [company, buttons])
+    return { at, towns, few: [...buttons, ...heatButtons], stretches, commonM, route, goal, fit, travel }
 }
 export type MapState = ReturnType<typeof useMap>

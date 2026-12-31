@@ -23,3 +23,18 @@ export function nearStretches(stretches: Stretch[], at: { lat: number; lng: numb
         return !!first && 111_320 * Math.hypot(first.lat - at.lat, (((first.lng - at.lng + 540) % 360) - 180) * east) < reachM
     })
 }
+
+/** The busiest place of a heatmap, to the nearest 0.1 degree (about 10 km), so that the map can be sent there. */
+export function busiestSpot(stretches: Stretch[]): { lat: number; lng: number } | null {
+    const cells = new Map<string, { lat: number; lng: number; use: number }>()
+    for (const { points, times } of stretches)
+        for (const { lat, lng } of points) {
+            const [i, j] = [Math.round(lat * 10), Math.round(lng * 10)],
+                cell = cells.get(`${i} ${j}`) ?? { lat: i / 10, lng: j / 10, use: 0 }
+            cell.use += times
+            cells.set(`${i} ${j}`, cell)
+        }
+    let best: { lat: number; lng: number; use: number } | null = null
+    for (const cell of cells.values()) if (!best || cell.use > best.use) best = cell
+    return best && { lat: best.lat, lng: best.lng }
+}
