@@ -25,6 +25,7 @@ import {
     type Sharing,
     type StreamSample,
 } from '../src/data'
+import type { Heat } from '../src/workouts/friends'
 import { localDay, monday, summarize, isRun } from '../src/metrics'
 import type { Actual, Plan } from '../src/plan'
 import type { SharedRoute, StoredRoute } from './stored-route'
@@ -349,9 +350,21 @@ const sharePoint = (point: RoutePoint, access: Access) => only(point, pointRules
 export function shareRoute(route: StoredRoute, access: Access, cutM: number | null): SharedRoute | undefined {
     const parts = route.forServer()
     if (access.own) return parts as SharedRoute
-    if (!access.routes || (cutM !== 0 && access.hiddenM > (cutM ?? 0))) return undefined
+    if (!routeShown(access, cutM)) return undefined
     const shown = cutM === 0 && access.hiddenM ? segments(parts.flat(), access.hiddenM) : parts
     return shown.map(part => part.map(point => sharePoint(point, access))) as SharedRoute
+}
+
+/** Whether `shareRoute` gives the viewer a route that was cut by `cutM`, without looking at the route. */
+export const routeShown = (access: Access, cutM: number | null) =>
+    access.own || (access.routes && (cutM === 0 || access.hiddenM <= (cutM ?? 0)))
+
+/**
+ * A heatmap as one viewer may receive it: merged pieces with coarse counts, and nothing else. The shape is `Heat` and no other
+ * field of what is stored can get out. Never for a viewer who may not see it, and the same nothing as when there is none.
+ */
+export function shareHeat(heat: Heat, access: Access): Heat | undefined {
+    return access.heat ? { levels: [...heat.levels] as Heat['levels'] } : undefined
 }
 
 /** What became of the start and finish, so that the page can say so. Only the owner is told that an earlier version lost them. */
