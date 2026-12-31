@@ -1,6 +1,7 @@
 import { categories, defaultCategories, type RoutePoint, type Sport, type StreamSample } from '../src/data'
 import { monday, shift } from '../src/metrics'
 import type { DayLog, PlannedDay, PlannedWeek, Session as Planned } from '../src/plan'
+import { encodeLine, lengthOf } from '../src/routes/geo'
 import { mainRace, readPlan, writePlan } from '../src/races'
 import { save, type Item, type StorageEnv } from './store'
 
@@ -576,5 +577,47 @@ export async function fillPractice(env: Required<StorageEnv>, now = new Date(), 
     )
     // Dev asked Mia to help, so someone else's plan can be changed too.
     await DB.prepare("INSERT OR IGNORE INTO plan_helpers VALUES('dev','mia')").run()
+    await practiceRoutes(DB)
     return count
+}
+
+/** Made-up routes drawn on a grid of streets that is not a real place, so the route maker has something in its list. */
+async function practiceRoutes(DB: D1Database) {
+    const drawn: [string, [number, number][]][] = [
+        [
+            'Out and back by the river',
+            [
+                [41.8781, -87.6298],
+                [41.8851, -87.6298],
+                [41.8851, -87.6198],
+                [41.8851, -87.6298],
+                [41.8781, -87.6298],
+            ],
+        ],
+        [
+            'Short loop',
+            [
+                [41.8781, -87.6298],
+                [41.8781, -87.6228],
+                [41.8831, -87.6228],
+                [41.8831, -87.6298],
+                [41.8781, -87.6298],
+            ],
+        ],
+    ]
+    for (const [name, at] of drawn) {
+        const line = at.map(([lat, lng]) => ({ lat, lng }))
+        await DB.prepare(
+            "INSERT INTO routes(id,owner,name,distance_m,points,line,changed) SELECT ?1,'mia',?2,?3,?4,?5,?6 WHERE NOT EXISTS (SELECT 1 FROM routes WHERE owner='mia' AND name=?2)",
+        )
+            .bind(
+                `practice-${name.length}`,
+                name,
+                Math.round(lengthOf(line)),
+                JSON.stringify(line.map(p => ({ ...p, snap: false }))),
+                encodeLine(line),
+                1_767_000_000_000,
+            )
+            .run()
+    }
 }
