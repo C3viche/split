@@ -123,6 +123,7 @@ export function WorkoutItems({
     lineOf,
     actions,
     people,
+    point,
     ...same
 }: {
     rows: WorkoutRow[]
@@ -138,9 +139,19 @@ export function WorkoutItems({
     actions: ReactNode
     /** Who each workout is by, when the list holds more than one person's. The viewer's own are under an empty id. */
     people?: ReadonlyMap<string, By>
+    /** Told which workout the pointer or the keyboard is on, and null when it leaves. */
+    point: (id: string | null) => void
 }) {
+    const on = ({ target }: { target: EventTarget }) =>
+        point((target as Element).closest('.wk-item')?.querySelector<HTMLElement>('[data-pick]')?.dataset.pick ?? null)
     return (
-        <ul>
+        <ul
+            // A finger picks at once, so only a mouse or a pen points.
+            onPointerOver={event => event.pointerType !== 'touch' && on(event)}
+            onPointerLeave={() => point(null)}
+            onFocus={event => event.target.matches(':focus-visible') && on(event)}
+            onBlur={() => point(null)}
+        >
             {rows.map(row => (
                 <Item
                     key={row.id}

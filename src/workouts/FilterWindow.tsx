@@ -29,6 +29,8 @@ interface Props {
     rows: WorkoutRow[]
     search: Search
     places: Place[]
+    /** Whether only the workouts around a place of the map are listed. */
+    around: boolean
     unit: Unit
     today: string
     /** How many are found, which is said beside "This route" and "A climb that looks wrong". */
@@ -64,7 +66,7 @@ export function FilterWindow(props: Props) {
     )
 }
 
-function Inside({ what, rows, search, places, unit, today, routes, order, choose, close, next }: Props) {
+function Inside({ what, rows, search, places, around, unit, today, routes, order, choose, close, next }: Props) {
     /** Chooses one of a list, which closes the window. */
     const andShut =
         <T extends unknown[]>(choose: (...values: T) => void) =>
@@ -102,7 +104,7 @@ function Inside({ what, rows, search, places, unit, today, routes, order, choose
             return (
                 <Choices
                     list={[
-                        choice('all', 'Anywhere', all, null, search.place === null),
+                        choice('all', 'Anywhere', all, null, search.place === null && !around),
                         ...towns.map(({ index, count }) => {
                             const town = places[index]!
                             return choice(String(index), town.name, count, town, search.place === index)

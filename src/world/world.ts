@@ -23,6 +23,8 @@ export interface World {
     /** The routes to draw. Quiet ones are paler, for when one of them is picked. */
     stretches: (list: Stretch[], quiet: boolean) => void
     pick: (segments: Position[][] | null) => void
+    /** Draws a route like the picked one for a moment, and stays where it is. Null brings the picked one back. */
+    point: (segments: Position[][] | null) => void
     /** The part of the box that words do not cover. */
     room: (inset: Room) => void
     zoom: (step: 1 | -1) => void
@@ -145,7 +147,8 @@ export async function startWorld({
     let goal: Goal | null = null,
         laid: Goal | null = null,
         view: 'globe' | 'streets' = 'globe',
-        picked = false,
+        picked: Position[][] | null = null,
+        pointed = false,
         journey = 0
     const fingers = new Map<number, Finger>()
 
@@ -556,13 +559,22 @@ export async function startWorld({
             wake()
         },
         pick(segments) {
-            picked = !!segments
+            picked = segments
+            pointed = false
             streets.pick(segments)
             reveal = segments && !still && view === 'streets' ? 0 : 1
             streets.reveal(reveal)
             if (segments && goal)
                 if (laid === goal) aim(segments.flat())
                 else goal.fit = segments.flat()
+            wake()
+        },
+        point(segments) {
+            if (!segments && !pointed) return
+            pointed = !!segments
+            streets.pick(segments ?? picked)
+            reveal = 1
+            streets.reveal(1)
             wake()
         },
         room(inset) {

@@ -4,6 +4,7 @@ import type { Position } from '../analysis/route'
 import { loadTile } from '../mapTiles'
 import type { Theme } from '../world/paint'
 import type { Room, Spot, World } from '../world/world'
+import { unpackLine } from './line'
 import type { Stretch } from './stretch'
 
 /** Fetched beside the page, whose words do not wait for it. */
@@ -19,6 +20,8 @@ export interface Steering {
     turn: (on: boolean) => void
     /** Turns the globe to a place without opening it. */
     face: (at: Position) => void
+    /** Draws a route, as a packed line, over the others until it is called without one. The map stays where it is. */
+    point: (line?: string) => void
 }
 /** Where to go. The same `trip` never goes there twice, so a map that was moved by hand stays. */
 export interface Goal {
@@ -160,7 +163,12 @@ export function Picture({
     useEffect(() => shown?.pick(picked), [shown, picked])
     useImperativeHandle(
         steering,
-        () => ({ zoom: step => shown?.zoom(step), turn: on => shown?.turning(on), face: at => shown?.turnTo(at) }),
+        () => ({
+            zoom: step => shown?.zoom(step),
+            turn: on => shown?.turning(on),
+            face: at => shown?.turnTo(at),
+            point: line => shown?.point(line ? unpackLine(line) : null),
+        }),
         [shown],
     )
 

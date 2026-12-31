@@ -103,8 +103,15 @@ function dates({ from, to }: Search, thisYear: string): { before: string; text: 
     return { before: ' from ', text: `${sameYear ? formatDay(from) : full(from)} to ${sameYear ? short(to) : full(to)}`, set: true }
 }
 
+/** Where the list looks when a place was chosen on the map. One that is no town, such as "Zoe’s area", is already an area. */
+const aroundText = ({ name, town }: Around) => (!name ? 'around here' : town ? 'around ' + name : 'in ' + name)
+export interface Around {
+    name: string
+    /** Whether it is a town. */
+    town: boolean
+}
 /** The sentence. Dates outside the year of `today` say their year. */
-export function sentence(search: Search, places: Place[], unit: Unit, today = todayIn(deviceZone())): Part[] {
+export function sentence(search: Search, places: Place[], unit: Unit, today = todayIn(deviceZone()), around?: Around): Part[] {
     const { kind, ranges, place, ids } = search,
         parts: Part[] = []
     const say = (before: string, opens: Filter, text: string, set: boolean) =>
@@ -130,7 +137,7 @@ export function sentence(search: Search, places: Place[], unit: Unit, today = to
     if (ids) say(' on ', 'ids', 'one route', true)
     // One route is in one place already, so there is nothing to say.
     if (place === null) {
-        if (!ids) say(', ', 'place', 'anywhere', false)
+        if (!ids) say(', ', 'place', around ? aroundText(around) : 'anywhere', !!around)
     } else if (place === 'none') say(', ', 'place', 'without a route', true)
     // A place that is gone from the list still filters, so it is still said.
     else say(', in ', 'place', places[place]?.name ?? 'an unnamed place', true)

@@ -8,7 +8,7 @@ import type { Dates } from './DatesWindow'
 import { Days, Months, type Span } from './DayStrip'
 import { FilterWindow, further, type Opens } from './FilterWindow'
 import { focusOn, pickOf } from './focus'
-import { checkSearch, isStart, joinPlaces, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
+import { checkSearch, indexOf, isStart, joinPlaces, routeSearch, searchOf, startOf, withoutPlace, type At, type Kept } from './kept'
 import { Notes } from './Notes'
 import { PeopleRow, SharingWindow, type Shown } from './People'
 import { stretchesOfHeat } from './heatPaths'
@@ -22,7 +22,7 @@ import { Spoken } from './Spoken'
 import { offMap, Stage } from './Stage'
 import { useEscape, useKept, useMedia, useOthers, useRoutes } from './useLog'
 import { useFriends } from './useFriends'
-import { useMap, whereOf, type Company } from './useMap'
+import { rowsAround, useMap, whereOf, type Company } from './useMap'
 import { countText, loose, orders, spokenSums, sums, withoutText } from './words'
 import { Waiting } from './Waiting'
 import { WorkoutItems, type By } from './WorkoutList'
@@ -90,8 +90,6 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
     /** Whether single workouts are listed, which they are not when only heatmaps are on. */
     const listing = meOn || peers.rows.length > 0 || !others.some(person => isOn(person.id) && person.maps === 'heat')
     const search = useMemo(() => searchOf(kept, places, unit), [kept, places, unit])
-    const { found, without } = useMemo(() => find(rows, search, unit), [rows, search, unit])
-    const inOrder = useMemo(() => sorted(found, kept.order), [found, kept.order])
     const axis = useMemo(() => axisOf(search, kept.whole, rows, today), [search, kept.whole, rows, today])
     const yearsOf = useCallback(
         (who?: string) => {
@@ -113,6 +111,12 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
         })
     }, [others, peerYears, want])
     const lineOf = useCallback((id: string) => routes.lineOf(id) ?? friends.lineOf(id), [routes, friends])
+    // A place that was chosen on the map keeps the list to what is on the map there. The map itself goes on showing everywhere.
+    const around = kept.around && kept.place === null && !search.ids ? kept.at : null
+    const nearby = useMemo(() => (around ? rowsAround(rows, around, places, lineOf) : rows), [rows, around, places, lineOf])
+    const everywhere = useMemo(() => find(rows, search, unit).found, [rows, search, unit])
+    const { found, without } = useMemo(() => find(nearby, search, unit), [nearby, search, unit])
+    const inOrder = useMemo(() => sorted(found, kept.order), [found, kept.order])
     const row = picked === null ? undefined : found.find(({ id }) => id === picked)
     // The routes over the same one are the viewer's own, so another's workout has none.
     const same = useOthers(source, row?.who ? undefined : row, rows)
@@ -135,7 +139,7 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
         const names = new Map(others.map(person => [person.id, firstName(person.name)]))
         return { lanes: shown, viewer: viewer.id, colors: slots, heat, names, onlyShared }
     }, [shown, others, friends.layers, slots, onlyShared, viewer.id])
-    const map = useMap({ found, places, at: kept.at, picked: row?.id ?? null, lineOf, company }),
+    const map = useMap({ found: everywhere, places, at: kept.at, picked: row?.id ?? null, lineOf, company }),
         { travel } = map
 
     // ---- Changing what is searched for
@@ -148,12 +152,13 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
     function look(at: At | null) {
         setPicked(null)
         travel(null)
-        keep({ ...kept, at })
+        keep({ ...kept, at, around: at ? true : undefined })
+        setMost(pageSize)
     }
     function choosePlace(place: Kept['place']) {
         const at = place === 'none' ? kept.at : place
         if (place !== 'none') travel(null)
-        change({ ids: null }, { place, at })
+        change({ ids: null }, { place, at, around: undefined })
     }
     const choose = {
         kind: (kind: Kind) => change(withoutPlace(withKind(search, kind))),
@@ -179,7 +184,7 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
     }
     function startOver() {
         travel(null)
-        change(start.search, { place: null, whole: false, at: null })
+        change(start.search, { place: null, whole: false, at: null, around: undefined })
         focusOn(page, '[data-opens=more]')
     }
     const pick = useCallback(
@@ -192,12 +197,16 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
             const at = whereOf(next, places, lineOf)
             if (at) {
                 travel(id)
-                keep({ ...kept, at })
+                // Around a place the list stays as it is, also when the workout was in the next town.
+                if (!around) keep({ ...kept, at })
             }
             if (scroll) requestAnimationFrame(() => page.current?.querySelector(pickOf(id))?.scrollIntoView({ block: 'nearest' }))
         },
-        [picked, found, inOrder, most, places, lineOf, travel, kept, keep],
+        [picked, found, inOrder, most, places, lineOf, travel, around, kept, keep],
     )
+
+    /** Shows a route on the map while the pointer is on its workout. */
+    const point = (id: string | null) => steering.current?.point(id === null ? undefined : lineOf(id))
 
     // ---- Windows
     function shut(back: boolean) {
@@ -248,7 +257,12 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
     )
     // Only the viewer's own runs are listed here, and only where the climb can be fixed.
     const wrong = useMemo(() => (demo ? 0 : ownRows.filter(looksTooHigh).length), [demo, ownRows])
-    const loosest = list && !found.length && rows.length ? loosen(rows, search, unit) : null
+    // Around a place, another change of the search comes first, then looking everywhere.
+    const loosest =
+        !list || found.length || !rows.length
+            ? null
+            : ((around && loosen(nearby, search, unit)) ??
+              (around && everywhere.length ? { drop: 'place' as const, count: everywhere.length } : loosen(rows, search, unit)))
     const ready = !!list && ownRows.length > 0,
         phoneList = narrow && listed && ready
 
@@ -384,6 +398,7 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
             races={races}
             lineOf={lineOf}
             pick={pick}
+            point={point}
             actions={actions}
         />
     )
@@ -403,7 +418,7 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
             days={
                 <Days
                     off={!ready}
-                    rows={rows}
+                    rows={nearby}
                     found={found}
                     axis={axis}
                     today={today}
@@ -436,7 +451,9 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
                         <FilterWindow
                             key={opened.what}
                             {...opened}
-                            {...{ rows, search, places, unit, today }}
+                            {...{ search, places, unit, today }}
+                            rows={opened.what === 'place' ? rows : nearby}
+                            around={!!around}
                             routes={found.length}
                             order={kept.order}
                             choose={choose}
@@ -467,7 +484,13 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
                         <>
                             <h1 className="wk-say">
                                 <span className="sr-only">Search: </span>
-                                {sentence(search, places, unit, today).map((part, i, all) => {
+                                {sentence(
+                                    search,
+                                    places,
+                                    unit,
+                                    today,
+                                    around ? { name: around.name, town: indexOf(around, places) !== null } : undefined,
+                                ).map((part, i, all) => {
                                     if (!part.opens) {
                                         // A comma is written with the word before it, so that no line begins with one.
                                         const text = i && part.text.startsWith(',') ? part.text.slice(1) : part.text

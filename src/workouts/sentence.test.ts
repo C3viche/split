@@ -102,3 +102,12 @@ describe('climbs that look wrong', () => {
         expect(part).toEqual({ text: 'a climb that looks wrong', opens: 'check', set: true })
     })
 })
+
+it('says around which place of the map it looks, and that is a filter to give up', () => {
+    const placeOf = (around?: Parameters<typeof sentence>[4], extra: Partial<Search> = {}) =>
+        sentence({ ...emptySearch(2026), ...extra }, places, 'mi', today, around).find(part => part.opens === 'place')
+    expect(placeOf({ name: 'Poway', town: true })).toMatchObject({ text: 'around Poway', set: true })
+    expect(placeOf({ name: 'Zoe’s area', town: false })?.text).toBe('in Zoe’s area')
+    expect(placeOf({ name: '', town: false })?.text).toBe('around here')
+    expect(placeOf()).toMatchObject({ text: 'anywhere', set: false })
+})

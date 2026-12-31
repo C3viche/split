@@ -37,6 +37,8 @@ const KeptSchema = z.object({
     /** Whether the days along the bottom go over all years, also while a part of them is chosen. */
     whole: z.boolean(),
     at: SpotSchema.nullable(),
+    /** Whether only the workouts around `at` are listed, because that place was chosen on the map. */
+    around: z.literal(true).optional(),
 })
 export interface Kept {
     search: Omit<Search, 'place'>
@@ -45,6 +47,7 @@ export interface Kept {
     order: Order
     whole: boolean
     at: At | null
+    around?: true
 }
 
 /** The place is kept beside the rest. */
@@ -108,6 +111,7 @@ export const routeSearch = (kept: Kept, { id, sport }: Pick<WorkoutRow, 'id' | '
         ids: [id, ...others],
     },
     place: null,
+    around: undefined,
     whole: true,
 })
 
@@ -116,6 +120,7 @@ export const checkSearch = (kept: Kept): Kept => ({
     ...kept,
     search: { kind: 'run', ranges: {}, from: null, to: null, ids: null, check: true },
     place: null,
+    around: undefined,
     whole: true,
 })
 
