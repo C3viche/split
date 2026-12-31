@@ -208,6 +208,14 @@ SELECT why,count(*) FROM refills GROUP BY why;
 
 Never select positions, lines or towns.
 
+## Friends on the map
+
+`migrations/0026_heatmaps.sql` adds the column `members.maps_off` and the table `heatmaps` with the triggers that keep it fresh. Apply it **before** merging, with the short command in the other sections. It is additive, so the running version keeps working with it, and it never reads the table. The new version fails on the Workouts of a group without it. Nobody starts sharing a heatmap, and the routes someone shares stay exactly as they were.
+
+The scheduled run makes heatmaps for those who share one, two a run, and deletes those of members who no longer do. Nothing else needs to be set. After a rollback the previous Worker resets a member's maps to routes or nothing on its next save of their sharing, so heatmap sharing stops, which is the safe way.
+
+Numbers measured with four friends of 3,000 workouts each (about 1,000 of them in the last 12 months, 209 points a line): making a heatmap reads about 2,000 rows and takes about 0.2 s of CPU, 30 MB of memory; reading a stored one reads 14 rows and answers in a few milliseconds, about 7 KB. The Worker limit assumed is 30 s of CPU for each request and each scheduled run (Workers Paid).
+
 ## Apple Watch
 
 `migrations/0015_apple.sql` adds a `source` column to `ingest_tokens`. Apply it **before** merging. It is additive, so the running version keeps working with it. The new version reads the column on every import and in Settings, and fails without it.
