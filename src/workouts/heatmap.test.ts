@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { packLine, unpackLine } from '../src/workouts/line'
-import { heatOf } from './heat'
+import { packLine, unpackLine } from './line'
+import { heatOf } from './heatmap'
 
 /** A street along a line of latitude, 1.2 km, with a little GPS drift that differs for each workout. */
 const street = (lat: number, drift = 0, from = 0, to = 480) =>
