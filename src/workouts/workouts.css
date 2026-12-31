@@ -209,9 +209,11 @@
 .wk-wait-note { flex-basis: 100% }
 .wk-note a, .wk-note button, .wk-wait-note button { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
 .wk-alone { margin-bottom: 0 }
-.wk-pop-say { margin: 0 0 8px; color: var(--muted) }
+.wk-pop .wk-pop-say { margin: 4px 10px 8px; color: var(--muted); font-size: .875rem }
 .wk-pop-say b { color: var(--ink); font-weight: 640 }
-.wk-pop-note { margin: 8px 0 0; color: var(--muted); font-size: .8125rem }
+.wk-pop .wk-pop-note { margin: 8px 10px 0; color: var(--muted); font-size: .8125rem }
+.wk-pop.menu > a { display: flex; align-items: center; min-height: 44px; margin: 4px 0 0; padding: 0 10px; border-top: 1px solid var(--line); color: var(--accent); font-size: .875rem }
+.wk-pop.menu > a:hover { text-decoration: underline; text-underline-offset: 3px }
 .wk-by { display: inline-block; width: 14px; height: 3px; margin: 0 7px 3px 0; border-radius: 2px; background: var(--c) }
 @media (pointer: coarse), (max-width: 760px) {
     .wk-person, .wk-sharing { min-height: 44px }
