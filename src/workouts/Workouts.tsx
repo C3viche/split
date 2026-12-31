@@ -25,8 +25,10 @@ import { useFriends } from './useFriends'
 import { useMap, whereOf, type Company } from './useMap'
 import { countText, loose, orders, spokenSums, sums, withoutText } from './words'
 import { Waiting } from './Waiting'
-import { WorkoutItems } from './WorkoutList'
+import { WorkoutItems, type By } from './WorkoutList'
 
+/** Pills and sentences use the first name, as the rest of Split does. */
+const firstName = (name: string) => name.split(' ')[0] ?? name
 const pageSize = 40
 const noRows: WorkoutRow[] = []
 
@@ -250,14 +252,14 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
     // ---- Words about the other people
     const names = new Intl.ListFormat('en-US')
     const shownOthers = others.filter(person => isOn(person.id))
-    const heatOnly = shownOthers.filter(person => person.maps === 'heat').map(person => person.name)
+    const heatOnly = shownOthers.filter(person => person.maps === 'heat').map(person => firstName(person.name))
     const shownNow: Shown[] = [
-        { id: viewer.id, name: 'You', color: friends.mine, on: meOn, maps: 'own', layer: 'ready' },
+        { id: viewer.id, name: 'Me', color: friends.mine, on: meOn, maps: 'own', layer: 'ready' },
         ...others.map(person => {
             const state = friends.layers.get(person.id)?.state
             return {
                 id: person.id,
-                name: person.name,
+                name: firstName(person.name),
                 color: person.colorIndex,
                 on: isOn(person.id),
                 maps: person.maps,
@@ -358,8 +360,19 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
             )}
         </>
     )
+    /** Who each workout is by, named in the list only while more than one person is on. */
+    const peopleById = useMemo(
+        () =>
+            new Map<string, By>([
+                ['', { name: 'Me', color: friends.mine }],
+                ...others.map(person => [person.id, { name: firstName(person.name), color: person.colorIndex }] as const),
+            ]),
+        [others, friends.mine],
+    )
+    const byName = shownNow.filter(person => person.on).length > 1 ? peopleById : undefined
     const items = (rows: WorkoutRow[]) => (
         <WorkoutItems
+            people={byName}
             rows={rows}
             unit={unit}
             places={places}

@@ -212,7 +212,7 @@
 .wk-pop-say { margin: 0 0 8px; color: var(--muted) }
 .wk-pop-say b { color: var(--ink); font-weight: 640 }
 .wk-pop-note { margin: 8px 0 0; color: var(--muted); font-size: .8125rem }
-.wk-by { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--c) }
+.wk-by { display: inline-block; width: 14px; height: 3px; margin: 0 7px 3px 0; border-radius: 2px; background: var(--c) }
 @media (pointer: coarse), (max-width: 760px) {
     .wk-person, .wk-sharing { min-height: 44px }
     .wk-common button, .wk-note button, .wk-wait-note button { min-height: 44px }

@@ -1,10 +1,16 @@
 /** What was found, one line each, with the picked one opened. */
-import { memo, useMemo, type ComponentProps, type ReactNode } from 'react'
+import { memo, useMemo, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
 import { disciplineOf, type Discipline } from '../analysis/sports'
 import type { Unit } from '../metrics'
 import type { Place, WorkoutRow } from './rows'
 import { thumbOf } from './thumb'
 import { about, facts, lead } from './words'
+
+/** Whose workout it is, when a list holds more than one person's: a name and the color of their lines. */
+export interface By {
+    name: string
+    color: number
+}
 
 /** One line of a list: what it was and how much, a line under it, and a drawing of the route. It opens at a press. */
 export function Entry({
@@ -12,6 +18,7 @@ export function Entry({
     title,
     value,
     about,
+    by,
     path,
     children,
     ...button
@@ -20,6 +27,7 @@ export function Entry({
     title: string
     value: string
     about: string
+    by?: By
     path?: string
     /** What is under it once it is opened. */
     children?: ReactNode
@@ -27,7 +35,7 @@ export function Entry({
     return (
         <li className="wk-item" data-tone={tone}>
             <button type="button" {...button}>
-                <EntryText {...{ title, value, about }} />
+                <EntryText {...{ title, value, about, by }} />
                 {path && (
                     <svg viewBox="0 0 58 42" aria-hidden="true">
                         <path d={path} />
@@ -38,11 +46,14 @@ export function Entry({
         </li>
     )
 }
-export function EntryText({ title, value, about }: { title: string; value: string; about: string }) {
+export function EntryText({ title, value, about, by }: { title: string; value: string; about: string; by?: By }) {
     return (
         <span>
             <b>{title}</b> <span>{value}</span>
-            <small>{about}</small>
+            <small>
+                {by && <i className="wk-by" aria-hidden="true" style={{ '--c': `var(--athlete-${by.color % 6})` } as CSSProperties} />}
+                {by ? `${by.name}, ${about}` : about}
+            </small>
         </span>
     )
 }
@@ -67,6 +78,7 @@ const Item = memo(function Item({
     withYear,
     race,
     line,
+    by,
     picked,
     pick,
     children,
@@ -77,6 +89,7 @@ const Item = memo(function Item({
     withYear: boolean
     race?: string
     line?: string
+    by?: By
     picked: boolean
     pick: (id: string) => void
     children?: ReactNode
@@ -88,6 +101,7 @@ const Item = memo(function Item({
             tone={disciplineOf[row.sport]}
             {...{ title, value, path }}
             about={about(row, places, withYear, race)}
+            by={by}
             data-pick={row.id}
             aria-expanded={picked}
             onClick={() => pick(row.id)}
@@ -108,6 +122,7 @@ export function WorkoutItems({
     races,
     lineOf,
     actions,
+    people,
     ...same
 }: {
     rows: WorkoutRow[]
@@ -121,11 +136,21 @@ export function WorkoutItems({
     pick: (id: string) => void
     /** What can be done with the picked one. */
     actions: ReactNode
+    /** Who each workout is by, when the list holds more than one person's. The viewer's own are under an empty id. */
+    people?: ReadonlyMap<string, By>
 }) {
     return (
         <ul>
             {rows.map(row => (
-                <Item key={row.id} row={row} race={races.get(row.id)} line={lineOf(row.id)} picked={row.id === picked} {...same}>
+                <Item
+                    key={row.id}
+                    row={row}
+                    race={races.get(row.id)}
+                    line={lineOf(row.id)}
+                    by={people?.get(row.who ?? '')}
+                    picked={row.id === picked}
+                    {...same}
+                >
                     {row.id === picked ? actions : undefined}
                 </Item>
             ))}
