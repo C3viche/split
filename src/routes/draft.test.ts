@@ -14,6 +14,8 @@ import {
     remove,
     reverse,
     seed,
+    setSnap,
+    stateOf,
     undo,
     type Found,
     type Point,
@@ -95,5 +97,48 @@ describe('the line', () => {
         expect(back.stretches.every(s => s.note === undefined)).toBe(true)
         expect(back.line).toHaveLength(5)
         expect(metersBetween(back.line[0]!, a)).toBeLessThan(1)
+    })
+})
+
+describe('dragging and switching streets for a stretch', () => {
+    it('asks again only for the two stretches that touch a dragged point', () => {
+        const points = [at(0), at(1), at(2), at(3)]
+        const known: Found = new Map(
+            [0, 1, 2].map(i => [
+                keyOf(points[i]!, points[i + 1]!),
+                { status: 'ok' as const, line: [points[i]!, points[i + 1]!], meters: 1000 },
+            ]),
+        )
+        const asked = new Set(known.keys())
+        expect(missing(points, known, asked)).toHaveLength(0)
+        const dragged = move(points, 1, at(1.3))
+        expect(missing(dragged, known, asked).map(m => m.key)).toEqual([keyOf(dragged[0]!, dragged[1]!), keyOf(dragged[1]!, dragged[2]!)])
+    })
+
+    it('switches streets on and off for one stretch, and a stretch that is off is straight at once', () => {
+        const points = [at(0), at(1), at(2)]
+        const next = setSnap(points, 1, false)
+        expect(next.map(p => p.snap)).toEqual([true, false, true])
+        expect(missing(next, new Map(), new Set()).map(m => m.key)).toEqual([keyOf(next[1]!, next[2]!)])
+        expect(drawn(next, new Map()).stretches.map(s => s.note)).toEqual([undefined, 'waiting'])
+    })
+
+    it('a stretch that is straight does not wait for a way, and keeps its length', () => {
+        expect(drawn([at(0), at(1, false)], new Map()).meters).toBeCloseTo(1000, -1)
+    })
+})
+
+describe('unsaved work', () => {
+    it('is a change of name or points, and not an undo that lands back where it began', () => {
+        const saved = [at(0), at(1)]
+        const base = stateOf('Loop', saved)
+        expect(stateOf(' Loop ', saved)).toBe(base)
+        expect(stateOf('Loop 2', saved)).not.toBe(base)
+        let h = fresh(saved)
+        h = commit(h, add(h.now, at(2), true))
+        expect(stateOf('Loop', h.now)).not.toBe(base)
+        expect(stateOf('Loop', undo(h).now)).toBe(base)
+        expect(stateOf('Loop', move(saved, 1, at(1.5)))).not.toBe(base)
+        expect(stateOf('Loop', setSnap(saved, 1, false))).not.toBe(base)
     })
 })

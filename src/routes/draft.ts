@@ -129,3 +129,6 @@ export function seed(points: readonly Point[], line: readonly LatLng[]): Found {
     }
     return found
 }
+
+/** What a route is, for telling whether it has changed since it was saved. Undo that lands back where it began is not a change. */
+export const stateOf = (name: string, points: readonly Point[]) => JSON.stringify([name.trim(), points.map(p => [p.lat, p.lng, p.snap])])

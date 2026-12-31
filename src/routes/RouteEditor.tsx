@@ -21,6 +21,7 @@ import {
     reverse,
     seed,
     setSnap,
+    stateOf,
     undo,
     type Found,
     type History,
@@ -81,7 +82,7 @@ export function RouteEditor({
     const stage = useRef<HTMLDivElement>(null)
     const moved = useRef(!!route)
     const asked = useRef(new Set<string>())
-    const baseline = useRef(JSON.stringify([route?.name ?? '', initial.points]))
+    const baseline = useRef(stateOf(route?.name ?? '', initial.points))
 
     const points = history.now
     const setCamera = useCallback((next: (camera: Camera) => Camera) => {
@@ -93,7 +94,7 @@ export function RouteEditor({
         setCameraState(next)
     }
     const line = useMemo(() => drawn(points, found), [points, found])
-    const dirty = JSON.stringify([name, points]) !== baseline.current
+    const dirty = stateOf(name, points) !== baseline.current
 
     // A saved route opens showing all of it. A new one opens where the member's own workouts were, if that is known.
     useEffect(() => {
@@ -192,7 +193,7 @@ export function RouteEditor({
                 const answer = await saveRoute(viewer, body)
                 setStored({ id: answer.id, changed: answer.changed })
             }
-            baseline.current = JSON.stringify([name, points])
+            baseline.current = stateOf(name, points)
             saved(`${body.name} saved.`)
         } catch (error) {
             setProblem(
