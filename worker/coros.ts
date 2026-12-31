@@ -444,8 +444,11 @@ export async function syncCoros(env: Bindings, id: string) {
     }
     return true
 }
-/** Stored recordings that one run looks through. */
-const recordingsPerRun = 10
+/**
+ * Lines that one run makes. An hour of running took 6 ms and three hours 16 ms, measured on a laptop, so even at three times
+ * that this stays well under the 30 seconds of CPU time that Cloudflare gives a scheduled run.
+ */
+const linesPerRun = 500
 export async function scheduled(env: Bindings) {
     const now = Date.now(),
         db = env.DB
@@ -457,13 +460,18 @@ export async function scheduled(env: Bindings) {
     ])
     await sweep(env)
     // Stored recordings need no provider, and a failure here must not stop the imports.
-    const read = await backfill(env, recordingsPerRun).catch(() => console.count('backfill failed'))
-    // Reading a recording is most of the work, so both together read no more than one of them did.
-    await fillLines(env, recordingsPerRun - (read ?? 0)).catch(() => console.count('lines failed'))
-    await nameLines(env).catch(() => console.count('places failed'))
+    await backfill(env).catch(() => console.count('backfill failed'))
     await recordTargets(db).catch(() => console.count('goals failed'))
     await recordGroupTargets(db).catch(() => console.count('group goals failed'))
-    if (!enabled(env)) return
+    try {
+        if (enabled(env)) await importDue(db, env, now)
+    } finally {
+        // Last, so that a long queue of lines cannot use up the time that the imports need.
+        await fillLines(env, linesPerRun).catch(() => console.count('lines failed'))
+        await nameLines(env).catch(() => console.count('places failed'))
+    }
+}
+async function importDue(db: D1Database, env: Bindings, now: number) {
     const { results } = await db
         .prepare(
             `SELECT id FROM connections WHERE source='coros' AND retry<=?

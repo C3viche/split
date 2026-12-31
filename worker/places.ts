@@ -101,7 +101,7 @@ export async function townNear(map: PMTiles, at: Position, seen: Seen = new Map(
  * Looks up the town of lines that this map file has not been asked about, the newest first. One without a town is asked
  * again once there is another map file. Returns how many were looked up.
  */
-export async function nameLines({ DB, STREAMS }: { DB: D1Database; STREAMS?: R2Bucket }, limit = 200): Promise<number> {
+export async function nameLines({ DB, STREAMS }: { DB: D1Database; STREAMS?: R2Bucket }, limit = 500): Promise<number> {
     const etag = (await STREAMS?.head(mapKey))?.etag
     if (!STREAMS || !etag) return 0
     const { results } = await DB.prepare(

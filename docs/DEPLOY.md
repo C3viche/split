@@ -171,7 +171,7 @@ To roll back, do not roll the dashboard back to stop imports. The older dashboar
 
 `migrations/0021_route_lines.sql` adds the table `route_lines`: each workout's route simplified for drawing, and the town it was in. Apply it **before** merging. It is additive, so the running version keeps working with it. Without it the new version cannot save a workout, and the Workouts and Year pages cannot be loaded.
 
-New workouts get their line when they are saved. The run every 30 minutes makes the lines of earlier ones from the stored recordings, newest first, 10 at a time. That is 480 a day, so 2,000 workouts take about four days. Recordings that wait for their analysis go first and count toward the 10. To see how many are left:
+New workouts get their line when they are saved. The run every 30 minutes makes the lines of earlier ones from the stored recordings, newest first, up to 500 at a time and after the imports, so 2,000 workouts take about two hours. They are saved 25 at a time, so a run that Cloudflare cuts short keeps most of its work. To see how many are left:
 
 ```sql
 SELECT count(*) FROM activities a LEFT JOIN route_lines l ON l.activity=a.id AND l.object_key=a.object_key
