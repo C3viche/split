@@ -368,3 +368,21 @@ describe('placing names', () => {
         expect(nameStep(1.1)).toBe(nameStep(1.3))
     })
 })
+
+describe('a map for a route maker', () => {
+    it('draws steps and names trails, side streets and peaks only when asked to', () => {
+        const steps = { kind: 'path', kind_detail: 'steps' }
+        expect(layerOf('roads', 2, steps)).toBeUndefined()
+        expect(layerOf('roads', 2, steps, true)).toBe('steps')
+        const trail = { kind: 'path', kind_detail: 'footway' }
+        expect(nameKindOf('roads', 2, trail)).toBeUndefined()
+        expect(nameKindOf('roads', 2, trail, true)).toBe('trail')
+        const side = { kind: 'minor_road', kind_detail: 'residential' }
+        expect(nameKindOf('roads', 2, side)).toBeUndefined()
+        expect(nameKindOf('roads', 2, side, true)).toBe('road')
+        expect(nameKindOf('roads', 2, { kind: 'minor_road', kind_detail: 'service' }, true)).toBeUndefined()
+        const peak = { kind: 'peak' }
+        expect(nameKindOf('pois', 1, peak)).toBeUndefined()
+        expect(nameKindOf('pois', 1, peak, true)).toBe('peak')
+    })
+})

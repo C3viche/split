@@ -24,10 +24,13 @@
 .re-field .map-water path { fill: var(--map-water) }
 .re-field .map-stream path { stroke: var(--map-water); stroke-width: 2px }
 .re-field .map-path path { stroke: var(--map-trail); stroke-width: 1.5px; stroke-dasharray: 4 3 }
+.re-field .map-steps path { stroke: var(--map-trail); stroke-width: 3.5px; stroke-dasharray: 1 2.5; stroke-linecap: butt }
 .re-field .map-minor path { stroke: var(--map-minor); stroke-width: var(--minor) }
 .re-field .map-major path { stroke: var(--map-major); stroke-width: var(--major) }
 .re-field .map-name { fill: var(--map-name); stroke: var(--map-land); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; font-size: 11px; font-weight: 500; text-anchor: middle; dominant-baseline: central }
 .re-field .map-name.cut { opacity: 0 }
+.re-field .map-name.trail { fill: var(--map-trail); font-size: 10px; font-style: italic }
+.re-field .map-name.peak { fill: var(--map-name); font-size: 10.5px; font-weight: 600 }
 .re-field .map-name.green { fill: var(--map-name-green) }
 .re-field .map-name.water { fill: var(--map-name-water); font-style: italic }
 .re-stage { --map-trail: color-mix(in srgb, var(--hike) 72%, var(--map-land)) }

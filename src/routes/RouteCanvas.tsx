@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Basemap as BasemapType, View } from '../Basemap'
 import type { Track } from '../analysis/routeView'
+import { unitOf } from '../scheduleUnits'
 import { drawn, type Found, type Point } from './draft'
 import { mileM, marksAlong, type LatLng } from './geo'
 import { pan, toGround, toScreen, zoomAt, type Camera, type Size } from './camera'
@@ -255,7 +256,14 @@ export function RouteCanvas(props: CanvasProps) {
             >
                 <g transform={`translate(${size.width / 2} ${size.height / 2}) scale(${pixelsPerUnit}) translate(${-local.x} ${-local.y})`}>
                     {Layer && size.width > 0 && (
-                        <Layer track={sheet} camera={{ x: local.x, y: local.y, zoom: local.zoom }} view={View} found={onMap} />
+                        <Layer
+                            track={sheet}
+                            camera={{ x: local.x, y: local.y, zoom: local.zoom }}
+                            view={View}
+                            found={onMap}
+                            trails
+                            feet={unitOf('run', unit) === 'mi'}
+                        />
                     )}
                 </g>
             </svg>
