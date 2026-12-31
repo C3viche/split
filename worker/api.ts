@@ -21,6 +21,7 @@ import { shoeReads, shoeWrites } from './shoes'
 import { climbWrites } from './climb-writes'
 import { targetReads, targetWrites } from './targets'
 import { groupTargetReads, groupTargetWrites, leaveTargets } from './group-targets'
+import { routeReads, routeWrites } from './routes'
 import { trackReads, trackWrites } from './track'
 import { friendsMap } from './friends-map'
 import { workoutReads } from './workouts'
@@ -65,6 +66,7 @@ api.route('/', planReads)
 api.route('/', planFriendReads)
 api.route('/', shoeReads)
 api.route('/', trackReads)
+api.route('/', routeReads)
 api.route('/', workoutReads)
 api.route('/', friendsMap)
 
@@ -135,8 +137,11 @@ api.post('/activities/upload', async c => {
 // JSON changes are small. The upload route above is registered first, so it keeps its own larger limit.
 // A whole plan is written at once when it is copied or brought from a spreadsheet, so plans get more room.
 const upTo = (maxSize: number) => bodyLimit({ maxSize, onError: c => c.json({ error: 'Request too large' }, 413) })
-api.use('*', except('/api/plan/*', upTo(4096)))
+api.use('*', except(['/api/plan/*', '/api/routes/*', '/api/routes'], upTo(4096)))
 api.use('/plan/*', upTo(512 * 1024))
+// A route is up to 200 points and a line of up to 6000 positions.
+api.use('/routes', upTo(96 * 1024))
+api.use('/routes/*', upTo(96 * 1024))
 api.use('*', async (c, next) => {
     if (c.req.method !== 'POST') return c.json({ error: 'Not found' }, 404)
     if (
@@ -165,6 +170,7 @@ api.route('/', planFriendWrites)
 api.route('/', shoeWrites)
 api.route('/', climbWrites)
 api.route('/', trackWrites)
+api.route('/', routeWrites)
 api.route('/', planImport)
 api.route('/garmin', garmin)
 api.route('/apple', apple)
