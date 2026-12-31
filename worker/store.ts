@@ -14,7 +14,7 @@ import {
 import { routeCells } from '../src/analysis/route'
 import { analyzeWorkout } from '../src/analysis/workout'
 import { localDay } from '../src/metrics'
-import { lineVersion, packLine } from '../src/workouts/line'
+import { lineVersion, packLine, unpackLine } from '../src/workouts/line'
 import type { Place } from '../src/workouts/rows'
 import { defined, present } from './present'
 import { StoredRoute } from './stored-route'
@@ -84,6 +84,28 @@ export function analysisUpsert(
         ON CONFLICT(activity) DO UPDATE SET version=excluded.version,data=excluded.data,route=excluded.route`,
         )
         .bind(id, result.version, JSON.stringify(result), cells ? JSON.stringify(cells) : null, key)
+}
+/** A point at least this often along a route, so that cutting the ends of it by distance is exact and not by where the line bends. */
+const stepM = 20
+
+/**
+ * The route of a stored line: whole, as it is kept for drawing, with points put in along the straight parts. It still has to be
+ * cut by `shareRoute` for anyone else.
+ */
+export function routeOfLine(line: string) {
+    const parts = unpackLine(line).map(part =>
+        part.flatMap((point, i) => {
+            const before = part[i - 1]
+            if (!before) return [point]
+            const meters = 111_320 * Math.hypot(point.lat - before.lat, (point.lng - before.lng) * Math.cos((point.lat * Math.PI) / 180))
+            const steps = Math.max(1, Math.ceil(meters / stepM))
+            return Array.from({ length: steps }, (_, k) => ({
+                lat: before.lat + ((point.lat - before.lat) * (k + 1)) / steps,
+                lng: before.lng + ((point.lng - before.lng) * (k + 1)) / steps,
+            }))
+        }),
+    )
+    return new StoredRoute(parts)
 }
 /** Leaves a result as it is, and counts it as current. For a recording that can no longer be read. */
 export function keepAnalysis(db: D1Database, id: string, key: string, version: number) {

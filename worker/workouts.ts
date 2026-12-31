@@ -7,9 +7,9 @@ import { climbJoin, climbOf } from './climb'
 import { present } from './present'
 
 /**
- * The viewer's own workouts, with their lines as `l`. A line of an earlier recording does not count: an older Worker
- * replaces recordings without it. Lines hold whole routes, and towns come from where they begin. Neither read takes an athlete
- * or a group, so nobody else's can be asked for.
+ * One member's own workouts, with their lines as `l`. A line of an earlier recording does not count: an older Worker
+ * replaces recordings without it. Lines hold whole routes, and towns come from where they begin. The two reads below
+ * take no athlete, so they give only the viewer's own. For someone else's, `worker/friends-map.ts` says what is `shown`.
  */
 const own = `FROM activities a LEFT JOIN route_lines l ON l.activity=a.id AND l.object_key=a.object_key ${climbJoin}
     WHERE a.owner=?1 AND a.pending=0`
@@ -29,26 +29,33 @@ interface Stored extends Measured {
     treadmill: number | null
     durationSec: number
     route: number
+    /** What was cut from the route when it was saved. */
+    cut: number | null
     name: string | null
     waiting: number
     climbAdjusted: number
     climbChecked: number | null
 }
 
-export const workoutReads = new Hono<ContextEnv>()
+/** What a viewer other than the owner is shown of each workout. Left out, the owner's own list is whole. */
+export interface Shown {
+    /** Whether a route that was cut by this much is shown. */
+    route: (cutM: number | null) => boolean
+    heartRate: boolean
+}
 
-/** Every workout as a short row, for searching and adding up in the browser. */
-workoutReads.get('/workouts', async c => {
-    // The database picks the few fields out, because a summary holds many more.
-    const { results } = await c.env.DB.prepare(
-        `SELECT a.id,a.day,a.start,a.sport,a.summary->>'$.tzOffsetMinutes' zone,a.summary->>'$.treadmill' treadmill,
+/** Every workout of `owner` as a short row, newest first. The database picks the few fields out, because a summary holds many more. */
+export async function workoutList(db: D1Database, owner: string, today: string, shown?: Shown): Promise<WorkoutList> {
+    const { results } = await db
+        .prepare(
+            `SELECT a.id,a.day,a.start,a.sport,a.summary->>'$.tzOffsetMinutes' zone,a.summary->>'$.treadmill' treadmill,
         a.summary->>'$.durationSec' durationSec,a.summary->>'$.distanceM' distanceM,a.summary->>'$.avgPaceSecPerKm' avgPaceSecPerKm,
         ${climbOf} elevationGainM,c.typed_m IS NOT NULL climbAdjusted,
-        c.typed_m IS NULL AND c.checked_m=a.summary->>'$.elevationGainM' climbChecked,a.summary->>'$.avgHr' avgHr,
+        c.typed_m IS NULL AND c.checked_m=a.summary->>'$.elevationGainM' climbChecked,a.summary->>'$.avgHr' avgHr,a.radius cut,
         l.place name,l.line IS NOT NULL route,l.lat,l.lng,a.object_key IS NOT NULL AND l.activity IS NULL waiting
         ${own} ORDER BY a.start DESC,a.id`,
-    )
-        .bind(c.var.athleteId)
+        )
+        .bind(owner)
         .all<Stored>()
     const places: Place[] = []
     const placeOf = ({ name, lat, lng }: Stored) => {
@@ -59,26 +66,37 @@ workoutReads.get('/workouts', async c => {
     }
     const rows = results.map((row): WorkoutRow => {
         const minute = Math.floor(row.start / 60_000 + row.zone) % dayMinutes
-        const { distanceM, avgPaceSecPerKm, elevationGainM, avgHr } = row
+        const { distanceM, avgPaceSecPerKm, elevationGainM } = row
+        const mapped = !!row.route && (!shown || shown.route(row.cut))
         return {
             id: row.id,
             day: row.day,
             minute: (minute + dayMinutes) % dayMinutes,
             sport: row.sport,
             ...(row.treadmill ? { treadmill: true } : {}),
-            ...(row.route ? { route: true } : {}),
-            ...(row.climbAdjusted ? { climbAdjusted: true } : row.climbChecked ? { climbChecked: true } : {}),
+            ...(mapped ? { route: true } : {}),
+            // What the member typed or confirmed is for them to fix, and no one else is asked to.
+            ...(shown ? {} : row.climbAdjusted ? { climbAdjusted: true } : row.climbChecked ? { climbChecked: true } : {}),
             durationSec: row.durationSec,
             ...Object.fromEntries(
-                Object.entries({ distanceM, avgPaceSecPerKm, elevationGainM, avgHr, place: placeOf(row) }).filter(([, value]) =>
-                    present(value),
-                ),
+                Object.entries({
+                    ...{ distanceM, avgPaceSecPerKm, elevationGainM },
+                    avgHr: !shown || shown.heartRate ? row.avgHr : null,
+                    place: mapped ? placeOf(row) : undefined,
+                }).filter(([, value]) => present(value)),
             ),
         }
     })
-    const waiting = results.filter(row => row.waiting).length
-    return c.json({ today: todayIn(c.req.header('X-Split-Zone')), rows, places, waiting } satisfies WorkoutList)
-})
+    const waiting = shown ? 0 : results.filter(row => row.waiting).length
+    return { today, rows, places, waiting }
+}
+
+export const workoutReads = new Hono<ContextEnv>()
+
+/** Every workout as a short row, for searching and adding up in the browser. */
+workoutReads.get('/workouts', async c =>
+    c.json((await workoutList(c.env.DB, c.var.athleteId, todayIn(c.req.header('X-Split-Zone')))) satisfies WorkoutList),
+)
 
 /** The routes of one year, simplified and packed. */
 workoutReads.get('/workouts/lines', async c => {
