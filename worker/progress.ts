@@ -130,7 +130,7 @@ progressReads.get('/progress', async c => {
     const scope = await roster(db, viewer, c.req.query('group'))
     const member = scope?.members.find(m => m.id === athlete)
     // Trends are drawn from whole workouts, so a summary-only member has none to show.
-    if (!member || (!member.access.own && member.visibility !== 'group')) return c.json(missing, 404)
+    if (!member?.access.full) return c.json(missing, 404)
 
     const today = todayIn(c.req.header('X-Split-Zone'))
     // Estimates use all of the athlete's real data. What the viewer may not see is blanked afterwards.

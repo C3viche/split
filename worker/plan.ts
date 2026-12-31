@@ -91,7 +91,7 @@ planReads.get('/plan', async c => {
     const viewer = c.var.athleteId,
         db = c.env.DB,
         { from, to, athlete = viewer } = query.data
-    const allowed = (await planAccess(db, viewer, [athlete])).get(athlete)
+    const allowed = (await planAccess(db, viewer, { owners: [athlete] })).get(athlete)
     if (!allowed) return c.json(missing, 404)
     const within = 'owner=? AND day BETWEEN ? AND ? ORDER BY day'
     const [person, days, weeks, workouts, logs] = await db.batch<Record<string, never>>([
@@ -128,7 +128,7 @@ planReads.get('/plan', async c => {
 export const planWrites = new Hono<ContextEnv>()
 
 const mayEdit = async (db: D1Database, viewer: string, owner: string) =>
-    (await planAccess(db, viewer, [owner])).get(owner)?.canEdit ?? false
+    (await planAccess(db, viewer, { owners: [owner] })).get(owner)?.canEdit ?? false
 
 /**
  * Writes all of the rows or, when any of them has changed since it was read, none. A new row starts at the time in

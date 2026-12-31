@@ -178,8 +178,14 @@ accountWrites.post('/preferences', async c => {
 accountWrites.post('/groups/:id/sharing', async c => {
     const body = z.strictObject({ shared: z.boolean() }).safeParse(c.var.input)
     if (!body.success) return c.json(invalid, 400)
-    const change = await c.env.DB.prepare('UPDATE members SET shared=? WHERE group_id=? AND owner=?')
-        .bind(Number(body.data.shared), c.req.param('id'), c.var.athleteId)
+    // The choice of each group is read from the membership, so the account-wide choice is copied to it as it is switched.
+    const change = await c.env.DB.prepare(
+        `UPDATE members SET shared=?3,(level,shows,shows_health,maps)=(
+            SELECT CASE WHEN ?3=1 THEN visibility ELSE 'private' END,categories,share_health_metrics,
+                CASE WHEN share_routes=1 THEN '["routes"]' ELSE '[]' END FROM athlete_settings WHERE athlete_id=?2)
+        WHERE group_id=?1 AND owner=?2`,
+    )
+        .bind(c.req.param('id'), c.var.athleteId, Number(body.data.shared))
         .run()
     return change.meta.changes ? c.json({ ok: true }) : c.json(missing, 404)
 })

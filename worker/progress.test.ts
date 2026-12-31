@@ -255,8 +255,10 @@ describe('progress privacy', () => {
         await share('zoe')
         await add('one', ago(3), {}, 'garmin', 'zoe')
         expect((await post('blocks', { name: 'Base', start: '2026-01-05', end: '2026-02-01' }, 'zoe')).status).toBe(201)
-        await hidden('eli', '?athlete=zoe')
+        await hidden('eli', '?athlete=zoe&group=club')
         const seen = await progress('?athlete=zoe&group=other', 'eli')
+        // Where no group is named, it is whatever the groups they are both in allow.
+        expect(await progress('?athlete=zoe', 'eli')).toEqual(seen)
         expect(seen.athleteId).toBe('zoe')
         expect(distance(seen)).toBe(1800)
         expect(seen.blocks).toMatchObject([{ name: 'Base' }])

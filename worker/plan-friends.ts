@@ -160,19 +160,8 @@ planFriendReads.get('/plans', async c => {
     const { group, from, to } = query.data,
         db = c.env.DB,
         viewer = c.var.athleteId
-    const { results: members } = await db
-        .prepare(
-            `SELECT m.owner id FROM members m WHERE m.group_id=?1 AND EXISTS(SELECT 1 FROM members WHERE group_id=?1 AND owner=?2)
-        AND (m.owner=?2 OR (m.shared=1 AND m.share_plan=1) OR EXISTS(SELECT 1 FROM plan_helpers h WHERE h.owner=m.owner AND h.helper=?2))`,
-        )
-        .bind(group, viewer)
-        .all<{ id: string }>()
-    if (!members.length) return c.json(missing, 404)
-    const open = await planAccess(
-        db,
-        viewer,
-        members.map(({ id }) => id),
-    )
+    if (!(await db.prepare('SELECT 1 FROM members WHERE group_id=? AND owner=?').bind(group, viewer).first())) return c.json(missing, 404)
+    const open = await planAccess(db, viewer, { group })
     const today = todayIn(c.req.header('X-Split-Zone'))
     const people = await plansOf(db, viewer, open, today, from, to)
     return c.json(GroupPlansSchema.parse({ group, today, from, to, people } satisfies GroupPlans))

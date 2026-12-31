@@ -177,7 +177,7 @@ targetReads.get('/targets', async c => {
         athlete = c.req.query('athlete') ?? viewer
     const scope = await roster(db, viewer, c.req.query('group'))
     const member = scope?.members.find(m => m.id === athlete)
-    if (!member || (!member.access.own && member.visibility !== 'group')) return c.json(missing, 404)
+    if (!member?.access.full) return c.json(missing, 404)
     const today = todayIn(c.req.header('X-Split-Zone'))
     const list = await stored(db, 't.owner=?', athlete),
         runs = await runsFor(db, athlete, list, today)

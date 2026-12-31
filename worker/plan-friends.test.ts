@@ -127,7 +127,7 @@ describe('who is in a group’s plans', () => {
         await sql("UPDATE members SET shared=0 WHERE owner='mia'")
         expect(await names()).toEqual(['eli'])
         // Sharing with another group the two are in opens the plan there, and not here.
-        await sql("INSERT INTO members(group_id,owner,shared,share_plan) VALUES('other','mia',1,1)")
+        await sql("INSERT INTO members(group_id,owner,shared,share_plan,level) VALUES('other','mia',1,1,'group')")
         expect(await names()).toEqual(['eli'])
         expect(await names('eli', 'other')).toEqual(['eli', 'mia'])
         await sql("DELETE FROM members WHERE owner='mia'")
