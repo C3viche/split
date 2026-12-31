@@ -14,14 +14,14 @@ interface Path {
     there?: true
     corners: [lat: number, lng: number][]
 }
-const places: Place[] = [
+export const places: Place[] = [
     { name: 'Chicago', lat: 41.8781, lng: -87.6298 },
     { name: 'Boulder', lat: 40.015, lng: -105.2705 },
     { name: 'London', lat: 51.5074, lng: -0.1278 },
     { name: 'Lisbon', lat: 38.7223, lng: -9.1393 },
 ]
 // Made up along well-known streets and paths. Nobody's runs.
-const paths = {
+export const paths = {
     lake: {
         town: 0,
         there: true,
@@ -166,14 +166,14 @@ const trips: Partial<Record<number, { runs: PathName; long: PathName; sport?: 't
 const weeksAgo = (day: string, today: string) => Math.round((Date.parse(monday(today)) - Date.parse(monday(day))) / 604_800_000)
 
 /** The same number for the same words, from 0 to 1. */
-function chance(words: string) {
+export function chance(words: string) {
     let state = 2166136261
     for (const letter of words) state = Math.imul(state ^ letter.charCodeAt(0), 16777619)
     state = Math.imul(state ^ (state >>> 15), state | 1)
     return ((state ^ (state >>> 14)) >>> 0) / 2 ** 32
 }
 
-interface Made {
+export interface Made {
     workout: NormalizedActivity
     path?: PathName
 }
@@ -249,8 +249,8 @@ const rounded = (line: Position[]): Position[] => [
     }),
     line.at(-1)!,
 ]
-/** A path walked for as long as the workout was, there and back or round and round. */
-function routeOf({ workout, path }: Made): RoutePoint[][] {
+/** A path walked for as long as the workout was, there and back or round and round. The ends are cut as they are by default for others. */
+export function routeOf({ workout, path }: Made, hidden = hiddenM): RoutePoint[][] {
     if (!path || !workout.distanceM) return []
     const { corners, ...rest }: Path = paths[path]
     const turned = 'there' in rest,
@@ -287,13 +287,13 @@ function routeOf({ workout, path }: Made): RoutePoint[][] {
     const ends = [points[0]!, points.at(-1)!],
         segments: RoutePoint[][] = [[]]
     for (const point of points) {
-        if (ends.every(end => metersBetween(end, point) > hiddenM)) segments.at(-1)!.push(point)
+        if (ends.every(end => metersBetween(end, point) > hidden)) segments.at(-1)!.push(point)
         else if (segments.at(-1)!.length) segments.push([])
     }
     return segments.filter(segment => segment.length > 1)
 }
 
-function rowOf({ workout, path }: Made): WorkoutRow {
+export function rowOf({ workout, path }: Made): WorkoutRow {
     const { id, sport, startTimeUtc, tzOffsetMinutes, durationSec, distanceM, avgPaceSecPerKm, elevationGainM, avgHr, treadmill } = workout
     const local = new Date(Date.parse(startTimeUtc) + tzOffsetMinutes * 60_000)
     return {

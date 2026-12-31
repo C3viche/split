@@ -20,6 +20,7 @@ import { ShoeRackSchema, type ShoeRack } from './shoeData'
 import { PlannersSchema, PlanSchema, type Plan, type Planners } from './plan'
 import { SavedWorkoutsSchema, type TrackWorkoutInput } from './track/saved'
 import type { SavedWorkout } from './track/types'
+import { FriendsMapSchema, HeatSchema, type FriendsMap, type Heat } from './workouts/friends'
 import { LinesSchema, WorkoutListSchema, type WorkoutList } from './workouts/rows'
 import { GroupPlansSchema, PlanSharingSchema, type GroupPlans, type PlanSharing } from './friendPlans'
 
@@ -247,3 +248,19 @@ export const loadWorkouts = async (viewer: string): Promise<WorkoutList> =>
 export const loadLines = async (viewer: string, year: number): Promise<Record<string, string>> =>
     LinesSchema.parse(await request('workouts/lines?year=' + String(year).padStart(4, '0'), { headers: { 'X-Split-Viewer': viewer } }))
         .lines
+
+/** Who shares a map with one of the viewer's groups. The viewer is not among them. */
+export const loadFriendsMap = async (viewer: string, group: string): Promise<FriendsMap> =>
+    FriendsMapSchema.parse(await request(`groups/${encodeURIComponent(group)}/map`, { headers: { 'X-Split-Viewer': viewer } }))
+const peer = (group: string, athlete: string) => `groups/${encodeURIComponent(group)}/map/${encodeURIComponent(athlete)}`
+/** The heatmap one member shares with the group. */
+export const loadHeat = async (viewer: string, group: string, athlete: string): Promise<Heat> =>
+    HeatSchema.parse(await request(peer(group, athlete) + '/heat', { headers: { 'X-Split-Viewer': viewer } }))
+/** The workouts of a member who shares routes with the group, as short rows. */
+export const loadFriendWorkouts = async (viewer: string, group: string, athlete: string): Promise<WorkoutList> =>
+    WorkoutListSchema.parse(await request(peer(group, athlete) + '/workouts', { headers: { 'X-Split-Viewer': viewer } }))
+/** The routes of one year of such a member, as the group is given them. */
+export const loadFriendLines = async (viewer: string, group: string, athlete: string, year: number): Promise<Record<string, string>> =>
+    LinesSchema.parse(
+        await request(peer(group, athlete) + '/lines?year=' + String(year).padStart(4, '0'), { headers: { 'X-Split-Viewer': viewer } }),
+    ).lines
