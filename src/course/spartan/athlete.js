@@ -485,10 +485,13 @@ function extra(a, id, st, s, ctx, P, yaw, dist, shown) {
             const f_ = y_ => V3(Math.cos(y_), 0, -Math.sin(y_)), l_ = y_ => V3(-Math.sin(y_), 0, -Math.cos(y_))
             if (k === 0) { const x = lerp(X0, XP, ease(ph(s, 0, sA))); yaw_ = turnTo(0, Math.PI, smooth(ph(s, sA - .05, sA))); time = gaitTime(a, 'run', x - X0, shown); hips = V3(x, 0, z0); px = -5.2 - ox; ropeTo = V3(4.6 - ox, .04, z0); a.dragRun = true }
             else if (k === 1) {
-                const q = ph(s, sA, sB), crouch = smooth(ph(q, 0, .15)) * (1 - smooth(ph(q, .93, 1))), x = XP, y_ = .95 - .26 * crouch, cyc = ph(q, .15, .93) * 4; yaw_ = Math.PI; clip = 'hoist'; time = 0; lean = .2 * crouch
-                hips = V3(x, y_, z0); const f = f_(yaw_), l = l_(yaw_); px = lerp(-5.2 - ox, 2.0 - ox, ease(ph(q, .15, .93)))
-                for (const [limb, off, side] of [['LeftHand', 0, 1], ['RightHand', .5, -1]]) { const k = (cyc + off) % 1, d = k < .7 ? lerp(1.15, .4, smooth(k / .7)) : lerp(.4, 1.15, smooth((k - .7) / .3)); contacts.push(hand(limb, V3(x, 0, z0).addScaledVector(f, d).addScaledVector(l, side * .13).add(V3(0, .1 + .22 * (1 - crouch), 0)), V3(x, y_ + .1, z0).addScaledVector(l, side * .6))) }
-                for (const [limb, side] of [['LeftFoot', 1], ['RightFoot', -1]]) contacts.push({ limb, p: V3(x, .115, z0).addScaledVector(l, side * .2).addScaledVector(f, -.05), n: V3(0, 1, 0), hint: V3(x, .5, z0).addScaledVector(f, .6).addScaledVector(l, side * .3) })
+                // sit down on the ground facing the plate, heels out in front, both hands on the rope, row it in, then get up
+                const q = ph(s, sA, sB), sitIn = smooth(ph(q, 0, .15)), out = smooth(ph(q, .85, 1)), seat = sitIn * (1 - out), x = XP, y_ = lerp(lerp(.95, .17, sitIn), .6, out), cyc = ph(q, .15, .85) * 4; yaw_ = Math.PI; clip = 'hoist'; time = 0
+                const k0 = cyc % 1, stroke = k0 < .7 ? smooth(k0 / .7) : 1 - smooth((k0 - .7) / .3), lean_ = lerp(.32, -.22, stroke)
+                lean = seat * (cyc > 0 && cyc < 4 ? lean_ : .1) + out * .26 + (1 - sitIn) * 0
+                hips = V3(x, y_, z0); const f = f_(yaw_), l = l_(yaw_); px = lerp(-5.2 - ox, 2.0 - ox, ease(ph(q, .15, .85)))
+                for (const [limb, off, side] of [['LeftHand', 0, 1], ['RightHand', .5, -1]]) { const k = (cyc + off) % 1, d0 = k < .7 ? lerp(1.15, .4, smooth(k / .7)) : lerp(.4, 1.15, smooth((k - .7) / .3)), d1 = k < .7 ? lerp(.5, .16, smooth(k / .7)) : lerp(.16, .5, smooth((k - .7) / .3)), d = lerp(d0, d1, seat), hh = lerp(.1 + .22 * (1 - sitIn), .27, seat); const pc = V3(x, y_ - .05, z0).addScaledVector(f, -.18).addScaledVector(l, side * .17); contacts.push(hand(limb, V3(x, 0, z0).addScaledVector(f, d).addScaledVector(l, side * .13).add(V3(0, hh, 0)).lerp(pc, out), V3(x, y_ + .1, z0).addScaledVector(l, side * .6))) }
+                for (const [limb, side] of [['LeftFoot', 1], ['RightFoot', -1]]) contacts.push({ limb, p: V3(x, .115, z0).addScaledVector(f, -.05 + .8 * seat).addScaledVector(l, side * (.2 + .1 * seat)), n: V3(0, 1, 0), hint: V3(x, .5 + .35 * seat, z0).addScaledVector(f, .6).addScaledVector(l, side * .3) })
                 ropeTo = contacts[0].p.clone().add(contacts[1].p).multiplyScalar(.5)
             } else { const q = ph(s, sB, 1), x = lerp(XP, XE, ease(q)); yaw_ = Math.PI; clip = 'carry'; time = gaitTime(a, 'carry', Math.abs(x - XP), shown, 2); lean = .26; const stand = smooth(ph(q, 0, .12))
                 hips = V3(x, lerp(.6, hipsYOf(a, 'carry', time, true), stand), z0); const f = f_(yaw_), l = l_(yaw_); px = x + 2.0
@@ -513,12 +516,12 @@ function extra(a, id, st, s, ctx, P, yaw, dist, shown) {
             const wy = lerp(.3, 5.5, Math.min(cap, rise)) * (1 - ease(lower)) + .3 * ease(lower)
             const contacts = []
             if (walk < 1) { // over the low fence on the way in
-                const tv = ease(walk) * a.clips.clips.vault.duration * .98, w_ = Math.sin(Math.PI * clamp((walk - .15) / .6, 0, 1)), fx = -.6 - ox
-                show(a, { clip: 'vault', time: tv, hips: V3(x, .5 + hipsYOf(a, 'vault', tv, false), z0), yaw: yaw_, contacts: w_ > .02 ? [['LeftHand', -.22], ['RightHand', .22]].map(([limb, zz]) => ({ limb, p: V3(fx, 1.16, z0 + zz), w: Math.min(1, w_ * 2.5) })) : [] }) }
+                const tv = ease(walk) * a.clips.clips.vault.duration * .98, w_ = Math.sin(Math.PI * clamp((walk - .1) / .8, 0, 1)), fx = -.6 - ox
+                show(a, { clip: 'vault', time: tv, hips: V3(x, .5 + hipsYOf(a, 'vault', tv, false), z0), yaw: yaw_, contacts: w_ > .02 ? [['LeftHand', -.22], ['RightHand', .22]].map(([limb, zz]) => ({ limb, p: V3(fx, 1.16, z0 + zz), w: Math.min(.55, w_ * .9) })) : [] }) }
             else {
                 const lean = -.12 - .06 * Math.sin(Math.PI * fr_), hy = .9 + .02 * Math.sin(Math.PI * fr_)
                 for (const [limb, side, h] of [['LeftHand', 1, 0], ['RightHand', -1, 1]]) {
-                    const u_ = pull >= 1 ? 1 : (((t - h) % 2) + 2) % 2 / 2, hy_ = lower > 0 ? lerp(bottom, top, 1 - ease(lower)) * .0 + lerp(top, bottom + .3, ease(lower)) : u_ < .5 ? lerp(top, bottom, smooth(u_ / .5)) : lerp(bottom, top, smooth((u_ - .5) / .5))
+                    const u_ = (((t - h) % 2) + 2) % 2 / 2, hp = u_ < .5 ? lerp(top, bottom, smooth(u_ / .5)) : lerp(bottom, top, smooth((u_ - .5) / .5)), hy_ = lower > 0 ? lerp(hp, bottom + .3, ease(lower)) : hp
                     contacts.push({ limb, p: V3(ropeX, hy_, z0).addScaledVector(l, side * .05), hint: V3(bx, hy_ - .5, z0).addScaledVector(l, side * .55) })
                 }
                 for (const [limb, side, back] of [['LeftFoot', 1, 0], ['RightFoot', -1, -.2]]) contacts.push({ limb, p: V3(bx + .1 + back, .115, z0).addScaledVector(l, side * .2), n: V3(0, 1, 0), hint: V3(bx + .4, .5, z0).addScaledVector(l, side * .3) })
@@ -529,7 +532,7 @@ function extra(a, id, st, s, ctx, P, yaw, dist, shown) {
                 ctx.hands = contacts
             }
             ctx.after = () => {
-                const pulley = V3(ropeX, 6.1, z0), w = prop(a, 'weight'), hm = ctx.hands ? ctx.hands[0].p.clone().add(ctx.hands[1].p).multiplyScalar(.5) : V3(ropeX, 1.3, z0)
+                const pulley = V3(ropeX, 6.1, z0), w = prop(a, 'weight'), hm = V3(ropeX, (ctx.hands ? Math.min(ctx.hands[0].p.y, ctx.hands[1].p.y) : 1.3) - .35, z0) // the rope runs past both hands and hangs below the lower one
                 w.position.set(wX, wy + .25, z0); w.quaternion.identity(); w.updateMatrix()
                 link(a, pulley.clone().add(V3(0, -.0, 0)), hm, 'rope'); link(a, V3(wX, 6.1, z0), w.position.clone().add(V3(0, .25, 0)), 'rope2')
             }; ctx.yaw = yaw_; return
@@ -637,7 +640,8 @@ const FAILS = { // where in the script it goes wrong (share of the weights), and
     helix: [.55, 'fall'], bender: [.5, 'fall'], stairway: [.45, 'fall'], beater: [.5, 'fall'], multirig: [.55, 'fall'], ropeclimb: [.45, 'fall'], invertedwall: [.5, 'fall'], twister: [.5, 'fall'], wall7: [.38, 'fall'],
     olympus: [.55, 'fall'], zwall: [.55, 'fall'], slipwall: [.4, 'slide'], monkeybars: [.55, 'fall'], atlas: [.5, 'prop'], hoist: [.5, 'prop'], spear: [1, 'spear'],
 }
-const SIDEWAYS = new Set(['zwall']) // a wall climbed along: the fall is out from it, to the side of the way along
+const AROUND = new Set(['hoist']) // a long barrier: after a miss they walk out round its end, not through it
+const SIDEWAYS = new Set(['zwall', 'helix']) // a wall climbed along: the fall is out from it, to the side of the way along
 const FACE = new Set(['wall7', 'stairway', 'bender', 'invertedwall', 'zwall']) // a wall you face: the fall is backwards, away from it
 const snap = a => ({ q: BONES.map(b => a.bones[b].quaternion.clone()), p: a.root.position.clone(), r: a.root.rotation.y, rq: a.root.quaternion.clone(), b: a.body.position.clone(), h: a.bones.Hips.position.clone() })
 const mixSnap = (a, s0, w) => { // blend what is now on the body toward the picture s0 (w = 1 is all s0)
@@ -695,15 +699,16 @@ export function placeAtObstacle(a, id, u, result, clock, o = {}) {
     // after the fall: step back on the side they came from (against the way they were going), then along the obstacle, then to the loop
     const exit = o.exit ?? { x: hips.x, z: hips.z + 4 }, tan = pathTangent(pts, hips)
     const back = V3(hips.x - tan.x * 1.3, 0, hips.z - tan.z * 1.3), sz = O.size(id), other = Math.sign(exit.z) !== Math.sign(hips.z) && Math.abs(hips.z) < sz.width / 2 + 1, endX = (hips.x < 0 ? -1 : 1) * (sz.length / 2 + 1.8),
-        way = other ? [V3(hips.x, 0, hips.z), back, V3(endX, 0, back.z), V3(endX, 0, exit.z), V3(exit.x, 0, exit.z)] : [V3(hips.x, 0, hips.z), back, V3(back.x, 0, exit.z), V3(exit.x, 0, exit.z)], seg = [0]
+        side_ = Math.sign(exit.z || 1) * (sz.width / 2 + 1), way = other && AROUND.has(id) ? [V3(hips.x, 0, hips.z), V3(hips.x, 0, side_), V3(endX, 0, side_), V3(endX, 0, exit.z), V3(exit.x, 0, exit.z)] : other ? [V3(hips.x, 0, hips.z), back, V3(endX, 0, back.z), V3(endX, 0, exit.z), V3(exit.x, 0, exit.z)] : [V3(hips.x, 0, hips.z), back, V3(back.x, 0, exit.z), V3(exit.x, 0, exit.z)], seg = [0]
     for (let k = 1; k < way.length; k++) seg.push(seg[k - 1] + way[k].distanceTo(way[k - 1]))
     const total_ = seg.at(-1), yawAt = d => { let k = 1; while (k < way.length - 1 && d > seg[k]) k++; return headingOf(way[k].x - way[k - 1].x, way[k].z - way[k - 1].z, yaw) }, posAt = d => { let k = 1; while (k < way.length - 1 && d > seg[k]) k++; return way[k - 1].clone().lerp(way[k], clamp((d - seg[k - 1]) / Math.max(1e-6, seg[k] - seg[k - 1]), 0, 1)) }
+    const walkG = d => { const q = k => posAt(clamp(d + k, 0, total_)); return Math.min(gAt(q(-.3).x, q(-.3).z), gAt(q(0).x, q(0).z), gAt(q(.3).x, q(.3).z)) } // a thin rail across the way is not ground
     const idlePose = q => { render(a, prepare(a, { clip: 'idle', time: 1.5 - 1.5 * Math.cos(clock * .9), loop: false, at: V3(hips.x, gAt(hips.x, hips.z), hips.z), yaw: turnTo(yaw, yawAt(0), smooth(q)), lean: .18 })); if (how === 'prop') carriedDown(a, id, hips, yaw) }
     if (u < rest) { if (how === 'prop') hideProps(a); failPose(1); const sF = snap(a); idlePose((u - fail) / (rest - fail)); const w = 1 - smooth((u - fail) / ((rest - fail) * .6)); if (w > 0) mixSnap(a, sF, w) } // from where it landed
     else { const w = (u - rest) / (1 - rest), seconds = D * (1 - rest), shown = total_ / seconds * rate, d = w * total_, p = posAt(d), y = (b0 => { let m = 0; for (let k = -10; k <= 10; k++) { let e = yawAt(Math.max(0, d + k * .12)) - b0; e -= Math.round(e / (2 * Math.PI)) * 2 * Math.PI; m += e / 21 } return b0 + m })(yawAt(d)), b = 1 - smooth((u - rest) / .04)
         if (b > 0) idlePose(1)
         const sI = b > 0 ? snap(a) : null
-        render(a, prepare(a, { clip: 'run', time: gaitTime(a, 'run', d, shown), loop: true, at: V3(p.x, gAt(p.x, p.z), p.z), yaw: y, lean: .2 })); if (how === 'prop') carriedDown(a, id, hips, yaw)
+        render(a, prepare(a, { clip: 'run', time: gaitTime(a, 'run', d, shown), loop: true, at: V3(p.x, walkG(d), p.z), yaw: y, lean: .2 })); if (how === 'prop') carriedDown(a, id, hips, yaw)
         if (sI) mixSnap(a, sI, b) }
     groundClamp(a), finish(a, o.frame)
 }
