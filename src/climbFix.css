@@ -1,0 +1,23 @@
+/* The climb of a workout: a line of words under its figures, and a short field in the same place. */
+.climb-fix { margin-top: 14px; font-size: .875rem }
+.climb-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 36px }
+.climb-line > span { color: var(--muted) }
+/* The words line up with the text above them, and the ground reaches out to the side. */
+.climb-line .text-btn { min-height: 44px; padding-block: 4px }
+.climb-line .text-btn:first-child { margin-left: -15px }
+.climb-fix [aria-disabled=true] { opacity: .6; cursor: default }
+
+/* Said beside the climb itself, so that nobody takes the number for what the watch recorded. */
+.climb-tag { margin-left: 8px; padding: 1px 7px; border: 1px solid var(--line-hover); border-radius: 20px; font-size: .75rem; font-weight: 570; color: var(--muted) }
+
+.climb-form { display: grid; gap: 8px }
+.climb-form label { font-weight: 600 }
+.climb-form input {
+    display: block; width: min(100%, 14rem); height: 44px; margin-top: 6px; padding: 10px; font-size: 1rem; font-weight: 400;
+    border: 1px solid var(--line); border-radius: 8px; background-color: var(--surface); color: var(--ink);
+}
+.climb-form input[aria-invalid=true] { border-color: var(--danger) }
+.climb-end { display: flex; gap: 8px }
+.climb-end button { min-height: 44px }
+.climb-note { color: var(--muted) }
+.climb-problem { color: var(--danger) }

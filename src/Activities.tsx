@@ -1,14 +1,16 @@
 import { loadSimilar, loadRecording, workout } from './client'
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CardRoom } from './cardRoom'
 import { pixels } from './layout'
 import { ChevronRight } from 'lucide-react'
 import { SportSchema, type Athlete, type Lap, type NormalizedActivity, type Sport } from './data'
 import { averageSecPerKm, coversGround, distance, duration, isRun, localDay, type Unit } from './metrics'
-import { Avatar, formatDay, gain, lengthText, Modal, sportInfo, SportLabel } from './ui'
+import { Avatar, formatDay, lengthText, Modal, sportInfo, SportLabel } from './ui'
 import { paceScale } from './analysis/align'
 import { disciplineOf, profiles } from './analysis/sports'
 import { kindOf, OwnRaces } from './ownRaces'
+import { ClimbFix } from './ClimbFix'
+import { climbText } from './climb'
 import { RaceMark } from './RaceMark'
 import { WorkoutTraces, type Candidate, type SameRouteLoader, type StreamLoader } from './WorkoutDetail'
 
@@ -93,12 +95,20 @@ export function Workout({
         sport = sportInfo[item.sport][0]
     const day = formatDay(localDay(item), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
     const time = new Date(Date.parse(item.startTimeUtc) + item.tzOffsetMinutes * 60_000).toISOString().slice(11, 16)
-    const fields: [string, string | null][] = [
+    const fields: [string, ReactNode | null][] = [
         ['Duration', duration(item.durationSec)],
         ['Distance', item.distanceM == null || !coversGround(item) ? null : lengthText(item.distanceM, unit)],
         [`Average ${scaleFor(item.sport, unit).name.toLowerCase()}`, averagePace(item, unit)],
-        ['Elevation gain', item.elevationGainM == null ? null : gain(item.elevationGainM, unit)],
-        ['Elevation loss', item.elevationLossM == null ? null : gain(item.elevationLossM, unit)],
+        [
+            'Elevation gain',
+            item.elevationGainM == null ? null : (
+                <>
+                    {climbText(item.elevationGainM, unit)}
+                    {item.climbAdjusted && <span className="climb-tag">Adjusted</span>}
+                </>
+            ),
+        ],
+        ['Elevation loss', item.elevationLossM == null ? null : climbText(item.elevationLossM, unit)],
         ['Average heart rate', item.avgHr == null ? null : item.avgHr + ' bpm'],
         ['Max heart rate', item.maxHr == null ? null : item.maxHr + ' bpm'],
         ['Cadence', item.avgCadence == null || !cadenceUnit(item.sport) ? null : Math.round(item.avgCadence) + cadenceUnit(item.sport)!],
@@ -128,6 +138,7 @@ export function Workout({
                         ),
                 )}
             </dl>
+            {own && <ClimbFix key={item.id} viewer={person.id} item={item} unit={unit} />}
             {own && <RaceMark viewer={person.id} item={item} unit={unit} />}
             <WorkoutTraces
                 key={item.id}

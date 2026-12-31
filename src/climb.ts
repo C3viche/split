@@ -37,3 +37,19 @@ export function readClimb(text: string, unit: Unit): { meters: number } | { prob
     if (meters > mostClimbM + 1e-9) return { problem: `That is too much. The most is ${unit === 'mi' ? '30,000 ft' : '9,144 m'}.` }
     return { meters }
 }
+
+/** A climb as it is read, with a thousands comma: "6,627 ft" with miles and "2,020 m" with kilometers. */
+export function climbText(meters: number, unit: Unit): string {
+    const shown = unit === 'mi' ? Math.round(meters / metersPerFoot) : Math.round(meters)
+    return shown.toLocaleString('en-US') + (unit === 'mi' ? ' ft' : ' m')
+}
+
+/** Who recorded a climb, for "Garmin recorded 6,627 ft". */
+export const recorders: Record<NormalizedActivity['source'], string> = {
+    garmin: 'Garmin',
+    coros: 'COROS',
+    apple_health: 'Apple Health',
+    gpx_upload: 'The file',
+    fit_upload: 'The file',
+    mock: 'The watch',
+}
