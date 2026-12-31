@@ -105,3 +105,11 @@ describe('the towns of several people', () => {
         expect(joinPlaces([chicago], [other])).toEqual({ places: [chicago, other], index: [1] })
     })
 })
+
+it('counts the area of the map as no change, and gives it up for one route', () => {
+    const start = startOf({ rows: [row(today)], today }, 'mi'),
+        around = { ...start, at: chicago, around: true as const }
+    expect(isStart(around, start)).toBe(true)
+    expect(routeSearch(around, { id: 'a', sport: 'road_run' }, []).around).toBeUndefined()
+    expect(checkSearch(around).around).toBeUndefined()
+})

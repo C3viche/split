@@ -50,6 +50,16 @@ export function whereOf({ id, route, place }: WorkoutRow, places: Place[], lineO
     return town ?? (first ? { name: '', ...first } : null)
 }
 
+/** The workouts whose routes are on the same map as `at`. One whose town has no name yet counts by where its route begins. */
+export function rowsAround(rows: WorkoutRow[], at: At, places: Place[], lineOf: LineOf): WorkoutRow[] {
+    const here = new Set(places.flatMap((place, i) => (metersBetween(place, at) < sameMapM ? [i] : [])))
+    return rows.filter(row => {
+        if (row.place !== undefined) return here.has(row.place)
+        const start = whereOf(row, places, lineOf)
+        return !!start && metersBetween(start, at) < sameMapM
+    })
+}
+
 /** The towns of some workouts, the most used first. */
 function townsOf(rows: WorkoutRow[], places: Place[]): Town[] {
     const counts = new Map<number, number>()
