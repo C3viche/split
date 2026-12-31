@@ -35,5 +35,6 @@
     {"file":"railroad-terminal","course":"jerseycity","kind":"tower","lon":-74.0352,"lat":40.707232,"real":54,"bearing":8,"size":[1.7093,1,1.5028],"zones":[["brick",0,64],["trim",64,296],["slate",296,342],["steel",342,454],["bronze",454,538]]},
     {"file":"waterfront-clock","course":"jerseycity","kind":"tower","lon":-74.033936,"lat":40.712023,"real":20.6,"bearing":8,"size":[0.7283,1,0.2725],"zones":[["red",0,56],["dark",56,104],["steel",104,176],["white",176,204]]},
     {"file":"verrazzano-narrows-bridge","course":"newyork","kind":"bridge","lon":-74.0447,"lat":40.6065,"real":2039,"bearing":67,"size":[1,0.1035,0.0343],"deck":0.0407,"zones":[["steel",0,1268],["cable",1268,2632],["deck",2632,2656],["stone",2656,2696]],"span":7.5,"tall":1.7,"wide":2.5},
-    {"file":"queensboro-bridge","course":"newyork","kind":"bridge","lon":-73.954584,"lat":40.756853,"real":1147,"bearing":119,"size":[1,0.0915,0.0269],"deck":0.0471,"zones":[["steel",0,1836],["deck",1836,1860],["stone",1860,1920],["detail",1920,2160]],"span":7,"tall":1.7,"wide":2.5}
+    {"file":"queensboro-bridge","course":"newyork","kind":"bridge","lon":-73.954584,"lat":40.756853,"real":1147,"bearing":119,"size":[1,0.0915,0.0269],"deck":0.0471,"zones":[["steel",0,1836],["deck",1836,1860],["stone",1860,1920],["detail",1920,2160]],"span":7,"tall":1.7,"wide":2.5},
+    {"file":"guggenheim-museum","course":"newyork","kind":"tower","lon":-73.958893,"lat":40.783015,"real":41,"bearing":204.5,"size":[1.6965,1,1.0009],"zones":[["stone",0,352],["detail",352,924],["glass",924,1064]]}
 ]
