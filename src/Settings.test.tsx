@@ -8,17 +8,7 @@ import { Formulas } from './Formulas'
 import { MaxHr } from './MaxHr'
 import { lengthUnit, raceBody, RaceForm, remeasured, renamed, shownLength } from './RaceForm'
 import type { Race } from './races'
-import {
-    failureMessage,
-    GoalPanel,
-    GroupsPanel,
-    ManagePanel,
-    parseTab,
-    PreferencesPanel,
-    ProfilePanel,
-    SettingsTabs,
-    weeklyBody,
-} from './Settings'
+import { failureMessage, GoalPanel, ManagePanel, parseTab, PreferencesPanel, ProfilePanel, SettingsTabs, weeklyBody } from './Settings'
 
 const account: Account = {
     profile: { displayName: 'Ana', fullName: 'Ana Maria Lopez', photo: null },
@@ -181,15 +171,6 @@ it('offers stored preferences', () => {
     const html = renderToStaticMarkup(<PreferencesPanel account={account} run={run} />)
     expect(html).toMatch(/aria-pressed="true"[^>]*>Miles/)
     expect(html).toMatch(/aria-pressed="true"[^>]*>Dark/)
-})
-
-it('lists group members with full names and no management for members', () => {
-    const html = renderToStaticMarkup(<GroupsPanel account={account} />)
-    expect(html).toContain('Hill crew')
-    expect(html).toContain('Bo Diaz')
-    expect(html).toContain('src="/api/photos/bo"')
-    expect(visible(html)).not.toContain('athlete-bo')
-    expect(html).not.toMatch(/Remove|Delete|Invite/)
 })
 
 it('lets the admin manage groups and invitations and names the manual Access step', () => {

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { Athlete, Category, DashboardData, Goal, Group, NormalizedActivity, Preferences } from './data'
 import { Schedule } from './Schedule'
-import { parseTab, Settings, type Tab } from './Settings'
+import { groupOf, parseTab, Settings, type Tab } from './Settings'
 import {
     deviceZone,
     distance,
@@ -417,7 +417,7 @@ function useRoute() {
         setHash(target)
         window.scrollTo(0, 0)
     }
-    return [parseTab(hash), placeOf(hash), open, yearOf(hash)] as const
+    return [parseTab(hash), placeOf(hash), open, yearOf(hash), groupOf(hash)] as const
 }
 
 /** Demo mode has no server to ask. The sample data is fetched only when something needs it. */
@@ -540,7 +540,7 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
         () => false,
     )
     const dark = theme === 'dark' || (theme === 'system' && systemDark)
-    const [tab, page, open, year] = useRoute()
+    const [tab, page, open, year, openGroup] = useRoute()
     /** The year that was looked at last, to which the way back from the workouts leads. */
     const [lastYear, setLastYear] = useState(year)
     if (page === 'year' && year !== lastYear) setLastYear(year)
@@ -694,7 +694,15 @@ function DashboardPage({ name, data, today, demo, chooseGroup, preferences }: Pa
             </header>
             {!demo && !tab && <SharingPrompt viewer={viewer.id} choose={id => open('groups', id)} />}
             {tab ? (
-                <Settings viewer={viewer} tab={tab} select={open} close={() => open(null)} unit={unit} saved={setChosen} />
+                <Settings
+                    viewer={viewer}
+                    tab={tab}
+                    group={openGroup}
+                    select={open}
+                    close={() => open(null)}
+                    unit={unit}
+                    saved={setChosen}
+                />
             ) : page === 'schedule' ? (
                 <main>
                     <Schedule viewer={viewer.id} unit={unit} today={today} demo={demo} goals={data.goals} back={back} />

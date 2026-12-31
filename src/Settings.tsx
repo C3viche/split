@@ -9,6 +9,7 @@ import { Connections } from './Connections'
 import { raceLimit, type Athlete, type NormalizedActivity, type Preferences } from './data'
 import { Formulas } from './Formulas'
 import { Goals } from './Goals'
+import { GroupsPanel, type Change } from './groups/Groups'
 import { MaxHr } from './MaxHr'
 import { deviceZone, distance, todayIn, type Unit } from './metrics'
 import { Privacy } from './Privacy'
@@ -34,6 +35,12 @@ export function parseTab(hash: string): Tab | null {
     if (!/^#settings(\/|$)/.test(hash)) return null
     const name = hash.split('/')[1] ?? ''
     return Object.hasOwn(tabs, name) ? (name as Tab) : 'profile'
+}
+
+/** The group whose choices are open: #settings/groups/<id>. */
+export function groupOf(hash: string): string | undefined {
+    const [, tab, id] = hash.split('/')
+    return tab === 'groups' && id ? decodeURIComponent(id) : undefined
 }
 
 /** Makes one change, reloads the account and reports the outcome. */
@@ -323,37 +330,6 @@ export function PreferencesPanel({ account, run, saved }: { account: Account; ru
     )
 }
 
-export function GroupsPanel({ account }: { account: Account }) {
-    if (!account.groups.length) return <p>You are not in a group yet. Ask your Split administrator to add you.</p>
-    return (
-        <>
-            {account.groups.map(group => (
-                <section key={group.id}>
-                    <h3>{group.name}</h3>
-                    <ul className="people">
-                        {group.members.map(member => (
-                            <li key={member.id}>
-                                <Avatar person={person(member.id, member.displayName, member.photo)} />
-                                <div>
-                                    <b>
-                                        {member.displayName}
-                                        {member.you && ' (you)'}
-                                    </b>
-                                    {member.fullName ? (
-                                        <small>{member.fullName}</small>
-                                    ) : (
-                                        member.displayName === unnamed && <small>Has not set a name yet</small>
-                                    )}
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                </section>
-            ))}
-        </>
-    )
-}
-
 export function ManagePanel({ account, run }: { account: Account; run: Run }) {
     const people = account.people ?? []
     const known = new Map(people.map(p => [p.id, p]))
@@ -530,6 +506,7 @@ export function ManagePanel({ account, run }: { account: Account; run: Run }) {
 export function Settings({
     viewer,
     tab,
+    group,
     select,
     close,
     unit,
@@ -537,6 +514,8 @@ export function Settings({
 }: {
     viewer: Athlete
     tab: Tab
+    /** The group whose choices are open. */
+    group?: string
     select: (tab: Tab, group?: string) => void
     close: () => void
     unit: Unit
@@ -585,6 +564,7 @@ export function Settings({
         setBusy(false)
         return ok
     }
+    const change: Change = (change, done, failed) => run(change, undefined, done, failed)
     function closeSeen() {
         setSeen(undefined)
         // The button that opened it is gone when the race was undone there.
@@ -629,6 +609,16 @@ export function Settings({
                     )}
                     {current === 'account' && <Privacy viewer={viewer.id} section="account" unit={unit} />}
                     {current === 'privacy' && <Privacy viewer={viewer.id} section="privacy" unit={unit} />}
+                    {current === 'groups' && account && (
+                        <GroupsPanel
+                            account={account}
+                            viewer={viewer}
+                            unit={unit}
+                            group={group}
+                            open={id => open('groups', id)}
+                            change={change}
+                        />
+                    )}
                     {account && (
                         <fieldset className="settings-form" disabled={busy}>
                             {current === 'profile' && (
@@ -660,7 +650,6 @@ export function Settings({
                                     <Blocks account={account} run={run} />
                                 </>
                             )}
-                            {current === 'groups' && <GroupsPanel account={account} />}
                             {current === 'preferences' && <PreferencesPanel account={account} run={run} saved={saved} />}
                             {current === 'manage' && <ManagePanel account={account} run={run} />}
                         </fieldset>
