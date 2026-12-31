@@ -1,6 +1,6 @@
 /** The training schedule: what is planned, and what was done against it. */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronUp, Plus } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, ChevronDown, ChevronUp, Plus, Route } from 'lucide-react'
 import { loadPlan, loadPlanners } from './client'
 import type { Goal } from './data'
 import { useFresh } from './Goals'
@@ -19,6 +19,9 @@ import { currentBlock, phasesOf, planWeeks, sportsOf, weeksOfMonth, type Block, 
 import { Shoes } from './Shoes'
 import { Segments, useRemembered } from './ui'
 import './schedule.css'
+
+/** The route maker brings its own map code, which only a member who opens it needs. */
+const RoutesPage = lazy(() => import('./routes/RoutesPage').then(chunk => ({ default: chunk.RoutesPage })))
 
 /** Loads as much as one answer may hold, with today somewhat past the middle. */
 const around = (today: string) => {
@@ -241,6 +244,7 @@ export function Schedule({
     const [{ from, to }, setSpan] = useState(() => around(today))
     const [chosen, setChosen] = useState<string>()
     const [dialog, setDialog] = useState<Dialog>()
+    const [inRoutes, setInRoutes] = useState(false)
     /** What a dialog was opened from. A dialog that is taken off the page does not give the focus back by itself. */
     const opener = useRef<Element>(null)
     const show = (next: Dialog) => {
@@ -305,13 +309,29 @@ export function Schedule({
             <div className="wrap">
                 <div className="schedule-bar">
                     {back}
-                    {plan?.canEdit && planners && block && (
+                    {!inRoutes && (
+                        <button type="button" className="soft-button routes-link" onClick={() => setInRoutes(true)}>
+                            <Route size={16} aria-hidden="true" /> Routes
+                        </button>
+                    )}
+                    {!inRoutes && plan?.canEdit && planners && block && (
                         <button type="button" className="soft-button strong" onClick={() => show({ kind: 'new', plan })}>
                             <Plus size={16} aria-hidden="true" /> New plan
                         </button>
                     )}
                 </div>
-                {demo ? (
+                {inRoutes ? (
+                    <Suspense fallback={<Loading />}>
+                        <RoutesPage
+                            {...{ viewer, unit, demo, say }}
+                            back={
+                                <button type="button" className="soft-button" onClick={() => setInRoutes(false)}>
+                                    <ArrowLeft size={16} aria-hidden="true" /> Schedule
+                                </button>
+                            }
+                        />
+                    </Suspense>
+                ) : demo ? (
                     <div className="schedule-empty">
                         <h1>Schedule</h1>
                         <p>Plan your weeks, and Split sets every run, ride and swim beside them. Sign in to start a plan.</p>

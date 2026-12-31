@@ -235,3 +235,7 @@ To stop imports, set `APPLE_ENABLED` to `0` and deploy. Do not roll the dashboar
 ```sql
 SELECT count(*) FROM activities WHERE json_extract(summary,'$.source')='apple_health';
 ```
+
+## Routes
+
+`migrations/0027_routes.sql` adds the tables `routes` and `route_uses`. It is additive; the running version does not read them. Apply it **before** merging, after 0025 and 0026 if those are in. Without it the new Schedule page cannot list routes. Roads for "Follow streets and trails" come from the map file already in R2 (`map/basemap.pmtiles`); nothing is added to it.

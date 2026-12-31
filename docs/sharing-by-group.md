@@ -59,3 +59,7 @@ A member chooses, for each group, nothing, a heatmap, or a heatmap and routes. T
 **See what they see** draws the heatmap the same way, from the same stored heatmap through `shareHeat`.
 
 **Rollback.** The previous Worker knows nothing of `heatmap`. A save with it rewrites `maps` to `["routes"]` or `[]` for the member's groups, so heatmap sharing stops (the safe way). The tables and column are left alone.
+
+## Routes (later)
+
+Saved routes (`routes`, migration 0027) are private to their `owner` and no group can see them. When routes are shared by group, add them to `sharedMaps` and `src/groups/kinds.ts`, give them a gate in `worker/privacy.ts`, and put the `hide_ends` cut on the line before it leaves the Worker. The link between a planned run and a route stays in `route_uses`, never in the plan, so a shared plan still shows no route.

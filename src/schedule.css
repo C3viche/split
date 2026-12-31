@@ -21,6 +21,12 @@
 .schedule-bar > .soft-button {
     margin-left: auto;
 }
+.schedule-bar > .soft-button.routes-link {
+    margin-left: auto;
+}
+.schedule-bar > .routes-link + .soft-button {
+    margin-left: 0;
+}
 .schedule-open {
     transition: opacity 0.2s;
 }
