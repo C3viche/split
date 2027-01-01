@@ -15,24 +15,6 @@ export function decodeTerrarium(rgba: ArrayLike<number>): Float32Array {
     return meters
 }
 
-/** The pixels of the check picture. A browser that guards against tracking may change what a canvas gives back. */
-export const checkSize = 24
-export function checkPixels() {
-    const rgba = new Uint8ClampedArray(checkSize * checkSize * 4)
-    for (let y = 0; y < checkSize; y++)
-        for (let x = 0; x < checkSize; x++)
-            rgba.set(
-                [(x * 53 + y * 97 + 13) & 255, (x * 29 + y * 7 + x * y * 3) & 255, (x * y * 41 + 200) & 255, 255],
-                (y * checkSize + x) * 4,
-            )
-    return rgba
-}
-/** True only if every value came back as it was put in. */
-export const isExact = (rgba: ArrayLike<number>) => {
-    const expected = checkPixels()
-    return rgba.length === expected.length && expected.every((value, i) => rgba[i] === value)
-}
-
 /** Where a place is on the pixel grid of the whole world at a zoom, in pixels, as a fraction. */
 export function worldPixel(lat: number, lng: number, z: number) {
     const across = 2 ** z * heightPx

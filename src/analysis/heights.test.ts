@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkPixels, decodeTerrarium, heightAt, heightPx, heightTilesFor, isExact, metersPerPixel, terrarium, worldPixel } from './heights'
+import { decodeTerrarium, heightAt, heightPx, heightTilesFor, metersPerPixel, terrarium, worldPixel } from './heights'
 
 describe('terrarium', () => {
     it('reads the three colors as meters', () => {
@@ -10,16 +10,6 @@ describe('terrarium', () => {
     })
     it('decodes pixels without touching them', () => {
         expect([...decodeTerrarium([128, 181, 0, 255, 135, 120, 64, 255])]).toEqual([181, 1912.25])
-    })
-})
-
-describe('check picture', () => {
-    it('is exact only when no value changed', () => {
-        const rgba = checkPixels()
-        expect(isExact(rgba)).toBe(true)
-        rgba[100]! += 1
-        expect(isExact(rgba)).toBe(false)
-        expect(isExact(rgba.slice(4))).toBe(false)
     })
 })
 
