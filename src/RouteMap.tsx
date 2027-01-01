@@ -224,21 +224,19 @@ export function RouteMap({
                     x: left + across / 2,
                     y: top + down / 2,
                     scale: Math.min(across / width, down / height),
-                    covers: [...element.parentElement!.querySelectorAll<HTMLElement>(':scope > .glass')].map(
-                        ({ offsetLeft: left, offsetTop: top, offsetWidth, offsetHeight }) => ({
-                            left,
-                            top,
-                            right: left + offsetWidth,
-                            bottom: top + offsetHeight,
-                        }),
-                    ),
+                    covers: [...element.parentElement!.querySelectorAll<HTMLElement>('.glass')].map(glass => {
+                        // The buttons are placed in a row of their own, and the rest on the map itself.
+                        const row = glass.closest<HTMLElement>('.rt-bar')
+                        const [left, top] = [glass.offsetLeft + (row?.offsetLeft ?? 0), glass.offsetTop + (row?.offsetTop ?? 0)]
+                        return { left, top, right: left + glass.offsetWidth, bottom: top + glass.offsetHeight }
+                    }),
                 })
         }
         const observer = new ResizeObserver(measure)
         observer.observe(element)
         measure()
         return () => observer.disconnect()
-    }, [width, height, over, drawn])
+    }, [width, height, over, drawn, heights])
 
     // React listens for these passively, so it cannot keep a pinch from zooming the page as well.
     useEffect(() => {
@@ -400,53 +398,57 @@ export function RouteMap({
                         </g>
                     </svg>
                 </div>
-                {markable.length > 0 && (
-                    <div role="group" aria-label="Markers on the route" className="rt-tools rt-marks glass">
-                        {markable.map(({ kind, text, title }) => {
-                            const on = marking === kind
-                            return (
-                                <button
-                                    key={kind}
-                                    className="rt-toggle"
-                                    aria-pressed={on}
-                                    title={(on ? 'Hide ' : 'Show ') + title}
-                                    onClick={() => setMarking(on ? 'off' : kind)}
-                                >
-                                    {text}
+                <div className="rt-bar">
+                    <div className="rt-toggles">
+                        {markable.length > 0 && (
+                            <div role="group" aria-label="Markers on the route" className="rt-tools glass">
+                                {markable.map(({ kind, text, title }) => {
+                                    const on = marking === kind
+                                    return (
+                                        <button
+                                            key={kind}
+                                            aria-pressed={on}
+                                            title={(on ? 'Hide ' : 'Show ') + title}
+                                            onClick={() => setMarking(on ? 'off' : kind)}
+                                        >
+                                            {text}
+                                        </button>
+                                    )
+                                })}
+                            </div>
+                        )}
+                        {(!mapOn || (mapped ?? wasOff)) && (
+                            <div role="group" aria-label="Under the route" className="rt-tools rt-under glass">
+                                <button aria-pressed={mapOn} title={mapOn ? 'Hide map' : 'Show map'} onClick={toggleMap}>
+                                    Map
                                 </button>
-                            )
-                        })}
+                                {over && heights && (
+                                    <button
+                                        aria-pressed={linesOn}
+                                        title={linesOn ? 'Hide contour lines' : 'Show contour lines'}
+                                        onClick={toggleLines}
+                                    >
+                                        Contours
+                                    </button>
+                                )}
+                            </div>
+                        )}
                     </div>
-                )}
-                <div role="group" aria-label="Map view" className="rt-tools glass">
-                    {(!mapOn || (mapped ?? wasOff)) && (
-                        <button className="rt-toggle" aria-pressed={mapOn} title={mapOn ? 'Hide map' : 'Show map'} onClick={toggleMap}>
-                            Map
-                        </button>
-                    )}
-                    {over && heights && (
-                        <button
-                            className="rt-toggle"
-                            aria-pressed={linesOn}
-                            title={linesOn ? 'Hide contour lines' : 'Show contour lines'}
-                            onClick={toggleLines}
-                        >
-                            Contours
-                        </button>
-                    )}
-                    {buttons.map(({ name, Icon, off, act }) => (
-                        <button
-                            key={name}
-                            aria-label={name}
-                            title={name}
-                            aria-disabled={off}
-                            onClick={() => {
-                                if (!off) change(act, true)
-                            }}
-                        >
-                            <Icon size={16} aria-hidden="true" />
-                        </button>
-                    ))}
+                    <div role="group" aria-label="Map view" className="rt-tools rt-zoom glass">
+                        {buttons.map(({ name, Icon, off, act }) => (
+                            <button
+                                key={name}
+                                aria-label={name}
+                                title={name}
+                                aria-disabled={off}
+                                onClick={() => {
+                                    if (!off) change(act, true)
+                                }}
+                            >
+                                <Icon size={16} aria-hidden="true" />
+                            </button>
+                        ))}
+                    </div>
                 </div>
                 {drawn && (
                     <p className="rt-legend glass" aria-hidden="true">

@@ -137,14 +137,16 @@ dialog:has(.wd) { width: min(94vw, 880px) }
 .map-name.contour { fill: var(--map-contour-name); font-size: 9px; font-variant-numeric: tabular-nums }
 
 /* What floats over the map. Beside it in the page, so that using it never moves the map. */
-.rt-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 2px; padding: 2px; border-radius: 12px }
+.rt-bar { position: absolute; inset: 10px 10px auto; display: flex; align-items: flex-start; gap: 6px; pointer-events: none }
+.rt-toggles { display: flex; flex: 1; flex-wrap: wrap; gap: 6px }
+.rt-under { margin-left: auto }
+.rt-tools { display: flex; gap: 2px; padding: 2px; border-radius: 12px; pointer-events: auto }
 .rt-tools button { display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: 9px }
 .rt-tools button:hover { background: var(--glass-line) }
 .rt-tools button:focus-visible { outline-offset: -2px }
 .rt-tools button[aria-disabled=true] { background: none; opacity: .4; cursor: default }
-.rt-tools .rt-toggle { padding-inline: 11px; font-size: .8125rem; font-weight: 570 }
-.rt-tools .rt-toggle[aria-pressed=true] { background: var(--glass-line) }
-.rt-marks { right: auto; left: 10px }
+.rt-toggles button { padding-inline: 11px; font-size: .8125rem; font-weight: 570 }
+.rt-toggles button[aria-pressed=true] { background: var(--glass-line) }
 .rt-legend, .rt-credit { position: absolute; bottom: 10px; display: flex; align-items: center; height: 26px; border-radius: 9px; white-space: nowrap }
 .rt-legend { left: 10px; gap: 8px; padding-inline: 10px; font-size: .75rem; pointer-events: none }
 .rt-ramp { display: flex; gap: 2px }
@@ -181,8 +183,13 @@ dialog:has(.wd) { width: min(94vw, 880px) }
     .wd-bar h3 { width: 100% }
     .wd-bar select { flex: 1 1 100%; min-height: 44px }
     .wd-plot { height: 104px }
-    .rt-stage { height: 340px }
-    .rt-map svg { inset: 58px 20px 46px; width: calc(100% - 40px) }
+    .rt-stage { height: 368px }
+    /* What is shown sits on the left and the zoom stands on the right, so that all of it fits beside the route. */
+    .rt-under { margin-left: 0 }
+    .rt-zoom { flex-direction: column }
+    /* The legend stands above the credits, which take most of the width. */
+    .rt-legend { bottom: 42px }
+    .rt-map svg { inset: 58px 56px 74px 16px; width: calc(100% - 72px); height: calc(100% - 132px) }
     .rt-ramp i { width: 12px }
     .wd-loading { min-height: 380px }
 }
@@ -195,10 +202,13 @@ dialog:has(.wd) { width: min(94vw, 880px) }
     .rt-touch { display: inline }
 }
 @media (pointer: coarse) and (max-width: 640px) {
-    .rt-stage { height: 356px }
+    .rt-stage { height: 384px }
+    .rt-map svg { height: calc(100% - 146px) }
 }
-/* The narrowest phones: both groups fit on one row. Zooming out still gets to the whole route. */
+/* Narrow phones: what is shown fits on one row. */
+@media (max-width: 380px) {
+    .rt-toggles button { padding-inline: 7px }
+}
 @media (max-width: 350px) {
-    .rt-tools .rt-toggle { padding-inline: 7px }
-    .rt-tools [aria-label='Show whole route'] { display: none }
+    .rt-toggles button { padding-inline: 6px }
 }
