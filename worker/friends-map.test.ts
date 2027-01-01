@@ -208,7 +208,8 @@ describe('a heatmap', () => {
 })
 
 describe('routes', () => {
-    const lines = (athlete: string, who = 'mia') => get(`groups/club/map/${athlete}/lines?year=${today.slice(0, 4)}`, who)
+    // The year of yesterday's run, which on the first of January is not the year of today.
+    const lines = (athlete: string, who = 'mia') => get(`groups/club/map/${athlete}/lines?year=${ago(1).slice(0, 4)}`, who)
     it('are listed and drawn for those who share them, cut as the member hides the start and finish', async () => {
         await choose('eli', 'club', full)
         const list = await (await get('groups/club/map/eli/workouts', 'mia')).json<WorkoutList>()
