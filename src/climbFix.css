@@ -5,6 +5,11 @@
 /* The words line up with the text above them, and the ground reaches out to the side. */
 .climb-line .text-btn { min-height: 44px; padding-block: 4px }
 .climb-line .text-btn:first-child { margin-left: -15px }
+/* On a phone the words take a line of their own, and the first button below them lines up too. */
+@media (max-width: 640px) {
+    .climb-line > span { flex-basis: 100% }
+    .climb-line > span + .text-btn { margin-left: -15px }
+}
 .climb-fix [aria-disabled=true] { opacity: .6; cursor: default }
 
 /* Said beside the climb itself, so that nobody takes the number for what the watch recorded. */

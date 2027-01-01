@@ -105,7 +105,7 @@ export function Workout({
                 <>
                     {climbText(item.elevationGainM, unit)}
                     {item.climbAdjusted && <span className="climb-tag">Adjusted</span>}
-                    {item.climbFixed && <span className="climb-tag">Corrected by Split</span>}
+                    {item.climbFixed && <span className="climb-tag">Corrected</span>}
                 </>
             ),
         ],

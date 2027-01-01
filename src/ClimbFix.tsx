@@ -141,7 +141,7 @@ export function ClimbFix({
                     ) : item.climbFixed && recorded !== undefined ? (
                         <>
                             <span>
-                                {recorders[item.source]} recorded {climbText(recorded, unit)}. Split corrected it from the ground heights.
+                                {recorders[item.source]} recorded {climbText(recorded, unit)}. Split corrected it from the map’s heights.
                             </span>
                             <button
                                 type="button"
@@ -156,8 +156,7 @@ export function ClimbFix({
                         <>
                             <span>
                                 {recorders[item.source]} recorded {climbText(recorded ?? item.elevationGainM, unit)}, which looks too{' '}
-                                {item.climbSuggestWhy === 'low' ? 'low' : 'high'}. The ground heights say about {climbText(suggested, unit)}
-                                .
+                                {item.climbSuggestWhy === 'low' ? 'low' : 'high'}. The map’s heights say about {climbText(suggested, unit)}.
                             </span>
                             <button
                                 type="button"
