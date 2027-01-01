@@ -196,6 +196,25 @@ Importing a workout again leaves the typed climb alone, because it is not part o
 
 The dashboard can be rolled back. The older version shows the recorded climbs again, and the typed ones are kept for when the newer version is back.
 
+## Correcting climbs by itself
+
+`migrations/0028_climb_checks.sql` adds the table `climb_checks` and three triggers that mark a route as waiting. Apply it **before** merging, with the short command in the other sections. It is additive. The version before it keeps working with it: it never reads the table, and what it does to `activity_climbs` and `route_lines` leaves the findings alone. After a rollback the recorded climbs show again, and the findings are used again once the new version is back.
+
+The scheduled run that also fills in towns (`:00` and `:30`) works out the climb of the newest waiting workouts from the ground heights of `map/heights.pmtiles`, 50 in each run, and stops after 6 seconds. It needs the heights file; without it nothing is done and nothing is reported. It reads the streets file only for a workout that looks wrong, to find bridges and tunnels. A marathon takes about 100 ms and needs 2 to 4 height tiles, of which it keeps the latest 12 (12 MB). Only a run, walk, hike or ride outdoors with a route is judged, and only the member's own, and never one with a typed or confirmed climb.
+
+- A recorded climb more than three times what the ground gives, and 150 m more, with a route that is whole and no big bridge (1 km with its approaches), is **corrected by itself**. The recorded climb is kept and shown, and the member can undo it with one button, which is the same as saying that the recorded climb is right. Undoing is for good.
+- Less sure cases, and a climb far too low, are only **suggested**. Nothing changes until the member uses the number or says the recorded one is right.
+- A workout is judged again when its recording, its recorded climb, or the method (`climbMethod` in `src/analysis/climbCheck.ts`) changes. Nothing else.
+
+How far it is, and what it found (counts only, never a position, line or town):
+
+```sql
+SELECT count(*) FROM climb_checks WHERE waiting=1;
+SELECT verdict,count(*) FROM climb_checks WHERE waiting=0 GROUP BY verdict;
+```
+
+To turn it off, delete the heights file (`rclone deletefile r2:split-streams-production/map/heights.pmtiles`), which also turns off the contour lines, or remove the line with `checkClimbs` in `scheduled` in `worker/coros.ts`. To drop every correction and suggestion at once, run `UPDATE climb_checks SET verdict='unknown' WHERE verdict IN ('fix','suggest');` and the workouts count their recorded climb again. Members' own typed and confirmed climbs are in another table and are not touched.
+
 ## Whole routes
 
 `migrations/0023_route_ends.sql` adds `athlete_settings.hide_ends` and the table `refills`. Apply it **before** merging, with the short command in the other sections. It is additive. Everyone who is here has `hide_ends=1`, so they hide the start and finish of their routes with the distance they have. A member added by the new version starts with it off, until they choose.
