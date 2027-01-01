@@ -105,7 +105,8 @@ export async function fillLines({ DB, STREAMS }: StorageEnv, limit = 10): Promis
                 console.count('line deferred')
             }
         }
-        if (found.length) for (const { meta } of await DB.batch(found)) count += meta.changes
+        // A line counts once, whatever the triggers on its table wrote with it.
+        if (found.length) for (const { meta } of await DB.batch(found)) count += meta.changes ? 1 : 0
     }
     return count
 }

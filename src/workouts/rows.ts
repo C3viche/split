@@ -17,6 +17,9 @@ export const WorkoutRowSchema = z.object({
     /** The climb was typed by the member, or the recorded one was confirmed. Neither is suggested to be fixed. */
     climbAdjusted: z.literal(true).optional(),
     climbChecked: z.literal(true).optional(),
+    /** Split corrected the climb from the ground heights, or suggests another one. */
+    climbFixed: z.literal(true).optional(),
+    climbSuggested: z.literal(true).optional(),
     avgHr: z.number().positive().optional(),
     /** Whether there is a route to draw. */
     route: z.literal(true).optional(),

@@ -371,6 +371,11 @@ export const NormalizedActivitySchema = z
         climbRecordedM: measurement.optional(),
         /** The member said that the recorded climb is right. */
         climbChecked: z.literal(true).optional(),
+        /** Split corrected the climb from the ground heights, which `elevationGainM` then is. For the member's own workout. */
+        climbFixed: z.literal(true).optional(),
+        /** What the ground heights give, offered to the member in place of the recorded climb, and whether that one is too high or too low. */
+        climbSuggestedM: measurement.optional(),
+        climbSuggestWhy: z.enum(['high', 'low']).optional(),
         avgHr: positive.optional(),
         maxHr: positive.optional(),
         /** For runs, steps a minute with both legs counted. A FIT file's strides are doubled on the way in. */

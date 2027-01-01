@@ -130,6 +130,11 @@ describe('runs whose climb looks wrong', () => {
         const rows = [run('a', 40, { climbAdjusted: true }), run('b', 2020, { climbChecked: true }), run('c', 100)]
         expect(own(rows)).not.toContain('looks wrong')
     })
+    it('leave out what Split corrected, and include what it suggests another number for', () => {
+        expect(own([run('a', 90, { climbFixed: true }), run('b', 2020, { climbFixed: true })])).not.toContain('looks wrong')
+        expect(own([run('a', 90, { climbSuggested: true }), run('b', 100)])).toContain('1 run has a climb that looks wrong')
+        expect(own([run('a', 2020, { climbSuggested: true })])).toContain('1 run has a climb that looks wrong')
+    })
     it('are not offered in the demo, where nothing can be fixed', () => {
         expect(own([run('a', 2020)], true)).not.toContain('looks wrong')
     })

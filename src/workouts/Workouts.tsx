@@ -1,6 +1,6 @@
 /** Finds any workout by what it was. The search is a sentence, and the map and the days show what it finds. */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { looksTooHigh } from '../climb'
+import { looksWrong } from '../climb'
 import { distance } from '../metrics'
 import { OwnRaces } from '../ownRaces'
 import { axisOf, fullYear, nearestTo, yearEnd, yearIn, yearStart } from './days'
@@ -256,7 +256,7 @@ export function Log({ list, failed, retry, source, viewer, unit, theme, demo, da
         />
     )
     // Only the viewer's own runs are listed here, and only where the climb can be fixed.
-    const wrong = useMemo(() => (demo ? 0 : ownRows.filter(looksTooHigh).length), [demo, ownRows])
+    const wrong = useMemo(() => (demo ? 0 : ownRows.filter(looksWrong).length), [demo, ownRows])
     // Around a place, another change of the search comes first, then looking everywhere.
     const loosest =
         !list || found.length || !rows.length

@@ -35,6 +35,8 @@ interface Stored extends Measured {
     waiting: number
     climbAdjusted: number
     climbChecked: number | null
+    climbFixed: number
+    climbSuggested: number
 }
 
 /** What a viewer other than the owner is shown of each workout. Left out, the owner's own list is whole. */
@@ -51,7 +53,8 @@ export async function workoutList(db: D1Database, owner: string, today: string, 
             `SELECT a.id,a.day,a.start,a.sport,a.summary->>'$.tzOffsetMinutes' zone,a.summary->>'$.treadmill' treadmill,
         a.summary->>'$.durationSec' durationSec,a.summary->>'$.distanceM' distanceM,a.summary->>'$.avgPaceSecPerKm' avgPaceSecPerKm,
         ${climbOf} elevationGainM,c.typed_m IS NOT NULL climbAdjusted,
-        c.typed_m IS NULL AND c.checked_m=a.summary->>'$.elevationGainM' climbChecked,a.summary->>'$.avgHr' avgHr,a.radius cut,
+        c.typed_m IS NULL AND c.checked_m=a.summary->>'$.elevationGainM' climbChecked,k.verdict='fix' climbFixed,
+        k.verdict='suggest' climbSuggested,a.summary->>'$.avgHr' avgHr,a.radius cut,
         l.place name,l.line IS NOT NULL route,l.lat,l.lng,a.object_key IS NOT NULL AND l.activity IS NULL waiting
         ${own} ORDER BY a.start DESC,a.id`,
         )
@@ -76,7 +79,17 @@ export async function workoutList(db: D1Database, owner: string, today: string, 
             ...(row.treadmill ? { treadmill: true } : {}),
             ...(mapped ? { route: true } : {}),
             // What the member typed or confirmed is for them to fix, and no one else is asked to.
-            ...(shown ? {} : row.climbAdjusted ? { climbAdjusted: true } : row.climbChecked ? { climbChecked: true } : {}),
+            ...(shown
+                ? {}
+                : row.climbAdjusted
+                  ? { climbAdjusted: true }
+                  : row.climbFixed
+                    ? { climbFixed: true }
+                    : row.climbSuggested
+                      ? { climbSuggested: true }
+                      : row.climbChecked
+                        ? { climbChecked: true }
+                        : {}),
             durationSec: row.durationSec,
             ...Object.fromEntries(
                 Object.entries({

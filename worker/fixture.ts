@@ -53,6 +53,7 @@ export async function database(live = true) {
                   'migrations/0025_obstacle_answers.sql',
                   'migrations/0026_heatmaps.sql',
                   'migrations/0027_routes.sql',
+                  'migrations/0028_climb_checks.sql',
                   'seeds/local.sql',
               ]
             : []),

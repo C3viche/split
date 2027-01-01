@@ -71,7 +71,8 @@ export function ClimbFix({
     }
 
     if (item.elevationGainM === undefined) return null
-    const recorded = item.climbRecordedM
+    const recorded = item.climbRecordedM,
+        suggested = item.climbSuggestedM
     return (
         <div className="climb-fix" aria-busy={sending}>
             {open ? (
@@ -137,13 +138,50 @@ export function ClimbFix({
                                 Use that number
                             </button>
                         </>
+                    ) : item.climbFixed && recorded !== undefined ? (
+                        <>
+                            <span>
+                                {recorders[item.source]} recorded {climbText(recorded, unit)}. Split corrected it from the map’s heights.
+                            </span>
+                            <button
+                                type="button"
+                                className="text-btn"
+                                aria-disabled={sending}
+                                onClick={() => void send({ confirm: true }, 'Back to the recorded climb.')}
+                            >
+                                Undo
+                            </button>
+                        </>
+                    ) : suggested !== undefined ? (
+                        <>
+                            <span>
+                                {recorders[item.source]} recorded {climbText(recorded ?? item.elevationGainM, unit)}, which looks too{' '}
+                                {item.climbSuggestWhy === 'low' ? 'low' : 'high'}. The map’s heights say about {climbText(suggested, unit)}.
+                            </span>
+                            <button
+                                type="button"
+                                className="text-btn"
+                                aria-disabled={sending}
+                                onClick={() => void send({ climbM: suggested }, 'Climb saved.')}
+                            >
+                                Use it
+                            </button>
+                            <button
+                                type="button"
+                                className="text-btn"
+                                aria-disabled={sending}
+                                onClick={() => void send({ confirm: true }, 'Thanks, the recorded climb stays.')}
+                            >
+                                It’s right
+                            </button>
+                        </>
                     ) : (
                         looksTooHigh(item) && <span>This climb looks too high for the distance.</span>
                     )}
                     <button ref={fixButton} type="button" className="text-btn" onClick={() => setOpen(true)}>
                         Fix climb
                     </button>
-                    {looksTooHigh(item) && (
+                    {looksTooHigh(item) && suggested === undefined && (
                         <button
                             type="button"
                             className="text-btn"

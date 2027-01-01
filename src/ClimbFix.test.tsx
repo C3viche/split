@@ -44,6 +44,26 @@ describe('the climb of a workout', () => {
         expect(html).toContain('Fix climb')
         expect(html).not.toMatch(/looks too high/)
     })
+    it('says that Split corrected a climb, what the watch recorded, and offers one button to undo it', () => {
+        const fixed = { ...marathon, elevationGainM: 140, elevationLossM: undefined, climbFixed: true as const, climbRecordedM: 2020 }
+        const html = text(line(fixed))
+        expect(html).toContain('Garmin recorded 6,627 ft. Split corrected it from the map’s heights.')
+        expect(html).toContain('Undo')
+        expect(html).toContain('Fix climb')
+        expect(html).not.toMatch(/looks too|Use it/)
+        expect(text(line(fixed, { unit: 'km' }))).toContain('Garmin recorded 2,020 m.')
+    })
+    it('suggests a number with the unit the member reads, and offers to use it or keep the recorded one', () => {
+        const suggestion = { ...marathon, climbSuggestedM: 140, climbSuggestWhy: 'high' as const }
+        const html = text(line(suggestion))
+        expect(html).toContain('Garmin recorded 6,627 ft, which looks too high. The map’s heights say about 459 ft.')
+        expect(html).toContain('Use it')
+        expect(html).toContain('It’s right')
+        expect(html).toContain('Fix climb')
+        expect(html).not.toContain('looks too high for the distance')
+        expect(text(line(suggestion, { unit: 'km' }))).toContain('about 140 m.')
+        expect(text(line({ ...suggestion, climbSuggestWhy: 'low' }))).toContain('looks too low')
+    })
     it('has no field to fill in for a workout without a climb', () => {
         expect(line({ ...marathon, elevationGainM: undefined })).toBe('')
     })
@@ -71,6 +91,13 @@ describe('a workout', () => {
         const html = open({ ...adjusted, climbRecordedM: undefined }, false)
         expect(html).toContain('140 ft Adjusted')
         expect(html).not.toMatch(/Fix climb|Use that number|It’s right|6,627|looks too high/)
+    })
+    it('marks a corrected climb with who corrected it, and hands a peer only the number', () => {
+        const fixed = { ...marathon, elevationGainM: 140, elevationLossM: undefined, climbFixed: true as const, climbRecordedM: 2020 }
+        expect(open(fixed, true)).toContain('459 ft Corrected')
+        const peer = open({ ...fixed, climbFixed: undefined, climbRecordedM: undefined }, false)
+        expect(peer).toContain('459 ft')
+        expect(peer).not.toMatch(/Corrected|Undo|Fix climb|6,627/)
     })
     it('suggests the fix to its owner only', () => {
         expect(open(marathon, true)).toContain('looks too high')

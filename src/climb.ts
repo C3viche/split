@@ -19,13 +19,24 @@ export const ClimbInputSchema = z.union([
 ])
 export type ClimbInput = z.infer<typeof ClimbInputSchema>
 
-type Climbing = Pick<NormalizedActivity, 'sport' | 'treadmill' | 'distanceM' | 'elevationGainM' | 'climbAdjusted' | 'climbChecked'>
+type Climbing = Pick<NormalizedActivity, 'sport' | 'treadmill' | 'distanceM' | 'elevationGainM' | 'climbAdjusted' | 'climbChecked'> & {
+    /** Split corrected the climb from the ground heights. */
+    climbFixed?: true
+}
+/** A row of the list says that there is a suggestion, and a whole workout says which number. */
+type Looked = Climbing & { climbSuggested?: true; climbSuggestedM?: number }
 
 /** Only a road run outdoors is judged. Trails, hikes and rides climb as they please. */
-export function looksTooHigh({ sport, treadmill, distanceM, elevationGainM, climbAdjusted, climbChecked }: Climbing): boolean {
-    if (sport !== 'road_run' || treadmill || climbAdjusted || climbChecked) return false
+export function looksTooHigh({ sport, treadmill, distanceM, elevationGainM, climbAdjusted, climbChecked, climbFixed }: Climbing): boolean {
+    if (sport !== 'road_run' || treadmill || climbAdjusted || climbChecked || climbFixed) return false
     if (distanceM === undefined || elevationGainM === undefined || distanceM < shortestM) return false
     return elevationGainM > (distanceM / 1000) * steepM
+}
+
+/** A climb for its owner to look at: one that Split suggests another for, or one that looks too high. Never one that was put right. */
+export function looksWrong(item: Looked): boolean {
+    if (item.climbAdjusted || item.climbChecked || item.climbFixed) return false
+    return !!item.climbSuggested || item.climbSuggestedM !== undefined || looksTooHigh(item)
 }
 
 /** The typed text as meters, or what is wrong with it, in the unit the member reads. */

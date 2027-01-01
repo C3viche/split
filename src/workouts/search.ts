@@ -1,5 +1,5 @@
 /** Finds workouts by what they were. Pure: the page holds every row, and each change of the search asks here again. */
-import { looksTooHigh } from '../climb'
+import { looksWrong } from '../climb'
 import { needsDistance, type Sport } from '../data'
 import { averageSecPerKm, coversGround, distance, type Unit } from '../metrics'
 import { paceScale } from '../analysis/align'
@@ -141,7 +141,7 @@ function filtersOf(search: Search, unit: Unit): [Filter, (row: WorkoutRow) => bo
         ])
     if (place !== null) filters.push(['place', row => (place === 'none' ? !row.route : row.place === place)])
     if (from !== null || to !== null) filters.push(['dates', row => (from === null || row.day >= from) && (to === null || row.day <= to)])
-    if (search.check) filters.push(['check', looksTooHigh])
+    if (search.check) filters.push(['check', looksWrong])
     if (search.ids) {
         const ids = new Set(search.ids)
         filters.push(['ids', row => ids.has(row.id)])
