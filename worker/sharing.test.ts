@@ -629,6 +629,7 @@ describe('sharing categories', () => {
                 '/settings',
                 // The same public map for every member, and nothing of anyone's.
                 '/map/:z/:x/:y',
+                '/map/heights/:z/:x/:y',
             ].sort(),
         )
     })

@@ -349,6 +349,13 @@ describe('placing names', () => {
         expect(chosen([name('Humboldt Park', 200, 0, { kind: 'green' }), name('Humboldt Park', 200, 300)])).toHaveLength(1)
     })
 
+    it('writes a height again and again along the lines, each a good way from the last, and never on the route', () => {
+        const height = (x: number, y: number) => name('1,000', x, y, { kind: 'contour' })
+        expect(chosen([height(200, 0), height(250, 0), height(200, 100), height(500, 0), height(-2, 0)])).toEqual(['1,000', '1,000'])
+        // A name of a place keeps its place, whatever heights are near.
+        expect(chosen([height(200, 0), name('Hill Park', 210, 0)])).toEqual(['Hill Park'])
+    })
+
     it('names a long road again further along, so that it has a name from close by', () => {
         const road = name('Kedzie Avenue', 200, 0, { kind: 'road', angle: 90, room: 600 })
         const placed = chooseNames([road], track, 1)

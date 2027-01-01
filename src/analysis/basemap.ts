@@ -18,7 +18,7 @@ export interface TileId {
 export const layers = ['green', 'water', 'stream', 'path', 'steps', 'minor', 'major'] as const
 export type Layer = (typeof layers)[number]
 /** Most important first: water, parks and beaches, parts of a town, then main roads. */
-export const nameKinds = ['water', 'green', 'place', 'peak', 'road', 'trail'] as const
+export const nameKinds = ['water', 'green', 'place', 'peak', 'road', 'trail', 'contour'] as const
 export type NameKind = (typeof nameKinds)[number]
 export interface Name {
     text: string
@@ -300,9 +300,9 @@ export function readTile(bytes: Uint8Array, trails = false): MapTile {
 }
 
 /** Pixels, by kind of name. The style sheet has the same sizes. */
-export const nameSize: Record<NameKind, number> = { water: 11, green: 11, place: 11, peak: 10, road: 10, trail: 10 }
+export const nameSize: Record<NameKind, number> = { water: 11, green: 11, place: 11, peak: 10, road: 10, trail: 10, contour: 9 }
 /** A letter with its spacing, as a share of the size. Rather too wide, so that names keep apart. */
-const letter: Record<NameKind, number> = { water: 0.58, green: 0.58, place: 0.68, peak: 0.6, road: 0.56, trail: 0.56 }
+const letter: Record<NameKind, number> = { water: 0.58, green: 0.58, place: 0.68, peak: 0.6, road: 0.56, trail: 0.56, contour: 0.6 }
 /** Pixels kept free around a name. */
 const clearance = { name: 26, route: 9 }
 /** Pixels along a road before its name comes again: about the card's own height or width, so that a part of it is named too. */
@@ -363,12 +363,13 @@ export function chooseNames(names: Name[], track: Track, scale: number): PlacedN
     for (const { name, x, y, room } of candidates) {
         const { text, kind, angle } = name
         if (text.length > longest) continue
+        // Heights repeat along a line and across many lines, so they keep only their distance from each other.
         const same = used.get(text)
         // A park and the neighborhood called after it need one name. A road may have it again further on.
         if (
             same &&
             (same.kind !== kind ||
-                room === Infinity ||
+                (room === Infinity && kind !== 'contour') ||
                 same.spots.some(spot => Math.hypot(spot.x - x, spot.y - y) * scale < repeat.upright - 1))
         )
             continue

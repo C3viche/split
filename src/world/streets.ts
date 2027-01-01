@@ -1,4 +1,5 @@
 /** The streets around a place, anywhere on earth, with the routes on them. */
+import { closestZoom } from '../mapTiles'
 import {
     BufferAttribute,
     BufferGeometry,
@@ -48,6 +49,9 @@ const widths = [6, 5, 11, 24],
     leastPx = [0.9, 0.7, 0.7, 1]
 /** Tiles that are held. Those that were not seen for longest go first. */
 const mostHeld = 72
+/** Closer than this the streets only get bigger. The server says how far its file goes, and it may be less. */
+const finest = 15
+const deepest = () => Math.min(finest, closestZoom())
 /** Levels further out at which the ground is loaded as well. It fills in where the finer tiles are still missing. */
 const coarser = 3
 const appearMs = 260,
@@ -276,7 +280,7 @@ export function makeStreets(
     /** Chooses which tiles are drawn, and in which order. */
     function lay(eye: Eye, plane: Plane) {
         const last = new Set(drawn.map(({ id }) => keyOf(id)))
-        const { own, beneath } = coverOf(tilesInView(eye, plane), key => !!held.get(key)?.parts)
+        const { own, beneath } = coverOf(tilesInView(eye, plane, deepest()), key => !!held.get(key)?.parts)
         const next: Held[] = []
         const show = (id: TileId, tier: number) => {
             const one = held.get(keyOf(id))!
@@ -576,7 +580,7 @@ export function makeStreets(
         },
         expect(look, size, room) {
             if (!plane) return
-            const wanted = tilesInView(eyeOf(look, size, room), plane),
+            const wanted = tilesInView(eyeOf(look, size, room), plane, deepest()),
                 under = new Map(wanted.map(id => parentOf(id, coarser)).map(id => [keyOf(id), id]))
             for (const id of wanted) under.delete(keyOf(id))
             loader.want([...under.values(), ...wanted])
