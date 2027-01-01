@@ -32,8 +32,9 @@ async function workouts(db: D1Database, owner: string, from: string, to: string,
         )
         .bind(owner, from, to)
         .all<{ id: string; day: string; sport: Sport; summary: string; analysis: string | null } & Said>()
-    return results.map(({ id, day, sport, summary, analysis, typedM, checkedM }) => {
-        const { durationSec, distanceM, elevationGainM, avgHr, treadmill } = withClimb(summary, { typedM, checkedM }) as NormalizedActivity
+    return results.map(row => {
+        const { id, day, sport, summary, analysis } = row
+        const { durationSec, distanceM, elevationGainM, avgHr, treadmill } = withClimb(summary, row) as NormalizedActivity
         return {
             day,
             sport,
