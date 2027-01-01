@@ -8,7 +8,7 @@
 .climb-fix [aria-disabled=true] { opacity: .6; cursor: default }
 
 /* Said beside the climb itself, so that nobody takes the number for what the watch recorded. */
-.climb-tag { margin-left: 8px; padding: 1px 7px; border: 1px solid var(--line-hover); border-radius: 20px; font-size: .75rem; font-weight: 570; color: var(--muted) }
+.climb-tag { display: inline-block; white-space: nowrap; margin-left: 8px; padding: 1px 7px; border: 1px solid var(--line-hover); border-radius: 20px; font-size: .75rem; font-weight: 570; color: var(--muted) }
 
 .climb-form { display: grid; gap: 8px }
 .climb-form label { font-weight: 600 }
