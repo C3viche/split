@@ -17,7 +17,7 @@ import { heightsKey, mapKey, reader } from './map'
 import { recordTargets } from './targets'
 
 /** Workouts judged in one run, and the time after which it stops taking more. A marathon takes about 100 ms. */
-export const checksPerRun = 25
+export const checksPerRun = 50
 const runMs = 6000
 /** Height tiles kept for the next workout, 1 MB each decoded. */
 const keptTiles = 12
