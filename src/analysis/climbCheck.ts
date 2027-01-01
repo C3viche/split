@@ -48,8 +48,12 @@ export type Judgement = { verdict: 'fine' | 'unknown' } | { verdict: 'fix' | 'su
 const fine: Judgement = { verdict: 'fine' },
     unknown: Judgement = { verdict: 'unknown' }
 
-export function judgeClimb({ sport, treadmill, recordedM, distanceM, ground, bigBridges }: Evidence): Judgement {
-    if (!checkedSports.includes(sport) || treadmill || recordedM === undefined || !distanceM || distanceM < 1000) return unknown
+/** Whether a workout is one that can be judged at all, before its route is looked at. */
+export const canJudge = ({ sport, treadmill, recordedM, distanceM }: Pick<Evidence, 'sport' | 'treadmill' | 'recordedM' | 'distanceM'>) =>
+    checkedSports.includes(sport) && !treadmill && recordedM !== undefined && !!distanceM && distanceM >= 1000
+
+export function judgeClimb({ ground, bigBridges, recordedM, distanceM, ...workout }: Evidence): Judgement {
+    if (!canJudge({ recordedM, distanceM, ...workout }) || recordedM === undefined || !distanceM) return unknown
     const share = ground.lengthM / distanceM
     if (share < leastShare || share > mostShare || ground.missingM > mostMissing * ground.lengthM) return unknown
     const sure = ground.spreadM <= Math.max(sureSpreadM, sureSpreadShare * ground.climbM)
