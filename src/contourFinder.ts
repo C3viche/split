@@ -7,7 +7,7 @@ import type { Answer, Ask } from './contourWorker'
 type Finder = (tile: TileId, step: number, feet: boolean) => Promise<ContourTile | null>
 
 function inWorker(): Finder | undefined {
-    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return undefined
+    if (typeof Worker === 'undefined') return undefined
     const worker = new Worker(new URL('./contourWorker.ts', import.meta.url), { type: 'module' })
     const waiting = new Map<number, { done: (tile: ContourTile | null) => void; fail: () => void }>()
     let next = 0

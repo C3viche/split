@@ -115,7 +115,7 @@ To update a file, upload a newer extract to the same key. The Worker notices the
 
 Each tile is one Worker request, one read of a member's row in D1 and about one R2 read, or a few more in a fresh isolate. Streets are at `/api/map/z/x/y` and heights at `/api/map/heights/z/x/y`. A workout asks for at most 12 street tiles at a time, usually 2 to 6 of about 60 KB. Contour lines need the height tiles of the view and one ring around them, often 9 to 30 of about 30 to 100 KB, and the browser keeps them. Lines are drawn in the browser, in a Worker, so that the server only hands out pictures. Tiles need a signed-in member and do not count against the sign-in or import limits. Their addresses show roughly where a workout was, and the Worker does not log them. If request logs are ever enabled in Cloudflare, they would contain these addresses.
 
-Heights are read back from the picture's exact colors. A browser that alters what a canvas gives back, such as Firefox with fingerprinting protection, is found by a test picture on first use. It then shows no contour lines and no Contours button, because the heights would be wrong.
+The browser unpacks the heights with code of Split's own and not through a canvas. Firefox and Safari can alter what a canvas gives back, to stop tracking, and the heights would then be wrong.
 
 The map must keep its visible “© OpenStreetMap” link, as the [data license](https://www.openstreetmap.org/copyright) asks. When contour lines are shown, “© Mapterhorn” sits beside it and links to [mapterhorn.com/attribution](https://mapterhorn.com/attribution), which lists the sources of the heights.
 
