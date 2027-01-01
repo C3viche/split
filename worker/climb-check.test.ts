@@ -241,3 +241,14 @@ it('is set in motion by the scheduled run, which goes on if judging fails', asyn
     await expect(scheduled({ ...env, GARMIN_ENABLED: '' } as unknown as Bindings)).resolves.not.toThrow()
     expect(await check(id)).toMatchObject({ waiting: 1 })
 })
+
+it('takes a damaged height tile as missing, so that its workouts do not wait forever', async () => {
+    await STREAMS.put(
+        heightsKey,
+        archive([{ z: 11, x: 525, y: 761, data: webp.slice(0, 5000) }], { maxZoom: 11, tileType: 4, packed: false }),
+    )
+    const id = await ready()
+    expect(await checkClimbs(env)).toBe(1)
+    expect(await check(id)).toMatchObject({ waiting: 0, verdict: 'unknown' })
+    expect(await counted(id)).toBe(2020)
+})

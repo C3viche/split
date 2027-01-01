@@ -41,6 +41,16 @@ interface Waiting {
     line: string
 }
 
+/** A damaged tile is as good as missing. Its workouts cannot be judged, and must not hold up the others by waiting forever. */
+function readTile(bytes: Uint8Array) {
+    try {
+        return decodeTerrarium(decodeWebp(bytes).rgba)
+    } catch {
+        console.count('unreadable height tile')
+        return null
+    }
+}
+
 /** Decoded height tiles, the latest ones kept. */
 class Heights {
     private tiles = new Map<string, Float32Array | null>()
@@ -69,7 +79,7 @@ class Heights {
                 continue
             }
             const found = await this.map.getZxy(heightZoom, x, y)
-            this.tiles.set(key, found ? decodeTerrarium(decodeWebp(new Uint8Array(found.data)).rgba) : null)
+            this.tiles.set(key, found ? readTile(new Uint8Array(found.data)) : null)
         }
         // Those of this workout stay, however many there are.
         for (const key of this.tiles.keys()) {
@@ -165,7 +175,7 @@ export async function checkClimbs(
     if (!results.length) return 0
     const heights = new Heights(map)
     const streets = await openMap(STREAMS, mapKey).catch(() => undefined)
-    const writes: D1PreparedStatement[] = [],
+    const found: Record<string, string | number | null>[] = [],
         owners = new Set<string>()
     for (const row of results) {
         if (now() - began > runMs) break
@@ -182,24 +192,26 @@ export async function checkClimbs(
             }
         if (row.before === 'fix' || outcome.verdict === 'fix') owners.add(row.owner)
         const { verdict } = outcome
-        writes.push(
-            DB.prepare(
-                `UPDATE climb_checks SET object_key=?2,recorded_m=?3,method=?4,verdict=?5,climb_m=?6,why=?7,waiting=0 WHERE activity=?1
-                AND EXISTS(SELECT 1 FROM activities WHERE id=?1 AND object_key=?2 AND summary->>'$.elevationGainM' IS ?3)`,
-            ).bind(
-                row.id,
-                row.key,
-                row.recordedM,
-                climbMethod,
-                verdict,
-                'climbM' in outcome ? outcome.climbM : null,
-                'why' in outcome ? outcome.why : null,
-            ),
-        )
+        found.push({
+            id: row.id,
+            key: row.key,
+            recordedM: row.recordedM,
+            verdict,
+            climbM: 'climbM' in outcome ? outcome.climbM : null,
+            why: 'why' in outcome ? outcome.why : null,
+        })
     }
-    if (!writes.length) return 0
-    await DB.batch(writes)
+    if (!found.length) return 0
+    // In one statement, because a scheduled run has few queries to spare. What changed since it was read goes on waiting.
+    await DB.prepare(
+        `UPDATE climb_checks SET object_key=value->>'$.key',recorded_m=value->>'$.recordedM',method=?1,verdict=value->>'$.verdict',
+        climb_m=value->>'$.climbM',why=value->>'$.why',waiting=0 FROM json_each(?2) WHERE activity=value->>'$.id'
+        AND EXISTS(SELECT 1 FROM activities a WHERE a.id=value->>'$.id' AND a.object_key=value->>'$.key'
+        AND a.summary->>'$.elevationGainM' IS value->>'$.recordedM')`,
+    )
+        .bind(climbMethod, JSON.stringify(found))
+        .run()
     // A goal for climbing may be met by a number that counts now.
     for (const owner of owners) await recordTargets(DB, undefined, owner).catch(() => console.count('goals failed'))
-    return writes.length
+    return found.length
 }
