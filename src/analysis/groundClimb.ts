@@ -10,8 +10,11 @@ import type { Position } from './route'
 export const stepM = 30
 /** Samples averaged on each side before counting, which takes out a lone wrong pixel such as a roof. */
 export const smoothSamples = 1
-/** A rise counts only once the ground has fallen back by this much, so that noise does not add up over a marathon. */
-export const thresholdM = 5
+/**
+ * A rise counts only once the ground has fallen back by this much, so that noise does not add up over a marathon. With 5 m the
+ * flat courses come out far too low (Chicago 15 of 39 m, Tokyo 1 of 36), and with 2 m the hilly ones too high.
+ */
+export const thresholdM = 3
 /** The route is also followed this far to each side, to see whether a small GPS error would change the answer. */
 export const sideM = 20
 
