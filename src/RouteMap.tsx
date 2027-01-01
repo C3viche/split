@@ -157,6 +157,9 @@ export function RouteMap({
     const [mapOn, toggleMap] = useRemembered('split.map')
     // Not known until the first answer. Someone who turned the map off gets the control before that, and keeps it.
     const [mapped, setMapped] = useState<boolean>()
+    const [linesOn, toggleLines] = useRemembered('split.contours')
+    // Not known until the map has asked. Without heights for the place there is no control.
+    const [heights, setHeights] = useState<boolean>()
     const [wasOff] = useState(!mapOn)
     const [card, setCard] = useState<View>()
     const map = useRef<HTMLDivElement>(null)
@@ -370,7 +373,15 @@ export function RouteMap({
                         {Layer && card && (
                             <svg {...drawingBox}>
                                 <g {...placed}>
-                                    <Layer track={track} camera={camera} view={card} found={setMapped} />
+                                    <Layer
+                                        track={track}
+                                        camera={camera}
+                                        view={card}
+                                        found={setMapped}
+                                        feet={every?.name === 'mile'}
+                                        contours={linesOn}
+                                        heights={setHeights}
+                                    />
                                 </g>
                             </svg>
                         )}
@@ -413,6 +424,16 @@ export function RouteMap({
                             Map
                         </button>
                     )}
+                    {over && heights && (
+                        <button
+                            className="rt-toggle"
+                            aria-pressed={linesOn}
+                            title={linesOn ? 'Hide contour lines' : 'Show contour lines'}
+                            onClick={toggleLines}
+                        >
+                            Contours
+                        </button>
+                    )}
                     {buttons.map(({ name, Icon, off, act }) => (
                         <button
                             key={name}
@@ -441,14 +462,24 @@ export function RouteMap({
                     </p>
                 )}
                 {over && (
-                    <a
-                        className="rt-credit glass"
-                        href="https://www.openstreetmap.org/copyright"
-                        rel="noreferrer"
-                        title="Map data © OpenStreetMap contributors, under the Open Database License. Map tiles made by Protomaps."
-                    >
-                        © OpenStreetMap
-                    </a>
+                    <p className="rt-credit glass">
+                        <a
+                            href="https://www.openstreetmap.org/copyright"
+                            rel="noreferrer"
+                            title="Map data © OpenStreetMap contributors, under the Open Database License. Map tiles made by Protomaps."
+                        >
+                            © OpenStreetMap
+                        </a>
+                        {heights && linesOn && (
+                            <a
+                                href="https://mapterhorn.com/attribution"
+                                rel="noreferrer"
+                                title="Contour lines are made from Mapterhorn terrain data. The page lists the sources."
+                            >
+                                © Mapterhorn
+                            </a>
+                        )}
+                    </p>
                 )}
             </div>
             <p id={helpId} className="sr-only">

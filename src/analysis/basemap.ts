@@ -363,12 +363,13 @@ export function chooseNames(names: Name[], track: Track, scale: number): PlacedN
     for (const { name, x, y, room } of candidates) {
         const { text, kind, angle } = name
         if (text.length > longest) continue
+        // Heights repeat along a line and across many lines, so they keep only their distance from each other.
         const same = used.get(text)
         // A park and the neighborhood called after it need one name. A road may have it again further on.
         if (
             same &&
             (same.kind !== kind ||
-                room === Infinity ||
+                (room === Infinity && kind !== 'contour') ||
                 same.spots.some(spot => Math.hypot(spot.x - x, spot.y - y) * scale < repeat.upright - 1))
         )
             continue

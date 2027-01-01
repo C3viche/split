@@ -1,6 +1,20 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { chooseNames, layers, nameStep, placeTile, tilesFor, type MapTile, type PlacedName, type TileId } from './analysis/basemap'
+import {
+    chooseNames,
+    layers,
+    type Layer,
+    nameStep,
+    placeTile,
+    tilesFor,
+    type MapTile,
+    type PlacedName,
+    type TileId,
+} from './analysis/basemap'
 import type { Camera, Track } from './analysis/routeView'
+import { contourStep, type ContourTile } from './analysis/contours'
+import { heightZoom } from './analysis/heights'
+import { contoursFor } from './contourFinder'
+import { loadHeightTile } from './heightTiles'
 import { closestZoom, known, loadTile } from './mapTiles'
 
 /** The card in pixels, with the drawing inside it. */
@@ -25,6 +39,10 @@ interface BasemapProps {
     trails?: boolean
     /** Say heights in feet. */
     feet?: boolean
+    /** Draw contour lines. Off, the heights are only looked for, to say whether there are any. */
+    contours?: boolean
+    /** Says whether there are contour lines to show here, or heights while they are off, once that is known. */
+    heights?: (any: boolean) => void
 }
 interface Drawn {
     id: TileId
@@ -110,9 +128,72 @@ function useTiles(wanted: TileId[], found: BasemapProps['found'], trails: boolea
     return drawn
 }
 
+/** Keeps the lines until those that replace them are there. Where nothing is wanted, it only finds out whether there are heights. */
+function useContours(wanted: TileId[], step: number, feet: boolean, on: boolean, heights?: (any: boolean) => void) {
+    const [drawn, setDrawn] = useState<{ id: TileId; tile: ContourTile }[]>([])
+    const latest = useRef(wanted)
+    const report = useRef(heights)
+    useEffect(() => {
+        latest.current = wanted
+        report.current = heights
+    })
+    const key = wanted.map(nameOfPlace).join(' ')
+    useEffect(() => {
+        const ids = latest.current
+        let active = true
+        async function run() {
+            if (!ids[0]) return
+            if (!on) {
+                if (!report.current) return
+                const tile = await loadHeightTile(ids[0]).catch(() => undefined)
+                if (active && tile !== undefined) report.current(!!tile)
+                return
+            }
+            const found = await Promise.all(
+                ids.map(id =>
+                    contoursFor(id, step, feet).then(
+                        tile => (tile ? { id, tile } : null),
+                        () => undefined,
+                    ),
+                ),
+            )
+            if (!active) return
+            const ready = found.flatMap(one => (one ? [one] : []))
+            // A tile that could not be had is asked for again the next time, and the others are shown now.
+            // Flat ground has heights and no lines, and a control that changes nothing would only puzzle.
+            if (found.some(one => one !== undefined)) report.current?.(ready.some(({ tile }) => !!tile.lines || !!tile.index))
+            setDrawn(ready)
+        }
+        const timer = setTimeout(() => void run(), settleMs)
+        return () => {
+            active = false
+            clearTimeout(timer)
+        }
+    }, [key, step, feet, on])
+    return on ? drawn : []
+}
+
+/** Faint lines of equal height, drawn under the streets. */
+const Contours = memo(function Contours({ drawn, track }: { drawn: { id: TileId; tile: ContourTile }[]; track: Track }) {
+    return (
+        <g className="map-contours">
+            {drawn.map(({ id, tile }) => {
+                const { x, y, scale } = placeTile(track, id)
+                const transform = `translate(${x} ${y}) scale(${scale})`
+                return (
+                    <g key={nameOfPlace(id)} transform={transform}>
+                        {tile.lines && <path className="minor" d={tile.lines} />}
+                        {tile.index && <path className="index" d={tile.index} />}
+                    </g>
+                )
+            })}
+        </g>
+    )
+})
+
 /** One path for each class and tile. Kept apart so that moving and reading never build them again. */
-const Shapes = memo(function Shapes({ drawn, track }: { drawn: Drawn[]; track: Track }) {
-    return layers.map(layer => (
+const Shapes = memo(function Shapes({ drawn, track, only }: { drawn: Drawn[]; track: Track; only: readonly Layer[] }) {
+    return only.map(layer => (
         <g key={layer} className={'map-' + layer}>
             {drawn.map(({ id, tile }) => {
                 const { x, y, scale } = placeTile(track, id)
@@ -126,6 +207,9 @@ const Shapes = memo(function Shapes({ drawn, track }: { drawn: Drawn[]; track: T
     ))
 })
 
+/** Parks and water lie under the contour lines, and roads and paths over them. */
+const under = layers.filter(layer => layer === 'green' || layer === 'water'),
+    over = layers.filter(layer => layer !== 'green' && layer !== 'water')
 /** Pixels from the edge of the card where the map begins to fade. */
 const margin = 14
 function Names({ names, scale, camera, view, feet }: { names: PlacedName[]; scale: number; camera: Camera; view: View; feet: boolean }) {
@@ -157,27 +241,43 @@ function Names({ names, scale, camera, view, feet }: { names: PlacedName[]; scal
 const between = (least: number, most: number, value: number) => Math.max(least, Math.min(most, value))
 
 /** The background under a route: water, green space, roads and a few names. It is placed as the route is. */
-export const Basemap = memo(function Basemap({ track, camera, view, found, trails = false, feet = false }: BasemapProps) {
+export const Basemap = memo(function Basemap({
+    track,
+    camera,
+    view,
+    found,
+    trails = false,
+    feet = false,
+    contours = false,
+    heights,
+}: BasemapProps) {
     const scale = view.scale * camera.zoom
-    const wanted = tilesFor(
-        track,
-        {
-            left: camera.x - view.x / scale,
-            right: camera.x + (view.width - view.x) / scale,
-            top: camera.y - view.y / scale,
-            bottom: camera.y + (view.height - view.y) / scale,
-        },
-        scale,
-        closestZoom(),
+    const area = {
+        left: camera.x - view.x / scale,
+        right: camera.x + (view.width - view.x) / scale,
+        top: camera.y - view.y / scale,
+        bottom: camera.y + (view.height - view.y) / scale,
+    }
+    const wanted = tilesFor(track, area, scale, closestZoom())
+    // Heights end at zoom 11, and lines are spaced by how close the map is looked at.
+    const lines = useContours(
+        tilesFor(track, area, scale, heightZoom),
+        contourStep(Math.log2((track.frame.scale * scale) / 512), feet),
+        feet,
+        contours,
+        heights,
     )
     const drawn = useTiles(wanted, found, trails)
     const step = view.scale * nameStep(camera.zoom)
     const names = useMemo(
         () =>
             chooseNames(
-                drawn.flatMap(({ id, tile }) => {
+                [
+                    ...drawn.map(({ id, tile }) => ({ id, names: tile.names })),
+                    ...lines.map(({ id, tile }) => ({ id, names: tile.labels })),
+                ].flatMap(({ id, names }) => {
                     const place = placeTile(track, id)
-                    return tile.names.map(name => ({
+                    return names.map(name => ({
                         ...name,
                         x: place.x + name.x * place.scale,
                         y: place.y + name.y * place.scale,
@@ -187,7 +287,7 @@ export const Basemap = memo(function Basemap({ track, camera, view, found, trail
                 track,
                 step,
             ),
-        [drawn, track, step],
+        [drawn, lines, track, step],
     )
 
     // Roads widen as they come closer, though less than they really would.
@@ -200,7 +300,11 @@ export const Basemap = memo(function Basemap({ track, camera, view, found, trail
     return (
         <g className="map" style={widths}>
             <g className="map-shapes">
-                <Shapes drawn={drawn} track={track} />
+                <Shapes drawn={drawn} track={track} only={under} />
+            </g>
+            <Contours drawn={lines} track={track} />
+            <g className="map-shapes">
+                <Shapes drawn={drawn} track={track} only={over} />
             </g>
             <Names names={names} scale={scale} camera={camera} view={view} feet={feet} />
         </g>

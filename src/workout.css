@@ -115,6 +115,9 @@ dialog:has(.wd) { width: min(94vw, 880px) }
 .map-path path { stroke: var(--map-path); stroke-width: var(--path) }
 .map-minor path { stroke: var(--map-minor); stroke-width: var(--minor) }
 .map-major path { stroke: var(--map-major); stroke-width: var(--major) }
+.map-contours path { fill: none; stroke: var(--map-contour); stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke }
+.map-contours .minor { stroke-width: .6px; opacity: .55 }
+.map-contours .index { stroke-width: .9px; opacity: .8 }
 .map-name {
     fill: var(--map-name);
     stroke: var(--map-land);
@@ -131,6 +134,7 @@ dialog:has(.wd) { width: min(94vw, 880px) }
 .map-name.place { letter-spacing: .06em }
 .map-name.green { fill: var(--map-name-green) }
 .map-name.water { fill: var(--map-name-water); font-style: italic }
+.map-name.contour { fill: var(--map-contour-name); font-size: 9px; font-variant-numeric: tabular-nums }
 
 /* What floats over the map. Beside it in the page, so that using it never moves the map. */
 .rt-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 2px; padding: 2px; border-radius: 12px }
@@ -145,8 +149,9 @@ dialog:has(.wd) { width: min(94vw, 880px) }
 .rt-legend { left: 10px; gap: 8px; padding-inline: 10px; font-size: .75rem; pointer-events: none }
 .rt-ramp { display: flex; gap: 2px }
 .rt-ramp i { width: 18px; height: 4px; border-radius: 2px; background: var(--tone) }
-.rt-credit { right: 10px; padding-inline: 8px; font-size: .6875rem }
-.rt-credit:hover { text-decoration: underline }
+.rt-credit { right: 10px; gap: 10px; margin: 0; padding-inline: 8px; font-size: .6875rem }
+.rt-credit a { position: relative }
+.rt-credit a:hover { text-decoration: underline }
 .rt-note { margin-top: 6px; font-size: .8125rem; min-height: 1.5em }
 .rt-note b { font-weight: 600; color: var(--ink) }
 .rt-touch { display: none }
@@ -185,7 +190,7 @@ dialog:has(.wd) { width: min(94vw, 880px) }
     .wd-bar .segments button { min-height: 44px }
     .rt-tools button { min-width: 44px; height: 44px }
     /* The credit stays small. Only the place that takes a finger grows. */
-    .rt-credit::after { content: ''; position: absolute; inset: -10px -10px -9px }
+    .rt-credit a::after { content: ''; position: absolute; inset: -10px -5px -9px }
     .rt-map svg { top: 72px; height: calc(100% - 118px) }
     .rt-touch { display: inline }
 }

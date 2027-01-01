@@ -87,6 +87,8 @@
     --map-name: #5d626b;
     --map-name-green: #496542;
     --map-name-water: #40637c;
+    --map-contour: #b29c80;
+    --map-contour-name: #8c7759;
     /* Frosted glass for what floats over a map. */
     --glass: #ffffffb8;
     --glass-line: #17181b1a;
@@ -171,6 +173,8 @@
     --map-name: #8b9098;
     --map-name-green: #7d9a78;
     --map-name-water: #7195ac;
+    --map-contour: #a2916f;
+    --map-contour-name: #b3a68c;
     --glass: #202224c4;
     --glass-line: #ffffff1f;
     --glass-light: #ffffff14;
